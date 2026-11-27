@@ -55,3 +55,7 @@ prototypes/    Earlier single-file prototypes
 ## Add a Domain pack
 
 Write a file in `src/domain/` that exports a `DomainPack` (see `src/core/pack.ts` and `src/domain/lending.ts`), then add it to `PACKS` in `src/domain/index.ts`.
+
+## License
+
+[Apache-2.0](LICENSE)
