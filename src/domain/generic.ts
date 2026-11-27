@@ -1,0 +1,132 @@
+// Generic Domain pack: works on any table. Used when no other pack fits.
+// It knows nothing about any field: it only picks a date, a measure and a category.
+import type { Brief, BriefField, DatasetProfile } from '../core/types';
+import { valueOf } from '../core/brief';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type PackChart, type RoleSpec } from '../core/pack';
+import { columnsFor, fmt, n } from './shared';
+
+const VIEW = 'data';
+
+const ROLES: RoleSpec[] = [
+  { id: 'date', label: 'Date to track over time', kind: 'date', patterns: [/date|time|day|month|_at$|created|updated|period/i], affectsNumbers: true },
+  { id: 'measure', label: 'Main measure', kind: 'number', patterns: [/amount|value|price|total|revenue|sales|qty|quantity|cost|score|balance|count/i], affectsNumbers: true },
+  { id: 'category', label: 'Main category', kind: 'text', patterns: [/type|category|segment|group|region|country|state|status|class|kind|grade|tier/i], affectsNumbers: false },
+];
+
+/** Prefer a column whose name fits; otherwise any column of the right kind. */
+function draftFields(profile: DatasetProfile): BriefField[] {
+  const used = new Set<string>();
+  return ROLES.map((r) => {
+    let candidates = columnsFor(r.kind, profile.columns);
+    if (r.id === 'category') candidates = candidates.filter((c) => c.distinct > 1 && c.distinct <= 60);
+    if (r.id === 'measure') candidates = candidates.filter((c) => c.distinct > 2 && !/(^|_)id$/i.test(c.name));
+    const named = candidates.filter((c) => r.patterns.some((p) => p.test(c.name)));
+    const pick = [...named, ...candidates].find((c) => !used.has(c.name)) ?? null;
+    if (pick) used.add(pick.name);
+    return {
+      id: r.id, label: r.label, kind: 'role', affectsNumbers: r.affectsNumbers,
+      value: pick?.name ?? null,
+      options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type })),
+      status: 'open', source: pick ? 'rule' : undefined,
+      reason: pick ? (named.includes(pick) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
+    };
+  });
+}
+
+function compileSelect(brief: Brief): string {
+  const date = valueOf(brief, 'date');
+  return [
+    'SELECT *,',
+    `  ${date ? `CAST(date_trunc('month', CAST(${q(date)} AS DATE)) AS DATE)` : 'NULL::DATE'} AS period_month`,
+    `FROM ${RAW_TABLE}`,
+  ].join('\n');
+}
+
+function charts(brief: Brief): PackChart[] {
+  const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
+  const out: PackChart[] = [];
+  if (date) out.push({ id: 'rows_by_month', title: measure ? `Total ${measure} by month` : 'Rows by month', uses: ['date', 'measure'], chart: { type: 'line-over-time', x: 'period_month', y: measure ? `sum(${q(measure)})` : 'count(*)', yLabel: measure ? `Total ${measure}` : 'Rows' } });
+  if (category) out.push({ id: 'by_category', title: `Rows by ${category}`, uses: ['category'], chart: { type: 'ranked-bars', y: category, x: 'count(*)', xLabel: 'Rows' } });
+  if (category && measure) out.push({ id: 'avg_by_category', title: `Average ${measure} by ${category}`, uses: ['category', 'measure'], chart: { type: 'bar-by-category', x: category, y: `avg(${q(measure)})`, yLabel: `Average ${measure}` } });
+  if (measure) out.push({ id: 'measure_hist', title: `Distribution of ${measure}`, uses: ['measure'], chart: { type: 'histogram', x: measure, xLabel: measure } });
+  return out;
+}
+
+function checks(brief: Brief): CheckSpec[] {
+  const measure = valueOf(brief, 'measure'), date = valueOf(brief, 'date');
+  const list: CheckSpec[] = [
+    {
+      id: 'duplicates', label: 'No fully duplicated rows',
+      sql: `SELECT (SELECT count(*) FROM ${RAW_TABLE}) - (SELECT count(*) FROM (SELECT DISTINCT * FROM ${RAW_TABLE})) AS dupes`,
+      evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'Every row is unique.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} rows are exact copies of another row.` }),
+    },
+  ];
+  if (date) list.push({
+    id: 'date_nulls', label: 'Every row has a date',
+    sql: `SELECT count(*) FILTER (WHERE period_month IS NULL) AS missing FROM ${VIEW}`,
+    evaluate: (r) => (n(r.missing) === 0 ? { status: 'passed', detail: 'No missing dates.' } : { status: 'failed', detail: `${fmt(n(r.missing))} rows have no date and are missing from charts over time.` }),
+  });
+  if (measure) list.push({
+    id: 'measure_nulls', label: `${measure} is filled in`,
+    sql: `SELECT count(*) FILTER (WHERE ${q(measure)} IS NULL) AS missing FROM ${VIEW}`,
+    evaluate: (r) => (n(r.missing) === 0 ? { status: 'passed', detail: 'No missing values.' } : { status: 'failed', detail: `${fmt(n(r.missing))} rows have no ${measure}; totals leave them out.` }),
+  });
+  return list;
+}
+
+export const genericPack: DomainPack = {
+  id: 'generic',
+  label: 'Any data',
+  viewName: VIEW,
+  // Always usable, but any specific pack that fits wins.
+  fit: () => 0.15,
+  roles: ROLES,
+  draftFields,
+  definitionFields: () => [],
+  compileSelect,
+  derivedColumns: [{ name: 'period_month', type: 'DATE', from: ['date'], meaning: 'First day of the month of the date column' }],
+  viewFilters: [],
+  impactMetric: () => ({ metric: 'Rows', unit: 'count', sql: `SELECT count(*) AS v FROM ${VIEW}` }),
+  checks,
+  charts,
+  kpis(brief) {
+    const measure = valueOf(brief, 'measure');
+    return [
+      { label: 'Rows', sql: 'count(*)', format: 'int' },
+      ...(measure ? [
+        { label: `Total ${measure}`, sql: `sum(${q(measure)})`, format: 'number' as const },
+        { label: `Average ${measure}`, sql: `avg(${q(measure)})`, format: 'number' as const },
+      ] : []),
+    ];
+  },
+  summary(brief) {
+    const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
+    return {
+      sql: `SELECT count(*) AS rows, min(period_month) AS first, max(period_month) AS last
+        ${measure ? `, sum(${q(measure)}) AS total, avg(${q(measure)}) AS mean` : ''}
+        ${category ? `, (SELECT ${q(category)} FROM ${VIEW} GROUP BY 1 ORDER BY count(*) DESC LIMIT 1) AS top` : ''}
+        FROM ${VIEW}`,
+      sentences: (r) => [
+        `${fmt(n(r.rows))} rows${date && r.first ? `, from ${String(r.first).slice(0, 7)} to ${String(r.last).slice(0, 7)}` : ''}.`,
+        ...(measure ? [`${measure} totals ${fmt(Math.round(n(r.total)))}, averaging ${n(r.mean).toFixed(2)} per row.`] : []),
+        ...(category && r.top != null ? [`The most common ${category} is ${r.top}.`] : []),
+      ],
+    };
+  },
+  suggestedQuestions(brief) {
+    const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
+    return [
+      ...(date ? [`How has ${measure ? `total ${measure}` : 'the number of rows'} changed over time?`] : []),
+      ...(category && measure ? [`Which ${category} has the highest total ${measure}?`] : []),
+      ...(measure ? [`Are there unusual values of ${measure}?`] : []),
+    ];
+  },
+  sqlExamples(brief) {
+    const measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
+    return category
+      ? [{ label: `Rows by ${category}`, sql: `SELECT ${q(category)}, count(*) AS rows${measure ? `,\n  round(sum(${q(measure)}), 2) AS total` : ''}\nFROM ${VIEW}\nGROUP BY 1\nORDER BY 2 DESC` }]
+      : [{ label: 'First rows', sql: `SELECT *\nFROM ${VIEW}\nLIMIT 20` }];
+  },
+  promptNotes: '',
+  samples: [],
+};

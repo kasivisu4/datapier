@@ -1,0 +1,76 @@
+// Pure domain types. No DOM, no I/O: this folder can be lifted into any runtime.
+
+export type FieldStatus = 'open' | 'assumed' | 'confirmed';
+
+/** Who set a value. Only `user` can make a field confirmed. */
+export type Source = 'user' | 'model' | 'rule';
+
+export interface FieldOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+/** What changes in the headline number under each option. */
+export interface Impact {
+  metric: string;
+  unit: '%' | 'count' | '$';
+  values: Record<string, number>;
+  /** max - min across options, in the metric's unit */
+  spread: number;
+}
+
+export interface BriefField {
+  id: string;
+  label: string;
+  /** `role` maps a column; `definition` is a named meaning; `setting` is a choice. */
+  kind: 'role' | 'definition' | 'setting';
+  value: string | null;
+  options: FieldOption[];
+  status: FieldStatus;
+  source?: Source;
+  reason?: string;
+  affectsNumbers: boolean;
+  impact?: Impact;
+  /** Fingerprint of the data the user saw when confirming. */
+  confirmedOn?: string;
+  /** Shown next to the field, e.g. after the data changed. */
+  note?: string;
+}
+
+export interface Brief {
+  fields: Record<string, BriefField>;
+  order: string[];
+  version: number;
+}
+
+export type QuestionMode = 'hybrid' | 'auto' | 'grill';
+
+export type CheckStatus = 'unchecked' | 'passed' | 'failed';
+
+export interface CheckResult {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail?: string;
+}
+
+export interface ColumnProfile {
+  name: string;
+  type: string;
+  nullPct: number;
+  distinct: number;
+  min?: string;
+  max?: string;
+  avg?: number;
+  top?: { value: string; n: number }[];
+}
+
+export interface DatasetProfile {
+  table: string;
+  fileName: string;
+  rows: number;
+  columns: ColumnProfile[];
+  /** Changes whenever the loaded data changes. */
+  fingerprint: string;
+}

@@ -1,0 +1,34 @@
+import type { DatasetProfile } from './types';
+
+export type Trust = 'local' | 'cloud';
+
+/** localhost, loopback and private-network addresses count as local. */
+export function classifyEndpoint(url: string): Trust {
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return 'cloud';
+  }
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return 'local';
+  if (host === '::1' || /^127\./.test(host)) return 'local';
+  if (/^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) return 'local';
+  return 'cloud';
+}
+
+/**
+ * What a model may see about a dataset. Cloud models get column names and types
+ * only, unless the user opted in to sharing values.
+ */
+export function describeForModel(profile: DatasetProfile, opts: { trust: Trust; shareValues: boolean }): string {
+  const withValues = opts.trust === 'local' || opts.shareValues;
+  const lines = profile.columns.map((c) => {
+    if (!withValues) return `- ${c.name} (${c.type})`;
+    const bits = [`${c.nullPct.toFixed(1)}% null`, `~${c.distinct} distinct`];
+    if (c.min != null) bits.push(`min ${c.min}`, `max ${c.max}`);
+    if (c.top?.length) bits.push(`top: ${c.top.slice(0, 5).map((t) => `"${t.value}"`).join(', ')}`);
+    return `- ${c.name} (${c.type}): ${bits.join('; ')}`;
+  });
+  const header = withValues ? `Table "${profile.table}", ${profile.rows} rows.` : `Table "${profile.table}".`;
+  return [header, 'Columns:', ...lines].join('\n');
+}

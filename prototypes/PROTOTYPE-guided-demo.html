@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · DataPier guided demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    color-scheme: light;
+    --page:#f9f9f7; --surface:#fcfcfb; --card:#ffffff; --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+    --grid:#e1e0d9; --axis:#c3c2b7; --ring:rgba(11,11,11,0.10);
+    --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a;
+    --good:#0ca30c; --good-text:#006300; --warning:#fab219; --critical:#d03b3b;
+    --open:#898781; --assumed:#a86400; --confirmed:#006300;
+    --spot:#fab219;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--page); }
+  button { font:inherit; cursor:pointer; border:1px solid var(--ring); background:var(--card); color:var(--ink); border-radius:8px; padding:7px 12px; }
+  button:hover { border-color:var(--s1); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.primary { background:var(--s1); color:#fff; border-color:var(--s1); }
+  button.ghost { background:transparent; }
+  button.small { padding:3px 9px; font-size:12px; }
+
+  .app { display:grid; grid-template-rows:auto 1fr; height:100vh; }
+  .top { display:flex; align-items:center; gap:12px; padding:10px 18px; background:var(--card); border-bottom:1px solid var(--ring); flex-wrap:wrap; }
+  .logo { font-weight:700; font-size:16px; letter-spacing:-.01em; }
+  .logo span { color:var(--s1); }
+  .proto { font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; background:var(--ink); color:#fff; padding:2px 6px; border-radius:4px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink2); border:1px solid var(--ring); border-radius:999px; padding:3px 10px; background:var(--surface); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--good); display:inline-block; }
+  .seg { display:inline-flex; border:1px solid var(--ring); border-radius:8px; overflow:hidden; align-items:center; }
+  .seg > span, .seg > button { font-size:12px; padding:4px 10px; color:var(--ink2); border:none; border-radius:0; background:transparent; }
+  .seg > .on { background:var(--ink); color:#fff; }
+  .seg .lab { color:var(--muted); padding-right:4px; }
+  .spacer { flex:1; }
+  .nextrule { font-size:12px; color:var(--ink2); }
+  .nextrule b { color:var(--ink); }
+
+  .body { display:grid; grid-template-columns: 300px 1fr 320px; min-height:0; }
+  .body.hide-right { grid-template-columns: 300px 1fr; }
+  .body.hide-left.hide-right { grid-template-columns: 1fr; }
+  .body.hide-left .left, .body.hide-right .right { display:none; }
+  .col { min-height:0; overflow:auto; padding:16px 16px 230px; }
+  .left { border-right:1px solid var(--ring); background:var(--card); }
+  .right { border-left:1px solid var(--ring); background:var(--card); }
+  @media (max-width:1180px) {
+    .body { grid-template-columns: 250px 1fr; grid-template-rows: 1fr 1fr; }
+    .body.hide-right { grid-template-columns: 250px 1fr; }
+    .left { grid-column:1; grid-row:1; border-bottom:1px solid var(--ring); }
+    .right { grid-column:1; grid-row:2; border-left:none; border-right:1px solid var(--ring); }
+    .center { grid-column:2; grid-row:1 / span 2; }
+    .body.hide-right .left { grid-row:1 / span 2; }
+    .body.hide-left.hide-right .center { grid-column:1; }
+    .col.left, .col.right { padding-bottom:16px; }
+    .stage { padding:16px 16px 240px !important; }
+    .grid2 { grid-template-columns:1fr !important; }
+    .top .modeseg, .top .nextrule { display:none; }
+  }
+  @media (max-width:820px) {
+    .app { display:block; height:auto; }
+    .body, .body.hide-right, .body.hide-left.hide-right { display:flex; flex-direction:column; }
+    .col { overflow:visible; }
+    .center { order:-1; }
+    .left, .right { border:none; border-top:1px solid var(--ring); }
+    .kpis { grid-template-columns:1fr 1fr !important; }
+    .right { padding-bottom:260px !important; }
+  }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+
+  /* Brief */
+  .legend { display:flex; gap:10px; flex-wrap:wrap; font-size:11px; color:var(--ink2); margin-bottom:10px; }
+  .field { border:1px solid var(--ring); border-radius:10px; padding:9px 10px; margin-bottom:8px; background:var(--surface); transition:background .4s; }
+  .field .lbl { font-size:12px; color:var(--ink2); }
+  .field .val { font-weight:600; margin:2px 0 4px; }
+  .field .src { font-size:11px; color:var(--muted); }
+  .field .note { font-size:12px; color:var(--assumed); margin-top:6px; }
+  .field.flash { background:#fff6db; }
+  .chip { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; padding:1px 8px; border-radius:999px; border:1.5px solid currentColor; white-space:nowrap; }
+  .chip.open { color:var(--open); border-style:dashed; }
+  .chip.assumed { color:var(--assumed); }
+  .chip.confirmed { color:var(--confirmed); background:#eaf6ea; }
+  .empty { color:var(--muted); font-size:13px; border:1px dashed var(--axis); border-radius:10px; padding:18px; text-align:center; }
+
+  /* Stage */
+  .stage { padding:20px 24px 240px; }
+  .card { background:var(--card); border:1px solid var(--ring); border-radius:12px; padding:16px; }
+  .drop { border:2px dashed var(--axis); border-radius:14px; padding:44px; text-align:center; background:var(--surface); }
+  .file { display:inline-flex; align-items:center; gap:10px; padding:12px 16px; border:1px solid var(--ring); border-radius:10px; background:var(--card); cursor:pointer; margin-top:14px; }
+  .file:hover { border-color:var(--s1); }
+  .fileicon { width:30px; height:36px; border-radius:4px; background:#e8f0fb; color:var(--s1); font-size:10px; font-weight:700; display:flex; align-items:flex-end; justify-content:center; padding-bottom:4px; }
+  .bar { height:6px; background:var(--grid); border-radius:3px; overflow:hidden; margin-top:16px; }
+  .bar > div { height:100%; background:var(--s1); width:0; transition:width 1.3s ease; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--grid); font-size:13px; vertical-align:middle; }
+  th { font-size:11px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:12px; }
+  .tag { font-size:11px; color:var(--ink2); background:#f0efec; border-radius:4px; padding:1px 6px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:14px; }
+  .tile { background:var(--card); border:1px solid var(--ring); border-radius:12px; padding:14px; position:relative; }
+  .tile.dashed { border:1.5px dashed var(--axis); }
+  .tile .t { font-size:12px; color:var(--ink2); padding-right:110px; }
+  .tile .big { font-size:30px; font-weight:650; letter-spacing:-.02em; margin:4px 0; }
+  .tile .foot { font-size:11px; color:var(--assumed); margin-top:6px; }
+  .tile .foot.diff { color:var(--ink2); }
+  .status { position:absolute; top:12px; right:12px; font-size:11px; font-weight:600; display:inline-flex; gap:4px; align-items:center; }
+  .status.unchecked, .status.nobrief { color:var(--muted); }
+  .status.passed { color:var(--good-text); }
+  .status.failed { color:var(--critical); }
+  .status.running { color:var(--s1); }
+  .banner { border:1px solid #f1d48a; background:#fff8e5; border-radius:10px; padding:10px 14px; margin-bottom:14px; font-size:13px; }
+  .banner.info { border-color:#b7d3f6; background:#f0f6fe; }
+  .filterchip { display:inline-flex; gap:6px; align-items:center; font-size:12px; background:#e8f0fb; color:#184f95; border-radius:999px; padding:3px 10px; }
+  .speed { font-size:11px; color:var(--muted); }
+  .qhead { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+  .qnum { font-size:12px; color:var(--muted); }
+  .why { font-size:13px; color:var(--ink2); background:#f4f4f1; border-radius:8px; padding:8px 10px; margin:10px 0; }
+  .opts { display:grid; gap:8px; margin-top:12px; }
+  .opt { text-align:left; display:flex; justify-content:space-between; gap:10px; padding:10px 12px; }
+  .opt .num { font-weight:650; }
+  .skip { margin-top:8px; font-size:12px; }
+  .csub { font-size:12px; color:var(--muted); }
+  .ctitle { font-size:13px; font-weight:600; }
+
+  /* Tabs */
+  .tabs { display:flex; gap:2px; border-bottom:1px solid var(--ring); margin-bottom:16px; flex-wrap:wrap; }
+  .tabs button { border:none; border-bottom:2px solid transparent; border-radius:0; background:transparent; padding:8px 12px; color:var(--ink2); font-size:13px; }
+  .tabs button.on { border-bottom-color:var(--ink); color:var(--ink); font-weight:600; }
+
+  /* SQL */
+  .sqlgrid { display:grid; grid-template-columns: 1fr 240px; gap:14px; }
+  @media (max-width:1180px) { .sqlgrid { grid-template-columns:1fr; } }
+  textarea.sql { width:100%; min-height:130px; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:13px; line-height:1.5; border:1px solid var(--ring); border-radius:10px; padding:10px 12px; background:#fbfbfa; color:var(--ink); resize:vertical; }
+  .err { border:1px solid #efb3b3; background:#fdf1f1; color:#8f2020; border-radius:10px; padding:10px 12px; font-size:13px; margin-top:10px; }
+  pre.spec { background:#f4f4f1; border-radius:10px; padding:12px 14px; overflow:auto; font-size:12px; line-height:1.6; margin:0; }
+  pre.spec .c { color:var(--assumed); }
+  pre.spec .cc { color:var(--confirmed); }
+
+  /* Chat */
+  .msg { margin-bottom:10px; font-size:13px; }
+  .msg.agent { background:#f4f4f1; border-radius:10px 10px 10px 2px; padding:8px 10px; }
+  .msg.user { background:var(--s1); color:#fff; border-radius:10px 10px 2px 10px; padding:8px 10px; margin-left:30px; }
+  .msg.tool { font-size:11px; color:var(--muted); border-left:2px solid var(--grid); padding:2px 8px; }
+  .msg.tool b { color:var(--ink2); font-weight:600; }
+  .temp { border:1.5px dashed var(--s1); border-radius:10px; padding:10px; background:#f5f9fe; margin-bottom:10px; }
+  .temp .k { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--s1); font-weight:700; }
+  .temp .h { font-size:18px; font-weight:650; margin:3px 0 2px; }
+  details summary { cursor:pointer; font-size:12px; color:var(--s1); margin-top:8px; }
+  details pre { white-space:pre-wrap; background:#fff; border:1px solid var(--ring); border-radius:6px; padding:6px 8px; font-size:11px; margin:6px 0; }
+  .clar { border:1px solid var(--ring); border-radius:10px; padding:10px; background:var(--surface); margin-bottom:10px; }
+  .clar button { display:block; width:100%; text-align:left; margin-top:6px; font-size:12px; }
+  .clar button b { display:block; font-size:13px; }
+  .sugg { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .sugg button { font-size:12px; padding:4px 9px; border-radius:999px; }
+  .compose { display:flex; gap:6px; margin-top:8px; }
+  .compose input { flex:1; font:inherit; font-size:13px; border:1px solid var(--ring); border-radius:8px; padding:7px 10px; }
+
+  /* Spotlight + tour */
+  [id] { scroll-margin-bottom:240px; scroll-margin-top:16px; }
+  .spot { outline:3px solid var(--spot); outline-offset:3px; border-radius:12px; animation:pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { outline-color:var(--spot);} 50% { outline-color:rgba(250,178,25,.35);} }
+  .tour { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); width:min(640px, calc(100vw - 32px)); background:var(--ink); color:#f0efec; border-radius:14px; padding:16px 18px 14px; box-shadow:0 12px 40px rgba(0,0,0,.25); z-index:50; }
+  .tour.min { width:auto; padding:8px 12px; }
+  .tour .steps { display:flex; gap:3px; margin-bottom:10px; }
+  .tour .steps i { flex:1; height:4px; border-radius:2px; background:#383835; }
+  .tour .steps i.on { background:var(--spot); }
+  .tour .kicker { font-size:11px; color:#c3c2b7; text-transform:uppercase; letter-spacing:.06em; }
+  .tour h2 { font-size:17px; margin:2px 0 6px; }
+  .tour p { margin:0 0 4px; color:#dcdbd5; font-size:14px; }
+  .tour .doit { color:var(--spot); font-weight:600; margin-top:6px; }
+  .tour .pillar { display:inline-block; font-size:11px; border:1px solid #52514e; border-radius:999px; padding:1px 8px; color:#c3c2b7; margin-top:6px; }
+  .tour .nav { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; align-items:center; }
+  .tour .nav button { background:transparent; color:#f0efec; border-color:#52514e; }
+  .tour .nav button.primary { background:var(--spot); color:#0b0b0b; border-color:var(--spot); font-weight:600; }
+  .tour .nav .hide { margin-right:auto; font-size:12px; border:none; color:#c3c2b7; padding-left:0; }
+
+  /* Charts */
+  svg text { font-family:inherit; }
+  .tip { position:fixed; pointer-events:none; background:var(--ink); color:#fff; font-size:12px; padding:6px 9px; border-radius:6px; z-index:60; display:none; white-space:pre; line-height:1.4; }
+  .chartlegend { display:flex; gap:14px; font-size:12px; color:var(--ink2); margin:4px 0 2px; }
+  .chartlegend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .toast { position:fixed; top:64px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:8px 14px; border-radius:8px; font-size:13px; z-index:70; max-width:90vw; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="logo">Data<span>Pier</span></div>
+    <span class="proto">Prototype · fake data</span>
+    <span id="fileName" class="pill" style="display:none"></span>
+    <span class="pill" data-tip="The model runs on this laptop.&#10;Data values never leave it."><span class="dot"></span>Local model · Qwen 14B</span>
+    <span class="seg modeseg" data-tip="Hybrid: up to 3 questions that change numbers.&#10;Auto: no questions.&#10;Grill: asks about every unsettled field."><span class="on">Hybrid</span><span>Auto</span><span>Grill</span></span>
+    <span id="persona" class="seg"></span>
+    <div class="spacer"></div>
+    <div id="nextRule" class="nextrule"></div>
+  </div>
+  <div class="body" id="body">
+    <div class="col left"><h3>Brief</h3><div id="brief"></div></div>
+    <div class="col center" style="padding:0" id="centerCol"><div id="stage" class="stage"></div></div>
+    <div class="col right" id="chatCol"><h3>Agent · Q&amp;A</h3><div id="chat"></div></div>
+  </div>
+</div>
+<div id="tour" class="tour"></div>
+<div id="tip" class="tip"></div>
+
+<script>
+/* ================= Fake data ================= */
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct"];
+const MONTHLY = [40,43,45,42,46,48,47,49,52,14];        // $M lent; Oct is partial (9 days)
+const VINTAGE = { issue_d:[5.6,5.3,5.0,4.6,4.3,3.9,3.5,3.0,2.4], first_pymnt_d:[5.1,4.9,4.5,4.2,3.8,3.4,2.9,2.3,1.6] };
+const MONTHLY_DEFAULT = [0.31,0.31,0.32,0.33,0.33,0.34,0.36,0.37,0.38];
+const GRADES = [["A",98,1.2],["B",127,2.9],["C",96,4.8],["D",52,7.1],["E",24,9.6],["F",10,12.4],["G",5,14.8]];
+const INTRATE = [["A",7.1],["B",10.9],["C",14.2],["D",18.0],["E",21.6],["F",25.3],["G",28.9]];
+const STATES = [["CA",61.2,358120],["TX",38.4,226410],["NY",35.0,203880],["FL",30.1,177950],["IL",18.3,104230]];
+const STATES_B = [["CA",18.9,103870],["TX",11.8,65660],["NY",10.6,59130],["FL",9.3,51610],["IL",5.6,30230]];
+const RATE = { dpd90:4.1, dpd60:6.3, chargeoff:2.2 };
+const DEF_LABEL = { dpd90:"90+ days past due", dpd60:"60+ days past due", chargeoff:"Charged off only" };
+const DEF_SQL = { dpd90:"loan_status IN ('90+ DPD','Charged Off')", dpd60:"loan_status IN ('60-89 DPD','90+ DPD','Charged Off')", chargeoff:"loan_status = 'Charged Off'" };
+const COHORT_LABEL = { issue_d:"Issue date", first_pymnt_d:"First payment date" };
+const PARTIAL_LABEL = { exclude:"Leave October out", include:"Include October" };
+const PERSONAS = {
+  analyst:{ name:"Analyst", view:"dashboard", hide:[] },
+  risk:{ name:"Risk", view:"trust", hide:[] },
+  executive:{ name:"Exec", view:"summary", hide:["left","right"] },
+  data:{ name:"Data", view:"sql", hide:["right"] },
+};
+const PROFILE = [
+  ["loan_id","VARCHAR","2,412,880","0%",null],
+  ["issue_d","DATE","10","0%",[40,43,45,42,46,48,47,49,52,14]],
+  ["first_pymnt_d","DATE","10","0.4%",[38,42,44,43,45,47,48,48,51,20]],
+  ["loan_amnt","DOUBLE","1,387","0%",[3,9,18,22,17,12,8,6,3,2]],
+  ["funded_amnt","DOUBLE","1,402","0%",[3,10,18,22,16,12,8,6,3,2]],
+  ["grade","VARCHAR","7","0%",[24,31,23,13,6,2,1]],
+  ["loan_status","VARCHAR","5","0%",[91,2,2,2,2]],
+  ["purpose","VARCHAR","13","0%",[40,22,12,8,6,5,3,2,1,1]],
+  ["addr_state","VARCHAR","50","0.1%",[12,9,8,7,6,5,5,4,4,3]],
+  ["int_rate","DOUBLE","612","0%",[4,10,17,21,18,13,8,5,3,1]],
+  ["currency","VARCHAR","1","0%",[100]],
+];
+const SQL_EX = {
+  top: "SELECT addr_state,\n       round(sum(funded_amnt) / 1e6, 1) AS lent_m,\n       count(*) AS loans\nFROM loans\nWHERE grade = 'B'\nGROUP BY addr_state\nORDER BY lent_m DESC\nLIMIT 5;",
+  del: "DELETE FROM loans\nWHERE loan_status = 'Charged Off';",
+  file: "SELECT *\nFROM read_csv('/Users/priya/Documents/salaries.csv');",
+};
+
+/* ================= State ================= */
+let st, timers = [];
+let choices = {};
+function resetChoices() { choices = { default_def:"dpd90", cohort_date:"issue_d", partial_month:"exclude", rising:"month", persona:"executive", sqlText:SQL_EX.top }; }
+resetChoices();
+function fresh() {
+  return { step:0, loaded:false, loading:false, stage:"drop", showModelView:false, fields:[], chat:[], q:null,
+           built:false, checks:{}, filter:null, temp:null, pins:[], dataV:1, flash:null,
+           view:"dashboard", persona:"analyst", sqlText:SQL_EX.top, sqlResult:null, sqlError:null, tourHidden:false };
+}
+function field(id) { return st.fields.find(f => f.id === id); }
+function setField(id, value, display, status, source, note) {
+  const f = field(id); Object.assign(f, { value, display, status, source, note: note || null }); st.flash = id;
+}
+const TILES = {
+  rate:{ name:"Default rate", uses:["default_def","partial_month"] },
+  total:{ name:"Total lent", uses:["loan_amount","test_loans","partial_month"] },
+  loans:{ name:"Loans", uses:["test_loans","partial_month"] },
+  vintage:{ name:"Default rate by vintage", uses:["default_def","cohort_date","partial_month"] },
+  grade:{ name:"Lent by grade", uses:["loan_amount","test_loans"] },
+  monthly:{ name:"Lent per month", uses:["loan_amount","partial_month"] },
+};
+const altDef = () => choices.default_def === "dpd60" ? "dpd90" : "dpd60";
+
+/* ================= Q&A answers ================= */
+function partialWhere() { return field("partial_month")?.value === "include" ? "" : "\nWHERE issue_d < DATE '2025-10-01'"; }
+const ANSWERS = {
+  "rising:month": { q:"Is the default rate rising?", head:"Yes, slowly", sub:"Each month, a slightly larger share of active loans defaults: 0.31% in January, 0.38% in September.",
+    uses:["default_def","partial_month"],
+    chart:() => lines({ labels:MONTHS.slice(0,9), w:300, h:150, fmt:v => v.toFixed(2) + "%", series:[{ name:"Monthly default rate", short:"Sep", color:"var(--s1)", values:MONTHLY_DEFAULT }] }),
+    sql:() => `SELECT date_trunc('month', status_date) AS month,\n       avg(${DEF_SQL[field("default_def").value]}) AS default_rate\nFROM loans${partialWhere()}\nGROUP BY 1 ORDER BY 1;` },
+  "rising:vintage": { q:"Is the default rate rising?", head:"No: newer vintages look safer", sub:"5.6% for January loans, 2.4% for September, mostly because newer loans have had less time to default.",
+    uses:["default_def","cohort_date","partial_month"],
+    chart:() => lines({ labels:MONTHS.slice(0,9), w:300, h:150, fmt:v => v.toFixed(1) + "%", series:[{ name:"Default rate by vintage", short:"Sep", color:"var(--s1)", values:VINTAGE[field("cohort_date").value] }] }),
+    sql:() => `SELECT date_trunc('month', ${field("cohort_date").value}) AS vintage,\n       avg(${DEF_SQL[field("default_def").value]}) AS default_rate\nFROM loans${partialWhere()}\nGROUP BY 1 ORDER BY 1;` },
+  states: { q:"Which states lend the most?", head:"California, $61M", sub:"15% of everything lent, Jan–Sep. Top 5:",
+    uses:["loan_amount","test_loans","partial_month"],
+    chart:() => hbars({ rows:STATES.map(s => ({ key:s[0], label:s[0], value:s[1] })), max:70, fmt:v => "$" + v.toFixed(1) + "M", highlight:"CA" }),
+    sql:() => `SELECT addr_state, sum(${field("loan_amount").value}) AS lent\nFROM loans\nWHERE purpose <> 'test'${partialWhere().replace("\nWHERE", " AND")}\nGROUP BY 1 ORDER BY 2 DESC LIMIT 5;` },
+  intrate: { q:"What's the average interest rate by grade?", head:"7.1% for A, up to 28.9% for G", sub:"Each grade step adds about 3.6 points.",
+    uses:["test_loans","partial_month"],
+    chart:() => hbars({ rows:INTRATE.map(g => ({ key:g[0], label:"Grade " + g[0], value:g[1] })), max:32, fmt:v => v.toFixed(1) + "%", highlight:"" }),
+    sql:() => `SELECT grade, avg(int_rate) AS avg_rate\nFROM loans\nWHERE purpose <> 'test'${partialWhere().replace("\nWHERE", " AND")}\nGROUP BY 1 ORDER BY 1;` },
+};
+
+/* ================= Tour steps ================= */
+const STEPS = [
+  { kicker:"Welcome", title:"Meet Priya, a credit analyst",
+    text:"She has a CSV of 2.4 million loans and wants a dashboard she can trust. Follow her through DataPier: you'll click where she clicks. The yellow outline always shows where to look.",
+    apply(){ st.stage = "drop"; } },
+  { kicker:"Load", title:"Load the file", target:"file", wait:"load",
+    text:"The file goes into DuckDB on this laptop. Nothing is uploaded anywhere.",
+    doit:"Click loans_2025.csv to load it.", pillar:"Private by default", apply(){} },
+  { kicker:"Profile", title:"DataPier profiles every column", target:"profile",
+    text:"Types, missing values, distinct counts and distributions. This is done by Tools, not by the model, so it's fast and gives the same result every time.",
+    pillar:"Show what can be trusted",
+    apply(){ st.loaded = true; st.stage = "profile";
+      st.chat.push({ who:"tool", html:"<b>Tool · load_file</b> · 2,412,880 rows · 1.8 s · no model" });
+      st.chat.push({ who:"tool", html:"<b>Tool · profile_columns</b> · 11 columns · 0.9 s · no model" }); } },
+  { kicker:"Privacy", title:"What the model is allowed to see", target:"modelview",
+    text:"The model gets column names and types, never the values. Priya could opt in to sharing samples, but she doesn't have to: the model here runs locally anyway.",
+    pillar:"Private by default", apply(){ st.showModelView = true; } },
+  { kicker:"Brief", title:"The agent drafts a Brief", target:"brief",
+    text:"The Brief is what the dashboard means, written down. Every field is open (no value yet), assumed (a value nobody has confirmed) or confirmed (Priya said yes). Only Priya can confirm.",
+    pillar:"Show what can be trusted",
+    apply(){
+      st.fields = [
+        { id:"default_def", label:"What counts as a default", value:"dpd90", display:DEF_LABEL.dpd90, status:"assumed", source:"Lending pack default" },
+        { id:"cohort_date", label:"Which date sets a loan's vintage", value:null, display:"—", status:"open", source:"Two date columns found" },
+        { id:"partial_month", label:"October (only 9 days of data)", value:"exclude", display:PARTIAL_LABEL.exclude, status:"assumed", source:"Lending pack default" },
+        { id:"loan_amount", label:"Loan amount column", value:"funded_amnt", display:"funded_amnt", status:"assumed", source:"Inferred from data" },
+        { id:"test_loans", label:"38 internal test loans", value:"exclude", display:"Leave out", status:"assumed", source:"Inferred from data" },
+        { id:"currency", label:"Currency", value:"USD", display:"USD", status:"assumed", source:"Only value in data" },
+        { id:"title", label:"Dashboard title", value:null, display:"—", status:"open", source:"" },
+      ];
+      st.chat.push({ who:"agent", text:"I drafted a Brief: 2 fields are open and 5 are assumed. Three of them change the numbers a lot, so I'll ask about those first." }); } },
+  { kicker:"Question 1 of 3", title:"Asking with evidence", target:"qcard", wait:"answer",
+    text:"Instead of guessing, the agent shows what each meaning would do to the number. The three options give a default rate from 2.2% to 6.3%, so this question comes first.",
+    doit:"Pick a definition. Priya picks 90+ days, the industry norm.", pillar:"Ask with evidence",
+    apply(){ st.stage = "question"; st.q = "default_def"; } },
+  { kicker:"Question 2 of 3", title:"Same data, two different stories", target:"qcard", wait:"answer",
+    text:"Your answer is now confirmed in the Brief, marked 'You'. Next: which date puts a loan in a vintage. Using the first payment date makes recent loans look safer.",
+    doit:"Pick a date. Priya picks Issue date.", pillar:"Ask with evidence",
+    apply(){ const v = choices.default_def; setField("default_def", v, DEF_LABEL[v], "confirmed", "You");
+      st.chat.push({ who:"user", text: DEF_LABEL[v] }); st.q = "cohort_date"; } },
+  { kicker:"Question 3 of 3", title:"A half-finished month", target:"qcard", wait:"answer",
+    text:"October has only 9 days of data. Counting it as a full month would make lending look like it collapsed, and would pull the default rate down.",
+    doit:"Choose. Priya leaves October out.", pillar:"Ask with evidence",
+    apply(){ const v = choices.cohort_date; setField("cohort_date", v, COHORT_LABEL[v], "confirmed", "You");
+      st.chat.push({ who:"user", text: COHORT_LABEL[v] }); st.q = "partial_month"; } },
+  { kicker:"Done asking", title:"Hybrid stops at three", target:"brief",
+    text:"The other fields change numbers less, so Hybrid doesn't ask about them. They stay assumed and will be labelled on every chart that uses them. Grill mode would keep asking.",
+    pillar:"Show what can be trusted",
+    apply(){ const v = choices.partial_month; setField("partial_month", v, PARTIAL_LABEL[v], "confirmed", "You");
+      st.chat.push({ who:"user", text: PARTIAL_LABEL[v] });
+      st.chat.push({ who:"agent", text:"That's my 3 questions. 4 fields are still assumed; I'll label them on the charts. Building now." });
+      st.q = "done"; } },
+  { kicker:"Build", title:"A linked dashboard, then checks", target:"dash",
+    text:"Every chart comes from the Brief through a fixed chart catalog. Each tile starts as 'Unchecked' and only shows 'Checked' after the checks finish. Assumed values are shown in orange under the tiles that use them.",
+    pillar:"Show what can be trusted",
+    apply(live){ st.stage = "dashboard"; st.built = true; st.view = "dashboard";
+      setField("title", "overview", "Lending overview", "assumed", "Model guess"); st.flash = null;
+      Object.keys(TILES).forEach(k => st.checks[k] = "unchecked");
+      st.chat.push({ who:"tool", html:"<b>Build</b> · first chart 3.2 s · full dashboard 11.4 s" });
+      if (live) runChecks(); else finishChecks(); } },
+  { kicker:"Explore live", title:"Click a bar to filter everything", target:"gradechart", wait:"filter",
+    text:"The charts are linked. Filtering 2.4 million rows takes under 100 ms, because it runs in DuckDB on the laptop.",
+    doit:"Click grade B in 'Lent by grade'.", pillar:"Explore live", apply(){} },
+  { kicker:"Explore live", title:"Every chart answered at once", target:"dash",
+    text:"The KPIs, the vintage curve and the monthly bars all now show grade B only. The Brief didn't change: filters are exploring, not editing.",
+    pillar:"Explore live", apply(){ st.filter = "B"; } },
+  { kicker:"Follow-up", title:"“What if default meant 60+ days?”", target:"temp", wait:"pin",
+    text:"A follow-up gets a temporary answer in the chat. The Brief and dashboard don't change unless Priya pins it or applies it.",
+    doit:"Click ‘Pin to dashboard’.", pillar:"Yours to shape",
+    apply(){ st.filter = null; const a = altDef();
+      st.chat.push({ who:"user", text:"What if default meant " + DEF_LABEL[a].replace(" past due","") + "?" });
+      st.temp = a; } },
+  { kicker:"Pinned", title:"Pinned, but clearly different", target:"pin-def",
+    text:"The pinned tile has a dashed border and says it uses a different definition from the Brief, so nobody mistakes it for the official number.",
+    pillar:"Show what can be trusted",
+    apply(){ addPin({ kind:"def", def:st.temp }); st.temp = null;
+      st.chat.push({ who:"agent", text:"Pinned. It keeps its own definition and is marked as different from the Brief." }); } },
+
+  { kicker:"Q&A", title:"Ask a question in plain words", target:"sugg", wait:"ask",
+    text:"Priya asks something vague on purpose. Watch what the agent does when a question could mean two things.",
+    doit:"Click ‘Is the default rate rising?’ under the chat.", pillar:"Ask with evidence", apply(){} },
+  { kicker:"Q&A", title:"It asks back, with evidence", target:"clar-last", wait:"clarify",
+    text:"‘Rising’ could mean two things, and they give opposite answers. Instead of picking one silently, the agent shows both and lets Priya choose.",
+    doit:"Pick one of the two meanings.", pillar:"Ask with evidence",
+    apply(){ st.chat.push({ who:"user", text:ANSWERS["rising:month"].q }); st.chat.push({ who:"clarify", answered:null }); } },
+  { kicker:"Q&A", title:"An answer you can check", target:"ans-last",
+    text:"Like every follow-up, the answer is temporary. Open ‘How I got this’ to see the exact SQL, and which Brief fields it relied on, including any that are only assumed.",
+    pillar:"Show what can be trusted",
+    apply(){ clarify(choices.rising, true); } },
+
+  { kicker:"SQL explorer", title:"When Priya wants to write it herself", target:"tab-sql", wait:"opensql",
+    text:"Some questions are easier to answer in SQL. The SQL explorer is one tab away.",
+    doit:"Click the ‘SQL explorer’ tab.", pillar:"Yours to shape", apply(){} },
+  { kicker:"SQL explorer", title:"Write and run SQL", target:"sqlrun", wait:"runsql",
+    text:"It runs in DuckDB on the laptop. The Brief's definitions don't apply here, so anything she pins from it is marked as outside the Brief. You can edit the query first.",
+    doit:"Click Run.", pillar:"Explore live", apply(){ st.view = "sql"; st.sqlText = SQL_EX.top; } },
+  { kicker:"SQL explorer", title:"Read-only, on purpose", target:"sqlblock", wait:"blocked",
+    text:"SQL from Priya or the model can only read the loaded data: no changing it, no reading other files on the laptop, no network.",
+    doit:"Click ‘Try: delete rows’.", pillar:"Private by default",
+    apply(){ st.sqlText = choices.sqlText; execSql(); } },
+  { kicker:"SQL explorer", title:"Blocked, and it says why", target:"sqlpin", wait:"pinsql",
+    text:"Nothing was changed. Her earlier result is still there, and she can pin it to the dashboard.",
+    doit:"Click ‘Pin to dashboard’ under the result.", pillar:"Private by default",
+    apply(){ st.sqlText = SQL_EX.del; execSql(); } },
+  { kicker:"SQL explorer", title:"A SQL tile, clearly labelled", target:"pin-sql",
+    text:"It has a dashed border and says ‘Outside the Brief’. The dashboard is filtered to grade B here, and the SQL tile says that filter doesn't apply to it, so nobody mixes them up.",
+    pillar:"Show what can be trusted",
+    apply(){ addPin({ kind:"sql", text:st.sqlResult.query, rows:st.sqlResult.rows, cols:st.sqlResult.cols }); st.view = "dashboard"; st.filter = "B"; } },
+
+  { kicker:"Personas", title:"Same data, different starting layouts", target:"persona", wait:"persona",
+    text:"Personas are starting layouts for different people. They never hide anything (every panel is still one tab away), and never change a calculation.",
+    doit:"Pick Risk, Exec or Data in ‘View as’ at the top.", pillar:"Yours to shape",
+    apply(){ st.filter = null; } },
+  { kicker:"Personas", title:() => PERSONAS[st.persona].name + " layout", target:"stage",
+    text:() => ({
+      risk:"Risk opens on the Trust tab: every assumption, every check result, and everything outside the Brief, in one place.",
+      executive:"Exec opens on a one-page summary with no side panels. It's the same 4.1% Priya sees, and the assumptions are still listed at the bottom.",
+      data:"Data opens on the SQL explorer, with the Mosaic spec one tab over, so an engineer can see exactly how each Brief field becomes a query.",
+    })[st.persona] + " Try the other personas in ‘View as’.",
+    pillar:"Yours to shape",
+    apply(){ setPersona(choices.persona, true); } },
+
+  { kicker:"Data changes", title:"New month, new status: re-check", target:"f-default_def",
+    text:"Priya reloads the file with November added. A new loan status, ‘Default’, appears, so her confirmed definition might not cover it. It drops back to assumed and asks to be re-confirmed. Every tile goes back to Unchecked.",
+    pillar:"Show what can be trusted",
+    apply(){ setPersona("analyst", true); st.dataV = 2;
+      const f = field("default_def"); f.status = "assumed"; f.note = "You confirmed this, but a new status ‘Default’ appeared in the new file. Does it count?"; st.flash = "default_def";
+      Object.keys(st.checks).forEach(k => st.checks[k] = "unchecked");
+      st.chat.push({ who:"tool", html:"<b>Tool · recheck_brief</b> · file changed · 1 confirmed field no longer matches its evidence" }); } },
+  { kicker:"The end", title:"That's DataPier v1, in one flow",
+    text:"Load → profile → Brief → questions with evidence → linked dashboard → checks → explore → Q&A → SQL → personas → re-check when data changes. Everything is now yours to click: ask questions, write SQL, switch personas.",
+    apply(){} },
+];
+
+/* ================= Actions ================= */
+function goTo(n, live) {
+  timers.forEach(clearTimeout); timers = [];
+  st = fresh();
+  for (let i = 0; i <= n; i++) { st.step = i; STEPS[i].apply(live && i === n); }
+  render(true);
+}
+const atWait = w => STEPS[st.step].wait === w;
+function next() {
+  const s = STEPS[st.step];
+  if (s.wait === "load") return load();
+  if (s.wait === "answer") return answer(st.q, choices[st.q]);
+  if (s.wait === "filter") return setFilter("B");
+  if (s.wait === "pin") return pin();
+  if (s.wait === "ask") return ask("rising");
+  if (s.wait === "clarify") return clarify(choices.rising);
+  if (s.wait === "opensql") return setView("sql");
+  if (s.wait === "runsql") return runSql();
+  if (s.wait === "blocked") return example("del");
+  if (s.wait === "pinsql") return pinSql();
+  if (s.wait === "persona") return setPersona(choices.persona);
+  if (st.step < STEPS.length - 1) goTo(st.step + 1, true);
+}
+function back() { if (st.step > 0) goTo(st.step - 1, false); }
+function load() {
+  if (st.loading || st.loaded) return;
+  st.loading = true; render();
+  requestAnimationFrame(() => { const b = document.querySelector(".bar > div"); if (b) b.style.width = "100%"; });
+  timers.push(setTimeout(() => goTo(2, true), 1400));
+}
+function answer(id, v) {
+  choices[id] = v;
+  const want = { default_def:5, cohort_date:6, partial_month:7 }[id];
+  if (st.step === want) goTo(want + 1, true);
+}
+function setFilter(g) {
+  if (!st.built) return;
+  if (atWait("filter")) return goTo(st.step + 1, true);
+  st.filter = st.filter === g ? null : g; render();
+}
+function addPin(p) { st.pins.push(p); st.checks["pin" + (st.pins.length - 1)] = p.kind === "sql" ? "nobrief" : "passed"; }
+function pin() {
+  if (atWait("pin")) return goTo(st.step + 1, true);
+  if (!st.temp) return;
+  addPin({ kind:"def", def:st.temp }); st.temp = null; toast("Pinned to the dashboard, marked as different from the Brief."); render();
+}
+function ask(key) {
+  if (!st.built) return toast("Build the dashboard first.");
+  if (atWait("ask")) { if (key === "rising") return goTo(st.step + 1, true); return toast("For this step, click ‘Is the default rate rising?’"); }
+  if (key === "rising") { st.chat.push({ who:"user", text:ANSWERS["rising:month"].q }); st.chat.push({ who:"clarify", answered:null }); }
+  else if (key === "sixty") { const a = altDef(); st.chat.push({ who:"user", text:"What if default meant " + DEF_LABEL[a].replace(" past due","") + "?" }); st.temp = a; }
+  else { st.chat.push({ who:"user", text:ANSWERS[key].q }); st.chat.push({ who:"answer", key }); }
+  render(); scrollChat();
+}
+function clarify(choice, fromReplay) {
+  if (!fromReplay && atWait("clarify")) { choices.rising = choice; return goTo(st.step + 1, true); }
+  const c = [...st.chat].reverse().find(m => m.who === "clarify" && !m.answered); if (!c) return;
+  c.answered = choice;
+  st.chat.push({ who:"user", text: choice === "month" ? "Month by month" : "By vintage" });
+  st.chat.push({ who:"answer", key:"rising:" + choice });
+  if (!fromReplay) { render(); scrollChat(); }
+}
+function pinAnswer(i) {
+  const m = st.chat[i]; if (!m || m.pinned) return;
+  m.pinned = true; addPin({ kind:"qa", key:m.key }); toast("Pinned to the dashboard."); render();
+}
+function setView(v) {
+  if (atWait("opensql") && v === "sql") return goTo(st.step + 1, true);
+  st.view = v; render(true);
+}
+function setPersona(p, fromReplay) {
+  if (!fromReplay && atWait("persona")) { if (p === "analyst") return toast("Pick Risk, Exec or Data to see a different layout."); choices.persona = p; return goTo(st.step + 1, true); }
+  st.persona = p; st.view = st.built ? PERSONAS[p].view : st.view;
+  if (!fromReplay) render(true);
+}
+function readSql() { const t = document.getElementById("sqltext"); if (t) st.sqlText = t.value; }
+function runSql() {
+  readSql();
+  execSql();
+  if (atWait("runsql")) {
+    if (st.sqlError) { render(); return toast("That one was blocked. For this step, run a query that reads the loans table."); }
+    choices.sqlText = st.sqlText; return goTo(st.step + 1, true);
+  }
+  render();
+}
+function example(k) {
+  if (atWait("blocked")) { if (k === "del") return goTo(st.step + 1, true); }
+  st.sqlText = SQL_EX[k]; execSql(); render();
+}
+function pinSql() {
+  if (!st.sqlResult) return;
+  if (atWait("pinsql")) return goTo(st.step + 1, true);
+  addPin({ kind:"sql", text:st.sqlResult.query, rows:st.sqlResult.rows, cols:st.sqlResult.cols }); toast("SQL tile pinned to the dashboard, marked outside the Brief."); render();
+}
+function execSql() {
+  const q = st.sqlText, ql = q.toLowerCase();
+  st.sqlError = null;
+  if (/\b(insert|update|delete|drop|create|alter|copy|attach|install|load|pragma|truncate)\b/i.test(q)) {
+    st.sqlError = { title:"Blocked: this would change data", text:"SQL here can only read the loaded dataset. Nothing was changed." }; return;
+  }
+  if (/read_(csv|parquet|json)|https?:|'\/|"\//i.test(q)) {
+    st.sqlError = { title:"Blocked: this reads outside the loaded data", text:"SQL can only read datasets you loaded (here: loans). Other files and the network are off-limits." }; return;
+  }
+  if (!/\bloans\b/.test(ql)) { st.sqlError = { title:"Unknown table", text:"Only one dataset is loaded: loans." }; return; }
+  let cols, rows;
+  if (/addr_state/.test(ql)) { const src = /grade\s*=\s*'b'/.test(ql) ? STATES_B : STATES; cols = ["addr_state","lent_m","loans"]; rows = src.map(s => [s[0], s[1].toFixed(1), s[2].toLocaleString()]); }
+  else if (/group by\s+grade|int_rate/.test(ql)) { cols = ["grade","avg_rate"]; rows = INTRATE.map(g => [g[0], g[1].toFixed(1)]); }
+  else if (/count\(\*\)/.test(ql)) { cols = ["count_star()"]; rows = [["2,412,880"]]; }
+  else { cols = ["loan_id","grade","funded_amnt","loan_status"]; rows = [["LN-0000001","B","12000.0","Current"],["LN-0000002","C","8500.0","Current"],["LN-0000003","A","20000.0","Current"],["LN-0000004","D","6000.0","90+ DPD"],["LN-0000005","B","15000.0","Current"]]; }
+  st.sqlResult = { query:q, cols, rows, ms: 30 + (q.length % 20) };
+}
+function reconfirm() {
+  const f = field("default_def"); f.status = "confirmed"; f.note = null; f.source = "You (re-confirmed)"; st.flash = "default_def";
+  toast("Re-confirmed. ‘Default’ status now counts as a default too.");
+  render(); runChecks();
+}
+function runChecks() {
+  const keys = Object.keys(st.checks).filter(k => st.checks[k] === "unchecked");
+  keys.forEach((k, i) => {
+    timers.push(setTimeout(() => { st.checks[k] = "running"; render(); }, 250 + i * 330));
+    timers.push(setTimeout(() => { st.checks[k] = checkResult(k); render(); }, 520 + i * 330));
+  });
+}
+function finishChecks() { Object.keys(st.checks).forEach(k => st.checks[k] = checkResult(k)); }
+function checkResult(k) {
+  if (k.startsWith("pin")) { const p = st.pins[+k.slice(3)]; return p && p.kind === "sql" ? "nobrief" : "passed"; }
+  if (TILES[k].uses.includes("partial_month") && field("partial_month").value === "include") return "failed";
+  return "passed";
+}
+function toast(msg) {
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2800);
+}
+function scrollChat() { const c = document.getElementById("chatCol"); if (c) c.scrollTop = c.scrollHeight; }
+function freeAsk(text) {
+  const t = text.toLowerCase();
+  if (/ris|trend|going up|increas/.test(t)) return ask("rising");
+  if (/state|where/.test(t)) return ask("states");
+  if (/interest|int_rate|rate by grade/.test(t)) return ask("intrate");
+  if (/60|sixty/.test(t)) return ask("sixty");
+  st.chat.push({ who:"user", text }); st.chat.push({ who:"agent", text:"In this prototype I only know the suggested questions. The real agent would write SQL against the Brief and show you how it got the answer." });
+  render(); scrollChat();
+}
+
+/* ================= Numbers ================= */
+function nums() {
+  const def = field("default_def")?.value || "dpd90";
+  const inclOct = field("partial_month")?.value === "include";
+  const g = st.filter ? GRADES.find(x => x[0] === st.filter) : null;
+  const share = g ? g[1] / 412 : 1;
+  let rate = RATE[def] * (g ? g[2] / 4.1 : 1);
+  if (inclOct) rate -= 0.2;
+  const months = inclOct ? MONTHS : MONTHS.slice(0, 9);
+  const monthly = (inclOct ? MONTHLY : MONTHLY.slice(0, 9)).map(v => v * share);
+  const total = monthly.reduce((a, b) => a + b, 0);
+  const loans = 2.41 * share * (inclOct ? 1.034 : 1);
+  const cohort = field("cohort_date")?.value || "issue_d";
+  const vin = VINTAGE[cohort].map(v => v * RATE[def] / 4.1 * (g ? g[2] / 4.1 : 1));
+  return { rate, total, loans, months, monthly, vin, def, cohort, inclOct };
+}
+
+/* ================= Charts (inline SVG) ================= */
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(k => m <= k) * p; }
+function topRoundedRect(x, y, w, h, r, attrs) {
+  r = Math.min(r, h, w / 2);
+  const d = `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
+  return `<path d="${d}" ${attrs}/>`;
+}
+function vbars({ labels, values, w = 460, h = 210, fmt, sel, act, partialIdx = -1, color = "var(--s1)" }) {
+  const m = { l:40, r:8, t:14, b:26 }, iw = w - m.l - m.r, ih = h - m.t - m.b;
+  const max = niceMax(Math.max(...values) * 1.1), n = values.length, slot = iw / n, bw = Math.min(38, slot - 2);
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">`;
+  s += `<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#cde2fb"/><line x1="0" y1="0" x2="0" y2="6" stroke="#2a78d6" stroke-width="2"/></pattern></defs>`;
+  [0, .5, 1].forEach(f => { const y = m.t + ih - ih * f;
+    s += `<line x1="${m.l}" x2="${w - m.r}" y1="${y}" y2="${y}" stroke="${f ? "var(--grid)" : "var(--axis)"}" stroke-width="1"/>`;
+    s += `<text x="${m.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(max * f)}</text>`; });
+  values.forEach((v, i) => {
+    const x = m.l + slot * i + (slot - bw) / 2, bh = ih * v / max, y = m.t + ih - bh;
+    const dim = sel && labels[i] !== sel ? ' opacity="0.3"' : "";
+    const fill = i === partialIdx ? 'fill="url(#hatch)" stroke="#2a78d6" stroke-width="1"' : `fill="${color}"`;
+    s += topRoundedRect(x, y, bw, bh, 4, `${fill}${dim}`);
+    s += `<rect x="${m.l + slot * i}" y="${m.t}" width="${slot}" height="${ih + m.b}" fill="transparent" data-tip="${esc(labels[i] + ": " + fmt(v) + (i === partialIdx ? "\nOnly 9 days of data" : ""))}" ${act ? `data-act="${act}:${labels[i]}" style="cursor:pointer"` : ""}/>`;
+    s += `<text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" font-size="11" fill="${sel === labels[i] ? "var(--ink)" : "var(--muted)"}" font-weight="${sel === labels[i] ? 700 : 400}">${labels[i]}</text>`;
+    if (i === partialIdx) s += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="11" fill="var(--ink2)">9 days</text>`;
+  });
+  return s + `</svg>`;
+}
+function lines({ labels, series, w = 460, h = 210, fmt }) {
+  const m = { l:40, r:84, t:14, b:26 }, iw = w - m.l - m.r, ih = h - m.t - m.b;
+  const max = niceMax(Math.max(...series.flatMap(x => x.values)) * 1.1), n = labels.length;
+  const X = i => m.l + iw * i / (n - 1), Y = v => m.t + ih - ih * v / max;
+  let s = `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">`;
+  [0, .5, 1].forEach(f => { const y = m.t + ih - ih * f;
+    s += `<line x1="${m.l}" x2="${m.l + iw}" y1="${y}" y2="${y}" stroke="${f ? "var(--grid)" : "var(--axis)"}"/>`;
+    s += `<text x="${m.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(max * f)}</text>`; });
+  labels.forEach((l, i) => { if (w > 320 || i % 2 === 0) s += `<text x="${X(i)}" y="${h - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${l}</text>`; });
+  const ends = series.map(sr => ({ y: Y(sr.values[n - 1]), sr }));
+  ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+  series.forEach(sr => {
+    s += `<path d="${sr.values.map((v, i) => (i ? "L" : "M") + X(i) + "," + Y(v)).join(" ")}" fill="none" stroke="${sr.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    s += `<circle cx="${X(n - 1)}" cy="${Y(sr.values[n - 1])}" r="4" fill="${sr.color}" stroke="var(--card)" stroke-width="2"/>`;
+  });
+  ends.forEach(e => s += `<text x="${m.l + iw + 8}" y="${e.y + 4}" font-size="11" fill="var(--ink2)">${esc(e.sr.short || e.sr.name)} ${fmt(e.sr.values[n - 1])}</text>`);
+  labels.forEach((l, i) => {
+    const tip = l + "\n" + series.map(sr => sr.name + ": " + fmt(sr.values[i])).join("\n");
+    s += `<rect x="${X(i) - iw / (n - 1) / 2}" y="${m.t}" width="${iw / (n - 1)}" height="${ih}" fill="transparent" data-tip="${esc(tip)}"/>`;
+  });
+  return s + `</svg>`;
+}
+function hbars({ rows, max, fmt, highlight }) {
+  return `<div style="display:grid;gap:7px">` + rows.map(r => `
+    <div data-tip="${esc(r.label + ": " + fmt(r.value) + (r.sub ? "\n" + r.sub : ""))}">
+      <div class="row" style="justify-content:space-between;font-size:12px;color:var(--ink2)"><span>${esc(r.label)}</span><span style="color:var(--ink);font-weight:${r.key === highlight ? 700 : 500}">${fmt(r.value)}</span></div>
+      <div style="height:9px;background:#f0efec;border-radius:5px;margin-top:3px"><div style="height:9px;width:${r.value / max * 100}%;background:${r.key === highlight ? "var(--s1)" : "#86b6ef"};border-radius:5px"></div></div>
+    </div>`).join("") + `</div>`;
+}
+function spark(vals) {
+  if (!vals) return `<span class="csub">—</span>`;
+  const w = 90, h = 22, max = Math.max(...vals), bw = w / vals.length;
+  return `<svg width="${w}" height="${h}">` + vals.map((v, i) => `<rect x="${i * bw + 1}" y="${h - h * v / max}" width="${bw - 2}" height="${h * v / max}" rx="1.5" fill="#86b6ef"/>`).join("") + `</svg>`;
+}
+
+/* ================= Render ================= */
+const pct = v => v.toFixed(1) + "%";
+const usd = v => "$" + Math.round(v) + "M";
+function chip(status) {
+  const icon = { open:"○", assumed:"◐", confirmed:"✓" }[status];
+  return `<span class="chip ${status}">${icon} ${status}</span>`;
+}
+function checkBadge(k) {
+  const c = st.checks[k] || "unchecked";
+  return { unchecked:`<span class="status unchecked">○ Unchecked</span>`, running:`<span class="status running">◌ Checking…</span>`,
+           passed:`<span class="status passed">✓ Checked</span>`, failed:`<span class="status failed">✕ Check failed</span>`,
+           nobrief:`<span class="status nobrief" data-tip="Brief checks don't apply to hand-written SQL">— No Brief checks</span>` }[c];
+}
+function assumptions(k) {
+  const a = TILES[k].uses.map(field).filter(f => f && f.status === "assumed");
+  return a.length ? `<div class="foot">◐ Assumes ${a.map(f => esc(f.label.toLowerCase()) + ": " + esc(f.display)).join("; ")}</div>` : "";
+}
+
+function renderBrief() {
+  if (!st.fields.length) return `<div class="empty">No Brief yet.<br>It's drafted after the data is profiled.</div>`;
+  return `<div class="legend"><span>○ open: no value</span><span>◐ assumed: not confirmed</span><span>✓ confirmed: you said yes</span></div>` +
+    st.fields.map(f => `<div id="f-${f.id}" class="field ${st.flash === f.id ? "flash" : ""}">
+      <div class="row" style="justify-content:space-between"><span class="lbl">${esc(f.label)}</span>${chip(f.status)}</div>
+      <div class="val">${esc(f.display)}</div>
+      <div class="src">${f.source ? "Source: " + esc(f.source) : ""}</div>
+      ${f.note ? `<div class="note">${esc(f.note)}<div style="margin-top:6px"><button class="small" data-act="reconfirm">Yes, re-confirm</button></div></div>` : ""}
+    </div>`).join("");
+}
+
+function renderStage() {
+  if (st.stage === "drop") return `
+    <div class="drop" id="drop">
+      <div style="font-size:16px;font-weight:600">Drop a CSV or Parquet file</div>
+      <div class="csub">Up to about 1 GB. It stays on this laptop.</div>
+      <div id="file" class="file" data-act="load"><div class="fileicon">CSV</div><div style="text-align:left"><div style="font-weight:600">loans_2025.csv</div><div class="csub">412 MB · Downloads</div></div></div>
+      ${st.loading ? `<div class="bar"><div></div></div><div class="csub" style="margin-top:6px">Reading into DuckDB on this laptop…</div>` : ""}
+    </div>`;
+  if (st.stage === "profile") return renderProfile(true);
+  if (st.stage === "question") return renderQuestion();
+  if (st.stage === "dashboard") return renderTabs() + renderPersonaBanner() + ({
+    summary:renderSummary, dashboard:renderDashboard, trust:renderTrust, sql:renderSql, spec:renderSpec, profile:() => renderProfile(false),
+  })[st.view]();
+  return "";
+}
+
+function renderTabs() {
+  const tabs = [["summary","Summary"],["dashboard","Dashboard"],["trust","Trust"],["sql","SQL explorer"],["spec","Mosaic spec"],["profile","Profile"]];
+  return `<div class="tabs">${tabs.map(([k, l]) => `<button id="tab-${k}" class="${st.view === k ? "on" : ""}" data-act="view:${k}">${l}</button>`).join("")}</div>`;
+}
+function renderPersonaBanner() {
+  if (st.persona === "analyst") return "";
+  return `<div class="banner info" id="personabanner">Viewing as <b>${PERSONAS[st.persona].name}</b>: a starting layout. Same data, same numbers, same labels. Every panel is still in the tabs above.
+    <button class="small" data-act="persona:analyst" style="margin-left:6px">Back to Analyst</button></div>`;
+}
+
+function renderProfile(withModel) {
+  return `<div class="card" id="profile">
+      <div class="qhead"><div><div class="ctitle">loans_2025.csv</div><div class="csub">2,412,880 rows · 11 columns · profiled in 0.9 s by Tools (no model)</div></div><span class="tag">Profile</span></div>
+      <table style="margin-top:10px"><tr><th>Column</th><th>Type</th><th>Distinct</th><th>Missing</th><th>Distribution</th></tr>
+      ${PROFILE.map(r => `<tr><td class="mono">${r[0]}</td><td><span class="tag">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td><td>${spark(r[4])}</td></tr>`).join("")}</table>
+    </div>
+    ${withModel && st.showModelView ? `<div class="card" id="modelview" style="margin-top:14px">
+      <div class="qhead"><div class="ctitle">Sent to the model</div><span class="tag">Column names and types only</span></div>
+      <div class="grid2" style="margin-top:10px">
+        <div><div class="csub" style="margin-bottom:6px">✓ The model sees</div><div class="mono" style="background:#f4f4f1;border-radius:8px;padding:10px;line-height:1.7">${PROFILE.map(r => `${r[0]}: ${r[1]}`).join("<br>")}</div></div>
+        <div><div class="csub" style="margin-bottom:6px">✕ The model never sees</div><div class="mono" style="background:#f4f4f1;border-radius:8px;padding:10px;line-height:1.7;color:var(--muted)">loan_id: <span style="background:#c3c2b7;color:transparent;border-radius:3px">LN-0048213</span><br>funded_amnt: <span style="background:#c3c2b7;color:transparent;border-radius:3px">12,000.00</span><br>addr_state: <span style="background:#c3c2b7;color:transparent;border-radius:3px">CA</span><br>loan_status: <span style="background:#c3c2b7;color:transparent;border-radius:3px">Current</span><br><br><span style="font-family:system-ui">Unless you opt in to sharing more.</span></div></div>
+      </div></div>` : ""}`;
+}
+
+function renderQuestion() {
+  if (st.q === "done") {
+    const assumed = st.fields.filter(f => f.status !== "confirmed");
+    return `<div class="card" id="qcard"><div class="ctitle">Hybrid asked 3 questions</div>
+      <div class="csub">These are still unsettled. Each will be labelled on the charts that use it:</div>
+      <table style="margin-top:8px"><tr><th>Field</th><th>Value</th><th>Status</th><th>Moves numbers by</th></tr>
+      ${assumed.map(f => `<tr><td>${esc(f.label)}</td><td>${esc(f.display)}</td><td>${chip(f.status)}</td><td>${({ loan_amount:"Total lent ±$13M (3%)", test_loans:"Total lent ±$0.8M (0.2%)", currency:"Nothing", title:"Nothing" })[f.id] || ""}</td></tr>`).join("")}</table></div>`;
+  }
+  const num = { default_def:1, cohort_date:2, partial_month:3 }[st.q];
+  let title, why, chart, opts;
+  if (st.q === "default_def") {
+    title = "What counts as a default?";
+    why = "The data has 5 loan statuses. Depending on which ones count as a default, the headline default rate is anywhere from 2.2% to 6.3%. That's the biggest difference of any field, so I'm asking about it first.";
+    chart = `<div class="ctitle">Default rate under each meaning</div><div class="csub" style="margin-bottom:10px">All loans, Jan–Sep</div>` +
+      hbars({ rows:[{ key:"chargeoff", label:"Charged off only", value:2.2, sub:"53,100 loans" }, { key:"dpd90", label:"90+ days past due (incl. charged off)", value:4.1, sub:"98,900 loans" }, { key:"dpd60", label:"60+ days past due (incl. charged off)", value:6.3, sub:"152,000 loans" }], max:7, fmt:pct, highlight:choices.default_def });
+    opts = [["dpd90", "90+ days past due", "4.1%"], ["dpd60", "60+ days past due", "6.3%"], ["chargeoff", "Charged off only", "2.2%"]];
+  } else if (st.q === "cohort_date") {
+    title = "Which date puts a loan in a vintage?";
+    why = "There are two date columns, about 31 days apart. Using the first payment date gives recent vintages less time to go bad, so they look up to 0.8 points safer.";
+    chart = `<div class="ctitle">Default rate by vintage, under each date</div><div class="chartlegend"><span><i style="background:var(--s1)"></i>Issue date</span><span><i style="background:var(--s2)"></i>First payment date</span></div>` +
+      lines({ labels:MONTHS.slice(0, 9), fmt:pct, series:[{ name:"Issue date", short:"Issue", color:"var(--s1)", values:VINTAGE.issue_d.map(v => v * RATE[choices.default_def] / 4.1) }, { name:"First payment date", short:"1st pay", color:"var(--s2)", values:VINTAGE.first_pymnt_d.map(v => v * RATE[choices.default_def] / 4.1) }] });
+    opts = [["issue_d", "Issue date", "Sep: " + pct(2.4 * RATE[choices.default_def] / 4.1)], ["first_pymnt_d", "First payment date", "Sep: " + pct(1.6 * RATE[choices.default_def] / 4.1)]];
+  } else {
+    title = "October only has 9 days of data. Include it?";
+    why = "Including it adds a tiny month to every trend and makes the default rate look 0.2 points lower, only because those loans are too new to have defaulted.";
+    chart = `<div class="ctitle">Lent per month ($M)</div><div class="csub">October is hatched: 9 of 31 days</div>` +
+      vbars({ labels:MONTHS, values:MONTHLY, fmt:usd, partialIdx:9 });
+    opts = [["exclude", "Leave October out", "Rate " + pct(RATE[choices.default_def])], ["include", "Include October", "Rate " + pct(RATE[choices.default_def] - 0.2)]];
+  }
+  return `<div class="card" id="qcard">
+    <div class="qhead"><div style="font-size:18px;font-weight:650">${title}</div><span class="qnum">Question ${num} of 3 · Hybrid</span></div>
+    <div class="why"><b>Why I'm asking:</b> ${why}</div>
+    <div class="grid2" style="align-items:start">
+      <div>${chart}</div>
+      <div><div class="csub">Your answer is saved to the Brief as confirmed.</div>
+        <div class="opts">${opts.map(([k, l, n]) => `<button class="opt" data-act="answer:${st.q}:${k}"><span>${l}</span><span class="num">${n}</span></button>`).join("")}</div>
+        <div class="skip"><button class="small ghost" data-act="info:skip">Skip: keep it assumed</button></div>
+      </div>
+    </div></div>`;
+}
+
+function renderPin(p, i) {
+  const badge = checkBadge("pin" + i);
+  if (p.kind === "def") return `<div class="tile dashed" id="pin-def"><div class="t">Pinned answer: default rate if default = ${esc(DEF_LABEL[p.def])}</div>${badge}
+      <div class="big">${pct(RATE[p.def])}</div><div class="csub">vs. ${pct(RATE[field("default_def").value])} in the Brief</div>
+      <div class="foot diff">⚠ Uses a different definition from the Brief. Not the official number.</div></div>`;
+  if (p.kind === "qa") { const a = ANSWERS[p.key];
+    return `<div class="tile dashed" id="pin-qa-${i}"><div class="t">Pinned answer: ${esc(a.q)}</div>${badge}
+      <div style="font-weight:650;margin:4px 0">${esc(a.head)}</div>${a.chart()}${p.key && a.uses ? `<div class="foot">${a.uses.map(field).filter(f => f.status === "assumed").length ? "◐ Assumes " + a.uses.map(field).filter(f => f.status === "assumed").map(f => esc(f.label.toLowerCase() + ": " + f.display)).join("; ") : ""}</div>` : ""}</div>`; }
+  return `<div class="tile dashed" id="pin-sql"><div class="t">SQL tile</div>${badge}
+    <table style="margin-top:6px"><tr>${p.cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${p.rows.slice(0, 4).map(r => `<tr>${r.map(v => `<td class="mono">${esc(v)}</td>`).join("")}</tr>`).join("")}</table>
+    <div class="foot diff">⚠ Outside the Brief: none of its definitions apply.</div>
+    ${st.filter ? `<div class="foot" style="color:var(--critical)">✕ Dashboard filter (grade = ${st.filter}) is not applied to this tile.</div>` : ""}
+    <details><summary>Show SQL</summary><pre class="mono">${esc(p.text)}</pre></details></div>`;
+}
+
+function renderDashboard() {
+  const n = nums();
+  const tile = (k, big, extra = "") => `<div class="tile" id="tile-${k}"><div class="t">${TILES[k].name}</div>${checkBadge(k)}<div class="big">${big}</div>${extra}${assumptions(k)}${st.checks[k] === "failed" ? `<div class="foot" style="color:var(--critical)">✕ October is only 9 days but is counted as a full month</div>` : ""}</div>`;
+  let s = "";
+  if (st.dataV === 2) s += `<div class="banner">↻ <b>loans_2025.csv changed:</b> now Jan–Nov, 2.63M rows. Reloaded and re-profiled. 1 confirmed field needs another look, and checks need to run again. <button class="small" data-act="runchecks" style="margin-left:8px">Run checks</button></div>`;
+  s += `<div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <div><div style="font-size:20px;font-weight:650">${esc(field("title").display)}</div><div class="csub">Built from the Brief · ${n.inclOct ? "Jan–Oct" : "Jan–Sep"} · first chart 3.2 s · full dashboard 11.4 s</div></div>
+      <div>${st.filter ? `<span class="filterchip">Grade = ${st.filter} <span class="speed">· 42 ms</span> <a data-act="filter:${st.filter}" style="cursor:pointer">✕</a></span>` : `<span class="csub">Click a grade to filter</span>`}</div></div>`;
+  s += `<div id="dash">`;
+  s += `<div class="kpis">${tile("rate", pct(n.rate), `<div class="csub">${esc(DEF_LABEL[n.def])}</div>`)}${tile("total", usd(n.total))}${tile("loans", n.loans.toFixed(2) + "M")}</div>`;
+  s += `<div class="grid2">
+    <div class="tile" id="tile-vintage"><div class="t">${TILES.vintage.name}</div>${checkBadge("vintage")}<div class="csub" style="margin:2px 0 6px">By ${esc(COHORT_LABEL[n.cohort].toLowerCase())}${st.filter ? " · grade " + st.filter : ""}</div>
+      ${lines({ labels:MONTHS.slice(0, 9), fmt:pct, w:440, h:190, series:[{ name:"Default rate", short:"Sep", color:"var(--s1)", values:n.vin }] })}${assumptions("vintage")}</div>
+    <div class="tile" id="tile-grade"><div class="t">${TILES.grade.name}</div>${checkBadge("grade")}<div class="csub" style="margin:2px 0 6px">$M · click a bar to filter</div>
+      <div id="gradechart">${vbars({ labels:GRADES.map(g => g[0]), values:GRADES.map(g => g[1]), fmt:usd, sel:st.filter, act:"filter", w:440, h:190 })}</div>${assumptions("grade")}</div>
+  </div>`;
+  s += `<div class="tile" id="tile-monthly" style="margin-top:14px"><div class="t">${TILES.monthly.name}</div>${checkBadge("monthly")}<div class="csub" style="margin:2px 0 6px">$M${st.filter ? " · grade " + st.filter : ""}</div>
+      ${vbars({ labels:n.months, values:n.monthly, fmt:usd, w:900, h:170, partialIdx: n.inclOct ? 9 : -1 })}${assumptions("monthly")}</div>`;
+  s += `<h3 style="margin:18px 0 10px">Pinned</h3>`;
+  s += st.pins.length ? `<div class="grid2">${st.pins.map(renderPin).join("")}</div>`
+    : `<div class="empty">Pinned answers and SQL tiles appear here, marked when they differ from the Brief.</div>`;
+  return s + `</div>`;
+}
+
+function renderSummary() {
+  const n = nums(), assumed = st.fields.filter(f => f.status === "assumed");
+  const checked = Object.values(st.checks).filter(c => c === "passed").length, total = Object.values(st.checks).filter(c => c !== "nobrief").length;
+  return `<div id="summary">
+    <div style="font-size:22px;font-weight:650">${esc(field("title").display)}</div>
+    <p style="font-size:16px;color:var(--ink2);max-width:720px;margin:6px 0 16px">We lent <b style="color:var(--ink)">${usd(n.total)}</b> across <b style="color:var(--ink)">${n.loans.toFixed(2)}M loans</b> from January to September. <b style="color:var(--ink)">${pct(n.rate)}</b> have defaulted (${esc(DEF_LABEL[n.def])}). Newer loans look safer, but mostly because they're younger.</p>
+    <div class="kpis">
+      <div class="tile"><div class="t">Default rate</div>${checkBadge("rate")}<div class="big">${pct(n.rate)}</div></div>
+      <div class="tile"><div class="t">Total lent</div>${checkBadge("total")}<div class="big">${usd(n.total)}</div></div>
+      <div class="tile"><div class="t">Loans</div>${checkBadge("loans")}<div class="big">${n.loans.toFixed(2)}M</div></div>
+    </div>
+    <div class="tile"><div class="t">Default rate by vintage</div>${checkBadge("vintage")}${lines({ labels:MONTHS.slice(0, 9), fmt:pct, w:900, h:200, series:[{ name:"Default rate", short:"Sep", color:"var(--s1)", values:n.vin }] })}</div>
+    <div class="card" style="margin-top:14px"><div class="ctitle">Read with care</div>
+      <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--ink2)">
+        <li>${checked} of ${total} numbers have passed their checks. Passing means no problem was found, not that the number is proven right.</li>
+        ${assumed.map(f => `<li>Assumed, not confirmed: ${esc(f.label.toLowerCase())} = ${esc(f.display)}</li>`).join("")}
+        ${st.pins.filter(p => p.kind !== "qa").map(p => `<li>Pinned ${p.kind === "sql" ? "SQL tile" : "answer"} on the dashboard is outside the Brief</li>`).join("")}
+      </ul></div></div>`;
+}
+
+function renderTrust() {
+  const tileRows = Object.keys(TILES).map(k => [TILES[k].name, k]).concat(st.pins.map((p, i) => [p.kind === "sql" ? "SQL tile" : "Pinned answer", "pin" + i]));
+  const label = c => ({ passed:"<span class='status passed' style='position:static'>✓ Checked</span>", failed:"<span class='status failed' style='position:static'>✕ Failed</span>", unchecked:"<span class='status unchecked' style='position:static'>○ Unchecked</span>", running:"<span class='status running' style='position:static'>◌ Checking…</span>", nobrief:"<span class='status nobrief' style='position:static'>— No Brief checks</span>" })[c];
+  return `<div id="trust" class="grid2" style="align-items:start">
+    <div class="card"><div class="ctitle">Brief fields</div><div class="csub" style="margin-bottom:6px">What each number depends on, and who settled it</div>
+      <table><tr><th>Field</th><th>Status</th><th>Used by</th></tr>
+      ${st.fields.map(f => `<tr><td>${esc(f.label)}<div class="csub">${esc(f.display)} · ${esc(f.source)}</div>${f.note ? `<div class="csub" style="color:var(--assumed)">${esc(f.note)}</div>` : ""}</td><td>${chip(f.status)}</td><td class="csub">${Object.keys(TILES).filter(k => TILES[k].uses.includes(f.id)).map(k => TILES[k].name).join(", ") || "—"}</td></tr>`).join("")}</table></div>
+    <div class="card"><div class="ctitle">Checks</div><div class="csub" style="margin-bottom:6px">Run by Tools, no model</div>
+      <table>${tileRows.map(([n, k]) => `<tr><td>${esc(n)}</td><td>${label(st.checks[k] || "unchecked")}</td></tr>`).join("")}</table>
+      <div class="ctitle" style="margin-top:14px">Outside the Brief</div>
+      ${st.pins.filter(p => p.kind !== "qa").length ? `<ul style="margin:6px 0 0;padding-left:18px;font-size:13px">${st.pins.filter(p => p.kind !== "qa").map(p => `<li>${p.kind === "sql" ? "SQL tile: hand-written query, Brief definitions don't apply" : "Pinned answer using " + esc(DEF_LABEL[p.def])}</li>`).join("")}</ul>` : `<div class="csub">Nothing yet.</div>`}
+    </div></div>`;
+}
+
+function renderSql() {
+  const r = st.sqlResult;
+  return `<div class="sqlgrid" id="sqlpanel">
+    <div>
+      <textarea id="sqltext" class="sql" spellcheck="false">${esc(st.sqlText)}</textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="sqlrun" data-act="runsql">▶ Run</button>
+        <span id="sqlex" class="row" style="gap:6px"><span class="csub">Examples:</span>
+          <button class="small" data-act="example:top">Top states, grade B</button>
+          <button class="small" id="sqlblock" data-act="example:del">Try: delete rows</button>
+          <button class="small" data-act="example:file">Try: read another file</button></span>
+      </div>
+      ${st.sqlError ? `<div class="err"><b>⛔ ${esc(st.sqlError.title)}</b><br>${esc(st.sqlError.text)}</div>` : ""}
+      ${r ? `<div class="card" style="margin-top:12px;padding:12px">
+          <div class="row" style="justify-content:space-between"><span class="csub">${st.sqlError ? "Last successful result · " : ""}${r.rows.length} rows · ${r.ms} ms · read-only</span><span class="tag">Outside the Brief</span></div>
+          <table style="margin-top:6px"><tr>${r.cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${r.rows.map(row => `<tr>${row.map(v => `<td class="mono">${esc(v)}</td>`).join("")}</tr>`).join("")}</table>
+          <div style="margin-top:10px"><button class="small" id="sqlpin" data-act="pinsql">📌 Pin to dashboard</button></div></div>` : ""}
+    </div>
+    <div class="card" style="font-size:13px">
+      <div class="ctitle">You can read</div>
+      <div class="mono" style="margin:6px 0 10px">loans <span class="csub">· 11 columns</span></div>
+      <div class="csub" style="line-height:1.6">${PROFILE.map(p => p[0]).join(", ")}</div>
+      <div class="ctitle" style="margin-top:14px">Rules</div>
+      <ul style="margin:6px 0 0;padding-left:16px;color:var(--ink2);font-size:12px;line-height:1.5">
+        <li>Read-only: no changes to data</li><li>Only loaded datasets: no other files</li><li>No network</li><li>The Brief's definitions don't apply. Pinned results are marked.</li></ul>
+    </div></div>`;
+}
+
+function renderSpec() {
+  const f = id => field(id), c = id => `<span class="${f(id).status === "confirmed" ? "cc" : "c"}"># Brief: ${esc(f(id).label.toLowerCase())} (${f(id).status})</span>`;
+  const amt = f("loan_amount").value, coh = f("cohort_date").value, def = DEF_SQL[f("default_def").value];
+  const where = f("partial_month").value === "include" ? "purpose <> 'test'" : "purpose <> 'test' AND issue_d < '2025-10-01'";
+  return `<div class="card" id="spec">
+    <div class="qhead"><div><div class="ctitle">Mosaic spec, generated from the Brief</div><div class="csub">Read-only here. Edit the Brief to change it. If you export and edit it, it's no longer covered by the Brief.</div></div><span class="tag">YAML · illustrative</span></div>
+    <div class="row csub" style="margin:10px 0"><span style="color:var(--confirmed)">■ from a confirmed field</span><span style="color:var(--assumed)">■ from an assumed field</span></div>
+<pre class="spec mono">meta:
+  title: ${esc(f("title").display)}                       ${c("title")}
+data:
+  loans:
+    file: loans_2025.csv
+    where: ${esc(where)}   ${c("partial_month")}
+params:
+  grade: { select: crossfilter }
+vconcat:
+- hconcat:
+  - plot:
+    - mark: lineY                           # chart catalog: line
+      data: { from: loans, filterBy: $grade }
+      x: { dateMonth: ${coh} }                ${c("cohort_date")}
+      y: { avg: "${esc(def)}" }
+                                            ${c("default_def")}
+  - plot:
+    - mark: barY                            # chart catalog: bar
+      data: { from: loans }
+      x: grade
+      y: { sum: ${amt} }                    ${c("loan_amount")}
+      select: { toggleX: $grade }
+- plot:
+  - mark: barY
+    data: { from: loans, filterBy: $grade }
+    x: { dateMonth: issue_d }
+    y: { sum: ${amt} }                      ${c("loan_amount")}</pre></div>`;
+}
+
+function renderChat() {
+  let s = st.chat.map((m, i) => {
+    if (m.who === "tool") return `<div class="msg tool">${m.html}</div>`;
+    if (m.who === "clarify") {
+      const last = st.chat.findLastIndex(x => x.who === "clarify") === i;
+      return `<div class="clar" ${last ? 'id="clar-last"' : ""}><div style="font-size:13px"><b>“Rising” could mean two things, and they give opposite answers.</b> Which do you mean?</div>
+        <button data-act="clarify:month" ${m.answered ? "disabled" : ""} style="${m.answered === "month" ? "border-color:var(--confirmed)" : ""}"><b>Month by month</b>Share of loans defaulting each month: 0.31% → 0.38%, rising</button>
+        <button data-act="clarify:vintage" ${m.answered ? "disabled" : ""} style="${m.answered === "vintage" ? "border-color:var(--confirmed)" : ""}"><b>By vintage</b>Jan loans 5.6% → Sep loans 2.4%, falling (newer loans are younger)</button></div>`;
+    }
+    if (m.who === "answer") {
+      const a = ANSWERS[m.key], last = st.chat.findLastIndex(x => x.who === "answer") === i;
+      const used = a.uses.map(field);
+      return `<div class="temp" ${last ? 'id="ans-last"' : ""}><div class="k">Temporary answer</div><div class="h">${esc(a.head)}</div><div class="csub" style="margin-bottom:8px">${esc(a.sub)}</div>${a.chart()}
+        <details ${last && STEPS[st.step].target === "ans-last" ? "open" : ""}><summary>How I got this</summary><pre class="mono">${esc(a.sql())}</pre>
+          <div style="font-size:12px;color:var(--ink2)">Brief fields used:</div>${used.map(f => `<div class="row" style="gap:6px;margin-top:3px;font-size:12px">${chip(f.status)} ${esc(f.label)}: ${esc(f.display)}</div>`).join("")}</details>
+        <div class="row" style="margin-top:8px">${m.pinned ? `<span class="csub">📌 Pinned</span>` : `<button class="small primary" data-act="pinans:${i}">Pin to dashboard</button>`}</div></div>`;
+    }
+    return `<div class="msg ${m.who}">${esc(m.text)}</div>`;
+  }).join("");
+  if (st.temp) {
+    const a = st.temp, b = field("default_def").value;
+    s += `<div class="temp" id="temp"><div class="k">Temporary answer</div>
+      <div style="font-size:26px;font-weight:650;margin:4px 0">${pct(RATE[a])}</div>
+      <div class="csub" style="margin-bottom:8px">Default rate if default = ${esc(DEF_LABEL[a])}</div>
+      ${hbars({ rows:[{ key:b, label:"Brief: " + DEF_LABEL[b], value:RATE[b] }, { key:a, label:"This answer", value:RATE[a] }], max:7, fmt:pct, highlight:a })}
+      <div class="csub" style="margin:8px 0">The Brief and dashboard have not changed.</div>
+      <div class="row"><button class="small primary" data-act="pin">Pin to dashboard</button><button class="small" data-act="info:apply">Change the Brief</button><button class="small ghost" data-act="info:discard">Discard</button></div></div>`;
+  }
+  if (!st.chat.length && !st.temp) s += `<div class="empty">The agent's messages and Tool runs appear here.</div>`;
+  if (st.built) s += `<div class="sugg" id="sugg">
+      <button data-act="ask:rising">Is the default rate rising?</button>
+      <button data-act="ask:states">Which states lend the most?</button>
+      <button data-act="ask:intrate">Average interest rate by grade?</button>
+      <button data-act="ask:sixty">What if default meant 60+ days?</button></div>`;
+  s += `<form class="compose" data-form="ask"><input id="askbox" placeholder="${st.built ? "Ask a question about the loans…" : "Available after the dashboard is built"}" ${st.built ? "" : "disabled"}><button class="small" ${st.built ? "" : "disabled"}>Ask</button></form>`;
+  return s;
+}
+
+function nextRuleText() {
+  if (!st.loaded) return "Load a file";
+  if (!st.fields.length) return "Draft the Brief";
+  if (st.stage === "question" && st.q !== "done") return "Answer or skip the questions";
+  if (!st.built) return "Build the dashboard";
+  if (Object.values(st.checks).some(c => c === "unchecked" || c === "running")) return "Run checks";
+  if (st.fields.some(f => f.note)) return "Re-confirm changed fields";
+  return "Explore";
+}
+
+function renderPersonaSwitch() {
+  return `<span class="lab">View as</span>` + Object.entries(PERSONAS).map(([k, p]) => `<button class="${st.persona === k ? "on" : ""}" data-act="persona:${k}" ${st.built ? "" : "disabled"}>${p.name}</button>`).join("");
+}
+
+function renderTour() {
+  const s = STEPS[st.step], last = st.step === STEPS.length - 1;
+  const val = x => typeof x === "function" ? x() : x;
+  if (st.tourHidden) return `<button data-act="showtour" style="background:transparent;color:#f0efec;border-color:#52514e">Show guide (step ${st.step + 1} of ${STEPS.length})</button>`;
+  return `<div class="steps">${STEPS.map((_, i) => `<i class="${i <= st.step ? "on" : ""}"></i>`).join("")}</div>
+    <div class="kicker">${esc(s.kicker)} · step ${st.step + 1} of ${STEPS.length}</div>
+    <h2>${esc(val(s.title))}</h2><p>${esc(val(s.text))}</p>
+    ${s.doit ? `<div class="doit">👉 ${esc(s.doit)}</div>` : ""}
+    ${s.pillar ? `<span class="pillar">Pillar: ${esc(s.pillar)}</span>` : ""}
+    <div class="nav"><button class="hide" data-act="hidetour">Hide guide</button>${st.step ? `<button data-act="back">Back</button>` : ""}
+      ${last ? `<button class="primary" data-act="restart">Start again</button>` : `<button class="primary" data-act="next">${s.wait ? "Do it for me" : st.step === 0 ? "Start" : "Next"}</button>`}</div>`;
+}
+
+function render(scroll) {
+  const sqlFocus = document.activeElement && document.activeElement.id === "sqltext";
+  document.getElementById("brief").innerHTML = renderBrief();
+  document.getElementById("stage").innerHTML = renderStage();
+  document.getElementById("chat").innerHTML = renderChat();
+  const tour = document.getElementById("tour"); tour.innerHTML = renderTour(); tour.classList.toggle("min", st.tourHidden);
+  document.getElementById("persona").innerHTML = renderPersonaSwitch();
+  document.getElementById("nextRule").innerHTML = `Next step (fixed rule): <b>${nextRuleText()}</b>`;
+  const body = document.getElementById("body");
+  const hide = st.built ? PERSONAS[st.persona].hide : [];
+  body.classList.toggle("hide-left", hide.includes("left"));
+  body.classList.toggle("hide-right", hide.includes("right"));
+  const fn = document.getElementById("fileName");
+  fn.style.display = st.loaded ? "" : "none";
+  fn.textContent = st.loaded ? (st.dataV === 2 ? "loans_2025.csv · 2.63M rows" : "loans_2025.csv · 2.41M rows") : "";
+  if (sqlFocus) document.getElementById("sqltext")?.focus();
+  document.querySelectorAll(".spot").forEach(e => e.classList.remove("spot"));
+  if (st.tourHidden) return;
+  const t = STEPS[st.step].target;
+  const el = t && document.getElementById(t);
+  if (el) { el.classList.add("spot"); if (scroll) el.scrollIntoView({ block:"nearest", behavior:"smooth" }); }
+}
+
+/* ================= Events ================= */
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]"); if (!el || el.disabled) return;
+  const [a, x, y] = el.dataset.act.split(":");
+  if (a === "next") next(); else if (a === "back") back(); else if (a === "restart") { resetChoices(); goTo(0, true); }
+  else if (a === "hidetour") { st.tourHidden = true; render(); }
+  else if (a === "showtour") { st.tourHidden = false; render(true); }
+  else if (a === "load") load();
+  else if (a === "answer") answer(x, y);
+  else if (a === "filter") setFilter(x);
+  else if (a === "pin") pin();
+  else if (a === "reconfirm") reconfirm();
+  else if (a === "runchecks") runChecks();
+  else if (a === "ask") ask(x);
+  else if (a === "clarify") clarify(x);
+  else if (a === "pinans") pinAnswer(+x);
+  else if (a === "view") setView(x);
+  else if (a === "persona") setPersona(x);
+  else if (a === "runsql") runSql();
+  else if (a === "example") example(x);
+  else if (a === "pinsql") pinSql();
+  else if (a === "info") toast({ skip:"Skipping keeps the field assumed and labelled on charts. In this demo, pick an answer.",
+    apply:"This would change the Brief (undoable) and re-check the affected tiles. In this demo, try Pin.",
+    discard:"This would drop the answer. Nothing else changes." }[x]);
+});
+document.addEventListener("input", e => { if (e.target.id === "sqltext") st.sqlText = e.target.value; });
+document.addEventListener("submit", e => {
+  e.preventDefault();
+  const box = document.getElementById("askbox"); const v = box && box.value.trim();
+  if (v) freeAsk(v);
+});
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, textarea")) {
+    if (e.target.id === "sqltext" && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); runSql(); }
+    return;
+  }
+  if (e.key === "ArrowRight") next(); if (e.key === "ArrowLeft") back();
+});
+const tip = document.getElementById("tip");
+document.addEventListener("mousemove", e => {
+  const el = e.target.closest("[data-tip]");
+  if (!el) { tip.style.display = "none"; return; }
+  tip.textContent = el.getAttribute("data-tip"); tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8), y = Math.max(8, e.clientY - tip.offsetHeight - 10);
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+
+goTo(0, true);
+</script>
+</body>
+</html>

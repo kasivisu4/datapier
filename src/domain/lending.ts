@@ -1,0 +1,251 @@
+// Lending Domain pack. Every lending term in DataPier lives in this file.
+// Pure: it produces SQL text and reads plain rows. The engine runs it.
+import type { Brief, BriefField, DatasetProfile } from '../core/types';
+import { valueOf } from '../core/brief';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type PackChart, type RoleSpec } from '../core/pack';
+import { draftRoles, fmt, money, n, pct, roleFit } from './shared';
+
+const VIEW = 'loans';
+
+const ROLES: RoleSpec[] = [
+  { id: 'loan_id', label: 'Loan ID', kind: 'any', patterns: [/^(loan_?)?id$/i, /loan.?(id|number|no)\b/i], affectsNumbers: false },
+  { id: 'issue_date', label: 'Issue date', kind: 'date', patterns: [/issue|orig|funded.?(date|d)|disburs/i], affectsNumbers: true },
+  { id: 'first_payment_date', label: 'First payment date', kind: 'date', patterns: [/first.?pay/i], affectsNumbers: true },
+  { id: 'amount', label: 'Loan amount', kind: 'number', patterns: [/loan.?amo?u?n?t|principal|funded.?amo?u?n?t|^amount$/i], affectsNumbers: true },
+  { id: 'status', label: 'Loan status', kind: 'text', patterns: [/status/i], affectsNumbers: true },
+  { id: 'dpd', label: 'Days past due', kind: 'number', patterns: [/dpd|days.?past.?due|days.?late|delinq.*days/i], affectsNumbers: true },
+  { id: 'grade', label: 'Grade', kind: 'text', patterns: [/grade|tier|band/i], affectsNumbers: false },
+  { id: 'state', label: 'State', kind: 'text', patterns: [/^state$|addr.?state|region|province/i], affectsNumbers: false },
+  { id: 'int_rate', label: 'Interest rate', kind: 'number', patterns: [/int.?rate|interest|apr\b/i], affectsNumbers: false },
+];
+
+const RATE = 'sum(default_weight) / nullif(sum(rate_weight), 0)';
+
+function definitionFields(roles: Record<string, string | null>, profile: DatasetProfile): BriefField[] {
+  const defaultOptions = [
+    ...(roles.dpd
+      ? [
+          { id: 'dpd90', label: '90+ days past due, or charged off', detail: 'Common regulatory definition' },
+          { id: 'dpd60', label: '60+ days past due, or charged off', detail: 'Earlier warning, higher rate' },
+        ]
+      : []),
+    { id: 'chargeoff', label: 'Charged off only', detail: 'Only loans written off' },
+  ];
+  const cohortOptions = [
+    ...(roles.issue_date ? [{ id: 'issue_date', label: `Issue date (${roles.issue_date})` }] : []),
+    ...(roles.first_payment_date ? [{ id: 'first_payment_date', label: `First payment date (${roles.first_payment_date})` }] : []),
+  ];
+  const partial = latestMonthPartial(profile, roles.issue_date);
+  return [
+    {
+      id: 'default_def', label: 'What counts as a default', kind: 'definition', affectsNumbers: true,
+      value: defaultOptions[0].id, options: defaultOptions, status: 'open', source: 'rule',
+      reason: roles.dpd ? `Found "${roles.dpd}", so days past due can be used.` : 'No days-past-due column, so only charge-offs can be counted.',
+    },
+    {
+      id: 'rate_basis', label: 'Default rate is measured by', kind: 'definition', affectsNumbers: true,
+      value: 'count', status: 'open', source: 'rule', reason: 'Counting loans is the simplest reading.',
+      options: [
+        { id: 'count', label: 'Number of loans', detail: 'Each loan counts once' },
+        { id: 'amount', label: 'Amount lent', detail: 'Big loans count more' },
+      ],
+    },
+    {
+      id: 'cohort_date', label: 'Group loans into months by', kind: 'setting', affectsNumbers: true,
+      value: cohortOptions[0]?.id ?? null, options: cohortOptions, status: 'open', source: 'rule',
+      reason: 'Issue date is when the loan started.',
+    },
+    {
+      id: 'partial_month', label: 'The latest month', kind: 'setting', affectsNumbers: true,
+      value: partial ? 'exclude' : 'include', status: 'open', source: 'rule',
+      reason: partial ? `The latest month only has data up to ${partial}.` : 'The latest month looks complete.',
+      options: [
+        { id: 'exclude', label: 'Leave it out until it is complete' },
+        { id: 'include', label: 'Include it' },
+      ],
+    },
+  ];
+}
+
+function latestMonthPartial(profile: DatasetProfile, issueCol: string | null): string | null {
+  const max = profile.columns.find((c) => c.name === issueCol)?.max;
+  if (!max) return null;
+  const d = new Date(max);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.getUTCDate() < 25 ? d.toISOString().slice(0, 10) : null;
+}
+
+function compileSelect(brief: Brief): string {
+  const v = (id: string) => valueOf(brief, id);
+  const status = v('status');
+  const dpd = v('dpd');
+  const amount = v('amount');
+  const cohortCol = v(v('cohort_date') ?? 'issue_date') ?? v('issue_date');
+
+  const chargedOff = status ? `regexp_matches(lower(CAST(${q(status)} AS VARCHAR)), 'charged|default|written|write.?off')` : 'FALSE';
+  const days = (d: number) => (dpd ? `coalesce(${q(dpd)}, 0) >= ${d}` : 'FALSE');
+  const isDefault = { dpd90: `(${days(90)} OR ${chargedOff})`, dpd60: `(${days(60)} OR ${chargedOff})`, chargeoff: chargedOff }[v('default_def') ?? 'chargeoff'] ?? chargedOff;
+  const weight = v('rate_basis') === 'amount' && amount ? `CAST(${q(amount)} AS DOUBLE)` : '1.0';
+  const cohort = cohortCol ? `CAST(date_trunc('month', CAST(${q(cohortCol)} AS DATE)) AS DATE)` : 'NULL::DATE';
+  const where = v('partial_month') === 'exclude' && cohortCol
+    ? `WHERE ${cohort} < (SELECT date_trunc('month', max(CAST(${q(cohortCol)} AS DATE))) FROM ${RAW_TABLE})`
+    : '';
+
+  return [
+    'SELECT *,',
+    `  CAST(${isDefault} AS INTEGER) AS is_default,`,
+    `  ${weight} AS rate_weight,`,
+    `  CAST(${isDefault} AS INTEGER) * ${weight} AS default_weight,`,
+    `  ${cohort} AS cohort_month`,
+    `FROM ${RAW_TABLE}`,
+    where,
+  ].filter(Boolean).join('\n');
+}
+
+function checks(brief: Brief): CheckSpec[] {
+  const v = (id: string) => valueOf(brief, id);
+  const id = v('loan_id');
+  const status = v('status');
+  const dpd = v('dpd');
+  const amount = v('amount');
+  const list: CheckSpec[] = [
+    {
+      id: 'rows',
+      label: 'Every row in the file is accounted for',
+      sql: `SELECT (SELECT count(*) FROM ${RAW_TABLE}) AS raw, (SELECT count(*) FROM ${VIEW}) AS kept`,
+      evaluate: (r) => ({
+        status: 'passed',
+        detail: n(r.raw) === n(r.kept) ? `All ${fmt(n(r.raw))} rows are used.` : `${fmt(n(r.kept))} of ${fmt(n(r.raw))} rows used; ${fmt(n(r.raw) - n(r.kept))} left out by the "latest month" setting.`,
+      }),
+    },
+  ];
+  if (id) list.push({
+    id: 'unique_id', label: 'Loan IDs are unique',
+    sql: `SELECT count(*) - count(DISTINCT ${q(id)}) AS dupes FROM ${RAW_TABLE}`,
+    evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'No duplicates.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} duplicate IDs. Those loans may be counted twice.` }),
+  });
+  list.push({
+    id: 'cohort_nulls', label: 'Every loan has a month',
+    sql: `SELECT count(*) FILTER (WHERE cohort_month IS NULL) AS missing FROM ${VIEW}`,
+    evaluate: (r) => (n(r.missing) === 0 ? { status: 'passed', detail: 'No missing dates.' } : { status: 'failed', detail: `${fmt(n(r.missing))} loans have no date and are missing from monthly charts.` }),
+  });
+  if (amount) list.push({
+    id: 'amounts', label: 'Loan amounts are positive',
+    sql: `SELECT count(*) FILTER (WHERE ${q(amount)} IS NULL OR ${q(amount)} <= 0) AS bad FROM ${VIEW}`,
+    evaluate: (r) => (n(r.bad) === 0 ? { status: 'passed', detail: 'All amounts are above zero.' } : { status: 'failed', detail: `${fmt(n(r.bad))} loans have a missing or non-positive amount.` }),
+  });
+  if (status && dpd) list.push({
+    id: 'status_dpd', label: 'Status agrees with days past due',
+    sql: `SELECT count(*) FILTER (WHERE lower(${q(status)}) LIKE '%current%' AND coalesce(${q(dpd)},0) >= 90) AS odd, count(*) AS total FROM ${VIEW}`,
+    evaluate: (r) => (n(r.odd) / Math.max(1, n(r.total)) < 0.001
+      ? { status: 'passed', detail: 'Loans marked current are not 90+ days late.' }
+      : { status: 'failed', detail: `${fmt(n(r.odd))} loans are marked current but 90+ days late.` }),
+  });
+  const cohortCol = v(v('cohort_date') ?? 'issue_date');
+  if (v('partial_month') === 'include' && cohortCol) list.push({
+    id: 'partial', label: 'Latest month is complete',
+    sql: `SELECT max(${q(cohortCol)}) AS last FROM ${VIEW}`,
+    evaluate: (r) => (new Date(String(r.last)).getUTCDate() >= 25
+      ? { status: 'passed', detail: 'The latest month has a full set of loans.' }
+      : { status: 'failed', detail: `The latest month only runs to ${String(r.last).slice(0, 10)}, so its rate looks too low.` }),
+  });
+  return list;
+}
+
+function charts(brief: Brief): PackChart[] {
+  const v = (id: string) => valueOf(brief, id);
+  const out: PackChart[] = [
+    { id: 'rate_by_month', title: 'Default rate by month', uses: ['default_def', 'rate_basis', 'cohort_date', 'partial_month'], chart: { type: 'line-over-time', x: 'cohort_month', y: `${RATE} * 100`, yLabel: 'Default rate (%)' } },
+  ];
+  const grade = v('grade');
+  if (grade) out.push({ id: 'rate_by_grade', title: 'Default rate by grade', uses: ['default_def', 'rate_basis'], chart: { type: 'bar-by-category', x: grade, y: `${RATE} * 100`, yLabel: 'Default rate (%)' } });
+  const state = v('state'), amount = v('amount');
+  if (state && amount) out.push({ id: 'lent_by_state', title: 'Amount lent by state', uses: ['amount'], chart: { type: 'ranked-bars', y: state, x: `sum(${q(amount)}) / 1e6`, xLabel: 'Millions of dollars' } });
+  const intRate = v('int_rate');
+  if (intRate) out.push({ id: 'int_rate_hist', title: 'Loans by interest rate', uses: [], chart: { type: 'histogram', x: intRate, xLabel: 'Interest rate (%)' } });
+  return out;
+}
+
+export const lendingPack: DomainPack = {
+  id: 'lending',
+  label: 'Lending',
+  viewName: VIEW,
+  fit: (profile) => roleFit(ROLES, profile),
+  roles: ROLES,
+  draftFields(profile) {
+    const roleFields = draftRoles(ROLES, profile);
+    return [...roleFields, ...definitionFields(Object.fromEntries(roleFields.map((f) => [f.id, f.value])), profile)];
+  },
+  definitionFields,
+  compileSelect,
+  derivedColumns: [
+    { name: 'is_default', type: 'INTEGER', from: ['default_def'], meaning: '1 if the loan counts as a default under the Brief' },
+    { name: 'rate_weight', type: 'DOUBLE', from: ['rate_basis'], meaning: '1 per loan, or the loan amount' },
+    { name: 'default_weight', type: 'DOUBLE', from: ['default_def', 'rate_basis'], meaning: 'is_default * rate_weight' },
+    { name: 'cohort_month', type: 'DATE', from: ['cohort_date'], meaning: 'First day of the month the loan is grouped in' },
+  ],
+  viewFilters: ['partial_month'],
+  impactMetric(fieldId) {
+    switch (fieldId) {
+      case 'partial_month':
+        return { metric: 'Loans in the latest month shown', unit: 'count', sql: `SELECT count(*) AS v FROM ${VIEW} WHERE cohort_month = (SELECT max(cohort_month) FROM ${VIEW})` };
+      case 'cohort_date':
+        return { metric: 'Default rate in the latest 6 months', unit: '%', sql: `SELECT ${RATE} * 100 AS v FROM ${VIEW} WHERE cohort_month > (SELECT max(cohort_month) - INTERVAL 6 MONTH FROM ${VIEW})` };
+      default:
+        return { metric: 'Overall default rate', unit: '%', sql: `SELECT ${RATE} * 100 AS v FROM ${VIEW}` };
+    }
+  },
+  checks,
+  charts,
+  kpis(brief) {
+    const amount = valueOf(brief, 'amount'), intRate = valueOf(brief, 'int_rate');
+    return [
+      { label: 'Loans', sql: 'count(*)', format: 'int' },
+      ...(amount ? [{ label: 'Amount lent', sql: `sum(${q(amount)})`, format: 'money' as const }] : []),
+      { label: `Default rate (${valueOf(brief, 'rate_basis') === 'amount' ? 'by amount' : 'by count'})`, sql: `${RATE} * 100`, format: 'pct' },
+      ...(intRate ? [{ label: 'Avg interest rate', sql: `avg(${q(intRate)})`, format: 'pct' as const }] : []),
+    ];
+  },
+  summary(brief) {
+    const amount = valueOf(brief, 'amount');
+    const grade = valueOf(brief, 'grade');
+    const def = brief.fields.default_def;
+    const defLabel = def?.options.find((o) => o.id === def.value)?.label.toLowerCase() ?? '–';
+    const sql = `
+      WITH m AS (SELECT max(cohort_month) AS last FROM ${VIEW})
+      ${grade ? `, g AS (SELECT ${q(grade)} AS g, ${RATE} * 100 AS rate FROM ${VIEW} GROUP BY 1)` : ''}
+      SELECT count(*) AS rows, ${amount ? `sum(${q(amount)})` : 'NULL'} AS lent,
+        min(cohort_month) AS first_month, max(cohort_month) AS last_month, ${RATE} * 100 AS rate,
+        (SELECT ${RATE} * 100 FROM ${VIEW}, m WHERE cohort_month > m.last - INTERVAL 6 MONTH) AS recent,
+        (SELECT ${RATE} * 100 FROM ${VIEW}, m WHERE cohort_month <= m.last - INTERVAL 6 MONTH AND cohort_month > m.last - INTERVAL 12 MONTH) AS before
+        ${grade ? `, (SELECT arg_max(g, rate) FROM g) AS worst_g, (SELECT max(rate) FROM g) AS worst_r, (SELECT arg_min(g, rate) FROM g) AS best_g, (SELECT min(rate) FROM g) AS best_r` : ''}
+      FROM ${VIEW}`;
+    return {
+      sql,
+      sentences: (r) => [
+        `${fmt(n(r.rows))} loans${amount ? `, ${money(r.lent)} lent` : ''}, grouped by month from ${String(r.first_month).slice(0, 7)} to ${String(r.last_month).slice(0, 7)}.`,
+        `${pct(r.rate)} of ${valueOf(brief, 'rate_basis') === 'amount' ? 'the amount lent' : 'loans'} defaulted, counting a default as “${defLabel}”.`,
+        ...(r.recent != null && r.before != null
+          ? [`Loans from the latest 6 months default at ${pct(r.recent)}, against ${pct(r.before)} for the 6 months before. Newer loans have had less time to default, so this gap is expected to shrink.`]
+          : []),
+        ...(grade && r.worst_g != null ? [`Grade ${r.worst_g} has the highest default rate (${pct(r.worst_r)}); grade ${r.best_g} the lowest (${pct(r.best_r)}).`] : []),
+      ],
+    };
+  },
+  suggestedQuestions: (brief) => [
+    'Is the default rate rising?',
+    ...(valueOf(brief, 'state') ? ['Which 5 states have the highest default rate?'] : []),
+    ...(valueOf(brief, 'int_rate') ? ['How does the default rate change with interest rate?'] : []),
+    ...(valueOf(brief, 'grade') && valueOf(brief, 'amount') ? ['What share of the amount lent is in each grade?'] : []),
+  ],
+  sqlExamples(brief) {
+    const by = valueOf(brief, 'state') ?? valueOf(brief, 'grade');
+    const status = valueOf(brief, 'status');
+    return [
+      ...(by ? [{ label: `Default rate by ${by}`, sql: `SELECT ${q(by)}, count(*) AS loans,\n  round(${RATE} * 100, 2) AS default_rate_pct\nFROM ${VIEW}\nGROUP BY 1\nORDER BY 3 DESC` }] : []),
+      ...(status ? [{ label: 'Raw statuses (outside the Brief)', sql: `SELECT ${q(status)}, count(*) AS loans\nFROM ${RAW_TABLE}\nGROUP BY 1\nORDER BY 2 DESC` }] : []),
+    ];
+  },
+  promptNotes: `The default rate is ${RATE.replace(' / nullif(', ' / (').replace(', 0)', ')')}. Always use that formula for default rates, never avg(is_default).`,
+  samples: [{ label: 'Sample lending data', description: '57,000 synthetic loans, Jan 2023 to Oct 2025', fileName: 'loans.csv', url: '/sample/loans.csv' }],
+};

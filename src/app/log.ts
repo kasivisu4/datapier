@@ -1,0 +1,47 @@
+// Activity log: every request DataPier makes (to the model or to DuckDB) and what came back.
+// Kept in memory only. It is cleared when the tab closes and never sent anywhere.
+import { create } from 'zustand';
+
+export type LogKind = 'model' | 'sql' | 'chart' | 'guard' | 'brief' | 'app';
+export type LogStatus = 'pending' | 'ok' | 'error' | 'blocked';
+
+export interface LogEntry {
+  id: number;
+  at: number;
+  kind: LogKind;
+  /** Who asked: e.g. "Draft the Brief", "Check: unique IDs", "SQL explorer". */
+  source: string;
+  title: string;
+  status: LogStatus;
+  ms?: number;
+  /** What was sent. */
+  request?: unknown;
+  /** What came back. */
+  response?: unknown;
+  error?: string;
+}
+
+const MAX = 1500;
+let nextId = 1;
+
+export const useLog = create<{ entries: LogEntry[]; open: boolean; paused: boolean }>(() => ({ entries: [], open: false, paused: false }));
+
+export function logStart(e: Omit<LogEntry, 'id' | 'at' | 'status'> & { status?: LogStatus }): (done: Partial<LogEntry>) => void {
+  if (useLog.getState().paused) return () => {};
+  const id = nextId++;
+  const t0 = performance.now();
+  const entry: LogEntry = { id, at: Date.now(), status: 'pending', ...e };
+  useLog.setState((s) => ({ entries: [...s.entries, entry].slice(-MAX) }));
+  return (done) =>
+    useLog.setState((s) => ({
+      entries: s.entries.map((x) => (x.id === id ? { ...x, status: 'ok', ms: performance.now() - t0, ...done } : x)),
+    }));
+}
+
+/** A one-off event with nothing to wait for. */
+export function logEvent(e: Omit<LogEntry, 'id' | 'at'>) {
+  if (useLog.getState().paused) return;
+  useLog.setState((s) => ({ entries: [...s.entries, { id: nextId++, at: Date.now(), ...e }].slice(-MAX) }));
+}
+
+export const clearLog = () => useLog.setState({ entries: [] });

@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · DataPier Brief logic (v1.0.1)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1d1f24; --muted:#6b7080; --line:#e3e5ea; --bg:#fafafb; --card:#fff; --accent:#2f5bd3;
+          --open:#8a8f9c; --assumed:#b26b00; --confirmed:#1f7a3f; --fail:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:1180px; margin:0 auto; padding:28px 24px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .tag { display:inline-block; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#fff; background:var(--fail); padding:2px 7px; border-radius:4px; vertical-align:middle; margin-left:8px; }
+  .intro { color:var(--muted); max-width:820px; }
+  .intro ul { margin:6px 0 0; padding-left:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .grid { display:grid; gap:16px; }
+  .two { grid-template-columns: 1.35fr 1fr; }
+  @media (max-width:900px){ .two { grid-template-columns:1fr; } }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 11px; cursor:pointer; color:var(--ink); }
+  button:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.small { padding:2px 8px; font-size:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  .chip { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:10px; border:1px solid currentColor; }
+  .s-open { color:var(--open); } .s-assumed { color:var(--assumed); } .s-confirmed { color:var(--confirmed); }
+  .muted { color:var(--muted); font-size:12px; }
+  .changed { background:#fff7d6; }
+  .next { border-left:4px solid var(--accent); padding:10px 14px; background:#eef2fd; border-radius:6px; margin:14px 0; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+  .tile { border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .tile .v { font-size:20px; font-weight:600; }
+  .tile.outside { border-style:dashed; }
+  .warn { color:var(--assumed); font-size:12px; }
+  .bad { color:var(--fail); font-size:12px; font-weight:600; }
+  .good { color:var(--confirmed); font-size:12px; font-weight:600; }
+  .q { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; }
+  .log { font-size:12px; max-height:260px; overflow:auto; margin:0; padding-left:18px; }
+  .log li { margin-bottom:3px; }
+  .log li.refused { color:var(--fail); }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:10px; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .steps { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+  .steps button.done { color:var(--confirmed); border-color:var(--confirmed); }
+  .watch { background:#f4f5f7; border-radius:6px; padding:8px 10px; font-size:13px; margin-top:8px; }
+  select { font:inherit; padding:2px 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DataPier · Brief logic <span class="tag">Prototype · throwaway</span></h1>
+  <div class="intro">
+    <p><b>Question this answers:</b> does the Brief's state model hold up once you push real cases through it?
+    A lending file has been loaded and profiled, and a Brief drafted. Each field is <b>open</b>, <b>assumed</b> or
+    <b>confirmed</b>. Click around and watch what changes. Everything is fake data, no model, nothing saved.</p>
+    <b>Rules being tested</b>
+    <ul>
+      <li>Only you can confirm a field. Every value records where it came from and the evidence.</li>
+      <li>Hybrid asks at most 3 questions, only about fields that change numbers, biggest difference first. Auto asks none. Grill asks about everything unsettled.</li>
+      <li>Follow-ups give temporary answers; the Brief changes only if you pin or apply one. Brief changes can be undone.</li>
+      <li>When the data changes, confirmed fields are rechecked. If their evidence no longer holds, they drop back to assumed.</li>
+      <li>Fixed rules decide the next step. Unfinished checks read "unchecked", never "passed".</li>
+    </ul>
+  </div>
+
+  <div id="next" class="next"></div>
+
+  <div class="grid two">
+    <div class="grid">
+      <div class="card"><h2>Brief</h2><div id="brief"></div></div>
+      <div class="card"><h2>Dashboard</h2><div id="dash"></div></div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card"><h2>Questions</h2><div id="questions"></div></div>
+      <div class="card"><h2>Follow-ups</h2><div id="followups"></div></div>
+      <div class="card"><h2>Do anything (free play)</h2><div id="free" class="row"></div></div>
+      <div class="card"><h2>What just happened</h2><ol id="log" class="log" reversed></ol></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Guided walkthroughs</h2>
+    <div id="tabs" class="tabs"></div>
+    <div id="scenario"></div>
+  </div>
+</main>
+
+<!-- ============ PORTABLE LOGIC: pure, no DOM. Lift this into the real module. ============ -->
+<script>
+const Brief = (() => {
+  const HYBRID_BUDGET = 3;          // max questions Hybrid asks
+  const IMPACT_THRESHOLD = 0.01;    // below 1% difference, not worth asking
+
+  // Fake facts about the two versions of the data file.
+  const DATA = {
+    1: { label: "loans_2025.csv (Jan–Oct)", statuses: "Current, 30–59 DPD, 60–89 DPD, 90+ DPD, Charged Off", lastMonth: "Oct has 9 days of data" },
+    2: { label: "loans_2025.csv (Jan–Nov)", statuses: "Current, 30–59 DPD, 60–89 DPD, 90+ DPD, Charged Off, Default", lastMonth: "Nov has 12 days of data" },
+  };
+
+  // Field definitions. `options` are interpretations; `headline(v)` is the number that interpretation produces.
+  // `evidence(data)` returns { text, key }; recheck compares `key` only.
+  const FIELDS = {
+    default_def: {
+      label: "What counts as a default", affectsNumbers: true, headlineName: "Default rate",
+      options: { dpd90: "90+ days past due", dpd60: "60+ days past due", chargeoff: "Charged off only" },
+      headline: v => ({ dpd90: 4.1, dpd60: 6.3, chargeoff: 2.2 })[v], fmt: n => n.toFixed(1) + "%",
+      evidence: d => ({ text: "Status values: " + DATA[d].statuses, key: DATA[d].statuses }),
+    },
+    cohort_date: {
+      label: "Which date puts a loan in a vintage", affectsNumbers: true, headlineName: "Oct vintage default rate",
+      options: { issue_d: "Issue date", first_pymnt_d: "First payment date" },
+      headline: v => ({ issue_d: 3.1, first_pymnt_d: 2.4 })[v], fmt: n => n.toFixed(1) + "%",
+      evidence: () => ({ text: "Both issue_d and first_pymnt_d are dates; median gap 31 days", key: "two-dates" }),
+    },
+    partial_month: {
+      label: "Latest, incomplete month", affectsNumbers: true, headlineName: "Default rate",
+      options: { exclude: "Leave it out", include: "Include it" },
+      headline: v => ({ exclude: 4.1, include: 3.9 })[v], fmt: n => n.toFixed(1) + "%",
+      evidence: d => ({ text: DATA[d].lastMonth, key: "last-month-incomplete" }),
+    },
+    loan_amount: {
+      label: "Which column is the loan amount", affectsNumbers: true, headlineName: "Total lent",
+      options: { funded_amnt: "funded_amnt (what was paid out)", loan_amnt: "loan_amnt (what was asked for)" },
+      headline: v => ({ funded_amnt: 412.0, loan_amnt: 398.6 })[v], fmt: n => "$" + n.toFixed(1) + "M",
+      evidence: () => ({ text: "Both columns present; funded ≤ requested in every row", key: "two-amounts" }),
+    },
+    test_loans: {
+      label: "Internal test loans (purpose = 'test')", affectsNumbers: true, headlineName: "Total lent",
+      options: { exclude: "Leave them out", include: "Include them" },
+      headline: v => ({ exclude: 412.0, include: 412.8 })[v], fmt: n => "$" + n.toFixed(1) + "M",
+      evidence: () => ({ text: "38 rows with purpose = 'test'", key: "test-rows" }),
+    },
+    currency: {
+      label: "Currency", affectsNumbers: false,
+      options: { USD: "US dollars" },
+      evidence: () => ({ text: "Only one currency column value: USD", key: "usd" }),
+    },
+    title: {
+      label: "Dashboard title", affectsNumbers: false,
+      options: { overview: "Lending overview", performance: "Portfolio performance" },
+      evidence: () => ({ text: "No evidence in the data", key: "none" }),
+    },
+  };
+
+  const TILE_DEFS = {
+    rate:    { name: "Default rate", uses: ["default_def", "partial_month"] },
+    total:   { name: "Total lent", uses: ["loan_amount", "test_loans", "partial_month"] },
+    vintage: { name: "Default rate by vintage (Oct)", uses: ["default_def", "cohort_date", "partial_month"] },
+    grade:   { name: "Lent by grade (largest: B)", uses: ["loan_amount", "test_loans"] },
+  };
+
+  const FOLLOWUPS = {
+    f60:   { text: "What's the default rate if default means 60+ days past due?", overrides: { default_def: "dpd60" }, tile: "rate" },
+    worst: { text: "Which grade has the highest default rate?", overrides: {}, tile: "worstGrade" },
+  };
+
+  // ---- value calculation (fake) ----
+  function valueOf(tile, fields) {
+    const v = id => fields[id].value;
+    const partialAdj = v("partial_month") === "include" ? -0.2 : 0;
+    switch (tile) {
+      case "rate":    return (FIELDS.default_def.headline(v("default_def")) + partialAdj).toFixed(1) + "%";
+      case "total":   return "$" + (FIELDS.loan_amount.headline(v("loan_amount")) + (v("test_loans") === "include" ? 0.8 : 0)).toFixed(1) + "M";
+      case "vintage": {
+        const base = FIELDS.cohort_date.headline(v("cohort_date"));
+        const scale = FIELDS.default_def.headline(v("default_def")) / 4.1;
+        return (base * scale + partialAdj).toFixed(1) + "%";
+      }
+      case "grade":   return "$" + (FIELDS.loan_amount.headline(v("loan_amount")) * 0.31).toFixed(1) + "M";
+      case "worstGrade": return "Grade G, " + ({ dpd90: 14.8, dpd60: 19.2, chargeoff: 9.1 })[v("default_def")] + "%";
+      case "sql":     return "1,204 loans";
+    }
+  }
+
+  function impactOf(id) {
+    const f = FIELDS[id];
+    if (!f.affectsNumbers) return 0;
+    const ns = Object.keys(f.options).map(f.headline);
+    return (Math.max(...ns) - Math.min(...ns)) / Math.min(...ns);
+  }
+
+  // ---- initial state: file loaded, profiled, Brief drafted ----
+  function initial() {
+    const mk = (value, status, source) => ({ value, status, source, skipped: false, confirmedEvidenceKey: null, note: null });
+    return {
+      data: 1,
+      mode: "hybrid",
+      asked: 0,
+      fields: {
+        default_def:   mk("dpd90", "assumed", "Domain pack (lending)"),
+        cohort_date:   mk(null, "open", null),
+        partial_month: mk("exclude", "assumed", "Domain pack (lending)"),
+        loan_amount:   mk("funded_amnt", "assumed", "Inferred from data"),
+        test_loans:    mk("exclude", "assumed", "Inferred from data"),
+        currency:      mk("USD", "assumed", "Inferred from data"),
+        title:         mk(null, "open", null),
+      },
+      built: false,
+      tiles: [],               // { id, kind: 'brief'|'pinned'|'sql', def, overrides, check: 'unchecked'|'passed'|'failed', checkNote }
+      filter: null,            // e.g. "Region = West"
+      temp: [],                // temporary answers { id, followup, value, differs }
+      undo: [],                // stack of field snapshots
+      log: [{ msg: "Loaded " + DATA[1].label + ", profiled it, drafted the Brief.", kind: "info" }],
+      lastChanged: [],
+    };
+  }
+
+  // ---- derived ----
+  const unsettled = s => Object.keys(s.fields).filter(id => s.fields[id].status !== "confirmed" && !s.fields[id].skipped);
+
+  function questions(s) {
+    if (s.mode === "auto") return [];
+    let ids = unsettled(s);
+    if (s.mode === "hybrid") {
+      ids = ids.filter(id => FIELDS[id].affectsNumbers && impactOf(id) >= IMPACT_THRESHOLD);
+      ids.sort((a, b) => impactOf(b) - impactOf(a));
+      return ids.slice(0, Math.max(0, HYBRID_BUDGET - s.asked));
+    }
+    // grill: number-affecting first, then the rest
+    return ids.sort((a, b) => impactOf(b) - impactOf(a));
+  }
+
+  function nextStep(s) {
+    if (questions(s).length) return "Answer or skip the questions";
+    if (!s.built) return "Build the dashboard";
+    if (s.tiles.some(t => t.check === "unchecked")) return "Run checks";
+    if (s.tiles.some(t => t.check === "failed")) return "Fix what failed, or leave it marked";
+    return "Done. Explore with follow-ups and filters";
+  }
+
+  function tileAssumptions(s, t) {
+    if (t.kind === "sql") return [];
+    const uses = t.kind === "pinned" && t.def === "worstGrade" ? ["default_def"] : TILE_DEFS[t.def].uses;
+    return uses.filter(id => !(id in (t.overrides || {})) && s.fields[id].status === "assumed")
+               .map(id => FIELDS[id].label + ": " + FIELDS[id].options[s.fields[id].value]);
+  }
+
+  function tileUses(t) {
+    if (t.kind === "sql") return [];
+    if (t.def === "worstGrade") return ["default_def"];
+    return TILE_DEFS[t.def].uses;
+  }
+
+  // ---- helpers inside reducer ----
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const log = (s, msg, kind = "info") => s.log.push({ msg, kind });
+
+  function markTilesUnchecked(s, changedIds) {
+    let n = 0;
+    s.tiles.forEach(t => {
+      if (t.kind === "sql") return;
+      if (tileUses(t).some(id => changedIds.includes(id) && !(id in (t.overrides || {})))) {
+        if (t.check !== "unchecked") n++;
+        t.check = "unchecked"; t.checkNote = null;
+      }
+    });
+    if (n) log(s, n + " tile(s) changed and are unchecked again.");
+  }
+
+  function userSets(s, id, value, how) {
+    s.undo.push(clone(s.fields));
+    const f = s.fields[id];
+    f.value = value; f.status = "confirmed"; f.source = "You"; f.skipped = false; f.note = null;
+    f.confirmedEvidenceKey = FIELDS[id].evidence(s.data).key;
+    log(s, how + ": " + FIELDS[id].label + " → " + FIELDS[id].options[value] + " (confirmed).");
+    s.lastChanged = [id];
+    markTilesUnchecked(s, [id]);
+  }
+
+  // ---- reducer ----
+  function reduce(prev, a) {
+    const s = clone(prev);
+    s.lastChanged = [];
+    switch (a.type) {
+      case "setMode":
+        s.mode = a.mode; log(s, "Question mode set to " + a.mode + "."); break;
+
+      case "answer": {
+        if (questions(prev).includes(a.id)) s.asked++;
+        userSets(s, a.id, a.value, "You answered"); break;
+      }
+      case "skip": {
+        if (questions(prev).includes(a.id)) s.asked++;
+        s.fields[a.id].skipped = true; s.lastChanged = [a.id];
+        log(s, "Skipped: " + FIELDS[a.id].label + ". It stays " + s.fields[a.id].status + ", and stays marked.");
+        break;
+      }
+      case "accept": {
+        const f = s.fields[a.id];
+        if (f.status !== "assumed") { log(s, "Nothing to accept: field is " + f.status + ".", "refused"); break; }
+        userSets(s, a.id, f.value, "You accepted the assumption"); break;
+      }
+      case "edit":
+        userSets(s, a.id, a.value, "You edited the Brief"); break;
+
+      case "modelClaimsSure": {
+        const f = s.fields[a.id];
+        log(s, "Refused: the model said it is sure about '" + FIELDS[a.id].label + "', but only you can confirm a field. It stays " + f.status + ".", "refused");
+        break;
+      }
+
+      case "undo": {
+        if (!s.undo.length) { log(s, "Nothing to undo.", "refused"); break; }
+        const before = s.undo.pop();
+        const changed = Object.keys(before).filter(id => JSON.stringify(before[id]) !== JSON.stringify(s.fields[id]));
+        s.fields = before; s.lastChanged = changed;
+        log(s, "Undid the last Brief change (" + changed.map(id => FIELDS[id].label).join(", ") + ").");
+        markTilesUnchecked(s, changed);
+        break;
+      }
+
+      case "build": {
+        if (questions(prev).length) { log(s, "Fixed rule: questions come before building. Answer or skip them first.", "refused"); break; }
+        const guessed = [];
+        Object.keys(s.fields).forEach(id => {
+          const f = s.fields[id];
+          if (f.status === "open") {
+            f.value = Object.keys(FIELDS[id].options)[0]; f.status = "assumed"; f.source = "Model guess"; guessed.push(id);
+          }
+        });
+        if (guessed.length) log(s, "Open fields needed a value to build, so the model guessed (now assumed): " + guessed.map(id => FIELDS[id].label).join(", ") + ".");
+        s.lastChanged = guessed;
+        const keep = s.tiles.filter(t => t.kind !== "brief");
+        s.tiles = Object.keys(TILE_DEFS).map(def => ({ id: "t_" + def, kind: "brief", def, overrides: {}, check: "unchecked", checkNote: null })).concat(keep);
+        s.built = true;
+        log(s, "Built the dashboard: " + Object.keys(TILE_DEFS).length + " linked tiles, all unchecked.");
+        break;
+      }
+
+      case "runChecks": {
+        if (!s.built) { log(s, "Nothing built yet.", "refused"); break; }
+        s.tiles.forEach(t => {
+          if (t.check !== "unchecked") return;
+          if (t.kind === "sql") { t.check = "passed"; t.checkNote = "Query ran read-only. Brief definitions not applied."; return; }
+          const usesPartial = tileUses(t).includes("partial_month");
+          if (usesPartial && s.fields.partial_month.value === "include") {
+            t.check = "failed"; t.checkNote = "Latest month is incomplete (" + DATA[s.data].lastMonth + ") and is included.";
+          } else { t.check = "passed"; t.checkNote = "Totals reconcile; rates between 0 and 100%."; }
+        });
+        log(s, "Ran checks. Passing means no problem found, not that the answer is right.");
+        break;
+      }
+
+      case "followup": {
+        const fu = FOLLOWUPS[a.id];
+        const tmp = { ...s.fields };
+        Object.entries(fu.overrides).forEach(([k, v]) => tmp[k] = { ...tmp[k], value: v });
+        const differs = Object.entries(fu.overrides).some(([k, v]) => s.fields[k].value !== v);
+        if (Object.values(s.fields).some(f => f.value === null)) { log(s, "Follow-up needs open fields filled. Build first.", "refused"); break; }
+        s.temp.push({ id: "a" + s.log.length, followup: a.id, value: valueOf(fu.tile, tmp), differs });
+        log(s, "Temporary answer to '" + fu.text + "'. The Brief and dashboard did not change.");
+        break;
+      }
+
+      case "pin": {
+        const ans = s.temp.find(t => t.id === a.answerId); if (!ans) break;
+        const fu = FOLLOWUPS[ans.followup];
+        s.tiles.push({ id: "p_" + ans.id, kind: "pinned", def: fu.tile, overrides: ans.differs ? clone(fu.overrides) : {}, check: "unchecked", checkNote: null, label: fu.text });
+        s.temp = s.temp.filter(t => t.id !== a.answerId);
+        log(s, ans.differs ? "Pinned. The tile keeps its own definition and is marked as different from the Brief." : "Pinned. The tile follows the Brief.");
+        break;
+      }
+
+      case "applyToBrief": {
+        const ans = s.temp.find(t => t.id === a.answerId); if (!ans) break;
+        const fu = FOLLOWUPS[ans.followup];
+        s.temp = s.temp.filter(t => t.id !== a.answerId);
+        // One undo step for the whole application.
+        const snapshot = clone(s.fields);
+        Object.entries(fu.overrides).forEach(([k, v]) => { userSets(s, k, v, "You applied a follow-up to the Brief"); });
+        s.undo.splice(s.undo.length - Object.keys(fu.overrides).length, Object.keys(fu.overrides).length, snapshot);
+        break;
+      }
+
+      case "discard":
+        s.temp = s.temp.filter(t => t.id !== a.answerId); log(s, "Discarded a temporary answer."); break;
+
+      case "addSql":
+        s.tiles.push({ id: "sql" + s.log.length, kind: "sql", def: "sql", check: "unchecked", checkNote: null, label: "SELECT count(*) FROM loans WHERE grade = 'A' AND term = 36" });
+        log(s, "Pinned a SQL tile. It's outside the Brief: none of the Brief's definitions apply to it.");
+        break;
+
+      case "toggleFilter":
+        s.filter = s.filter ? null : "Region = West";
+        log(s, s.filter ? "Filter on: " + s.filter + ". Brief tiles follow it; SQL tiles don't." : "Filter cleared.");
+        break;
+
+      case "newData": {
+        if (s.data === 2) { log(s, "Already on the newest file.", "refused"); break; }
+        s.data = 2;
+        log(s, "Reloaded the file: " + DATA[2].label + ". Rechecking confirmed fields.");
+        const demoted = [];
+        Object.keys(s.fields).forEach(id => {
+          const f = s.fields[id];
+          if (f.status !== "confirmed") return;
+          const now = FIELDS[id].evidence(2).key;
+          if (now !== f.confirmedEvidenceKey) {
+            f.status = "assumed"; f.note = "You confirmed this on the old file. The evidence changed: " + FIELDS[id].evidence(2).text;
+            demoted.push(id);
+          }
+        });
+        log(s, demoted.length ? "Evidence changed for: " + demoted.map(id => FIELDS[id].label).join(", ") + ". Dropped back to assumed." : "All confirmed fields still hold.");
+        s.lastChanged = demoted;
+        s.tiles.forEach(t => { t.check = "unchecked"; t.checkNote = null; });
+        if (s.tiles.length) log(s, "New data: every tile is unchecked again.");
+        break;
+      }
+    }
+    return s;
+  }
+
+  return { FIELDS, TILE_DEFS, FOLLOWUPS, DATA, initial, reduce, questions, nextStep, impactOf, valueOf, tileAssumptions, tileUses, HYBRID_BUDGET };
+})();
+</script>
+
+<!-- ============ THROWAWAY PAGE SHELL ============ -->
+<script>
+let state = Brief.initial();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+function dispatch(a) { state = Brief.reduce(state, a); render(); }
+
+function render() {
+  const s = state, F = Brief.FIELDS;
+  $("next").innerHTML = `<b>Next step (fixed rule):</b> ${esc(Brief.nextStep(s))} &nbsp;·&nbsp; <span class="muted">Data: ${esc(Brief.DATA[s.data].label)} · Mode: ${s.mode}${s.mode === "hybrid" ? ` (${s.asked}/${Brief.HYBRID_BUDGET} asked)` : ""}</span>`;
+
+  // Brief
+  $("brief").innerHTML = `<table><tr><th>Field</th><th>Value</th><th>Status</th><th>Source · evidence</th><th></th></tr>` +
+    Object.keys(s.fields).map(id => {
+      const f = s.fields[id], d = F[id], ev = d.evidence(s.data).text;
+      const impact = d.affectsNumbers ? `<div class="muted">Changes ${esc(d.headlineName)} by up to ${(Brief.impactOf(id)*100).toFixed(1)}%</div>` : `<div class="muted">Doesn't change numbers</div>`;
+      const opts = Object.entries(d.options).map(([k, v]) => `<option value="${k}" ${k === f.value ? "selected" : ""}>${esc(v)}</option>`).join("");
+      return `<tr class="${s.lastChanged.includes(id) ? "changed" : ""}">
+        <td><b>${esc(d.label)}</b>${impact}</td>
+        <td>${f.value ? esc(d.options[f.value]) : "<span class='muted'>—</span>"}</td>
+        <td><span class="chip s-${f.status}">${f.status}</span>${f.skipped ? "<div class='muted'>skipped</div>" : ""}</td>
+        <td><div>${esc(f.source || "—")}</div><div class="muted">${esc(ev)}</div>${f.note ? `<div class="warn">${esc(f.note)}</div>` : ""}</td>
+        <td><div class="row">
+          ${f.status === "assumed" ? `<button class="small" onclick="dispatch({type:'accept',id:'${id}'})">Accept</button>` : ""}
+          <select onchange="if(this.value) dispatch({type:'edit',id:'${id}',value:this.value})"><option value="">Edit…</option>${opts}</select>
+          ${f.status !== "confirmed" ? `<button class="small" title="Simulates the model insisting" onclick="dispatch({type:'modelClaimsSure',id:'${id}'})">Model: "I'm sure"</button>` : ""}
+        </div></td></tr>`;
+    }).join("") + `</table>`;
+
+  // Questions
+  const qs = Brief.questions(s);
+  $("questions").innerHTML = `<div class="row" style="margin-bottom:10px">Mode:
+      ${["hybrid","auto","grill"].map(m => `<button class="small ${s.mode===m?"primary":""}" onclick="dispatch({type:'setMode',mode:'${m}'})">${m[0].toUpperCase()+m.slice(1)}</button>`).join("")}</div>` +
+    (qs.length ? qs.map(id => {
+      const d = F[id], f = s.fields[id];
+      return `<div class="q"><b>${esc(d.label)}?</b>
+        <div class="muted">What I found: ${esc(d.evidence(s.data).text)}${f.value ? ` · Currently assumed: ${esc(d.options[f.value])} (${esc(f.source)})` : ""}</div>
+        <div class="row" style="margin-top:6px">${Object.entries(d.options).map(([k, v]) =>
+          `<button class="small" onclick="dispatch({type:'answer',id:'${id}',value:'${k}'})">${esc(v)}${d.affectsNumbers ? ` → ${esc(d.headlineName)} ${d.fmt(d.headline(k))}` : ""}</button>`).join("")}
+          <button class="small" onclick="dispatch({type:'skip',id:'${id}'})">Skip</button></div></div>`;
+    }).join("") : `<div class="muted">No questions right now.</div>`);
+
+  // Dashboard
+  $("dash").innerHTML = !s.built && !s.tiles.length ? `<div class="muted">Not built yet.</div>` :
+    (s.filter ? `<div class="row" style="margin-bottom:8px"><span class="chip" style="color:var(--accent)">Filter: ${esc(s.filter)}</span></div>` : "") +
+    `<div class="tiles">` + s.tiles.map(t => {
+      const name = t.kind === "sql" ? "SQL tile" : t.kind === "pinned" ? "Pinned: " + t.label : Brief.TILE_DEFS[t.def].name;
+      const val = Brief.valueOf(t.def, Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, (t.overrides && k in t.overrides) ? { ...f, value: t.overrides[k] } : f])));
+      const assum = Brief.tileAssumptions(s, t);
+      const check = t.check === "passed" ? `<div class="good">✓ Checked</div>` : t.check === "failed" ? `<div class="bad">✗ Check failed</div>` : `<div class="muted">Unchecked</div>`;
+      const notes = [];
+      if (t.kind === "sql") { notes.push(`<div class="warn">Outside the Brief</div>`); if (s.filter) notes.push(`<div class="warn">${esc(s.filter)} not applied</div>`); notes.push(`<div class="muted">${esc(t.label)}</div>`); }
+      if (t.kind === "pinned" && Object.keys(t.overrides || {}).length) notes.push(`<div class="warn">Different from the Brief: ${Object.entries(t.overrides).map(([k,v]) => esc(F[k].label + " = " + F[k].options[v])).join(", ")}</div>`);
+      if (assum.length) notes.push(`<div class="warn">Assumes: ${assum.map(esc).join("; ")}</div>`);
+      return `<div class="tile ${t.kind !== "brief" ? "outside" : ""}"><div class="muted">${esc(name)}</div><div class="v">${esc(val)}</div>${check}${t.checkNote ? `<div class="muted">${esc(t.checkNote)}</div>` : ""}${notes.join("")}</div>`;
+    }).join("") + `</div>`;
+
+  // Follow-ups
+  $("followups").innerHTML = `<div class="row">${Object.entries(Brief.FOLLOWUPS).map(([k, f]) => `<button class="small" onclick="dispatch({type:'followup',id:'${k}'})">Ask: ${esc(f.text)}</button>`).join("")}</div>` +
+    s.temp.map(t => `<div class="q" style="margin-top:8px"><div class="muted">Temporary answer · ${esc(Brief.FOLLOWUPS[t.followup].text)}</div><div class="v"><b>${esc(t.value)}</b></div>
+      ${t.differs ? `<div class="warn">Uses a different definition from the Brief</div>` : ""}
+      <div class="row" style="margin-top:6px"><button class="small" onclick="dispatch({type:'pin',answerId:'${t.id}'})">Pin to dashboard</button>
+      ${t.differs ? `<button class="small" onclick="dispatch({type:'applyToBrief',answerId:'${t.id}'})">Change the Brief to match</button>` : ""}
+      <button class="small" onclick="dispatch({type:'discard',answerId:'${t.id}'})">Discard</button></div></div>`).join("");
+
+  // Free play
+  $("free").innerHTML = [
+    ["Build dashboard", "build"], ["Run checks", "runChecks"], ["Undo Brief change", "undo"],
+    ["Pin a SQL tile", "addSql"], ["Toggle region filter", "toggleFilter"], ["Reload file with new month", "newData"],
+  ].map(([l, t]) => `<button onclick="dispatch({type:'${t}'})">${l}</button>`).join("") +
+  `<button onclick="state=Brief.initial();render()">Start over</button>`;
+
+  $("log").innerHTML = s.log.slice().reverse().map(l => `<li class="${l.kind}">${esc(l.msg)}</li>`).join("");
+  renderScenario();
+}
+
+// ---- walkthroughs ----
+const SCENARIOS = [
+  { name: "1 · Happy path (Hybrid)",
+    about: "Hybrid asks only 3 questions, biggest number difference first. Watch: the loan amount field ($13M difference) isn't asked because three bigger ones came first, and test loans (0.2%) are below the threshold.",
+    steps: [["Answer: default = 90+ DPD", {type:"answer",id:"default_def",value:"dpd90"}],
+            ["Answer: vintage by issue date", {type:"answer",id:"cohort_date",value:"issue_d"}],
+            ["Answer: leave out the incomplete month", {type:"answer",id:"partial_month",value:"exclude"}],
+            ["Build dashboard", {type:"build"}], ["Run checks", {type:"runChecks"}]] },
+  { name: "2 · Skip everything (Auto)",
+    about: "Auto asks nothing. Building forces the open fields to get a value, so the model guesses. Watch: those fields become 'assumed · Model guess', and every tile lists what it assumes.",
+    steps: [["Switch to Auto", {type:"setMode",mode:"auto"}], ["Build dashboard", {type:"build"}], ["Run checks", {type:"runChecks"}]] },
+  { name: "3 · Follow-up vs. edit",
+    about: "A follow-up with a different definition gives a temporary answer only. Watch: the Brief doesn't change until you pin or apply it. Pinning keeps a tile marked as different. Applying changes the Brief, which un-checks tiles. Undo brings it back.",
+    steps: [["Switch to Auto", {type:"setMode",mode:"auto"}], ["Build dashboard", {type:"build"}], ["Run checks", {type:"runChecks"}],
+            ["Ask: default rate at 60+ DPD?", {type:"followup",id:"f60"}],
+            ["Pin it", s => ({type:"pin",answerId:s.temp[s.temp.length-1]?.id})],
+            ["Ask it again", {type:"followup",id:"f60"}],
+            ["Change the Brief to match", s => ({type:"applyToBrief",answerId:s.temp[s.temp.length-1]?.id})],
+            ["Undo", {type:"undo"}]] },
+  { name: "4 · Data changes under you",
+    about: "You confirm the default definition, then reload the file with a new month that adds a 'Default' status. Watch: that field drops back to assumed with a note, but 'incomplete month' stays confirmed because its claim still holds. All tiles become unchecked.",
+    steps: [["Answer: default = 90+ DPD", {type:"answer",id:"default_def",value:"dpd90"}],
+            ["Answer: vintage by issue date", {type:"answer",id:"cohort_date",value:"issue_d"}],
+            ["Answer: leave out the incomplete month", {type:"answer",id:"partial_month",value:"exclude"}],
+            ["Build dashboard", {type:"build"}], ["Run checks", {type:"runChecks"}],
+            ["Reload file with new month", {type:"newData"}]] },
+  { name: "5 · A check fails",
+    about: "Including the incomplete month makes a check fail. Watch: failed tiles say why; tiles that don't use that field stay checked.",
+    steps: [["Switch to Auto", {type:"setMode",mode:"auto"}], ["Build dashboard", {type:"build"}], ["Run checks", {type:"runChecks"}],
+            ["Edit: include the incomplete month", {type:"edit",id:"partial_month",value:"include"}], ["Run checks", {type:"runChecks"}]] },
+  { name: "6 · SQL tile + filter",
+    about: "A hand-written SQL tile is outside the Brief. Watch: when you filter by region, Brief tiles follow but the SQL tile says the filter isn't applied.",
+    steps: [["Switch to Auto", {type:"setMode",mode:"auto"}], ["Build dashboard", {type:"build"}], ["Pin a SQL tile", {type:"addSql"}],
+            ["Turn on region filter", {type:"toggleFilter"}], ["Run checks", {type:"runChecks"}]] },
+  { name: "7 · Things that shouldn't work",
+    about: "Try to get around the rules. Watch: the model can't confirm a field, and you can't build before the questions are dealt with.",
+    steps: [["Model says: 'I'm sure about the default definition'", {type:"modelClaimsSure",id:"default_def"}],
+            ["Try to build before answering", {type:"build"}],
+            ["Switch to Grill: now asks about everything unsettled", {type:"setMode",mode:"grill"}]] },
+];
+let tab = 0, stepAt = 0;
+function startScenario(i) { tab = i; stepAt = 0; state = Brief.initial(); render(); }
+function doStep(i) {
+  const a = SCENARIOS[tab].steps[i][1];
+  dispatch(typeof a === "function" ? a(state) : a);
+  stepAt = i + 1; renderScenario();
+}
+function renderScenario() {
+  $("tabs").innerHTML = SCENARIOS.map((sc, i) => `<button class="${i===tab?"on":""}" onclick="startScenario(${i})">${esc(sc.name)}</button>`).join("");
+  const sc = SCENARIOS[tab];
+  $("scenario").innerHTML = `<div class="watch">${esc(sc.about)} <span class="muted">(Clicking a tab starts it fresh.)</span></div>
+    <div class="steps" style="margin-top:10px">${sc.steps.map(([l], i) =>
+      `<button class="${i < stepAt ? "done" : i === stepAt ? "primary" : ""}" ${i !== stepAt ? "disabled" : ""} onclick="doStep(${i})">${i+1}. ${esc(l)}${i < stepAt ? " ✓" : ""}</button>`).join("")}</div>`;
+}
+render();
+</script>
+</body>
+</html>

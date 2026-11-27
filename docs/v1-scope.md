@@ -1,0 +1,51 @@
+# V1 scope
+
+What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.md); the order of priority is set by the [pillars](./pillars.md).
+
+## How it works
+
+- **Brief.** The only editable source of truth. The Mosaic spec is generated from it, and every field has a Field status: open, assumed or confirmed. Edits to the spec are never copied back into the Brief, because a wrong sync could make a chart appear to use a confirmed definition when it does not. The cost is some freedom for power users: an exported and edited spec is no longer covered by the Brief, and hand-written SQL can only be pinned as a SQL tile.
+- **Questions.** Hybrid is the default Question mode, asking 3–5 questions at most, all about fields that affect numbers. Users can switch to Auto or Grill. Reviewing the Brief can be skipped.
+- **Definitions.** Saved with the dataset, editable and exportable.
+- **Follow-ups.** Produce Temporary answers that can be pinned. Direct edit requests change the Brief and can be undone.
+- **SQL.** Users can write their own. Pinned results become SQL tiles, marked as outside the Brief.
+- **Personas.** Provide starting Layouts of Panels. They never restrict users or change calculations.
+- **Charts.** The model works from the Mosaic spec and the Chart catalog.
+
+## Trust rules
+
+1. Where possible, questions are ranked by how much each interpretation changes the result.
+2. Only a user action confirms a field. Every value records its source and evidence. Confirmed fields are rechecked when the data changes. Important assumptions appear on charts and exports.
+3. SQL from users or models can only read loaded datasets: no access to other files, the network, or changes to source data. This does not restrict trusted extension code.
+4. Profiling, Checks and result comparisons are Tools, with no model. Fixed rules decide the next step.
+5. Unfinished Checks are labelled unchecked, and failures are shown. SQL tiles show which filters do not apply to them.
+
+## Technical choices
+
+- TypeScript throughout.
+- CSV or Parquet files up to about 1 GB, in local DuckDB.
+- Models through an OpenAI-compatible connection, such as LM Studio or Ollama, targeting 7–14B models on a 16 GB laptop. These models draft the Brief, generate the Mosaic spec and write analysis SQL.
+- Cloud models see only column names and types unless the user opts in to more. Every connection follows the user's local-or-cloud trust rule.
+- Domain-neutral core, with lending as the first Domain pack.
+- All five Extension types: Domain packs, catalog charts, Tools, Skills and Panels. Extension interfaces stay experimental until 1.0. A Domain pack containing only Definitions and settings cannot run code.
+- Tests with known results, including ambiguous questions, scored for each supported model.
+
+## Speed targets (10 million rows)
+
+| Action | Target |
+| --- | --- |
+| Filtering, after any initial index build | under 100 ms |
+| Follow-up change | under 2 s |
+| First chart | under 5 s |
+| Full dashboard | under 15 s |
+
+## First milestone
+
+One complete lending flow, with a small test set:
+
+load a file → profile it → draft the Brief → ask targeted questions → build a linked dashboard → run basic Checks
+
+## Later
+
+- Unprompted suggestions.
+- A separate exploration workspace. V1 starts with preset Layouts.

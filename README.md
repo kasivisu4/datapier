@@ -1,0 +1,57 @@
+# DataPier
+
+Explore your own data with an agent that shows its working. Load a file, answer only the questions that change your numbers, and get a linked dashboard. Your data stays in the browser, and a local model does the language work.
+
+- Terms: [CONTEXT.md](CONTEXT.md)
+- Promises: [docs/pillars.md](docs/pillars.md)
+- What v1 covers: [docs/v1-scope.md](docs/v1-scope.md)
+- How it is built: [docs/architecture.md](docs/architecture.md)
+
+## Run it
+
+```bash
+pnpm install
+```
+
+```bash
+pnpm dev
+```
+
+Then open http://localhost:5178 and click **Use sample lending data**, or drop in your own CSV or Parquet file. DataPier picks the Domain pack that fits your data; any table works with the generic pack.
+
+## Connect a local model
+
+DataPier looks for a model server on the usual local ports when it starts. Any OpenAI-compatible server works.
+
+- **LM Studio:** load a model, then run `lms server start --cors`.
+- **Ollama:** run `ollama serve`.
+
+Without a model you can still load data, settle the Brief, build the dashboard and use the SQL explorer. Only Q&A needs a model. Instruct models of 7–14B work; 27B+ models write better SQL. Reasoning models take 20–60 s per answer.
+
+## Other commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm test` | Unit tests for the core, the SQL guard and the packs, plus a check that the core stays domain-neutral |
+| `pnpm typecheck` | TypeScript check |
+| `pnpm build` | Production build in `dist/` |
+| `pnpm sample` | Regenerate `public/sample/loans.csv` (synthetic, deterministic; also runs on install) |
+
+`pnpm install` also generates the sample data, copies DuckDB's engine files into `public/duckdb/` and its `json` extension into `public/duckdb-extensions/`. They are served exactly as shipped, and the app never downloads code while it runs.
+
+## Layout
+
+```
+src/core/      Brief, questions, SQL guard, privacy, personas, the Domain pack contract (pure TypeScript)
+src/domain/    Domain packs: lending and generic. All domain terms live here.
+src/engine/    DuckDB-Wasm: loading, profiling, guarded queries
+src/spec/      Brief → Mosaic spec
+src/llm/       OpenAI-compatible client and Skills
+src/app/       App state and flow
+src/ui/        React Panels
+prototypes/    Earlier single-file prototypes
+```
+
+## Add a Domain pack
+
+Write a file in `src/domain/` that exports a `DomainPack` (see `src/core/pack.ts` and `src/domain/lending.ts`), then add it to `PACKS` in `src/domain/index.ts`.

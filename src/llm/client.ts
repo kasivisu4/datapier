@@ -1,0 +1,167 @@
+// OpenAI-compatible chat client. Works with LM Studio, Ollama, llama.cpp, vLLM or a cloud endpoint.
+import { classifyEndpoint, type Trust } from '../core/privacy';
+import { logStart } from '../app/log';
+
+export interface LlmSettings {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  /** Cloud only: allow sample values and statistics in prompts. */
+  shareValues: boolean;
+}
+
+export const PRESETS = [
+  { label: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
+  { label: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  { label: 'llama.cpp', baseUrl: 'http://localhost:8080/v1' },
+];
+
+const KEY = 'datapier.llm';
+
+export function loadSettings(): LlmSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return { baseUrl: PRESETS[0].baseUrl, model: '', apiKey: '', shareValues: false, ...saved };
+  } catch {
+    return { baseUrl: PRESETS[0].baseUrl, model: '', apiKey: '', shareValues: false };
+  }
+}
+
+export function saveSettings(s: LlmSettings): void {
+  localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+export const trustOf = (s: LlmSettings): Trust => classifyEndpoint(s.baseUrl);
+
+const headers = (s: LlmSettings) => ({
+  'Content-Type': 'application/json',
+  ...(s.apiKey ? { Authorization: `Bearer ${s.apiKey}` } : {}),
+});
+
+interface CallResult {
+  ok: boolean;
+  status: number;
+  data: any;
+}
+
+/** Every HTTP call to a model server goes through here, so the Logs panel shows it. Headers (API keys) are never logged. */
+async function call(source: string, url: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<CallResult> {
+  const method = init.method ?? 'GET';
+  const done = logStart({ kind: 'model', source, title: `${method} ${url}`, request: init.body === undefined ? { method, url } : { method, url, body: init.body } });
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: init.headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: init.signal,
+    });
+    const text = await res.text();
+    let data: unknown = text;
+    try { data = JSON.parse(text); } catch { /* not JSON */ }
+    done({ status: res.ok ? 'ok' : 'error', response: { status: res.status, body: data }, error: res.ok ? undefined : `HTTP ${res.status}` });
+    return { ok: res.ok, status: res.status, data };
+  } catch (e) {
+    const message = e instanceof Error ? (e.name === 'TimeoutError' ? 'Timed out' : e.message) : String(e);
+    done({ status: 'error', error: message });
+    throw e;
+  }
+}
+
+/** Chat models on the server, best first: loaded ones, then larger ones. */
+export async function listModels(s: LlmSettings): Promise<string[]> {
+  const base = s.baseUrl.replace(/\/$/, '');
+  const res = await call('List models', `${base}/models`, { headers: headers(s), signal: AbortSignal.timeout(3000) });
+  if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+  const body = res.data;
+  const ids: string[] = (body.data ?? []).map((m: { id: string }) => m.id).filter((id: string) => !/embed|whisper|tts|rerank/i.test(id));
+  const loaded = await loadedModels(base);
+  const size = (id: string) => {
+    const m = id.match(/(\d+(?:\.\d+)?)\s*([bm])\b/i);
+    return m ? Number(m[1]) / (m[2].toLowerCase() === 'm' ? 1000 : 1) : 7;
+  };
+  const rank = (id: string) => (loaded.has(id) && size(id) >= 1 ? 1000 : 0) + size(id);
+  return ids.sort((a, b) => rank(b) - rank(a));
+}
+
+// LM Studio and Ollama can say which models are already in memory.
+async function loadedModels(base: string): Promise<Set<string>> {
+  const origin = base.replace(/\/v1$/, '');
+  for (const [path, pick] of [
+    ['/api/v0/models', (d: any) => (d.data ?? []).filter((m: any) => m.state === 'loaded' && m.type !== 'embeddings').map((m: any) => m.id)],
+    ['/api/ps', (d: any) => (d.models ?? []).map((m: any) => m.name)],
+  ] as const) {
+    try {
+      const r = await call('Which models are loaded', origin + path, { signal: AbortSignal.timeout(1500) });
+      if (r.ok) return new Set(pick(r.data));
+    } catch { /* not this server */ }
+  }
+  return new Set();
+}
+
+/** Look for a local server on the usual ports. */
+export async function discover(): Promise<string | null> {
+  const candidates = ['http://localhost:1234/v1', 'http://localhost:1235/v1', 'http://localhost:11434/v1', 'http://localhost:8080/v1'];
+  const found = await Promise.all(candidates.map(async (url) => {
+    try {
+      const r = await call('Find a local model server', `${url}/models`, { signal: AbortSignal.timeout(1500) });
+      return r.ok ? url : null;
+    } catch {
+      return null;
+    }
+  }));
+  return found.find(Boolean) ?? null;
+}
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** Everything sent to a model is recorded, so the Privacy panel can show it. */
+export type SentLog = { at: number; trust: Trust; model: string; messages: ChatMessage[] };
+let lastSent: SentLog | null = null;
+const listeners = new Set<(l: SentLog) => void>();
+export const onSent = (fn: (l: SentLog) => void) => (listeners.add(fn), () => listeners.delete(fn));
+export const getLastSent = () => lastSent;
+
+/** Ask for JSON that matches a schema. Retries once with the parse error if the model slips. */
+export async function chatJson<T>(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object }, opts: { purpose: string; signal?: AbortSignal }): Promise<T> {
+  let attempt = messages;
+  for (let i = 0; i < 2; i++) {
+    const text = await chat(s, attempt, schema, i === 0 ? opts.purpose : `${opts.purpose} (retry: invalid JSON)`, opts.signal);
+    try {
+      return parseJson<T>(text);
+    } catch (e) {
+      attempt = [...messages, { role: 'assistant', content: text }, { role: 'user', content: `That was not valid JSON (${(e as Error).message}). Reply with only the JSON object.` }];
+    }
+  }
+  throw new Error('The model did not return valid JSON.');
+}
+
+async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object } | undefined, purpose: string, signal?: AbortSignal): Promise<string> {
+  if (!s.model) throw new Error('Choose a model in Model settings.');
+  lastSent = { at: Date.now(), trust: trustOf(s), model: s.model, messages };
+  listeners.forEach((fn) => fn(lastSent!));
+  const body: Record<string, unknown> = { model: s.model, messages, temperature: 0.1, stream: false };
+  if (schema) body.response_format = { type: 'json_schema', json_schema: { name: schema.name, strict: true, schema: schema.schema } };
+  const url = `${s.baseUrl.replace(/\/$/, '')}/chat/completions`;
+  // Local reasoning models can be slow, but never wait forever.
+  const timeout = AbortSignal.timeout(180_000);
+  signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let res = await call(purpose, url, { method: 'POST', headers: headers(s), body, signal });
+  // Some servers don't support json_schema yet: fall back to plain JSON mode.
+  if (res.status === 400 && schema) {
+    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...body, response_format: { type: 'json_object' } }, signal });
+  }
+  if (!res.ok) throw new Error(`The model server answered ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
+  return String(res.data?.choices?.[0]?.message?.content ?? '');
+}
+
+export function parseJson<T>(text: string): T {
+  // Reasoning models may think out loud first; code fences are fine too.
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end < start) throw new Error('no JSON object found');
+  return JSON.parse(cleaned.slice(start, end + 1)) as T;
+}

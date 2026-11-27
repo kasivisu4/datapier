@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --color-surface: #fcfcfb;
+  --color-panel: #ffffff;
+  --color-line: #e7e5df;
+  --color-ink: #1d1d1b;
+  --color-ink-2: #55534d;
+  --color-muted: #8a877f;
+  --color-accent: #2a78d6;
+  --color-accent-soft: #e8f1fc;
+  --color-good: #0a8a0a;
+  --color-good-soft: #e6f5e6;
+  --color-warn: #a86400;
+  --color-warn-soft: #fdf1dd;
+  --color-bad: #d03b3b;
+  --color-bad-soft: #fbe9e9;
+  --color-series-2: #eb6834;
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: #cfe2f8; }
+
+/* Mosaic / Observable Plot charts */
+.mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
+.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: #ecebe6; stroke-opacity: 1; }
+.mosaic-chart [aria-label^="x-axis"] text, .mosaic-chart [aria-label^="y-axis"] text { fill: var(--color-muted); }
+.cm-editor { font-size: 12.5px; height: 100%; }
+.cm-editor.cm-focused { outline: none; }
+.cm-scroller { font-family: var(--font-mono); }
