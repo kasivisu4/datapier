@@ -1,11 +1,14 @@
 // The data engine: DuckDB-Wasm in a Web Worker, loaded from this app (no CDN).
 import * as duckdb from '@duckdb/duckdb-wasm';
 // Engine files are copied to public/duckdb by scripts/setup-duckdb.mjs and served untouched.
-const baseWasm = '/duckdb/duckdb-base.wasm';
-const baseWorker = '/duckdb/duckdb-browser-base.worker.js';
-const threadsWasm = '/duckdb/duckdb-threads.wasm';
-const threadsWorker = '/duckdb/duckdb-browser-threads.worker.js';
-const pthreadWorker = '/duckdb/duckdb-browser-threads.pthread.worker.js';
+// Paths resolve against the app's base path, so it also works under a subpath (e.g. GitHub Pages).
+/** An absolute URL for a file in public/. */
+export const appUrl = (path: string) => new URL(import.meta.env.BASE_URL + path.replace(/^\//, ''), location.origin).href;
+const baseWasm = appUrl('duckdb/duckdb-base.wasm');
+const baseWorker = appUrl('duckdb/duckdb-browser-base.worker.js');
+const threadsWasm = appUrl('duckdb/duckdb-threads.wasm');
+const threadsWorker = appUrl('duckdb/duckdb-browser-threads.worker.js');
+const pthreadWorker = appUrl('duckdb/duckdb-browser-threads.pthread.worker.js');
 import { coordinator, wasmConnector } from '@uwdata/vgplot';
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
@@ -96,7 +99,7 @@ function getParser() {
     const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
     await db.instantiate(baseWasm);
     const con = await db.connect();
-    const repo = `${location.origin}/duckdb-extensions`;
+    const repo = appUrl('duckdb-extensions').replace(/\/$/, '');
     await con.query(`SET custom_extension_repository = '${repo}'`);
     await con.query(`SET autoinstall_extension_repository = '${repo}'`);
     await con.query('LOAD json');
@@ -212,7 +215,7 @@ export async function loadFile(file: File | { name: string; url: string }): Prom
   const name = file.name.toLowerCase();
   const registered = `upload_${Date.now()}${name.endsWith('.parquet') ? '.parquet' : '.csv'}`;
   if ('url' in file) {
-    const buf = new Uint8Array(await (await fetch(file.url)).arrayBuffer());
+    const buf = new Uint8Array(await (await fetch(appUrl(file.url))).arrayBuffer());
     await db.registerFileBuffer(registered, buf);
   } else {
     await db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);

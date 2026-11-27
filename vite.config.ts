@@ -9,6 +9,8 @@ const isolation = {
 };
 
 export default defineConfig({
+  // Set BASE_PATH when serving from a subpath, e.g. "/datapier/" on GitHub Pages.
+  base: process.env.BASE_PATH ?? '/',
   plugins: [react(), tailwindcss()],
   server: { port: 5178, headers: isolation },
   preview: { port: 5178, headers: isolation },

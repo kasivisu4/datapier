@@ -247,5 +247,5 @@ export const lendingPack: DomainPack = {
     ];
   },
   promptNotes: `The default rate is ${RATE.replace(' / nullif(', ' / (').replace(', 0)', ')')}. Always use that formula for default rates, never avg(is_default).`,
-  samples: [{ label: 'Sample lending data', description: '57,000 synthetic loans, Jan 2023 to Oct 2025', fileName: 'loans.csv', url: '/sample/loans.csv' }],
+  samples: [{ label: 'Sample lending data', description: '57,000 synthetic loans, Jan 2023 to Oct 2025', fileName: 'loans.csv', url: 'sample/loans.csv' }],
 };

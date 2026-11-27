@@ -88,6 +88,7 @@ export interface DomainPack {
   sqlExamples(brief: Brief): { label: string; sql: string }[];
   /** Extra guidance for the model, e.g. which formula to use for a rate. */
   promptNotes: string;
+  /** `url` is a path inside public/, without a leading slash. */
   samples: { label: string; description: string; fileName: string; url: string }[];
 }
 

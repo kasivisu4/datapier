@@ -1,5 +1,7 @@
 # DataPier
 
+**Try it:** https://kasivisu4.github.io/datapier/
+
 Explore your own data with an agent that shows its working. Load a file, answer only the questions that change your numbers, and get a linked dashboard. Your data stays in the browser, and a local model does the language work.
 
 - Terms: [CONTEXT.md](CONTEXT.md)
@@ -27,6 +29,15 @@ DataPier looks for a model server on the usual local ports when it starts. Any O
 - **Ollama:** run `ollama serve`.
 
 Without a model you can still load data, settle the Brief, build the dashboard and use the SQL explorer. Only Q&A needs a model. Instruct models of 7–14B work; 27B+ models write better SQL. Reasoning models take 20–60 s per answer.
+
+### Using a local model from the hosted site
+
+The hosted site talks straight from your browser to the model server on your machine. Nothing goes through GitHub.
+
+- LM Studio: start the server with `lms server start --cors`.
+- Ollama: allow the site with `OLLAMA_ORIGINS=https://kasivisu4.github.io ollama serve`.
+
+Some browsers block a public website from reaching `localhost`. If the model doesn't connect, run DataPier locally instead. The hosted site also runs DuckDB single-threaded, because GitHub Pages can't send the headers the multi-threaded engine needs.
 
 ## Other commands
 
