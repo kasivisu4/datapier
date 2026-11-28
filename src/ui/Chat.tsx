@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerTileId, ask, useApp, usePack, useTiles, type Answer } from '../app/store';
-import { run } from '../tools';
+import { choose, prompt, run } from '../tools';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
@@ -33,6 +33,15 @@ export function Chat() {
             <p key={c.id} className="rounded-md bg-[#f6f5f1] px-3 py-2 text-xs text-ink-2">{c.text}</p>
           ) : c.kind === 'user' ? (
             <p key={c.id} className="ml-8 rounded-md bg-accent px-3 py-2 text-xs text-white">{c.text}</p>
+          ) : c.kind === 'choice' ? (
+            <div key={c.id} className="rounded-lg border border-line p-3">
+              <p className="text-xs font-medium">{c.text}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {c.options.map((o) => (
+                  <Button key={o.label} size="sm" variant={c.chosen === o.label ? 'primary' : 'default'} disabled={!!c.chosen} onClick={() => void choose(c.id, o.label)}>{o.label}</Button>
+                ))}
+              </div>
+            </div>
           ) : (
             <AnswerCard key={c.id} answer={answers[c.answerId]} />
           ),
@@ -63,7 +72,7 @@ export function Chat() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!text.trim()) return;
-              void ask(text.trim());
+              void prompt(text.trim());
               setText('');
             }}
             className="flex gap-2"
@@ -71,12 +80,12 @@ export function Chat() {
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={llmStatus === 'ok' ? 'Ask about the data…' : 'Connect a model to ask questions'}
+              placeholder={llmStatus === 'ok' ? 'Ask, or change a chart: "top 10", "log scale"…' : 'Change a chart: "top 10", "log scale"…'}
               className="h-8 flex-1 rounded-md border border-line px-2.5 text-[13px] outline-none focus:border-accent"
             />
-            <Button type="submit" variant="primary" disabled={busy || !text.trim()}>Ask</Button>
+            <Button type="submit" variant="primary" disabled={busy || !text.trim()}>Send</Button>
           </form>
-          <p className="mt-1.5 text-[11px] text-muted">Answers are temporary. They change nothing unless you pin them.</p>
+          <p className="mt-1.5 text-[11px] text-muted">Changes to charts apply now and can be undone. Answers are temporary until you pin them.{llmStatus !== 'ok' && ' Questions need a model.'}</p>
         </div>
       )}
     </div>

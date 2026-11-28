@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, usePack, useTiles, type TileData } from '../app/store';
 import type { Tile } from '../core/layout';
 import type { CatalogChart } from '../core/pack';
-import { run, suggestionsFor } from '../tools';
+import { prompt, run, suggestionsFor } from '../tools';
 import type { Suggestion } from '../core/tileFacts';
 import { buildSpec, TILE_OPTIONS } from '../spec/buildSpec';
 import type { DomainPack, Kpi } from '../core/pack';
@@ -166,6 +166,7 @@ function DataTile({ tile, data, filterActive, menu, className }: { tile: Tile; d
 /** Every change here is a Tool call, the same one a prompt would make, and can be undone. */
 function TileMenu({ tile, type, index, last }: { tile: Tile; type: CatalogChart['type'] | null; index: number; last: number }) {
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -181,6 +182,13 @@ function TileMenu({ tile, type, index, last }: { tile: Tile; type: CatalogChart[
       <button onClick={() => setOpen(!open)} className="cursor-pointer rounded px-1.5 text-muted hover:bg-[#f0efea] hover:text-ink" aria-label="Tile options" aria-expanded={open}>⋯</button>
       {open && (
         <div className="absolute right-0 top-6 z-20 w-64 space-y-2 rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
+          <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; void prompt(text.trim(), id); setText(''); setOpen(false); }}>
+            <input
+              autoFocus value={text} onChange={(e) => setText(e.target.value)}
+              placeholder='Change this chart: "top 10", "log scale"…' aria-label="Change this chart"
+              className="h-7 w-full rounded border border-line px-2 text-xs outline-none focus:border-accent"
+            />
+          </form>
           {can('scale') && <Choice label="Scale" value={v.scale ?? 'linear'} options={[['linear', 'Linear'], ['log', 'Log']]} pick={(x) => run('tile.scale', { tile: id, scale: x as 'linear' | 'log' })} />}
           {can('topN') && <Choice label="Show" value={String(v.topN ?? 'all')} options={[['all', 'All'], ['10', 'Top 10'], ['15', '15'], ['25', '25']]} pick={(x) => run('tile.topN', x === 'all' ? { tile: id } : { tile: id, n: Number(x) })} />}
           {can('sort') && <Choice label="Sort" value={v.sort ?? 'label'} options={[['label', 'Label'], ['value', 'Value']]} pick={(x) => run('tile.sort', { tile: id, by: x as 'value' | 'label' })} />}

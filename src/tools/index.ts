@@ -11,8 +11,9 @@ import { logEvent } from '../app/log';
 import type { Tile, TileView } from '../core/layout';
 import { TILE_OPTIONS } from '../spec/buildSpec';
 import { suggest, type Suggestion } from '../core/tileFacts';
+import { matchRules, type RuleCall, type RuleTile } from '../core/promptRules';
 import {
-  answerTileId, brief as currentBrief, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addChat, answerTileId, ask, brief as currentBrief, inOneStep, newId, updateChat, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   setField, setMode, setPersona, setTileView, skipAll, skipQuestion, switchPack, tiles, undo, useApp, type State,
 } from '../app/store';
 
@@ -360,3 +361,67 @@ onBuilt('auto-readability-fixes', async () => {
   const kinds = [...new Set(applied.map((a) => what[a.applied] ?? a.applied))];
   note(`To keep the dashboard readable, I ${kinds.join(', ')} (${applied.length} change${applied.length === 1 ? '' : 's'}). ${applied.length === 1 ? 'Undo reverts it.' : 'One Undo reverts them all.'}`);
 });
+
+// ---------- prompts ----------
+
+/** The Tiles as prompt rules see them: a title to match words against, and what each can draw. */
+function ruleTiles(): RuleTile[] {
+  const titles = new Map(pack().charts(currentBrief()).map((c) => [c.id, c.title]));
+  return tiles().map((t) => {
+    const type = catalogType(t);
+    return {
+      id: t.id,
+      title: t.view.title || titles.get(t.id) || t.id,
+      options: type ? TILE_OPTIONS[type] : t.source.kind !== 'brief' ? ['chart'] : [],
+      hidden: !!t.view.hidden,
+    };
+  });
+}
+
+const titleOf = (id: string) => ruleTiles().find((t) => t.id === id)?.title ?? id;
+
+/** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
+export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
+  const errors: string[] = [];
+  await inOneStep(async () => {
+    for (const c of calls) {
+      const r = await runById(c.tool, c.args, 'rule');
+      if (!r.ok) errors.push(r.error);
+    }
+  });
+  const where = [...new Set(calls.map((c) => c.args.tile).filter((t): t is string => typeof t === 'string'))].map((t) => `"${titleOf(t)}"`);
+  if (errors.length) note(`I tried to ${understood.join(' and ')}, but: ${errors.join(' ')}`);
+  else note(`Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.`);
+}
+
+/**
+ * The prompt box. Fixed rules first: they need no model and change only how things are shown.
+ * Anything a rule can't fully explain goes to the model (for now, as a question).
+ * `target` is the Tile the prompt was typed on.
+ */
+export async function prompt(text: string, target?: string) {
+  const r = matchRules(text, ruleTiles(), target);
+  if (!r) return ask(text);
+  addChat({ kind: 'user', id: newId(), text: target ? `${text} (on "${titleOf(target)}")` : text });
+  if (r.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`);
+  if (r.kind === 'calls') return runRuleCalls(r.calls, r.understood);
+  addChat({
+    kind: 'choice', id: newId(),
+    text: `Which chart should I ${r.understood.join(' and ')} on?`,
+    understood: r.understood,
+    options: [
+      ...r.options.map((o) => ({ label: o.title, calls: o.calls })),
+      { label: 'All of them', calls: r.options.flatMap((o) => o.calls) },
+    ],
+  });
+}
+
+/** Answer a choice card: run the chosen calls and mark the card answered. */
+export async function choose(itemId: string, label: string) {
+  const item = useApp.getState().chat.find((c) => c.id === itemId);
+  if (item?.kind !== 'choice' || item.chosen) return;
+  const option = item.options.find((o) => o.label === label);
+  if (!option) return;
+  updateChat(itemId, { chosen: label });
+  await runRuleCalls(option.calls, item.understood);
+}

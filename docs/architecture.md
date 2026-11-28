@@ -49,7 +49,7 @@ SQL tiles are different. They keep the SQL you wrote and are marked as outside t
 
 ## Changing anything with a prompt
 
-Status: the Tool registry (step 1), the Layout with one undo history (step 2), and Tile facts with suggestions (step 3) are built; the rest is designed. One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
+Status: the Tool registry (step 1), the Layout with one undo history (step 2), Tile facts with suggestions (step 3) and prompt rules (step 4) are built; the rest is designed. One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
 
 ### What this fixes
 
@@ -189,7 +189,7 @@ prompt ─► 1. rules (no model) ──matched───────────
                       └─ the model can call tools.search(query) to load more ─┘
 ```
 
-1. **Rules first.** Common phrases map to Tool calls with no model: "top 10", "log scale", "bar chart", "hide this", "since 2010", "rotate labels". They are fast, free and predictable, and work with no model connected.
+1. **Rules first.** Common phrases map to Tool calls with no model: "top 10", "log scale", "sort by value", "rotate labels", "full width", "hide this", "as a table", "make it readable". They are fast, free and predictable, and work with no model connected. See "Prompt rules" below.
 2. **Retrieve before asking.** Every Tool has an id, a one-line summary and a few keywords and example phrases. A BM25 index over those, built once in the tab, scores the prompt against every Tool in under a millisecond. The top 6 get their full schemas into the first call. A prompt typed on a Tile also pins that Tile's `tile` and `data` Tools. So most prompts need no separate "pick tools" call: a simple change takes one model call.
 3. **The model can look for more.** Retrieval is sometimes wrong, and a weak retriever can do worse than none, so it never has the last word. The first call also lists the **names** of every other Tool, grouped (about 3 tokens each), and one core Tool, `tools.search(query)`, which loads up to 4 more schemas for the next step. The other core Tool is `done(message)`.
 4. **Calls.** Each reply is a list of calls, or `done`. It is constrained by a JSON schema built from the loaded Tools, through the existing `chatJson`, so it works the same on LM Studio, Ollama and cloud servers. A list lets the model make several changes in one step instead of one round trip each.
@@ -211,6 +211,18 @@ If a step would go over, the oldest results shrink first, then the least recentl
 **What the model sees from `read` Tools** follows the privacy rule. A local model gets small results (at most 20 rows, aggregated where possible). A cloud model gets only the shape of a result (row count, column names and types, or the error) unless you turned on "Share data values with this model". The Privacy panel lists what each run sent.
 
 **Measured, not assumed.** A test set of prompts, each with the Tools it should use, runs against the index without a model. It reports how often the right Tool is in the top 6, so a new Tool with a vague summary fails a test instead of confusing the model later. Embeddings from the local server can replace or join BM25 later if this number is too low.
+
+### Prompt rules
+
+Status: built (step 4).
+
+`core/promptRules.ts` holds fixed rules, with no model. `matchRules(text, tiles, target?)` finds every rule in the prompt, so "top 15 and rotate labels" is two calls. It then decides:
+
+- **Whole prompt explained.** After the matched phrases are removed, every word left must be filler ("please", "show", "the", "chart"…) or name a Tile ("…on average hardware"). If any word is left over, the rule does not fire and the prompt goes to the model. So "top 10 by revenue in 2020" or "start the timeline in 2010" never half-applies. The rule never drops the part of a request it doesn't understand.
+- **Which Tile.** A prompt typed in a Tile's menu targets that Tile. Otherwise, the Tiles named in the prompt, or else all Tiles, are narrowed to those that can draw the change (from `TILE_OPTIONS`). If one is left, it runs. If several are left, the chat asks "Which chart…?" with a button for each Tile and "All of them". If none is left, it says so.
+- **Who acts.** Rules call `view` Tools only, as the caller `rule`, through `prompt()` in `src/tools/`. All calls from one prompt are one undo step (the store's `inOneStep`). The chat then says what changed and where.
+
+Prompts the rules don't explain still go to today's Q&A until the run loop exists.
 
 ### Question mode decides who applies
 
@@ -280,7 +292,7 @@ A failed call is returned to the model as the result of that step, so it can fix
 | `buildSpec(pack, brief, width)` | `buildSpec(pack, brief, tiles, width)` with a `TileView` per chart (built) |
 | `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop and the step schema; `llm/toolIndex.ts`: BM25 retrieval and the token budget |
 | Question mode only shapes the questions before build | Question mode also decides what a run applies |
-| Chat input "Ask about the data…" | one prompt box, a prompt button on each Tile, and Proposal cards |
+| Chat input "Ask about the data…" | one prompt box and a prompt box in each Tile's menu (built), and Proposal cards |
 
 Build order, each step usable on its own: the Tool registry and `run()`, with the UI moved onto it (no model); the Layout and one undo history; Tile facts and suggestions; rules; the Tool index with its retrieval test set; the run loop with `data`, `tile` and `layout`; then `brief`, `questions` and `sql`, with Proposals.
 

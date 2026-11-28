@@ -43,7 +43,14 @@ export const answerTileId = (answerId: string) => `answer_${answerId}`;
 export type ChatItem =
   | { kind: 'note'; id: string; text: string }
   | { kind: 'user'; id: string; text: string }
-  | { kind: 'answer'; id: string; answerId: string };
+  | { kind: 'answer'; id: string; answerId: string }
+  /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
+  | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
+
+export const addChat = (item: ChatItem) => set((s) => ({ chat: [...s.chat, item] }));
+export const updateChat = (id: string, patch: Partial<ChatItem>) =>
+  set((s) => ({ chat: s.chat.map((c) => (c.id === id ? ({ ...c, ...patch } as ChatItem) : c)) }));
+export const newId = () => Math.random().toString(36).slice(2, 9);
 
 export type SqlRun = { ok: true; rows: Row[]; columns: string[]; ms: number; sql: string } | { ok: false; reason: string; blocked: boolean; sql: string };
 
@@ -265,6 +272,20 @@ function logBriefChange(action: BriefAction | { type: 'undo' }, beforeDoc: Doc, 
   });
 }
 
+/**
+ * Run several actions as one undo step: whatever they change, one Undo returns to the state before.
+ * Used when one prompt makes several changes.
+ */
+export async function inOneStep<T>(fn: () => Promise<T>): Promise<T> {
+  const start = get().history;
+  try {
+    return await fn();
+  } finally {
+    const now = get().history;
+    if (now.present !== start.present) set({ history: { present: now.present, past: [...start.past, start.present].slice(-50) } });
+  }
+}
+
 export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);
 
 /** Change the Layout. Several ops are one undo step. */
@@ -362,12 +383,13 @@ export async function runChecks() {
 
 // ---------- Q&A ----------
 
-export async function ask(question: string, opts: { noClarify?: boolean } = {}) {
+/** `echo: false` when the caller already showed the question in the chat. */
+export async function ask(question: string, opts: { noClarify?: boolean; echo?: boolean } = {}) {
   const id = uid();
   const answer: Answer = { id, question, status: 'thinking' };
   set((s) => ({
     answers: { ...s.answers, [id]: answer },
-    chat: [...s.chat, { kind: 'user', id: uid(), text: question }, { kind: 'answer', id: uid(), answerId: id }],
+    chat: [...s.chat, ...(opts.echo === false ? [] : [{ kind: 'user' as const, id: uid(), text: question }]), { kind: 'answer', id: uid(), answerId: id }],
   }));
   const update = (patch: Partial<Answer>) => set((s) => ({ answers: { ...s.answers, [id]: { ...s.answers[id], ...patch } } }));
 
