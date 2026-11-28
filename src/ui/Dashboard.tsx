@@ -3,9 +3,9 @@ import { useApp, usePack, useTiles, type TileData } from '../app/store';
 import type { Tile } from '../core/layout';
 import type { CatalogChart } from '../core/pack';
 import { run, suggestionsFor } from '../tools';
-import { prompt } from '../app/prompt';
+import { PreBuildQuestions } from './Chat';
 import type { Suggestion } from '../core/tileFacts';
-import { buildSpec, TILE_OPTIONS } from '../spec/buildSpec';
+import { buildSpec, columnsFor, TILE_OPTIONS } from '../spec/buildSpec';
 import type { DomainPack, Kpi } from '../core/pack';
 import { query } from '../engine/duckdb';
 import { AutoChart, dashboardFilter, MosaicChart } from './Charts';
@@ -14,16 +14,20 @@ import { int, money, pct } from './format';
 
 const formatKpi = (v: unknown, f: Kpi['format']) => (f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : v == null ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }));
 
+/**
+ * The live width of an element. A callback ref, so it starts measuring whenever the element appears;
+ * an effect that ran once on mount missed elements rendered later (the dashboard appears after the build).
+ */
 export function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+  const [el, setEl] = useState<T | null>(null);
   const [width, setWidth] = useState(900);
   useEffect(() => {
-    if (!ref.current) return;
+    if (!el) return;
     const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
-    ro.observe(ref.current);
+    ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  return [ref, width] as const;
+  }, [el]);
+  return [setEl, width] as const;
 }
 
 export function filterWhere(): string {
@@ -39,6 +43,7 @@ export function Dashboard() {
   const checks = useApp((s) => s.checks);
   const tiles = useTiles();
   const tileData = useApp((s) => s.tileData);
+  const selected = useApp((s) => s.selectedTile);
   // Suggestions read the Tile facts; subscribing here redraws when they arrive.
   const tileFacts = useApp((s) => s.tileFacts);
   const suggestions = useMemo(() => new Map(tiles.map((t) => [t.id, suggestionsFor(t)])), [tiles, tileFacts]);
@@ -47,21 +52,18 @@ export function Dashboard() {
   const pack = usePack();
   const [ref, width] = useWidth<HTMLDivElement>();
   // Round the width so small resizes don't redraw every chart.
-  const w = Math.floor(width / 40) * 40;
-  const { charts } = useMemo(() => buildSpec(pack, brief, tiles, w), [pack, brief, tiles, w]);
+  const w = Math.floor(width / 20) * 20;
+  // What each chart needs to know about its data to draw readable axes and labels.
+  const drawFacts = useMemo(() => Object.fromEntries(Object.entries(tileFacts).map(([id, f]) => [id,
+    f.kind === 'category' ? { categories: f.categories, longestLabel: f.longestLabel, max: f.max }
+      : f.kind === 'distribution' ? { max: f.max, rows: f.rows } : {},
+  ])), [tileFacts]);
+  const { charts } = useMemo(() => buildSpec(pack, brief, tiles, w, drawFacts), [pack, brief, tiles, w, drawFacts]);
   const chartById = useMemo(() => new Map(charts.map((c) => [c.id, c])), [charts]);
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
 
-  if (!built) {
-    return (
-      <div className="mx-auto mt-16 max-w-md text-center text-ink-2">
-        <p className="font-medium text-ink">The dashboard is built once the Brief is settled enough.</p>
-        <p className="mt-1 text-xs">Answer the questions on the right, or skip them and build on the assumptions. Skipped assumptions stay marked.</p>
-        <Button className="mt-4" onClick={() => void run('questions.buildWithAssumptions', {})}>Build with assumptions</Button>
-      </div>
-    );
-  }
+  if (!built) return <PreBuildQuestions />;
 
   const visible = tiles.filter((t) => !t.view.hidden);
   const hidden = tiles.filter((t) => t.view.hidden);
@@ -98,17 +100,29 @@ export function Dashboard() {
 
       <Kpis version={version} pack={pack} kpis={kpis} />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div className={cx('grid items-start gap-4', columnsFor(w) === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
         {visible.map((t) => {
-          const full = t.view.size === 'full' ? 'xl:col-span-2' : undefined;
-          const menu = <TileMenu tile={t} type={chartById.get(t.id)?.type ?? null} index={tiles.indexOf(t)} last={tiles.length - 1} />;
-          if (t.source.kind !== 'brief') return <DataTile key={t.id} tile={t} data={tileData[t.id]} filterActive={filterActive} menu={menu} className={full} />;
+          const full = t.view.size === 'full' && columnsFor(w) === 2 ? 'col-span-2' : undefined;
+          const menu = <TileMenu tile={t} type={chartById.get(t.id)?.type ?? null} shown={chartById.get(t.id)?.shown} index={tiles.indexOf(t)} last={tiles.length - 1} />;
+          const isSelected = selected === t.id;
+          const ring = cx(full, isSelected && 'ring-1 ring-ink');
+          const badge = <SuggestionBadge tile={t.id} list={suggestions.get(t.id) ?? []} />;
+          if (t.source.kind !== 'brief') return <DataTile key={t.id} tile={t} data={tileData[t.id]} filterActive={filterActive} menu={<>{badge}{menu}</>} className={ring} selected={isSelected} />;
           const c = chartById.get(t.id);
           if (!c) return null;
           const unsettled = c.uses.filter((u) => brief.fields[u] && brief.fields[u].status !== 'confirmed');
           return (
-            <Card key={t.id} className={full} title={c.title} right={<>{unsettled.length ? <Tag tone="warn">{unsettled.length} assumed</Tag> : c.uses.length ? <Tag tone="accent">Confirmed</Tag> : null}{menu}</>}>
-              <Suggestions tile={t.id} list={suggestions.get(t.id) ?? []} />
+            <Card
+              key={t.id} className={ring}
+              title={<SelectTitle id={t.id} selected={isSelected}>{c.title}</SelectTitle>}
+              right={<>{unsettled.length ? <Tag tone="warn">{unsettled.length} assumed</Tag> : null}{badge}{menu}</>}
+            >
+              {c.shown != null && c.total != null && c.shown < c.total && (
+                <p className="-mt-1 mb-1 text-[11px] text-muted">
+                  The {c.shown} largest of {c.total.toLocaleString('en-US')} categories.{' '}
+                  <button className="cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => void run('tile.topN', { tile: t.id })}>Show all</button>
+                </p>
+              )}
               <MosaicChart spec={c.spec} version={version} />
             </Card>
           );
@@ -130,31 +144,63 @@ export function Dashboard() {
   );
 }
 
-/** Readability fixes from Tile facts. Applying or dismissing one is a Tool call, and can be undone. */
-function Suggestions({ tile, list }: { tile: string; list: Suggestion[] }) {
-  if (!list.length) return null;
+/** A chart title that aims the prompt bar at the chart when clicked. The chart itself keeps its clicks for filtering. */
+function SelectTitle({ id, selected, children }: { id: string; selected: boolean; children: ReactNode }) {
   return (
-    <ul className="mb-2 space-y-1">
-      {list.map((x) => (
-        <li key={x.id} className={cx('flex items-start gap-2 rounded px-2 py-1 text-[11px]', x.patch ? 'bg-accent-soft text-[#1c4f8f]' : 'bg-warn-soft text-warn')}>
-          <span className="flex-1">{x.text}</span>
-          {x.patch && (
-            <button className="cursor-pointer font-medium hover:underline" onClick={() => void run('tile.applySuggestions', { tile, suggestion: x.id })}>Apply</button>
-          )}
-          <button className="cursor-pointer opacity-60 hover:opacity-100" aria-label="Dismiss suggestion" title="Don't suggest this again" onClick={() => void run('tile.dismissSuggestion', { tile, suggestion: x.id })}>✕</button>
-        </li>
-      ))}
-    </ul>
+    <button
+      className={cx('cursor-pointer text-left hover:text-accent', selected && 'text-accent')}
+      title={selected ? 'The prompt bar is aimed at this chart. Click again (or Esc) to let go.' : 'Aim the prompt bar at this chart'}
+      onClick={() => useApp.setState({ selectedTile: selected ? null : id })}
+    >
+      {children}
+    </button>
   );
 }
 
-function DataTile({ tile, data, filterActive, menu, className }: { tile: Tile; data?: TileData; filterActive: boolean; menu: ReactNode; className?: string }) {
+/** Readability fixes from Tile facts, folded into one badge. Applying or dismissing one is a Tool call, and can be undone. */
+function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  if (!list.length) return null;
+  const fixes = list.filter((x) => x.patch).length;
+  return (
+    <div ref={box} className="relative">
+      <button
+        onClick={() => setOpen(!open)} aria-expanded={open}
+        className={cx('cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium', fixes ? 'bg-[#efeee9] text-ink-2 hover:bg-[#e5e3dc]' : 'bg-warn-soft text-warn')}
+        title="Ways to make this chart easier to read"
+      >
+        {fixes ? `${fixes} fix${fixes > 1 ? 'es' : ''}` : 'Note'}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-6 z-20 w-72 space-y-1.5 rounded-lg border border-line bg-panel p-2 text-[11px] shadow-lg">
+          {list.map((x) => (
+            <div key={x.id} className={cx('flex items-start gap-2 rounded px-2 py-1.5', x.patch ? 'bg-[#f6f5f1]' : 'bg-warn-soft text-warn')}>
+              <span className="flex-1">{x.text}</span>
+              {x.patch && <button className="cursor-pointer font-medium text-accent hover:underline" onClick={() => void run('tile.applySuggestions', { tile, suggestion: x.id })}>Apply</button>}
+              <button className="cursor-pointer opacity-60 hover:opacity-100" aria-label="Dismiss suggestion" title="Don't suggest this again" onClick={() => void run('tile.dismissSuggestion', { tile, suggestion: x.id })}>✕</button>
+            </div>
+          ))}
+          {fixes > 1 && <Button size="sm" className="w-full" onClick={() => { setOpen(false); void run('tile.applySuggestions', { tile }); }}>Apply all {fixes}</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DataTile({ tile, data, filterActive, menu, className, selected }: { tile: Tile; data?: TileData; filterActive: boolean; menu: ReactNode; className?: string; selected: boolean }) {
   const sqlTile = tile.source.kind === 'sql';
   return (
     <Card
       className={className}
       tone={sqlTile ? 'dashed' : undefined}
-      title={tile.view.title ?? (sqlTile ? 'SQL tile' : 'Answer')}
+      title={<SelectTitle id={tile.id} selected={selected}>{tile.view.title ?? (sqlTile ? 'SQL tile' : 'Answer')}</SelectTitle>}
       right={<>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}{menu}</>}
     >
       {filterActive && <p className="mb-2 text-[11px] text-warn">The dashboard filter does not apply to this tile.</p>}
@@ -165,9 +211,8 @@ function DataTile({ tile, data, filterActive, menu, className }: { tile: Tile; d
 }
 
 /** Every change here is a Tool call, the same one a prompt would make, and can be undone. */
-function TileMenu({ tile, type, index, last }: { tile: Tile; type: CatalogChart['type'] | null; index: number; last: number }) {
+function TileMenu({ tile, type, shown, index, last }: { tile: Tile; type: CatalogChart['type'] | null; shown?: number; index: number; last: number }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -183,15 +228,8 @@ function TileMenu({ tile, type, index, last }: { tile: Tile; type: CatalogChart[
       <button onClick={() => setOpen(!open)} className="cursor-pointer rounded px-1.5 text-muted hover:bg-[#f0efea] hover:text-ink" aria-label="Tile options" aria-expanded={open}>⋯</button>
       {open && (
         <div className="absolute right-0 top-6 z-20 w-64 space-y-2 rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
-          <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; void prompt(text.trim(), id); setText(''); setOpen(false); }}>
-            <input
-              autoFocus value={text} onChange={(e) => setText(e.target.value)}
-              placeholder='Change this chart: "top 10", "log scale"…' aria-label="Change this chart"
-              className="h-7 w-full rounded border border-line px-2 text-xs outline-none focus:border-accent"
-            />
-          </form>
           {can('scale') && <Choice label="Scale" value={v.scale ?? 'linear'} options={[['linear', 'Linear'], ['log', 'Log']]} pick={(x) => run('tile.scale', { tile: id, scale: x as 'linear' | 'log' })} />}
-          {can('topN') && <Choice label="Show" value={String(v.topN ?? 'all')} options={[['all', 'All'], ['10', 'Top 10'], ['15', '15'], ['25', '25']]} pick={(x) => run('tile.topN', x === 'all' ? { tile: id } : { tile: id, n: Number(x) })} />}
+          {can('topN') && <Choice label="Show" value={shown ? String(shown) : 'all'} options={[['all', 'All'], ['10', 'Top 10'], ['15', '15'], ['25', '25']]} pick={(x) => run('tile.topN', x === 'all' ? { tile: id } : { tile: id, n: Number(x) })} />}
           {can('sort') && <Choice label="Sort" value={v.sort ?? 'label'} options={[['label', 'Label'], ['value', 'Value']]} pick={(x) => run('tile.sort', { tile: id, by: x as 'value' | 'label' })} />}
           {can('labels') && <Choice label="Labels" value={v.labels ?? 'auto'} options={[['auto', 'Auto'], ['rotate', 'Rotate'], ['hide', 'Hide']]} pick={(x) => run('tile.labels', { tile: id, labels: x as 'auto' | 'rotate' | 'hide' })} />}
           {tile.source.kind !== 'brief' && <Choice label="Chart" value={v.chart ?? 'table'} options={[['bar', 'Bar'], ['line', 'Line'], ['table', 'Table'], ['number', 'Number']]} pick={(x) => run('tile.chart', { tile: id, chart: x as 'bar' | 'line' | 'table' | 'number' })} />}

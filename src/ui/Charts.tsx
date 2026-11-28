@@ -4,7 +4,7 @@ import { Selection } from '@uwdata/vgplot';
 import type { Row } from '../engine/duckdb';
 import type { ChartKind } from '../app/store';
 import { BLUE } from '../spec/buildSpec';
-import { cell, pct } from './format';
+import { cell, headline, pct } from './format';
 
 /** One cross-filter selection shared by every chart on the dashboard. */
 export const dashboardFilter = Selection.crossfilter();
@@ -53,12 +53,14 @@ export function AutoChart({ rows, columns, kind, height = 170 }: { rows: Row[]; 
   // Prefer a rate or share; otherwise the last number column.
   const nums = columns.filter((c, i) => i > 0 && isNum(rows[0][c]));
   const numCol = nums.find((c) => /rate|pct|percent|share/i.test(c)) ?? nums.at(-1) ?? columns.find((c) => isNum(rows[0][c]));
-  if (kind === 'number' || (rows.length === 1 && numCol)) {
+  // A single number only when asked for, or when the result is one value. A one-row result with
+  // several columns is a record: picking one of its numbers would hide the rest.
+  if (kind !== 'table' && (kind === 'number' || (rows.length === 1 && columns.length === 1 && numCol))) {
     const v = rows[0][numCol ?? columns[0]];
     const label = numCol ?? columns[0];
     return (
       <div className="py-2">
-        <div className="text-3xl font-semibold tabular-nums">{/pct|rate|percent/i.test(label) && isNum(v) ? pct(v as number) : cell(v)}</div>
+        <div className="break-words text-3xl font-semibold tabular-nums" title={String(v)}>{/pct|rate|percent/i.test(label) && isNum(v) ? pct(v as number) : isNum(v) ? headline(v as number) : cell(v)}</div>
         <div className="text-xs text-muted mt-1">{label.replaceAll('_', ' ')}</div>
       </div>
     );
@@ -148,7 +150,7 @@ export function ImpactBars({ values, labels, current, unit = '%' }: { values: Re
           <div>
             <div className="text-[11px] text-ink-2 truncate">{labels[id] ?? id}{id === current && <span className="text-muted"> · drafted</span>}</div>
             <div className="h-2 rounded-r-sm bg-[#efeee9]">
-              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? BLUE : '#9dc0ea' }} />
+              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? BLUE : '#d6d4cd' }} />
             </div>
           </div>
           <div className="text-xs font-semibold tabular-nums w-14 text-right">{unit === '%' ? pct(v) : Math.round(v).toLocaleString('en-US')}</div>

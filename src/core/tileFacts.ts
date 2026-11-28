@@ -1,5 +1,5 @@
 // Tile facts: what the data looks like inside one Tile, and the readability fixes that follow.
-// Fixed rules, no model. The same facts feed the suggestions on each Tile and, later, the model.
+// Fixed rules, no model. The same facts feed the suggestions on each Tile, the chart axes, and the model.
 import { quoteIdent, type CatalogChart } from './pack';
 import type { TileView } from './layout';
 
@@ -14,11 +14,17 @@ export type TileFacts =
       example: string | null;
       /** Largest plotted value over the median one. */
       skew: number | null;
+      /** The largest plotted value: where the value axis has to reach. */
+      max: number | null;
     }
   | {
       kind: 'distribution';
       /** Share of rows in the lowest twentieth of the range: near 1 means one bar holds almost everything. */
       firstBinShare: number;
+      /** Rows with a value: no bar can be taller, so the count axis never needs to go past it. */
+      rows: number;
+      /** The largest value on the binned axis. */
+      max: number | null;
     }
   | {
       kind: 'time';
@@ -28,7 +34,7 @@ export type TileFacts =
       denseFrom: string | null;
     };
 
-export type SuggestionId = 'topN' | 'logScale' | 'rotateLabels' | 'splitValues';
+export type SuggestionId = 'logScale' | 'splitValues';
 
 export interface Suggestion {
   id: SuggestionId;
@@ -63,7 +69,7 @@ export function factsQuery(chart: CatalogChart, view: string): string | null {
       const x = `CAST(${quoteIdent(chart.x)} AS DOUBLE)`;
       return [
         `WITH s AS (SELECT min(${x}) AS lo, max(${x}) AS hi FROM ${from})`,
-        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin`,
+        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin, count(*) AS n, max(hi) AS hi`,
         `FROM ${from}, s WHERE ${x} IS NOT NULL AND hi > lo`,
       ].join('\n');
     }
@@ -92,10 +98,11 @@ export function parseFacts(chart: CatalogChart, row: Record<string, unknown>): T
         separator: multiValueShare > 0 ? separator : null,
         example: str(row.example),
         skew: vmax != null && vmed ? vmax / vmed : null,
+        max: vmax,
       };
     }
     case 'histogram':
-      return { kind: 'distribution', firstBinShare: num(row.first_bin) ?? 0 };
+      return { kind: 'distribution', firstBinShare: num(row.first_bin) ?? 0, rows: num(row.n) ?? 0, max: num(row.hi) };
     case 'line-over-time': {
       const lo = str(row.lo), hi = str(row.hi), p5 = str(row.p5);
       const t = (s: string | null) => (s ? Date.parse(s) : NaN);
@@ -107,7 +114,7 @@ export function parseFacts(chart: CatalogChart, row: Record<string, unknown>): T
 }
 
 /** Thresholds, named so tests and the docs can point at them. */
-export const LIMITS = { categories: 20, topN: 15, skew: 50, firstBinShare: 0.8, rotateAbove: 8, longLabel: 8, multiValueShare: 0.3 };
+export const LIMITS = { skew: 50, firstBinShare: 0.8, multiValueShare: 0.3 };
 
 /** Readability fixes for one Tile, given its facts and how it is drawn now. Dismissed ones are left out. */
 export function suggest(type: CatalogChart['type'], facts: TileFacts, view: TileView): Suggestion[] {
@@ -120,15 +127,10 @@ export function suggest(type: CatalogChart['type'], facts: TileFacts, view: Tile
         text: `${pct}% of rows list several values${facts.example ? `, like "${facts.example.slice(0, 40)}"` : ''}. Counting each value on its own is not built yet.`,
       });
     }
-    if (facts.categories > LIMITS.categories && view.topN == null) {
-      out.push({ id: 'topN', effect: 'view', text: `${facts.categories.toLocaleString('en-US')} categories. Show the top ${LIMITS.topN}.`, patch: { topN: LIMITS.topN } });
-    }
+    // Crowded charts and long labels have readable defaults when drawn (top 25, turned labels),
+    // so they need no suggestion. Suggestions are for judgment calls.
     if (facts.skew != null && facts.skew >= LIMITS.skew && view.scale !== 'log') {
       out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { scale: 'log' } });
-    }
-    const shown = Math.min(facts.categories, view.topN ?? out.find((s) => s.id === 'topN')?.patch?.topN ?? facts.categories);
-    if (type === 'bar-by-category' && shown > LIMITS.rotateAbove && facts.longestLabel > LIMITS.longLabel && (view.labels ?? 'auto') === 'auto') {
-      out.push({ id: 'rotateLabels', effect: 'view', text: 'The labels overlap. Rotate them.', patch: { labels: 'rotate' } });
     }
   }
   if (facts.kind === 'distribution' && facts.firstBinShare >= LIMITS.firstBinShare && view.scale !== 'log') {

@@ -9,8 +9,11 @@
   --color-ink: #1d1d1b;
   --color-ink-2: #55534d;
   --color-muted: #8a877f;
-  --color-accent: #2a78d6;
-  --color-accent-soft: #e8f1fc;
+  /* The interface is ink on warm paper; color is kept for data and status. */
+  --color-accent: #1d1d1b;
+  --color-accent-soft: #efeee9;
+  /* The one data color: a deepened steelblue, validated (lightness, chroma >= 0.10, contrast). */
+  --color-data: #4381b8;
   --color-good: #0a8a0a;
   --color-good-soft: #e6f5e6;
   --color-warn: #a86400;
@@ -28,12 +31,19 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: #cfe2f8; }
+::selection { background: #e3e1da; }
 
 /* Mosaic / Observable Plot charts */
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
 .mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: #ecebe6; stroke-opacity: 1; }
 .mosaic-chart [aria-label^="x-axis"] text, .mosaic-chart [aria-label^="y-axis"] text { fill: var(--color-muted); }
+/* Numbers line up; tick marks recede; axis titles read one step darker than tick labels. */
+.mosaic-chart svg { font-variant-numeric: tabular-nums; --plot-background: #fff; }
+.mosaic-chart [aria-label$="-axis tick"] { stroke: #cfccc4; }
+.mosaic-chart [aria-label$="-axis label"] text { fill: var(--color-ink-2); }
+/* Hover tooltips: white card, hairline border, ink text. */
+.mosaic-chart [aria-label="tip"] path { stroke: #d9d6ce; }
+.mosaic-chart [aria-label="tip"] text { fill: var(--color-ink); }
 .cm-editor { font-size: 12.5px; height: 100%; }
 .cm-editor.cm-focused { outline: none; }
 .cm-scroller { font-family: var(--font-mono); }

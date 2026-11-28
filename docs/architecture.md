@@ -8,13 +8,35 @@ DataPier v1 is a web app that runs on your own machine. You start it with `pnpm 
 
 ```
 browser tab
-├─ UI (React)                 Panels, Layouts, Personas
+├─ UI (React)                 canvas, prompt bar, Brief rail, Panels, Personas
 ├─ core/ (pure TypeScript)    Brief, questions, SQL guard, the Domain pack contract: no DOM, no I/O
 ├─ domain/                    Domain packs: lending, plus a generic pack for any data
 ├─ engine/ (DuckDB-Wasm)      loads files, profiles, runs SQL in a Web Worker
 ├─ spec/                      catalog charts → Mosaic spec → linked charts (vgplot)
 └─ llm/                       OpenAI-compatible client ──► LM Studio / Ollama / cloud
 ```
+
+## The screen
+
+The dashboard is the canvas and gets the full width. Everything else stays out of its way until needed:
+
+- **Top bar:** the file, the panels (Dashboard, Summary, Trust, SQL, Profile, Spec, Privacy), Undo, and one settings menu. The menu holds the model, the Domain pack, View as (Persona) and the Logs.
+- **Brief rail:** the Brief is open beside the canvas while you answer the build questions, and folds into a narrow rail once the dashboard is built. Folded, it still shows how many fields are confirmed, assumed and open.
+- **Before the build:** the questions that change the numbers most sit in the middle of the screen, where the dashboard will appear.
+- **Prompt bar:** at the bottom of the canvas. On its left is Question mode, which sets how much the model may change without asking. Replies to the latest prompt (a short message with Details, a Proposal, a choice, or an answer card) pop up just above it and can be closed. The whole conversation opens from History as a panel docked beside the canvas, so the canvas and its bar make room instead of being covered. `/` jumps to the bar.
+- **Aiming at a chart:** clicking a chart's title aims the prompt bar at it. A chip in the bar shows which chart, and Esc lets go. The chart body keeps its clicks for cross-filtering.
+- **Charts:** a chart's readability fixes fold into one badge ("2 fixes") with Apply, Apply all and dismiss. The "⋯" menu holds the hand controls. A chart is drawn at its card's real width, measured live, and the dashboard uses two columns only when two charts fit side by side. A full-width chart takes its own row and is drawn taller. Category labels get as much room as the longest one needs (from Tile facts), up to 200px.
+- **Color:** the interface is ink on warm paper: near-black for actions, warm grays for chips and selection. Color is kept for data and status. Charts use one data color, `#4381b8`, a slightly deepened steelblue, checked with the data-viz palette validator: inside the lightness band, OKLCH chroma at least 0.10 so it reads as data rather than gray, and at least 3:1 contrast on the page. The validator ruled out a pure gray, because it reads as "not data".
+
+## Chart style
+
+Every chart is drawn by `spec/buildSpec.ts`, and all of its axes are decided in one place, `spec/axes.ts`. A chart says what each axis measures: a `count`, a `quantity`, `time`, or a `category`, and whether it is log. `axis()` turns that into Observable Plot options. We considered patching each chart type instead, but then every chart makes its own axis choices and they drift. That drift is how a log histogram ended up with crowded ticks.
+
+- **Linear and time axes keep Plot's choice.** Plot, like D3, asks the scale for about one tick per 35px (y) or 80px (x), and its time format adapts ("1960 … 2020", or months within a year). We set no format of our own.
+- **Log axes** (symlog, so zeros still draw) get ticks at powers of ten, from 0 to the first power at or above the axis maximum, thinned so labels stay at least 28px apart. Plot's own symlog ticks are evenly spaced numbers, which bunch at the top. Plot doesn't remove ticks outside the axis, so the range is set explicitly from the maximum in Tile facts. For a histogram that maximum is the row count, since no bar can hold more.
+- **Number labels** stay plain (1,000; 150,000) until an axis passes a million, then become compact (2.5M). Plot formats all ticks with one shared SI prefix, so compact labels at smaller sizes would print 1 as "0k".
+- **Category axes** show names only, with no tick marks or grid.
+- **Marks** use the one data color. Bars are flat, with a 2px gap between neighbours. Lines are 2px without a dot on every point. Every mark has a hover tooltip (`tip: true`). Gridlines run only along the value axis. Tick labels use tabular numbers, and axis titles are one step darker than tick labels (`index.css`).
 
 ## Choices
 
@@ -49,7 +71,7 @@ SQL tiles are different. They keep the SQL you wrote and are marked as outside t
 
 ## Changing anything with a prompt
 
-Status: built so far: the Tool registry (step 1), the Layout with one undo history (step 2), Tile facts with suggestions (step 3), prompt rules (step 4), and the Tool index with the run loop (step 5). Still designed only: Brief, questions and SQL Tools in the run, with Proposals for them (step 6). One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
+Status: built, in six steps: the Tool registry, the Layout with one undo history, Tile facts with suggestions, prompt rules, the Tool index with the run loop, and Brief and SQL Tools in the run with Proposals. Still designed only: tile views that need SQL ("Other" buckets, axis ranges, filters, splitting multi-value columns). One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
 
 ### What this fixes
 
@@ -176,7 +198,7 @@ A prompt starts a **run**: a short loop in which the model calls Tools until it 
 
 ### Many Tools, small prompts
 
-Status: built (step 5) for the `data`, `answer`, `tile` and `layout` groups. `brief`, `questions` and `sql` join the run with step 6.
+Status: built for the `data`, `answer`, `brief`, `tile`, `layout` and `sql` groups (`RUN_GROUPS`). The `questions` group stays out: the prompt box only appears after the build. `brief.switchPack` is person-only, because it redrafts the Brief and resets the Layout, which no Proposal can hold back.
 
 DataPier will have dozens of Tools now and hundreds once Extensions add theirs. Sending every schema every time would cost far more than a 7–14B model's useful context, and accuracy drops as the list grows: in the RAG-MCP study, picking the right tool from a large set went from 14% with every tool in the prompt to 43% when tools were first retrieved. Current agent stacks handle this the same way: the model sees names and one-line summaries, and full schemas load only when needed (Claude's tool search with `defer_loading`, MCP clients that load tools on demand, Agent Skills' progressive disclosure). Those features rely on a provider's native tool calling, which local servers don't do reliably, so DataPier does the same thing itself, in the browser, before each model call.
 
@@ -216,7 +238,7 @@ If a step would go over, the oldest results shrink first, then the least recentl
 
 **In practice**, with qwen3.6-35b-a3b on LM Studio, a step is about 450 tokens. Questions, multi-change requests ("clean up the notability charts and put the distribution first") and renames finished in one or two steps.
 
-**Measured, not assumed.** A test set of prompts, each with the Tools it should use, runs against the index without a model. It reports how often the right Tool is in the top 6, so a new Tool with a vague summary fails a test instead of confusing the model later. It is `src/tools/toolIndex.test.ts`: 19 prompts today, each finds its Tool in the top 6, and at least 60% find it first. Embeddings from the local server can replace or join BM25 later if this number is too low.
+**Measured, not assumed.** A test set of prompts, each with the Tools it should use, runs against the index without a model. It reports how often the right Tool is in the top 6, so a new Tool with a vague summary fails a test instead of confusing the model later. It is `src/tools/toolIndex.test.ts`: 25 prompts today, each finds its Tool in the top 6, and at least 60% find it first. Embeddings from the local server can replace or join BM25 later if this number is too low.
 
 ### Prompt rules
 
@@ -246,7 +268,13 @@ Question mode already says how much the model asks before building. It now also 
 
 A run that mixes effects is applied or proposed as a whole, so a view change that depends on a proposed Brief change never applies without it.
 
-**As built (step 5):** a run's Tool calls act on the live dashboard inside one undo step (`inOneStep`). When the run ends, `needsApproval(mode, effects)` decides. If it says yes, the store puts back the history from before the run, and the chat shows the run's message with Apply and Discard. Apply sets the run's resulting Doc as one undo step, and only if the dashboard hasn't changed since. The Proposal card lists the calls the run made; unticking single Edits and before/after numbers come with `meaning` Tools in step 6. If a run fails partway in Grill, its changes are put back.
+**As built:**
+
+- **Recording.** A run's Tool calls act on the live dashboard inside one undo step (`inOneStep`). The store records the Edits each call commits (`recordEdits`), so the run knows exactly what each call changed.
+- **Approval follows what changed, not what a Tool is called.** A call whose Edits touch the Brief counts as `meaning`, one that touches only the Layout counts as `view`, and opening a panel counts as neither. `needsApproval(mode, effects)` then decides.
+- **The Proposal.** If approval is needed, the store puts back the history from before the run. The chat lists each changed call in plain words, written against the Brief before the run ("Main category: name → notability"), each with a box to leave it out. A Brief change is marked "changes numbers" and shows the pack's headline number before and after (`headlineFor`, the same metric the build questions use). When that number doesn't move, the card says so: the charts regroup.
+- **Applying.** Apply replays the chosen calls' Edits as one undo step, and only if the dashboard hasn't changed since. A model's Brief value becomes **confirmed** when you apply it, because approving is your action (`approveEdits`). In Auto, Brief changes apply at once and stay **assumed**, and the reply says so.
+- **Failures.** If a run fails partway in Grill, its changes are put back.
 
 ### Tile facts: one source for suggestions and prompts
 
@@ -262,13 +290,13 @@ Status: built (step 3).
 
 | Fact | Suggestion | Effect | Built |
 | --- | --- | --- | --- |
-| More than 20 categories | Show the top 15 | view | yes |
+| More than 25 categories | None: drawn as the largest 25 by default, with "The 25 largest of N categories. Show all" on the card | view | default |
 | A few values at least 50 times the median, or 80% of a histogram's rows in its lowest bar | Use a log scale | view | yes |
-| More than 8 labels longer than 8 characters along the bottom | Rotate the labels | view | yes |
+| More than 8 labels longer than 8 characters along the bottom | None: drawn as sideways bars, so every name sits level. Turned labels remain a choice | view | default |
 | 30% or more of rows list several values | Count each value separately | meaning, because it changes counts | shown as a notice; the fix is not built |
 | Dates spread over decades, dense only recently | Start the axis where the data gets dense | view | measured only; no suggestion until axis ranges exist |
 
-The thresholds are in `LIMITS`, in one place.
+Readable defaults beat suggestions. Anything that has one clear fix is drawn that way from the start, and the card says what was done. Suggestions are kept for judgment calls: a log scale, and splitting values. `topN: 0` means you chose to see every category, so the default cap no longer applies. The thresholds are in `LIMITS` (suggestions) and `DEFAULT_TOP` / `rotates` (drawing).
 
 Suggestions are Tool calls, so the buttons and the model use the same path:
 
@@ -298,7 +326,7 @@ A failed call is returned to the model as the result of that step, so it can fix
 | `store.ask`, `Answer` | `prompt(text, target?)` in `app/prompt.ts` starts a run (built). Answers are cards in the chat, shown by the `answer.show` Tool, and become Tiles when pinned |
 | `brief: BriefHistory`, `pins` | one history of `{ brief, layout }`; pins are Tiles (built) |
 | `buildSpec(pack, brief, width)` | `buildSpec(pack, brief, tiles, width)` with a `TileView` per chart (built) |
-| `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop, the step schema and the token budget; `core/toolIndex.ts`: BM25 retrieval; `app/prompt.ts`: rules, then the run, then Question mode (built). The answer card's own Q&A stays for the suggested-question chips. |
+| `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop, the step schema and the token budget; `core/toolIndex.ts`: BM25 retrieval; `app/prompt.ts`: rules, then the run, then Question mode and Proposals (built). The answer card's own Q&A stays for the suggested-question chips. |
 | Question mode only shapes the questions before build | Question mode also decides what a run applies |
 | Chat input "Ask about the data…" | one prompt box and a prompt box in each Tile's menu (built), and Proposal cards |
 

@@ -45,7 +45,7 @@ What one prompt starts: the model calls Tools on a draft copy of the Brief and L
 _Avoid_: Session, chain
 
 **Proposal**:
-The Edits from a run that Question mode says the user must approve, shown together with how each changes the headline number. Approving a Brief Edit confirms that field.
+The changes from a run that Question mode says the user must approve, listed together, each with a box to leave it out and, for a Brief change, the headline number before and after. Approving a Brief change confirms that field.
 _Avoid_: Suggestion, draft
 
 **Panel**:

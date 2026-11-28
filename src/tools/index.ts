@@ -36,7 +36,7 @@ const data = {
   'data.query': defineTool({
     id: 'data.query', group: 'data', effect: 'read', model: true,
     keywords: ['query', 'select', 'sql', 'look up', 'how many', 'count', 'which', 'top', 'most'],
-    summary: 'Run one read-only SELECT over the loaded data and see the first rows.',
+    summary: 'Check something for yourself with one read-only SELECT. The person does NOT see this result; to answer their question, use answer.show.',
     args: () => s.object({ sql: s.string({ minLength: 1 }) }),
     run: async ({ sql }) => {
       const r = await guardedQuery(sql, readableTables(), 'Tool: data.query', READ_ROWS);
@@ -87,7 +87,11 @@ const answer = {
       chart: s.oneOf(['line', 'bar', 'table', 'number'] as const),
       explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out' }),
     }),
-    run: ({ question, sql, title, chart, explanation }) => showAnswer(question, sql, title, chart, explanation),
+    run: async ({ question, sql, title, chart, explanation }) => {
+      const r = await showAnswer(question, sql, title, chart, explanation);
+      // The rows let the model say the answer in words; the run's privacy filter decides how much it sees.
+      return { ...r, rows: useApp.getState().answers[r.answer]?.rows ?? [] };
+    },
   }),
 };
 
@@ -96,8 +100,8 @@ const answer = {
 const brief = {
   'brief.set': defineTool<{ field: string; value: string }, ToolContext>({
     id: 'brief.set', group: 'brief', effect: 'meaning', model: true,
-    keywords: ['brief', 'definition', 'define', 'means', 'count as', 'column', 'measure', 'category', 'date', 'set'],
-    summary: "Set a Brief field. A person's choice confirms it; the model's stays assumed.",
+    keywords: ['brief', 'definition', 'define', 'means', 'count as', 'column', 'measure', 'category', 'date', 'set', 'group by', 'grouped by', 'instead of', 'use column', 'main category', 'main measure', 'track over time', 'regroup'],
+    summary: "Change what a number means: set a Brief field (a definition, or which column plays a role) to one of its options. A person's choice confirms it; the model's stays assumed.",
     args: (c) => s.object({ field: s.oneOf(fieldIds(c)), value: s.string({ minLength: 1 }) }),
     run: async ({ field, value }, c, by) => {
       const f = c.state.history.present.brief.fields[field];
@@ -114,7 +118,8 @@ const brief = {
     run: ({ field }) => confirmField(field),
   }),
   'brief.switchPack': defineTool({
-    id: 'brief.switchPack', group: 'brief', effect: 'meaning', model: true,
+    // Person only: switching packs redrafts the whole Brief and resets the Layout, which no Proposal can hold back.
+    id: 'brief.switchPack', group: 'brief', effect: 'meaning', model: false,
     keywords: ['domain pack', 'pack', 'generic', 'switch', 'redraft'],
     summary: 'Draft the Brief again with another Domain pack.',
     args: () => s.object({ pack: s.oneOf(PACKS.map((p) => p.id)) }),
@@ -216,7 +221,7 @@ export function suggestionsFor(t: Tile): Suggestion[] {
 }
 const withSuggestions = (applicable: boolean) =>
   tiles().filter((t) => !t.view.hidden && suggestionsFor(t).some((x) => !applicable || x.patch)).map((t) => t.id);
-const SUGGESTION_IDS = ['topN', 'logScale', 'rotateLabels', 'splitValues'] as const;
+const SUGGESTION_IDS = ['logScale', 'splitValues'] as const;
 
 function viewTool<A extends { tile: string }>(o: {
   id: string; summary: string; keywords: string[]; value: (c: ToolContext) => ReturnType<typeof s.object>; patch: (a: A) => TileView;
@@ -237,9 +242,10 @@ const tile = {
   }),
   'tile.topN': viewTool<{ tile: string; n?: number }>({
     id: 'tile.topN', keywords: ['top', 'top 10', 'only the largest', 'too many categories', 'limit', 'show all'],
-    summary: 'Show only the N largest categories in a chart. Leave out n to show all.',
+    summary: 'Show only the N largest categories in a chart. Leave out n to show every category. Charts with more than 25 categories show the largest 25 by default.',
     value: () => s.object({ tile: s.oneOf(tilesWith('topN')), n: s.int({ min: 1, max: 100 }) }, ['n']),
-    patch: (a) => ({ topN: a.n }),
+    // 0 means "every category", chosen on purpose, so the default cap no longer applies.
+    patch: (a) => ({ topN: a.n ?? 0 }),
   }),
   'tile.sort': viewTool<{ tile: string; by: 'value' | 'label' }>({
     id: 'tile.sort', keywords: ['sort', 'order by', 'largest first', 'alphabetical'],
@@ -260,8 +266,8 @@ const tile = {
     patch: (a) => ({ title: a.title?.trim() || undefined }),
   }),
   'tile.size': viewTool<{ tile: string; size: 'half' | 'full' }>({
-    id: 'tile.size', keywords: ['size', 'bigger', 'wider', 'full width', 'smaller', 'half'],
-    summary: 'Make a tile half or full width.',
+    id: 'tile.size', keywords: ['size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'one per row', 'separate rows', 'smaller', 'half', 'side by side'],
+    summary: 'Make a tile bigger or smaller. full: the tile gets a whole row to itself and is drawn larger. half: two tiles share a row (the default).',
     value: () => s.object({ tile: s.oneOf(allTiles()), size: s.oneOf(['half', 'full'] as const) }),
     patch: (a) => ({ size: a.size }),
   }),
@@ -353,10 +359,10 @@ type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolCont
 export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<unknown, ToolContext>[], by);
 
 /**
- * Groups a prompt's run may use. Brief, questions and SQL-explorer Tools join once Proposals cover
- * changes to meaning; until then a run can look, answer and change how things are shown.
+ * Groups a prompt's run may use. `questions` stays out: the prompt box only appears once the dashboard
+ * is built, and skipping or building changes no record a Proposal could hold back.
  */
-export const RUN_GROUPS = ['data', 'answer', 'tile', 'layout'] as const;
+export const RUN_GROUPS = ['data', 'answer', 'brief', 'tile', 'layout', 'sql'] as const;
 export const RUN_TOOLS = () => toolsFor('model').filter((t) => (RUN_GROUPS as readonly string[]).includes(t.group));
 
 /** A Tool as the model sees it now: its argument schema (enums filled from the current state) and a one-line signature. */
@@ -403,7 +409,7 @@ onBuilt('auto-readability-fixes', async () => {
   const r = await runById('tile.applySuggestions', {}, 'rule');
   const applied = r.ok ? (r.result as { applied: string }[]) : [];
   if (!applied.length) return;
-  const what = { topN: 'showed only the top categories', logScale: 'used a log scale', rotateLabels: 'rotated crowded labels' } as Record<string, string>;
+  const what = { logScale: 'used a log scale where a few values dwarf the rest' } as Record<string, string>;
   const kinds = [...new Set(applied.map((a) => what[a.applied] ?? a.applied))];
   note(`To keep the dashboard readable, I ${kinds.join(', ')} (${applied.length} change${applied.length === 1 ? '' : 's'}). ${applied.length === 1 ? 'Undo reverts it.' : 'One Undo reverts them all.'}`);
 });

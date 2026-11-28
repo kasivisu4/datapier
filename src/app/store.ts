@@ -1,6 +1,6 @@
 // App state and the flow between Tools, Skills and the Brief.
 import { useMemo } from 'react';
-import { create } from 'zustand';
+import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
 import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
@@ -45,9 +45,18 @@ export type ChatItem =
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
   /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. */
-  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string }[]; message?: string }
+  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[] }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
+
+/** One change in a Proposal: a Tool call the model made, and what it would change. */
+export interface ProposalItem {
+  id: string;
+  label: string;
+  effect: 'view' | 'meaning';
+  /** For a change to the Brief: the headline number before and after. */
+  headline?: { metric: string; unit: string; before: number; after: number } | null;
+}
 
 export const addChat = (item: ChatItem) => set((s) => ({ chat: [...s.chat, item] }));
 export const updateChat = (id: string, patch: Partial<ChatItem>) =>
@@ -86,11 +95,16 @@ export interface State {
   llmModels: string[];
   llmError: string;
   settingsOpen: boolean;
+  /** The Tile the prompt bar is aimed at, if any. Navigation, not history. */
+  selectedTile: string | null;
+  historyOpen: boolean;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-export const useApp = create<State>(() => ({
+// In development, a hot reload of this file keeps the existing store, so editing code doesn't drop the
+// dataset loaded in the tab. (The DuckDB engine lives in its own module and survives the same way.)
+export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(() => ({
   phase: 'empty',
   progress: '',
   error: null,
@@ -117,7 +131,10 @@ export const useApp = create<State>(() => ({
   llmModels: [],
   llmError: '',
   settingsOpen: false,
+  selectedTile: null,
+  historyOpen: false,
 }));
+if (import.meta.hot) import.meta.hot.data.useApp = useApp;
 
 const set = useApp.setState;
 const get = useApp.getState;
@@ -256,6 +273,7 @@ function commit(edits: Edit[] | 'undo'): { before: Doc; after: Doc } {
   const before = get().history.present;
   set((s) => ({ history: withHistory(s.history, edits, resolveDoc) }));
   const after = get().history.present;
+  if (recorder && edits !== 'undo' && after !== before) recorder.push(...edits.filter((e) => !(e.on === 'brief' && e.action.type === 'impact')));
   const briefAction = edits === 'undo' ? { type: 'undo' as const } : edits.find((e) => e.on === 'brief')?.action;
   if (briefAction && briefAction.type !== 'impact') logBriefChange(briefAction, before, after);
   return { before, after };
@@ -289,6 +307,50 @@ export async function inOneStep<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const historyNow = () => get().history;
+
+let recorder: Edit[] | null = null;
+/** Run something and return the Edits it committed (impact numbers left out), e.g. one Tool call in a model run. */
+export async function recordEdits<T>(fn: () => Promise<T>): Promise<{ result: T; edits: Edit[] }> {
+  const outer = recorder;
+  const mine: Edit[] = [];
+  recorder = mine;
+  try {
+    const result = await fn();
+    return { result, edits: mine };
+  } finally {
+    outer?.push(...mine);
+    recorder = outer;
+  }
+}
+
+/**
+ * Apply Edits a person approved, as one undo step. Approving is the person's own action, so a
+ * Brief value the model set becomes confirmed, as if they had chosen it themselves.
+ */
+export async function approveEdits(edits: Edit[]) {
+  const fingerprint = get().profile?.fingerprint;
+  const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e));
+  const { before, after } = commit(asUser);
+  if (before.brief.fields !== after.brief.fields) await refresh();
+  else await syncTileData();
+}
+
+/** The headline number for a Brief field, under the current Brief and with one change. A Tool: no model. */
+export async function headlineFor(action: BriefAction): Promise<{ metric: string; unit: string; before: number; after: number } | null> {
+  if (action.type !== 'set') return null;
+  const p = pack();
+  const b = brief();
+  const { metric, sql, unit } = p.impactMetric(action.id);
+  const at = async (variant: typeof b) => {
+    const [r] = await query(`WITH ${quoteIdent(p.viewName)} AS (${p.compileSelect(variant)}) ${sql}`, `Proposal: ${metric}`);
+    return Number(r?.v ?? NaN);
+  };
+  try {
+    return { metric, unit, before: await at(b), after: await at(reduceBrief(b, { ...action, by: 'rule' })) };
+  } catch {
+    return null;
+  }
+}
 
 /** Put back an earlier history: a run's changes become a Proposal instead of staying applied. */
 export async function resetHistory(h: DocHistory) {

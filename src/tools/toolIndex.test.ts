@@ -18,6 +18,7 @@ const CASES: [string, string][] = [
   ['the axis labels overlap and are unreadable', 'tile.labels'],
   ['rename this chart to Models per year', 'tile.title'],
   ['make the timeline wider', 'tile.size'],
+  ['divide these into 2 rows so they can increase size', 'tile.size'],
   ['hide the histogram', 'tile.hide'],
   ['put the monthly chart first', 'tile.move'],
   ['clean up the dashboard so it is readable', 'tile.applySuggestions'],
@@ -29,6 +30,12 @@ const CASES: [string, string][] = [
   ['open the trust panel', 'layout.openPanel'],
   ['view it as an executive', 'layout.setPersona'],
   ['pin that answer to the dashboard', 'layout.pinAnswer'],
+  ['use notability as the main category instead of name', 'brief.set'],
+  ['count a default from 60 days past due', 'brief.set'],
+  ['measure by hardware quantity, not rows', 'brief.set'],
+  ['group the charts by notability instead of name', 'brief.set'],
+  ['put a query in the sql explorer and run it', 'sql.run'],
+  ['pin that sql result as a tile', 'sql.pin'],
 ];
 
 describe('Tool retrieval', () => {

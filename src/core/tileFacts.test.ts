@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { factsQuery, LIMITS, parseFacts, suggest, type TileFacts } from './tileFacts';
+import { factsQuery, parseFacts, suggest, type TileFacts } from './tileFacts';
 import type { CatalogChart } from './pack';
 
 const ranked: CatalogChart = { type: 'ranked-bars', y: 'notability', x: 'count(*)', xLabel: 'Rows' };
@@ -8,7 +8,7 @@ const hist: CatalogChart = { type: 'histogram', x: 'hw', xLabel: 'hw' };
 const line: CatalogChart = { type: 'line-over-time', x: 'period_month', y: 'count(*)', yLabel: 'Rows' };
 
 const cat = (over: Partial<Extract<TileFacts, { kind: 'category' }>> = {}): TileFacts => ({
-  kind: 'category', categories: 5, longestLabel: 4, multiValueShare: 0, separator: null, example: null, skew: 2, ...over,
+  kind: 'category', categories: 5, longestLabel: 4, multiValueShare: 0, separator: null, example: null, skew: 2, max: 10, ...over,
 });
 
 describe('Tile facts', () => {
@@ -19,7 +19,7 @@ describe('Tile facts', () => {
 
   it('reads the separator most rows use, and the skew', () => {
     const f = parseFacts(ranked, { categories: 312, longest: 60, 'sep,': 0.71, 'sep;': 0, 'sep|': 0.01, example: 'Highly cited,SOTA', vmax: 1500, vmed: 3 });
-    expect(f).toEqual({ kind: 'category', categories: 312, longestLabel: 60, multiValueShare: 0.71, separator: ',', example: 'Highly cited,SOTA', skew: 500 });
+    expect(f).toEqual({ kind: 'category', categories: 312, longestLabel: 60, multiValueShare: 0.71, separator: ',', example: 'Highly cited,SOTA', skew: 500, max: 1500 });
   });
 
   it('finds where dates get dense', () => {
@@ -33,31 +33,24 @@ describe('Suggestions', () => {
     expect(suggest('ranked-bars', cat(), {})).toEqual([]);
   });
 
-  it('suggests top N, log scale and splitting for a crowded, skewed, multi-value chart', () => {
+  it('suggests a log scale and flags multi-value categories; crowding is left to the drawing defaults', () => {
     const s = suggest('ranked-bars', cat({ categories: 312, skew: 500, multiValueShare: 0.71, separator: ',', example: 'a,b' }), {});
-    expect(s.map((x) => x.id)).toEqual(['splitValues', 'topN', 'logScale']);
-    expect(s.find((x) => x.id === 'topN')?.patch).toEqual({ topN: LIMITS.topN });
+    expect(s.map((x) => x.id)).toEqual(['splitValues', 'logScale']);
+    expect(s.find((x) => x.id === 'logScale')?.patch).toEqual({ scale: 'log' });
     // Splitting changes counts and is not built: no patch to apply.
     expect(s.find((x) => x.id === 'splitValues')).toMatchObject({ effect: 'meaning' });
     expect(s.find((x) => x.id === 'splitValues')?.patch).toBeUndefined();
   });
 
   it('stops suggesting what is already done or dismissed', () => {
-    const f = cat({ categories: 312, skew: 500 });
-    expect(suggest('ranked-bars', f, { topN: 10, scale: 'log' })).toEqual([]);
-    expect(suggest('ranked-bars', f, { dismissed: ['topN'] }).map((x) => x.id)).toEqual(['logScale']);
-  });
-
-  it('rotates long labels only on charts with labels along the bottom', () => {
-    const f = cat({ categories: 12, longestLabel: 20 });
-    expect(suggest('bar-by-category', f, {}).map((x) => x.id)).toEqual(['rotateLabels']);
-    expect(suggest('ranked-bars', f, {})).toEqual([]);
-    expect(suggest('bar-by-category', f, { topN: 5 })).toEqual([]);
+    const f = cat({ categories: 312, skew: 500, multiValueShare: 0.71, separator: ',' });
+    expect(suggest('ranked-bars', f, { scale: 'log', dismissed: ['splitValues'] })).toEqual([]);
+    expect(suggest('ranked-bars', f, { dismissed: ['splitValues'] }).map((x) => x.id)).toEqual(['logScale']);
   });
 
   it('suggests a log scale when one histogram bar holds almost every row', () => {
-    expect(suggest('histogram', { kind: 'distribution', firstBinShare: 0.95 }, {}).map((x) => x.id)).toEqual(['logScale']);
-    expect(suggest('histogram', { kind: 'distribution', firstBinShare: 0.3 }, {})).toEqual([]);
+    expect(suggest('histogram', { kind: 'distribution', firstBinShare: 0.95, rows: 100, max: 10 }, {}).map((x) => x.id)).toEqual(['logScale']);
+    expect(suggest('histogram', { kind: 'distribution', firstBinShare: 0.3, rows: 100, max: 10 }, {})).toEqual([]);
   });
 
   it('measures a histogram and a timeline', () => {

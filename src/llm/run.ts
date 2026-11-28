@@ -6,6 +6,7 @@ import { pack, useApp, brief as currentBrief, tiles as currentTiles } from '../a
 import { logEvent } from '../app/log';
 import { RUN_TOOLS, describeTool, runById, toolIndex } from '../tools';
 import { chatJson, trustOf, type ChatMessage, type LlmSettings } from './client';
+import type { ToolResult } from '../core/tool';
 import { optionLabel } from '../core/brief';
 
 /** Token budget per part of a step, for an 8k-context model. Measured as characters / 4. */
@@ -60,12 +61,19 @@ function stateText(target: string | undefined, loaded: string[], share: boolean)
     const c = t.source.kind === 'brief' ? charts.get(t.source.chartId) : null;
     const title = t.view.title || c?.title || (t.source.kind === 'sql' ? 'SQL tile' : 'Answer');
     const kind = c ? c.chart.type : `${t.source.kind} tile`;
-    const view = Object.entries(t.view).filter(([k]) => k !== 'title').map(([k, v]) => `${k}=${Array.isArray(v) ? v.join('+') : v}`).join(' ');
+    // Size is always shown: "make it bigger" needs to know it is half width now.
+    const view = [`size=${t.view.size ?? 'half'}`, ...Object.entries(t.view).filter(([k]) => k !== 'title' && k !== 'size').map(([k, v]) => `${k}=${Array.isArray(v) ? v.join('+') : k === 'topN' && v === 0 ? 'all' : v}`)].join(' ');
     return `- ${t.id} | ${title} | ${kind}${view ? ` | ${view}` : ''}`;
   });
   const b = currentBrief();
-  const brief = b.order.map((id) => `${id}=${optionLabel(b.fields[id])} [${b.fields[id].status}]`).join('; ');
-  const needsColumns = loaded.some((id) => id === 'answer.show' || id === 'data.query' || id === 'data.profileColumn');
+  // With brief.set loaded, the model needs each field's choices; otherwise one short line is enough.
+  const withOptions = loaded.includes('brief.set');
+  const brief = b.order.map((id) => {
+    const f = b.fields[id];
+    const choices = !withOptions ? '' : f.kind === 'role' ? ' (any column)' : ` (options: ${f.options.map((o) => `${o.id}="${o.label}"`).join(', ')})`;
+    return `${id}=${f.kind === 'role' ? f.value ?? 'not set' : optionLabel(f)} [${f.status}]${choices}`;
+  }).join('; ');
+  const needsColumns = loaded.some((id) => ['answer.show', 'data.query', 'data.profileColumn', 'brief.set', 'sql.run'].includes(id));
   const profile = useApp.getState().profile;
   const cols = needsColumns && profile
     ? `\nView "${pack().viewName}" columns: ${[...profile.columns.slice(0, 60).map((c) => `${c.name} (${c.type})`), ...pack().derivedColumns.map((c) => `${c.name} (${c.type}): ${c.meaning}`)].join(', ')}`
@@ -87,9 +95,12 @@ function fixedText(): string {
     '- Use tile ids exactly as listed. Make every change the prompt asks for, and nothing else.',
     '- Only call a tool that does what the prompt asks. If no loaded tool does, call tools.search once. If still none does, make no calls, set done to true, and say plainly that you cannot do that yet.',
     '- Never repeat a call that already succeeded.',
+    '- A result "No change" means it was already that way: choose a different value if that fits the prompt, otherwise say nothing changed.',
+    '- brief.set changes what numbers mean. Use it only when the prompt asks to change a definition or which column to use; depending on the person\'s settings it may wait for their approval.',
     '- Not built yet, so say so if asked: changing an axis range or start date, filtering a chart, splitting values like "a,b" into separate categories, changing the chart type of a built-in chart.',
-    `- To answer a question about the data, call answer.show with one DuckDB SELECT over the view "${pack().viewName}".`,
-    '- When finished, set done to true and say in one or two plain sentences what you did. Never claim a change you did not make.',
+    `- To answer a question about the data, call answer.show with one DuckDB SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
+    '- After answering, state the answer itself in your message (the top names or numbers), not just what you queried.',
+    '- When finished, set done to true and say in one or two plain sentences what you did, for a person: chart titles, not tool names or ids. Never claim a change you did not make.',
     '- If no tool can do what is asked, set done to true and say so plainly.',
   ].join('\n');
 }
@@ -155,7 +166,12 @@ function load(loaded: string[], ids: string[], keep: ReadonlySet<string> = new S
  * Run a prompt. `onStep` reports progress for the chat. Tool calls act on the live dashboard; the caller
  * wraps this in one undo step and decides from Question mode whether the result stays or becomes a Proposal.
  */
-export async function runModel(s: LlmSettings, text: string, target: string | undefined, onStep: (step: number, calls: RunCall[]) => void): Promise<RunOutcome> {
+export async function runModel(
+  s: LlmSettings, text: string, target: string | undefined,
+  onStep: (step: number, calls: RunCall[]) => void,
+  /** How a Tool call runs; the caller wraps it to record each call's Edits. */
+  exec: (tool: string, args: Record<string, unknown>) => Promise<ToolResult> = (tool, args) => runById(tool, args, 'model'),
+): Promise<RunOutcome> {
   const share = trustOf(s) === 'local' || s.shareValues;
   const index = toolIndex();
   const scoped = target ? RUN_TOOLS().filter((t) => t.group === 'tile').map((t) => t.id).concat('data.tileFacts') : [];
@@ -204,7 +220,7 @@ export async function runModel(s: LlmSettings, text: string, target: string | un
         calls.push({ tool: c.tool, args, ok: false, result: `"${c.tool}" is not loaded. Call ${SEARCH} first.` });
         continue;
       }
-      const r = await runById(c.tool, args, 'model');
+      const r = await exec(c.tool, args);
       calls.push({ tool: c.tool, args, ok: r.ok, result: r.ok ? forModel(c.tool, r.result, share) : r.error });
     }
     history.push({ step, calls });
@@ -212,6 +228,10 @@ export async function runModel(s: LlmSettings, text: string, target: string | un
     onStep(step, all);
     const used = new Set(calls.map((c) => c.tool));
     loaded = load(loaded, [...[...used].filter((id) => loaded.includes(id)), ...searched], used);
+    // Saying "done" in the same reply as the calls means the model never saw their results. If any call
+    // failed or changed nothing, it gets one more step to see that, rather than reporting work it didn't do.
+    const surprised = calls.some((c) => !c.ok || c.result.startsWith('No change'));
+    if (reply.done && surprised && step < LIMITS.steps) continue;
     if (reply.done || !calls.length) {
       const message = reply.message?.trim() || (repeats ? 'I stopped: I was repeating myself.' : 'Done.');
       return { calls: all, message, steps: step };
