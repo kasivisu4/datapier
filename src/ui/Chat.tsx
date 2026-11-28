@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { answerTileId, ask, useApp, usePack, useTiles, type Answer } from '../app/store';
-import { choose, prompt, run } from '../tools';
+import { answerTileId, ask, useApp, usePack, useTiles, type Answer, type ChatItem } from '../app/store';
+import { run } from '../tools';
+import { approve, choose, discard, prompt } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
-import { Button, StatusBadge, Tag } from './primitives';
+import { Button, cx, StatusBadge, Tag } from './primitives';
 
 export function Chat() {
   const brief = useApp((s) => s.history.present.brief);
@@ -33,6 +34,8 @@ export function Chat() {
             <p key={c.id} className="rounded-md bg-[#f6f5f1] px-3 py-2 text-xs text-ink-2">{c.text}</p>
           ) : c.kind === 'user' ? (
             <p key={c.id} className="ml-8 rounded-md bg-accent px-3 py-2 text-xs text-white">{c.text}</p>
+          ) : c.kind === 'run' ? (
+            <RunCard key={c.id} item={c} />
           ) : c.kind === 'choice' ? (
             <div key={c.id} className="rounded-lg border border-line p-3">
               <p className="text-xs font-medium">{c.text}</p>
@@ -165,6 +168,44 @@ function AnswerCard({ answer: a }: { answer: Answer }) {
         <p className="mt-1 text-[11px] text-muted">Checked by the SQL guard (read-only, loaded tables only) before it ran.</p>
       </details>
       {!pinned && <Button size="sm" className="mt-2" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
+    </div>
+  );
+}
+
+type RunItem = Extract<ChatItem, { kind: 'run' }>;
+
+/** A prompt the model worked on: progress, what it called, its reply, and any Proposal. */
+function RunCard({ item: c }: { item: RunItem }) {
+  const changed = c.calls.filter((x) => x.tool !== 'tools.search');
+  const searches = c.calls.length - changed.length;
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : w.endsWith('h') ? 'es' : 's'}`;
+  return (
+    <div className={cx('rounded-lg border p-3 text-xs', c.status === 'error' ? 'border-bad/40 bg-bad-soft' : c.status === 'proposed' ? 'border-warn/40 bg-warn-soft/40' : 'border-line')}>
+      {c.status === 'running' ? (
+        <div className="flex items-center gap-2 text-ink-2">
+          <span className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+          {c.step === 0 ? 'Thinking…' : `Step ${c.step}: ${changed.length} tool call${changed.length === 1 ? '' : 's'} so far…`}
+        </div>
+      ) : (
+        <p className={c.status === 'error' ? 'text-bad' : 'text-ink'}>{c.message}</p>
+      )}
+      {c.status === 'proposed' && (
+        <div className="mt-2 flex items-center gap-1.5">
+          <span className="flex-1 text-[11px] text-warn">Question mode asks before changing the dashboard.</span>
+          <Button size="sm" variant="primary" onClick={() => void approve(c.id)}>Apply</Button>
+          <Button size="sm" variant="ghost" onClick={() => discard(c.id)}>Discard</Button>
+        </div>
+      )}
+      {c.status === 'applied' && <p className="mt-1 text-[11px] text-muted">Applied. Undo reverts it.</p>}
+      {c.status === 'discarded' && <p className="mt-1 text-[11px] text-muted">Not applied.</p>}
+      {c.calls.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] text-ink-2">What I did ({[changed.length && plural(changed.length, 'call'), searches && plural(searches, 'search')].filter(Boolean).join(', ')})</summary>
+          <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
+            {c.calls.map((x, i) => <li key={i} className={x.ok ? 'text-ink-2' : 'text-bad'}>{x.ok ? '✓' : '✕'} {x.tool}{x.note && ` — ${x.note}`}</li>)}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

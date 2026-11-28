@@ -154,7 +154,9 @@ async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: str
     res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...body, response_format: { type: 'json_object' } }, signal });
   }
   if (!res.ok) throw new Error(`The model server answered ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
-  return String(res.data?.choices?.[0]?.message?.content ?? '');
+  const msg = res.data?.choices?.[0]?.message ?? {};
+  // Some servers (LM Studio with reasoning models) put structured output in the reasoning field and leave content empty.
+  return String(msg.content || msg.reasoning_content || msg.reasoning || '');
 }
 
 export function parseJson<T>(text: string): T {

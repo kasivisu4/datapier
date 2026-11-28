@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { s } from './schema';
-import { defineTool, invoke, visibleTo } from './tool';
+import { defineTool, invoke, needsApproval, visibleTo } from './tool';
 
 const calls: unknown[] = [];
 const setColor = defineTool<{ color: 'red' | 'blue'; note?: string }, { colors: readonly ('red' | 'blue')[] }>({
@@ -58,5 +58,14 @@ describe('schema', () => {
   it('explains an empty choice instead of listing nothing', () => {
     const r = s.oneOf([]).parse('x', 'tile');
     expect(r).toEqual({ ok: false, error: 'tile has nothing to choose from right now.' });
+  });
+});
+
+describe('Question mode', () => {
+  it('Grill proposes any change, Hybrid only meaning, Auto nothing; reading never needs approval', () => {
+    const view = new Set(['view'] as const), meaning = new Set(['meaning'] as const), read = new Set(['read'] as const);
+    expect([needsApproval('grill', view), needsApproval('grill', meaning), needsApproval('grill', read)]).toEqual([true, true, false]);
+    expect([needsApproval('hybrid', view), needsApproval('hybrid', meaning)]).toEqual([false, true]);
+    expect([needsApproval('auto', view), needsApproval('auto', meaning)]).toEqual([false, false]);
   });
 });

@@ -43,3 +43,10 @@ export async function invoke<C>(tool: Tool<unknown, C> | undefined, args: unknow
 
 /** The Tools a caller may see. A person sees all of them; the model never sees person-only ones. */
 export const visibleTo = <T extends { model: boolean }>(tools: T[], by: Caller): T[] => (by === 'user' ? tools : tools.filter((t) => t.model));
+
+/** Does a run that had these effects need approval in this Question mode? Grill: any change. Hybrid: meaning. Auto: nothing. */
+export function needsApproval(mode: 'hybrid' | 'auto' | 'grill', effects: ReadonlySet<Effect>): boolean {
+  if (mode === 'grill') return effects.has('view') || effects.has('meaning');
+  if (mode === 'hybrid') return effects.has('meaning');
+  return false;
+}

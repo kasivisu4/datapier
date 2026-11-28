@@ -11,9 +11,10 @@ import { logEvent } from '../app/log';
 import type { Tile, TileView } from '../core/layout';
 import { TILE_OPTIONS } from '../spec/buildSpec';
 import { suggest, type Suggestion } from '../core/tileFacts';
-import { matchRules, type RuleCall, type RuleTile } from '../core/promptRules';
+import type { RuleCall, RuleTile } from '../core/promptRules';
+import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addChat, answerTileId, ask, brief as currentBrief, inOneStep, newId, updateChat, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   setField, setMode, setPersona, setTileView, skipAll, skipQuestion, switchPack, tiles, undo, useApp, type State,
 } from '../app/store';
 
@@ -69,6 +70,24 @@ const data = {
       await runChecks();
       return useApp.getState().checks;
     },
+  }),
+};
+
+// ---------- answer: questions about the data ----------
+
+const answer = {
+  'answer.show': defineTool({
+    id: 'answer.show', group: 'answer', effect: 'read', model: true,
+    keywords: ['question', 'how many', 'which', 'what', 'when', 'most', 'highest', 'lowest', 'trend', 'compare', 'answer', 'average', 'total'],
+    summary: 'Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.',
+    args: () => s.object({
+      question: s.string({ minLength: 1 }),
+      sql: s.string({ minLength: 1, description: 'One DuckDB SELECT over the view' }),
+      title: s.string({ maxLength: 80 }),
+      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const),
+      explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out' }),
+    }),
+    run: ({ question, sql, title, chart, explanation }) => showAnswer(question, sql, title, chart, explanation),
   }),
 };
 
@@ -154,7 +173,7 @@ const layout = {
   'layout.setPersona': defineTool({
     id: 'layout.setPersona', group: 'layout', effect: 'view', model: true,
     keywords: ['persona', 'view as', 'analyst', 'risk', 'exec', 'executive', 'data'],
-    summary: 'Switch to the starting Layout of a Persona.',
+    summary: 'Switch which kind of user the app is arranged for (analyst, risk, exec, data): which panels show first. Changes no chart.',
     args: () => s.object({ persona: s.oneOf(PERSONA_IDS) }),
     run: ({ persona }) => setPersona(persona),
   }),
@@ -325,13 +344,40 @@ const sql = {
   }),
 };
 
-export const TOOLS = { ...data, ...brief, ...history, ...questionTools, ...layout, ...tile, ...sql };
+export const TOOLS = { ...data, ...answer, ...brief, ...history, ...questionTools, ...layout, ...tile, ...sql };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
 
 /** Tools a caller may see, for the model's catalog and the UI. */
 export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<unknown, ToolContext>[], by);
+
+/**
+ * Groups a prompt's run may use. Brief, questions and SQL-explorer Tools join once Proposals cover
+ * changes to meaning; until then a run can look, answer and change how things are shown.
+ */
+export const RUN_GROUPS = ['data', 'answer', 'tile', 'layout'] as const;
+export const RUN_TOOLS = () => toolsFor('model').filter((t) => (RUN_GROUPS as readonly string[]).includes(t.group));
+
+/** A Tool as the model sees it now: its argument schema (enums filled from the current state) and a one-line signature. */
+export function describeTool(id: string) {
+  const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
+  if (!tool) return null;
+  const json = tool.args(ctx()).json as { properties?: Record<string, { enum?: unknown[]; type?: string }>; required?: string[] };
+  const props = Object.entries(json.properties ?? {});
+  // An empty choice means the Tool can't be used right now (e.g. no answers to pin).
+  const usable = props.every(([, p]) => !Array.isArray(p.enum) || p.enum.length > 0);
+  const sig = props.map(([k, p]) => {
+    const opt = json.required?.includes(k) ? '' : '?';
+    const type = Array.isArray(p.enum) ? (p.enum.length <= 12 ? p.enum.map((v) => JSON.stringify(v)).join('|') : 'one of the listed ids') : p.type ?? 'value';
+    return `${k}${opt}: ${type}`;
+  });
+  return { id, group: tool.group, effect: tool.effect, summary: tool.summary, json, usable, signature: `${id}(${sig.join(', ')})` };
+}
+
+let index: ToolIndex | null = null;
+/** Built once: Tools don't change while the app runs. */
+export const toolIndex = () => (index ??= buildIndex(RUN_TOOLS()));
 
 /**
  * The one way to act. The UI passes `'user'`; the model's run will pass `'model'`.
@@ -365,7 +411,7 @@ onBuilt('auto-readability-fixes', async () => {
 // ---------- prompts ----------
 
 /** The Tiles as prompt rules see them: a title to match words against, and what each can draw. */
-function ruleTiles(): RuleTile[] {
+export function ruleTiles(): RuleTile[] {
   const titles = new Map(pack().charts(currentBrief()).map((c) => [c.id, c.title]));
   return tiles().map((t) => {
     const type = catalogType(t);
@@ -378,7 +424,7 @@ function ruleTiles(): RuleTile[] {
   });
 }
 
-const titleOf = (id: string) => ruleTiles().find((t) => t.id === id)?.title ?? id;
+export const titleOf = (id: string) => ruleTiles().find((t) => t.id === id)?.title ?? id;
 
 /** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
 export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
@@ -394,34 +440,3 @@ export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
   else note(`Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.`);
 }
 
-/**
- * The prompt box. Fixed rules first: they need no model and change only how things are shown.
- * Anything a rule can't fully explain goes to the model (for now, as a question).
- * `target` is the Tile the prompt was typed on.
- */
-export async function prompt(text: string, target?: string) {
-  const r = matchRules(text, ruleTiles(), target);
-  if (!r) return ask(text);
-  addChat({ kind: 'user', id: newId(), text: target ? `${text} (on "${titleOf(target)}")` : text });
-  if (r.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`);
-  if (r.kind === 'calls') return runRuleCalls(r.calls, r.understood);
-  addChat({
-    kind: 'choice', id: newId(),
-    text: `Which chart should I ${r.understood.join(' and ')} on?`,
-    understood: r.understood,
-    options: [
-      ...r.options.map((o) => ({ label: o.title, calls: o.calls })),
-      { label: 'All of them', calls: r.options.flatMap((o) => o.calls) },
-    ],
-  });
-}
-
-/** Answer a choice card: run the chosen calls and mark the card answered. */
-export async function choose(itemId: string, label: string) {
-  const item = useApp.getState().chat.find((c) => c.id === itemId);
-  if (item?.kind !== 'choice' || item.chosen) return;
-  const option = item.options.find((o) => o.label === label);
-  if (!option) return;
-  updateChat(itemId, { chosen: label });
-  await runRuleCalls(option.calls, item.understood);
-}

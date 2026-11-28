@@ -44,6 +44,8 @@ export type ChatItem =
   | { kind: 'note'; id: string; text: string }
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
+  /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. */
+  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string }[]; message?: string }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
 
@@ -286,6 +288,25 @@ export async function inOneStep<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+export const historyNow = () => get().history;
+
+/** Put back an earlier history: a run's changes become a Proposal instead of staying applied. */
+export async function resetHistory(h: DocHistory) {
+  const briefChanged = h.present.brief.fields !== get().history.present.brief.fields;
+  set({ history: h });
+  if (briefChanged) await refresh();
+  else await syncTileData();
+}
+
+/** Apply a proposed Doc as one undo step. */
+export async function applyDoc(doc: Doc) {
+  const now = get().history;
+  const briefChanged = doc.brief.fields !== now.present.brief.fields;
+  set({ history: { present: doc, past: [...now.past, now.present].slice(-50) } });
+  if (briefChanged) await refresh();
+  else await syncTileData();
+}
+
 export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);
 
 /** Change the Layout. Several ops are one undo step. */
@@ -415,16 +436,31 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
       update({ status: 'error', plan, error: run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}` });
       return;
     }
-    // The SQL itself decides which Brief fields the answer rests on, not the model's claim.
-    plan = { ...plan, uses: fieldsUsedBy(plan.sql, b, pack()) };
-    const uses = plan.uses.filter((u) => b.fields[u] && b.fields[u].kind !== 'role').map((u) => {
-      const f = b.fields[u];
-      return { id: u, label: f.label, value: f.options.find((o) => o.id === f.value)?.label ?? String(f.value), status: f.status };
-    });
-    update({ status: 'done', plan, rows: run.rows, columns: run.columns, uses });
+    update(finishAnswer(plan, b, run));
   } catch (e) {
     update({ status: 'error', error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/** The SQL itself decides which Brief fields an answer rests on, not the model's claim. */
+function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows: Row[]; columns: string[] }): Partial<Answer> {
+  const p = { ...plan, uses: fieldsUsedBy(plan.sql, b, pack()) };
+  const uses = p.uses.filter((u) => b.fields[u] && b.fields[u].kind !== 'role').map((u) => {
+    const f = b.fields[u];
+    return { id: u, label: f.label, value: f.options.find((o) => o.id === f.value)?.label ?? String(f.value), status: f.status };
+  });
+  return { status: 'done', plan: p, rows: run.rows, columns: run.columns, uses };
+}
+
+/** Show the answer to a question as a temporary card in the chat, from SQL the model wrote. Throws if the SQL can't run. */
+export async function showAnswer(question: string, sql: string, title: string, chart: ChartKind, explanation: string) {
+  const run = await guardedQuery(sql, readableTables(), `Answer: ${question}`);
+  if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
+  const id = uid();
+  const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
+  const answer = { id, question, ...finishAnswer(plan, brief(), run) } as Answer;
+  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
+  return { answer: id, rows: run.rows.length, columns: run.columns };
 }
 
 export async function pinAnswer(answerId: string) {

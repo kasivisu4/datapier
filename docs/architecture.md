@@ -49,7 +49,7 @@ SQL tiles are different. They keep the SQL you wrote and are marked as outside t
 
 ## Changing anything with a prompt
 
-Status: the Tool registry (step 1), the Layout with one undo history (step 2), Tile facts with suggestions (step 3) and prompt rules (step 4) are built; the rest is designed. One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
+Status: built so far: the Tool registry (step 1), the Layout with one undo history (step 2), Tile facts with suggestions (step 3), prompt rules (step 4), and the Tool index with the run loop (step 5). Still designed only: Brief, questions and SQL Tools in the run, with Proposals for them (step 6). One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
 
 ### What this fixes
 
@@ -176,6 +176,8 @@ A prompt starts a **run**: a short loop in which the model calls Tools until it 
 
 ### Many Tools, small prompts
 
+Status: built (step 5) for the `data`, `answer`, `tile` and `layout` groups. `brief`, `questions` and `sql` join the run with step 6.
+
 DataPier will have dozens of Tools now and hundreds once Extensions add theirs. Sending every schema every time would cost far more than a 7–14B model's useful context, and accuracy drops as the list grows: in the RAG-MCP study, picking the right tool from a large set went from 14% with every tool in the prompt to 43% when tools were first retrieved. Current agent stacks handle this the same way: the model sees names and one-line summaries, and full schemas load only when needed (Claude's tool search with `defer_loading`, MCP clients that load tools on demand, Agent Skills' progressive disclosure). Those features rely on a provider's native tool calling, which local servers don't do reliably, so DataPier does the same thing itself, in the browser, before each model call.
 
 ```
@@ -191,8 +193,8 @@ prompt ─► 1. rules (no model) ──matched───────────
 
 1. **Rules first.** Common phrases map to Tool calls with no model: "top 10", "log scale", "sort by value", "rotate labels", "full width", "hide this", "as a table", "make it readable". They are fast, free and predictable, and work with no model connected. See "Prompt rules" below.
 2. **Retrieve before asking.** Every Tool has an id, a one-line summary and a few keywords and example phrases. A BM25 index over those, built once in the tab, scores the prompt against every Tool in under a millisecond. The top 6 get their full schemas into the first call. A prompt typed on a Tile also pins that Tile's `tile` and `data` Tools. So most prompts need no separate "pick tools" call: a simple change takes one model call.
-3. **The model can look for more.** Retrieval is sometimes wrong, and a weak retriever can do worse than none, so it never has the last word. The first call also lists the **names** of every other Tool, grouped (about 3 tokens each), and one core Tool, `tools.search(query)`, which loads up to 4 more schemas for the next step. The other core Tool is `done(message)`.
-4. **Calls.** Each reply is a list of calls, or `done`. It is constrained by a JSON schema built from the loaded Tools, through the existing `chatJson`, so it works the same on LM Studio, Ollama and cloud servers. A list lets the model make several changes in one step instead of one round trip each.
+3. **The model can look for more.** Retrieval is sometimes wrong, and a weak retriever can do worse than none, so it never has the last word. The first call also lists the **names** of every other Tool, grouped (about 3 tokens each), and one core Tool, `tools.search(query)`, which loads up to 4 more schemas for the next step. Finishing is part of every reply: `done` and a `message`.
+4. **Calls.** Each reply is `{ calls, done, message }`, with at most 4 calls. It is constrained by a JSON schema in which each call is one of the loaded Tools with its own argument schema (`anyOf`, one branch per Tool, keyed by a `const` tool id). It goes through the existing `chatJson`, so it works the same on LM Studio, Ollama and cloud servers. The argument schemas go in `response_format`, which servers turn into a grammar rather than prompt text, so the prompt itself carries only one-line signatures. A list lets the model make several changes in one step instead of one round trip each.
 5. **Results.** Each call's result (Edits applied to the draft, a short observation, or a validation error) is added, and the loop continues.
 
 **The budget** is set per model from its context size, and every step is measured before it is sent:
@@ -210,7 +212,11 @@ If a step would go over, the oldest results shrink first, then the least recentl
 
 **What the model sees from `read` Tools** follows the privacy rule. A local model gets small results (at most 20 rows, aggregated where possible). A cloud model gets only the shape of a result (row count, column names and types, or the error) unless you turned on "Share data values with this model". The Privacy panel lists what each run sent.
 
-**Measured, not assumed.** A test set of prompts, each with the Tools it should use, runs against the index without a model. It reports how often the right Tool is in the top 6, so a new Tool with a vague summary fails a test instead of confusing the model later. Embeddings from the local server can replace or join BM25 later if this number is too low.
+**Guards for small models.** The instructions say to call only a Tool that does what was asked, and to say plainly when none does. They also list what isn't built yet (axis ranges, filters, splitting values, changing a built-in chart's type), so the model can say so instead of reaching for a Tool that only sounds similar. A repeat of a call that already succeeded is skipped, and a step that only repeats ends the run.
+
+**In practice**, with qwen3.6-35b-a3b on LM Studio, a step is about 450 tokens. Questions, multi-change requests ("clean up the notability charts and put the distribution first") and renames finished in one or two steps.
+
+**Measured, not assumed.** A test set of prompts, each with the Tools it should use, runs against the index without a model. It reports how often the right Tool is in the top 6, so a new Tool with a vague summary fails a test instead of confusing the model later. It is `src/tools/toolIndex.test.ts`: 19 prompts today, each finds its Tool in the top 6, and at least 60% find it first. Embeddings from the local server can replace or join BM25 later if this number is too low.
 
 ### Prompt rules
 
@@ -239,6 +245,8 @@ Question mode already says how much the model asks before building. It now also 
 - **In Auto**, the model changes the Brief on its own, but those fields stay **assumed**, and the dashboard's assumption warning lists them. More power for the model never makes a number look confirmed.
 
 A run that mixes effects is applied or proposed as a whole, so a view change that depends on a proposed Brief change never applies without it.
+
+**As built (step 5):** a run's Tool calls act on the live dashboard inside one undo step (`inOneStep`). When the run ends, `needsApproval(mode, effects)` decides. If it says yes, the store puts back the history from before the run, and the chat shows the run's message with Apply and Discard. Apply sets the run's resulting Doc as one undo step, and only if the dashboard hasn't changed since. The Proposal card lists the calls the run made; unticking single Edits and before/after numbers come with `meaning` Tools in step 6. If a run fails partway in Grill, its changes are put back.
 
 ### Tile facts: one source for suggestions and prompts
 
@@ -287,10 +295,10 @@ A failed call is returned to the model as the result of that step, so it can fix
 | Today | After |
 | --- | --- |
 | Store actions called from the UI (`setField`, `pinSql`, `setPersona`…) | Tools in `src/tools/`, called with `run(toolId, args, 'user')` (built) |
-| `store.ask`, `Answer` | `store.prompt(text, target?)` starts a run; answers become temporary Tiles |
+| `store.ask`, `Answer` | `prompt(text, target?)` in `app/prompt.ts` starts a run (built). Answers are cards in the chat, shown by the `answer.show` Tool, and become Tiles when pinned |
 | `brief: BriefHistory`, `pins` | one history of `{ brief, layout }`; pins are Tiles (built) |
 | `buildSpec(pack, brief, width)` | `buildSpec(pack, brief, tiles, width)` with a `TileView` per chart (built) |
-| `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop and the step schema; `llm/toolIndex.ts`: BM25 retrieval and the token budget |
+| `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop, the step schema and the token budget; `core/toolIndex.ts`: BM25 retrieval; `app/prompt.ts`: rules, then the run, then Question mode (built). The answer card's own Q&A stays for the suggested-question chips. |
 | Question mode only shapes the questions before build | Question mode also decides what a run applies |
 | Chat input "Ask about the data…" | one prompt box and a prompt box in each Tile's menu (built), and Proposal cards |
 
@@ -330,3 +338,5 @@ The model connection is classed as **local** if it points to `localhost`, `127.0
 - **Ollama:** run `ollama serve`. The default address is `http://localhost:11434/v1`.
 
 7–14B instruct models are the target. On a 32 GB+ machine, 27–35B models give better SQL.
+
+Reasoning models served by LM Studio may return structured output in `reasoning_content` and leave `content` empty. The client reads either, so the reply isn't mistaken for invalid JSON.
