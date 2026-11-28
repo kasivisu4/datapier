@@ -5,7 +5,8 @@ import type { Schema } from './schema';
 /** What a Tool may change. `read` changes nothing; `view` changes presentation; `meaning` changes the Brief. */
 export type Effect = 'read' | 'view' | 'meaning';
 
-export type Caller = 'user' | 'model';
+/** `rule` is DataPier's own fixed rules, such as applying readability fixes in Auto. It may do what the model may. */
+export type Caller = 'user' | 'model' | 'rule';
 
 export interface Tool<A, C> {
   id: string;
@@ -30,7 +31,7 @@ export type ToolResult = { ok: true; result?: unknown } | { ok: false; error: st
 /** Check the caller and the arguments, then run. Never throws. */
 export async function invoke<C>(tool: Tool<unknown, C> | undefined, args: unknown, by: Caller, ctx: C): Promise<ToolResult> {
   if (!tool) return { ok: false, error: 'There is no such tool.', refused: true };
-  if (by === 'model' && !tool.model) return { ok: false, error: `Only a person can use "${tool.id}".`, refused: true };
+  if (by !== 'user' && !tool.model) return { ok: false, error: `Only a person can use "${tool.id}".`, refused: true };
   const parsed = tool.args(ctx).parse(args);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   try {

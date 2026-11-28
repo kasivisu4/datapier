@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, usePack, useTiles, type TileData } from '../app/store';
 import type { Tile } from '../core/layout';
 import type { CatalogChart } from '../core/pack';
-import { run } from '../tools';
+import { run, suggestionsFor } from '../tools';
+import type { Suggestion } from '../core/tileFacts';
 import { buildSpec, TILE_OPTIONS } from '../spec/buildSpec';
 import type { DomainPack, Kpi } from '../core/pack';
 import { query } from '../engine/duckdb';
@@ -37,6 +38,10 @@ export function Dashboard() {
   const checks = useApp((s) => s.checks);
   const tiles = useTiles();
   const tileData = useApp((s) => s.tileData);
+  // Suggestions read the Tile facts; subscribing here redraws when they arrive.
+  const tileFacts = useApp((s) => s.tileFacts);
+  const suggestions = useMemo(() => new Map(tiles.map((t) => [t.id, suggestionsFor(t)])), [tiles, tileFacts]);
+  const fixable = [...suggestions.entries()].filter(([id, list]) => list.some((x) => x.patch) && !tiles.find((t) => t.id === id)?.view.hidden).length;
   const filterActive = useApp((s) => s.filterActive);
   const pack = usePack();
   const [ref, width] = useWidth<HTMLDivElement>();
@@ -71,8 +76,14 @@ export function Dashboard() {
         <span className="text-ink-2">Checks:</span>
         {unchecked > 0 ? <CheckBadge status="unchecked" /> : failed > 0 ? <CheckBadge status="failed" /> : <CheckBadge status="passed" />}
         <span className="text-muted">{checks.length - failed - unchecked} passed · {failed} failed · {unchecked} unchecked</span>
+        <span className="ml-auto" />
+        {fixable > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => void run('tile.applySuggestions', {})} title="Apply every suggested readability fix. One Undo reverts them all.">
+            Apply suggested fixes ({fixable} tile{fixable > 1 ? 's' : ''})
+          </Button>
+        )}
         {filterActive && (
-          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => dashboardFilter.reset()}>Clear filter ✕</Button>
+          <Button size="sm" variant="ghost" onClick={() => dashboardFilter.reset()}>Clear filter ✕</Button>
         )}
       </div>
 
@@ -96,6 +107,7 @@ export function Dashboard() {
           const unsettled = c.uses.filter((u) => brief.fields[u] && brief.fields[u].status !== 'confirmed');
           return (
             <Card key={t.id} className={full} title={c.title} right={<>{unsettled.length ? <Tag tone="warn">{unsettled.length} assumed</Tag> : c.uses.length ? <Tag tone="accent">Confirmed</Tag> : null}{menu}</>}>
+              <Suggestions tile={t.id} list={suggestions.get(t.id) ?? []} />
               <MosaicChart spec={c.spec} version={version} />
             </Card>
           );
@@ -114,6 +126,24 @@ export function Dashboard() {
       )}
       <p className="text-[11px] text-muted">Drag across the monthly chart or the histogram, or click bars, to cross-filter. Filtering runs as SQL in DuckDB.</p>
     </div>
+  );
+}
+
+/** Readability fixes from Tile facts. Applying or dismissing one is a Tool call, and can be undone. */
+function Suggestions({ tile, list }: { tile: string; list: Suggestion[] }) {
+  if (!list.length) return null;
+  return (
+    <ul className="mb-2 space-y-1">
+      {list.map((x) => (
+        <li key={x.id} className={cx('flex items-start gap-2 rounded px-2 py-1 text-[11px]', x.patch ? 'bg-accent-soft text-[#1c4f8f]' : 'bg-warn-soft text-warn')}>
+          <span className="flex-1">{x.text}</span>
+          {x.patch && (
+            <button className="cursor-pointer font-medium hover:underline" onClick={() => void run('tile.applySuggestions', { tile, suggestion: x.id })}>Apply</button>
+          )}
+          <button className="cursor-pointer opacity-60 hover:opacity-100" aria-label="Dismiss suggestion" title="Don't suggest this again" onClick={() => void run('tile.dismissSuggestion', { tile, suggestion: x.id })}>✕</button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

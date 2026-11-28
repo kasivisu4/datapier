@@ -22,6 +22,8 @@ export interface TileView {
   labels?: 'auto' | 'rotate' | 'hide';
   /** For SQL and answer tiles, which small chart draws the rows. */
   chart?: TileChart;
+  /** Suggestions you turned down for this Tile. */
+  dismissed?: string[];
 }
 
 export interface Tile {
@@ -96,7 +98,7 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
 function clean(view: TileView): TileView {
   const out: TileView = {};
   for (const [k, v] of Object.entries(view) as [keyof TileView, unknown][]) {
-    if (v === undefined || v === '' || v === false) continue;
+    if (v === undefined || v === '' || v === false || (Array.isArray(v) && v.length === 0)) continue;
     if ((k === 'scale' && v === 'linear') || (k === 'labels' && v === 'auto') || (k === 'size' && v === 'half')) continue;
     (out as Record<string, unknown>)[k] = v;
   }

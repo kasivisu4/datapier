@@ -22,6 +22,7 @@ describe('invoke', () => {
 
   it('refuses a person-only Tool from the model, but not from a person', async () => {
     expect(await invoke(confirm as never, {}, 'model', ctx)).toMatchObject({ ok: false, refused: true });
+    expect(await invoke(confirm as never, {}, 'rule', ctx)).toMatchObject({ ok: false, refused: true });
     expect(await invoke(confirm as never, {}, 'user', ctx)).toEqual({ ok: true, result: 'confirmed' });
   });
 

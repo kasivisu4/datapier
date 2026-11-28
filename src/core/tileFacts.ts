@@ -1,0 +1,139 @@
+// Tile facts: what the data looks like inside one Tile, and the readability fixes that follow.
+// Fixed rules, no model. The same facts feed the suggestions on each Tile and, later, the model.
+import { quoteIdent, type CatalogChart } from './pack';
+import type { TileView } from './layout';
+
+export type TileFacts =
+  | {
+      kind: 'category';
+      categories: number;
+      longestLabel: number;
+      /** Share of rows whose category lists several values, e.g. "a,b". */
+      multiValueShare: number;
+      separator: string | null;
+      example: string | null;
+      /** Largest plotted value over the median one. */
+      skew: number | null;
+    }
+  | {
+      kind: 'distribution';
+      /** Share of rows in the lowest twentieth of the range: near 1 means one bar holds almost everything. */
+      firstBinShare: number;
+    }
+  | {
+      kind: 'time';
+      from: string | null;
+      to: string | null;
+      /** Where the data gets dense, if well after `from`. */
+      denseFrom: string | null;
+    };
+
+export type SuggestionId = 'topN' | 'logScale' | 'rotateLabels' | 'splitValues';
+
+export interface Suggestion {
+  id: SuggestionId;
+  text: string;
+  /** What applying it changes. Missing when the fix is not built yet. */
+  patch?: TileView;
+  effect: 'view' | 'meaning';
+}
+
+const SEPARATORS = [',', ';', '|'] as const;
+const sqlText = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
+/** One query that returns one row of facts, or null for charts with nothing to measure. */
+export function factsQuery(chart: CatalogChart, view: string): string | null {
+  const from = quoteIdent(view);
+  switch (chart.type) {
+    case 'bar-by-category':
+    case 'ranked-bars': {
+      const cat = quoteIdent(chart.type === 'bar-by-category' ? chart.x : chart.y);
+      const value = chart.type === 'bar-by-category' ? chart.y : chart.x;
+      const share = (sep: string) => `coalesce(sum(n) FILTER (WHERE contains(c, ${sqlText(sep)})), 0) / sum(n) AS "sep${sep}"`;
+      return [
+        `WITH g AS (SELECT CAST(${cat} AS VARCHAR) AS c, ${value} AS v, count(*) AS n FROM ${from} GROUP BY 1)`,
+        `SELECT count(*) AS categories, max(length(c)) AS longest,`,
+        `  ${SEPARATORS.map(share).join(', ')},`,
+        `  arg_max(c, n) FILTER (WHERE ${SEPARATORS.map((s) => `contains(c, ${sqlText(s)})`).join(' OR ')}) AS example,`,
+        `  max(abs(v)) AS vmax, quantile_cont(abs(v), 0.5) AS vmed`,
+        `FROM g`,
+      ].join('\n');
+    }
+    case 'histogram': {
+      const x = `CAST(${quoteIdent(chart.x)} AS DOUBLE)`;
+      return [
+        `WITH s AS (SELECT min(${x}) AS lo, max(${x}) AS hi FROM ${from})`,
+        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin`,
+        `FROM ${from}, s WHERE ${x} IS NOT NULL AND hi > lo`,
+      ].join('\n');
+    }
+    case 'line-over-time': {
+      const x = quoteIdent(chart.x);
+      return `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(quantile_disc(${x}, 0.05) AS VARCHAR) AS p5 FROM ${from} WHERE ${x} IS NOT NULL`;
+    }
+  }
+}
+
+const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+const str = (v: unknown): string | null => (v == null ? null : String(v));
+
+export function parseFacts(chart: CatalogChart, row: Record<string, unknown>): TileFacts {
+  switch (chart.type) {
+    case 'bar-by-category':
+    case 'ranked-bars': {
+      const shares = SEPARATORS.map((s) => [s, num(row[`sep${s}`]) ?? 0] as const).sort((a, b) => b[1] - a[1]);
+      const [separator, multiValueShare] = shares[0];
+      const vmax = num(row.vmax), vmed = num(row.vmed);
+      return {
+        kind: 'category',
+        categories: num(row.categories) ?? 0,
+        longestLabel: num(row.longest) ?? 0,
+        multiValueShare,
+        separator: multiValueShare > 0 ? separator : null,
+        example: str(row.example),
+        skew: vmax != null && vmed ? vmax / vmed : null,
+      };
+    }
+    case 'histogram':
+      return { kind: 'distribution', firstBinShare: num(row.first_bin) ?? 0 };
+    case 'line-over-time': {
+      const lo = str(row.lo), hi = str(row.hi), p5 = str(row.p5);
+      const t = (s: string | null) => (s ? Date.parse(s) : NaN);
+      const span = t(hi) - t(lo);
+      const late = span > 0 && (t(p5) - t(lo)) / span > 0.3;
+      return { kind: 'time', from: lo, to: hi, denseFrom: late ? p5 : null };
+    }
+  }
+}
+
+/** Thresholds, named so tests and the docs can point at them. */
+export const LIMITS = { categories: 20, topN: 15, skew: 50, firstBinShare: 0.8, rotateAbove: 8, longLabel: 8, multiValueShare: 0.3 };
+
+/** Readability fixes for one Tile, given its facts and how it is drawn now. Dismissed ones are left out. */
+export function suggest(type: CatalogChart['type'], facts: TileFacts, view: TileView): Suggestion[] {
+  const out: Suggestion[] = [];
+  if (facts.kind === 'category') {
+    if (facts.multiValueShare >= LIMITS.multiValueShare && facts.separator) {
+      const pct = Math.round(facts.multiValueShare * 100);
+      out.push({
+        id: 'splitValues', effect: 'meaning',
+        text: `${pct}% of rows list several values${facts.example ? `, like "${facts.example.slice(0, 40)}"` : ''}. Counting each value on its own is not built yet.`,
+      });
+    }
+    if (facts.categories > LIMITS.categories && view.topN == null) {
+      out.push({ id: 'topN', effect: 'view', text: `${facts.categories.toLocaleString('en-US')} categories. Show the top ${LIMITS.topN}.`, patch: { topN: LIMITS.topN } });
+    }
+    if (facts.skew != null && facts.skew >= LIMITS.skew && view.scale !== 'log') {
+      out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { scale: 'log' } });
+    }
+    const shown = Math.min(facts.categories, view.topN ?? out.find((s) => s.id === 'topN')?.patch?.topN ?? facts.categories);
+    if (type === 'bar-by-category' && shown > LIMITS.rotateAbove && facts.longestLabel > LIMITS.longLabel && (view.labels ?? 'auto') === 'auto') {
+      out.push({ id: 'rotateLabels', effect: 'view', text: 'The labels overlap. Rotate them.', patch: { labels: 'rotate' } });
+    }
+  }
+  if (facts.kind === 'distribution' && facts.firstBinShare >= LIMITS.firstBinShare && view.scale !== 'log') {
+    out.push({ id: 'logScale', effect: 'view', text: `${Math.round(facts.firstBinShare * 100)}% of rows fall in the lowest bar. Use a log scale so the other bars show.`, patch: { scale: 'log' } });
+  }
+  const dismissed = new Set(view.dismissed ?? []);
+  return out.filter((s) => !dismissed.has(s.id));
+}

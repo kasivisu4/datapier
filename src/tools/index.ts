@@ -10,8 +10,9 @@ import { guardedQuery } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import type { Tile, TileView } from '../core/layout';
 import { TILE_OPTIONS } from '../spec/buildSpec';
+import { suggest, type Suggestion } from '../core/tileFacts';
 import {
-  answerTileId, brief as currentBrief, confirmField, moveTile, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  answerTileId, brief as currentBrief, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   setField, setMode, setPersona, setTileView, skipAll, skipQuestion, switchPack, tiles, undo, useApp, type State,
 } from '../app/store';
 
@@ -47,6 +48,16 @@ const data = {
     summary: 'See the type, nulls, distinct count and range of one column.',
     args: (c) => s.object({ column: s.oneOf(c.state.profile?.columns.map((x) => x.name) ?? []) }),
     run: ({ column }, c) => c.state.profile!.columns.find((x) => x.name === column),
+  }),
+  'data.tileFacts': defineTool<{ tile?: string }, ToolContext>({
+    id: 'data.tileFacts', group: 'data', effect: 'read', model: true,
+    keywords: ['facts', 'categories', 'skewed', 'outliers', 'readable', 'what is wrong', 'crowded', 'distribution'],
+    summary: 'See what the data looks like in each tile (categories, skew, multi-value labels) and the fixes suggested.',
+    args: () => s.object({ tile: s.oneOf(Object.keys(useApp.getState().tileFacts)) }, ['tile']),
+    run: ({ tile }, c) =>
+      tiles()
+        .filter((t) => (tile ? t.id === tile : c.state.tileFacts[t.id]))
+        .map((t) => ({ tile: t.id, facts: c.state.tileFacts[t.id], suggestions: suggestionsFor(t).map(({ id, text, effect }) => ({ id, text, effect })) })),
   }),
   'data.runChecks': defineTool({
     id: 'data.runChecks', group: 'data', effect: 'read', model: true,
@@ -177,6 +188,16 @@ function catalogType(t: Tile) {
 const tilesWith = (option: keyof TileView) => tiles().filter((t) => { const type = catalogType(t); return type != null && TILE_OPTIONS[type].includes(option); }).map((t) => t.id);
 const allTiles = () => tiles().map((t) => t.id);
 
+/** Readability fixes for a Tile, from its Tile facts. Fixed rules, no model. */
+export function suggestionsFor(t: Tile): Suggestion[] {
+  const type = catalogType(t);
+  const facts = useApp.getState().tileFacts[t.id];
+  return type && facts ? suggest(type, facts, t.view) : [];
+}
+const withSuggestions = (applicable: boolean) =>
+  tiles().filter((t) => !t.view.hidden && suggestionsFor(t).some((x) => !applicable || x.patch)).map((t) => t.id);
+const SUGGESTION_IDS = ['topN', 'logScale', 'rotateLabels', 'splitValues'] as const;
+
 function viewTool<A extends { tile: string }>(o: {
   id: string; summary: string; keywords: string[]; value: (c: ToolContext) => ReturnType<typeof s.object>; patch: (a: A) => TileView;
 }) {
@@ -235,6 +256,30 @@ const tile = {
     summary: 'Draw a SQL or answer tile as a line, bar, table or single number.',
     value: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)), chart: s.oneOf(['line', 'bar', 'table', 'number'] as const) }),
     patch: (a) => ({ chart: a.chart }),
+  }),
+  'tile.applySuggestions': defineTool<{ tile?: string; suggestion?: (typeof SUGGESTION_IDS)[number] }, ToolContext>({
+    id: 'tile.applySuggestions', group: 'tile', effect: 'view', model: true,
+    keywords: ['fix', 'readable', 'clean up', 'suggestions', 'apply', 'too crowded', 'make it readable'],
+    summary: "Apply the readability fixes DataPier suggests, for one tile or all. One undo step.",
+    args: () => s.object({ tile: s.oneOf(withSuggestions(true)), suggestion: s.oneOf(SUGGESTION_IDS) }, ['tile', 'suggestion']),
+    run: async ({ tile, suggestion }) => {
+      const fixes = tiles()
+        .filter((t) => (tile ? t.id === tile : !t.view.hidden))
+        .flatMap((t) => suggestionsFor(t).filter((x) => x.patch && (!suggestion || x.id === suggestion)).map((x) => ({ tile: t, fix: x })));
+      if (!fixes.length) return [];
+      await editLayout(...fixes.map(({ tile: t, fix }) => ({ type: 'view' as const, tile: t.id, patch: fix.patch! })));
+      return fixes.map(({ tile: t, fix }) => ({ tile: t.id, applied: fix.id }));
+    },
+  }),
+  'tile.dismissSuggestion': defineTool<{ tile: string; suggestion: (typeof SUGGESTION_IDS)[number] }, ToolContext>({
+    id: 'tile.dismissSuggestion', group: 'tile', effect: 'view', model: true,
+    keywords: ['dismiss', 'ignore', 'no thanks', 'stop suggesting'],
+    summary: 'Turn down a suggestion for a tile, so it is not shown again.',
+    args: () => s.object({ tile: s.oneOf(withSuggestions(false)), suggestion: s.oneOf(SUGGESTION_IDS) }),
+    run: ({ tile, suggestion }) => {
+      const t = tiles().find((x) => x.id === tile)!;
+      return setTileView(tile, { dismissed: [...new Set([...(t.view.dismissed ?? []), suggestion])] });
+    },
   }),
   'tile.move': defineTool<{ tile: string; to: number }, ToolContext>({
     id: 'tile.move', group: 'tile', effect: 'view', model: true,
@@ -298,9 +343,20 @@ export async function runById(id: string, args: unknown, by: Caller): Promise<To
   const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
   const result = await invoke(tool, args, by, ctx());
   logEvent({
-    kind: 'tool', source: by === 'user' ? 'You' : 'Model', title: id,
+    kind: 'tool', source: by === 'user' ? 'You' : by === 'model' ? 'Model' : 'Rule', title: id,
     status: result.ok ? 'ok' : result.refused ? 'blocked' : 'error',
     request: args, response: result.ok ? result.result : undefined, error: result.ok ? undefined : result.error,
   });
   return result;
 }
+
+// In Auto, DataPier applies its own readability fixes after each build, as one undo step.
+onBuilt('auto-readability-fixes', async () => {
+  if (useApp.getState().mode !== 'auto') return;
+  const r = await runById('tile.applySuggestions', {}, 'rule');
+  const applied = r.ok ? (r.result as { applied: string }[]) : [];
+  if (!applied.length) return;
+  const what = { topN: 'showed only the top categories', logScale: 'used a log scale', rotateLabels: 'rotated crowded labels' } as Record<string, string>;
+  const kinds = [...new Set(applied.map((a) => what[a.applied] ?? a.applied))];
+  note(`To keep the dashboard readable, I ${kinds.join(', ')} (${applied.length} change${applied.length === 1 ? '' : 's'}). ${applied.length === 1 ? 'Undo reverts it.' : 'One Undo reverts them all.'}`);
+});

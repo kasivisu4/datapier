@@ -1,10 +1,11 @@
 // App state and the flow between Tools, Skills and the Brief.
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import type { BriefField, CheckResult, DatasetProfile, QuestionMode } from '../core/types';
+import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
 import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, resolveTiles, type LayoutOp, type Tile, type TileView } from '../core/layout';
+import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
@@ -65,6 +66,8 @@ export interface State {
   answers: Record<string, Answer>;
   chat: ChatItem[];
   tileData: Record<string, TileData>;
+  /** What the data looks like in each pack chart's Tile, keyed by Tile id. Measured after each build. */
+  tileFacts: Record<string, TileFacts>;
   persona: PersonaId;
   panel: PanelId;
   sqlText: string;
@@ -95,6 +98,7 @@ export const useApp = create<State>(() => ({
   answers: {},
   chat: [],
   tileData: {},
+  tileFacts: {},
   persona: 'analyst',
   panel: 'dashboard',
   sqlText: '',
@@ -108,7 +112,7 @@ export const useApp = create<State>(() => ({
 
 const set = useApp.setState;
 const get = useApp.getState;
-const note = (text: string) => set((s) => ({ chat: [...s.chat, { kind: 'note', id: uid(), text }] }));
+export const note = (text: string) => set((s) => ({ chat: [...s.chat, { kind: 'note', id: uid(), text }] }));
 
 export const brief = () => get().history.present.brief;
 /** The Tiles a Doc shows: its Layout over the charts the pack builds from its Brief. */
@@ -182,7 +186,7 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
 /** Pick a Domain pack, draft the Brief, build the view and measure question impact. */
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Drafting the Brief…', built: false, skipped: [], tileData: {}, answers: {}, chat: [], checks: [], sqlRun: null });
+  set({ packId: chosen.id, progress: 'Drafting the Brief…', built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
   const rules = chosen.draftFields(profile);
   let fields: BriefField[] = rules;
@@ -273,13 +277,13 @@ export async function editLayout(...ops: LayoutOp[]) {
 async function refresh() {
   await applyView(pack().viewName, pack().compileSelect(brief()));
   set((s) => ({ viewVersion: s.viewVersion + 1 }));
-  if (get().built) await runChecks();
+  if (get().built) await Promise.all([runChecks(), measureTiles()]);
   await syncTileData(true);
   await computeImpacts();
 }
 
 /** A person's choice confirms the field; the model's stays assumed. */
-export async function setField(id: string, value: string, by: 'user' | 'model' = 'user') {
+export async function setField(id: string, value: string, by: Source = 'user') {
   dispatch({ type: 'set', id, value, by, fingerprint: by === 'user' ? get().profile?.fingerprint : undefined });
   await refresh();
   if (!get().built && questions().length === 0) await build();
@@ -317,7 +321,28 @@ export async function setMode(mode: QuestionMode) {
 export async function build() {
   set((s) => ({ built: true, viewVersion: s.viewVersion + 1 }));
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
-  await runChecks();
+  await Promise.all([runChecks(), measureTiles()]);
+  for (const fn of afterBuild.values()) await fn();
+}
+
+const afterBuild = new Map<string, () => Promise<void> | void>();
+/** Run something once the dashboard is built and its Tiles measured. Keyed, so reloading a module replaces it. */
+export const onBuilt = (key: string, fn: () => Promise<void> | void) => void afterBuild.set(key, fn);
+
+/** Tile facts for every pack chart: one small query each over the Brief's view. A Tool: no model. */
+async function measureTiles() {
+  const p = pack();
+  const entries = await Promise.all(p.charts(brief()).map(async (c): Promise<[string, TileFacts] | null> => {
+    const sql = factsQuery(c.chart, p.viewName);
+    if (!sql) return null;
+    try {
+      const [row] = await query(sql, `Tile facts: ${c.title}`);
+      return [c.id, parseFacts(c.chart, row ?? {})];
+    } catch {
+      return null;
+    }
+  }));
+  set({ tileFacts: Object.fromEntries(entries.filter((e): e is [string, TileFacts] => e != null)) });
 }
 
 export async function runChecks() {

@@ -49,7 +49,7 @@ SQL tiles are different. They keep the SQL you wrote and are marked as outside t
 
 ## Changing anything with a prompt
 
-Status: the Tool registry (step 1) and the Layout with one undo history (step 2) are built; the rest is designed. One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
+Status: the Tool registry (step 1), the Layout with one undo history (step 2), and Tile facts with suggestions (step 3) are built; the rest is designed. One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
 
 ### What this fixes
 
@@ -230,19 +230,35 @@ A run that mixes effects is applied or proposed as a whole, so a view change tha
 
 ### Tile facts: one source for suggestions and prompts
 
-`core/tileFacts.ts` runs one query per Tile after a build and records what the data looks like there: the number of categories, the longest label, the share of rows with a separator in the category, how skewed the values are, and where dates get dense. They are a `read` Tool (`data.tileFacts`), so the model reads the same facts the suggestions use, in a few lines, without seeing the data.
+Status: built (step 3).
 
-| Fact | Suggestion on the Tile | Effect |
-| --- | --- | --- |
-| More than 20 categories | Show the top 15, the rest as "Other" | view |
-| A separator in most category values | Count each value separately | meaning, because it changes counts |
-| A few values far above the rest | Use a log scale | view |
-| Dates spread over decades, dense only recently | Start the axis where the data gets dense | view |
-| Labels that can't fit | Thin or rotate the labels | view |
+`core/tileFacts.ts` holds fixed rules, with no model. After each build and each Brief change, the store runs one small query per pack chart over the Brief's view (`factsQuery`) and keeps the result as `tileFacts`, keyed by Tile id:
 
-A suggestion is a Tool call. Clicking it runs the call as yours. In Auto, `view` suggestions are applied after the build and listed in one note, which can be undone in one step.
+- **Category charts:** how many categories there are, the longest label, the share of rows whose category lists several values (`,` `;` or `|`) with an example, and how skewed the plotted values are (largest over median).
+- **Histograms:** the share of rows in the lowest twentieth of the range.
+- **Timelines:** the first and last date, and where the data gets dense, if that is well after the first date.
 
-Splitting a multi-value column is a Brief field, "How to count *column* when a row lists several values: as one combined value, or each value separately". It changes the per-category charts, which unnest the column in their tile view. The row count and the KPIs stay per row, and the field says so.
+`suggest(type, facts, view)` turns facts into fixes. It looks at how the Tile is drawn now, so a fix you already applied or dismissed is not offered again:
+
+| Fact | Suggestion | Effect | Built |
+| --- | --- | --- | --- |
+| More than 20 categories | Show the top 15 | view | yes |
+| A few values at least 50 times the median, or 80% of a histogram's rows in its lowest bar | Use a log scale | view | yes |
+| More than 8 labels longer than 8 characters along the bottom | Rotate the labels | view | yes |
+| 30% or more of rows list several values | Count each value separately | meaning, because it changes counts | shown as a notice; the fix is not built |
+| Dates spread over decades, dense only recently | Start the axis where the data gets dense | view | measured only; no suggestion until axis ranges exist |
+
+The thresholds are in `LIMITS`, in one place.
+
+Suggestions are Tool calls, so the buttons and the model use the same path:
+
+- **`data.tileFacts`** (read) returns each Tile's facts and suggestions in a few lines. This lets the model see what is wrong without seeing the data.
+- **`tile.applySuggestions`** (view) applies the fixes for one suggestion, one Tile, or every Tile, as one undo step. Each suggestion's Apply button and the dashboard's "Apply suggested fixes" button both call it.
+- **`tile.dismissSuggestion`** (view) records the dismissal in the Tile's view (`dismissed`), so undo brings the suggestion back.
+
+**In Auto**, DataPier applies the `view` fixes after each build, as the caller `rule`, and says in the chat what it changed. One Undo reverts them all. `rule` may call what the model may call, and nothing a person alone may do. A store hook, `onBuilt`, runs this after the Tiles are measured.
+
+Splitting a multi-value column will be a Brief field, "How to count *column* when a row lists several values: as one combined value, or each value separately". It will change the per-category charts, which will unnest the column in their tile view. The row count and the KPIs stay per row, and the field says so.
 
 ### Validation before anything changes
 
