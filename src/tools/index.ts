@@ -1,0 +1,306 @@
+// Every action in the app, as Tools. The UI calls these through `run`, and so will the model.
+// Loading a file and model or privacy settings stay plain store functions: they take a
+// File or a secret, and only a person can do them, so they are never offered to the model.
+import { s } from '../core/schema';
+import { defineTool, invoke, visibleTo, type Caller, type Tool, type ToolResult } from '../core/tool';
+import { PANEL_IDS, PERSONA_IDS } from '../core/personas';
+import type { DomainPack } from '../core/pack';
+import { PACKS } from '../domain';
+import { guardedQuery } from '../engine/duckdb';
+import { logEvent } from '../app/log';
+import type { Tile, TileView } from '../core/layout';
+import { TILE_OPTIONS } from '../spec/buildSpec';
+import {
+  answerTileId, brief as currentBrief, confirmField, moveTile, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  setField, setMode, setPersona, setTileView, skipAll, skipQuestion, switchPack, tiles, undo, useApp, type State,
+} from '../app/store';
+
+export interface ToolContext {
+  state: State;
+  pack: DomainPack;
+}
+
+const ctx = (): ToolContext => ({ state: useApp.getState(), pack: pack() });
+const noArgs = () => s.object({});
+const fieldIds = (c: ToolContext) => c.state.history.present.brief.order;
+
+/** Most rows a `read` Tool returns. The model needs the shape of a result, not all of it. */
+const READ_ROWS = 20;
+
+// ---------- data: read only ----------
+
+const data = {
+  'data.query': defineTool({
+    id: 'data.query', group: 'data', effect: 'read', model: true,
+    keywords: ['query', 'select', 'sql', 'look up', 'how many', 'count', 'which', 'top', 'most'],
+    summary: 'Run one read-only SELECT over the loaded data and see the first rows.',
+    args: () => s.object({ sql: s.string({ minLength: 1 }) }),
+    run: async ({ sql }) => {
+      const r = await guardedQuery(sql, readableTables(), 'Tool: data.query', READ_ROWS);
+      if (!r.ok) throw new Error(r.blocked ? `Blocked: ${r.reason}` : r.reason);
+      return { columns: r.columns, rows: r.rows.slice(0, READ_ROWS) };
+    },
+  }),
+  'data.profileColumn': defineTool<{ column: string }, ToolContext>({
+    id: 'data.profileColumn', group: 'data', effect: 'read', model: true,
+    keywords: ['column', 'profile', 'nulls', 'missing', 'distinct', 'range', 'min', 'max', 'type'],
+    summary: 'See the type, nulls, distinct count and range of one column.',
+    args: (c) => s.object({ column: s.oneOf(c.state.profile?.columns.map((x) => x.name) ?? []) }),
+    run: ({ column }, c) => c.state.profile!.columns.find((x) => x.name === column),
+  }),
+  'data.runChecks': defineTool({
+    id: 'data.runChecks', group: 'data', effect: 'read', model: true,
+    keywords: ['checks', 'check', 'validate', 'passed', 'failed', 'recheck'],
+    summary: 'Run the Checks again and list which passed or failed.',
+    args: noArgs,
+    run: async () => {
+      await runChecks();
+      return useApp.getState().checks;
+    },
+  }),
+};
+
+// ---------- brief: changes meaning ----------
+
+const brief = {
+  'brief.set': defineTool<{ field: string; value: string }, ToolContext>({
+    id: 'brief.set', group: 'brief', effect: 'meaning', model: true,
+    keywords: ['brief', 'definition', 'define', 'means', 'count as', 'column', 'measure', 'category', 'date', 'set'],
+    summary: "Set a Brief field. A person's choice confirms it; the model's stays assumed.",
+    args: (c) => s.object({ field: s.oneOf(fieldIds(c)), value: s.string({ minLength: 1 }) }),
+    run: async ({ field, value }, c, by) => {
+      const f = c.state.history.present.brief.fields[field];
+      const allowed = f.kind === 'role' ? c.state.profile?.columns.map((x) => x.name) ?? [] : f.options.map((o) => o.id);
+      if (!allowed.includes(value)) throw new Error(`"${value}" is not a choice for ${f.label}. Choose one of: ${allowed.join(', ')}.`);
+      await setField(field, value, by);
+    },
+  }),
+  'brief.confirm': defineTool<{ field: string }, ToolContext>({
+    id: 'brief.confirm', group: 'brief', effect: 'meaning', model: false,
+    keywords: ['confirm', 'accept', 'approve', 'correct'],
+    summary: 'Accept the current value of a Brief field.',
+    args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
+    run: ({ field }) => confirmField(field),
+  }),
+  'brief.switchPack': defineTool({
+    id: 'brief.switchPack', group: 'brief', effect: 'meaning', model: true,
+    keywords: ['domain pack', 'pack', 'generic', 'switch', 'redraft'],
+    summary: 'Draft the Brief again with another Domain pack.',
+    args: () => s.object({ pack: s.oneOf(PACKS.map((p) => p.id)) }),
+    run: ({ pack }) => switchPack(pack),
+  }),
+};
+
+// ---------- history ----------
+
+const history = {
+  'history.undo': defineTool({
+    id: 'history.undo', group: 'history', effect: 'meaning', model: false,
+    keywords: ['undo', 'revert', 'go back'],
+    summary: 'Undo the last change to the Brief or the Layout.',
+    args: noArgs,
+    run: () => undo(),
+  }),
+};
+
+// ---------- questions ----------
+
+const questionTools = {
+  'questions.skip': defineTool<{ field: string }, ToolContext>({
+    id: 'questions.skip', group: 'questions', effect: 'view', model: true,
+    keywords: ['skip', 'question', 'later', 'not now'],
+    summary: 'Skip one open question. Its field stays marked assumed.',
+    args: () => s.object({ field: s.oneOf(questions().map((q) => q.id)) }),
+    run: ({ field }) => skipQuestion(field),
+  }),
+  'questions.buildWithAssumptions': defineTool({
+    id: 'questions.buildWithAssumptions', group: 'questions', effect: 'view', model: true,
+    keywords: ['build', 'dashboard', 'skip all', 'use assumptions', 'go ahead'],
+    summary: 'Skip the remaining questions and build the dashboard on the current assumptions.',
+    args: noArgs,
+    run: () => skipAll(),
+  }),
+  'questions.setMode': defineTool({
+    id: 'questions.setMode', group: 'questions', effect: 'view', model: false,
+    keywords: ['question mode', 'hybrid', 'auto', 'grill', 'autonomy'],
+    summary: 'Choose how much the agent asks and may change on its own.',
+    args: () => s.object({ mode: s.oneOf(['hybrid', 'auto', 'grill'] as const) }),
+    run: ({ mode }) => setMode(mode),
+  }),
+};
+
+// ---------- layout: presentation ----------
+
+const layout = {
+  'layout.openPanel': defineTool({
+    id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
+    keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'profile', 'privacy', 'spec'],
+    summary: 'Open a Panel: summary, dashboard, trust, sql, spec, profile or privacy.',
+    args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
+    run: ({ panel }) => openPanel(panel),
+  }),
+  'layout.setPersona': defineTool({
+    id: 'layout.setPersona', group: 'layout', effect: 'view', model: true,
+    keywords: ['persona', 'view as', 'analyst', 'risk', 'exec', 'executive', 'data'],
+    summary: 'Switch to the starting Layout of a Persona.',
+    args: () => s.object({ persona: s.oneOf(PERSONA_IDS) }),
+    run: ({ persona }) => setPersona(persona),
+  }),
+  'layout.pinAnswer': defineTool<{ answer: string }, ToolContext>({
+    id: 'layout.pinAnswer', group: 'layout', effect: 'view', model: true,
+    keywords: ['pin', 'keep', 'save', 'add to dashboard', 'answer'],
+    summary: 'Pin a temporary answer to the dashboard.',
+    args: (c) => {
+      const shown = new Set(tiles().map((t) => t.id));
+      return s.object({ answer: s.oneOf(Object.values(c.state.answers).filter((a) => a.status === 'done' && !shown.has(answerTileId(a.id))).map((a) => a.id)) });
+    },
+    run: ({ answer }) => pinAnswer(answer),
+  }),
+  'layout.removeTile': defineTool<{ tile: string }, ToolContext>({
+    id: 'layout.removeTile', group: 'layout', effect: 'view', model: true,
+    keywords: ['remove', 'delete', 'unpin', 'tile', 'close'],
+    summary: 'Remove a pinned SQL or answer tile. Charts built from the Brief can only be hidden.',
+    args: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)) }),
+    run: ({ tile }) => removeTile(tile),
+  }),
+};
+
+// ---------- tile: how one Tile is drawn ----------
+
+/** The chart type behind a Tile, or null for SQL and answer tiles. */
+function catalogType(t: Tile) {
+  if (t.source.kind !== 'brief') return null;
+  const id = t.source.chartId;
+  return pack().charts(currentBrief()).find((c) => c.id === id)?.chart.type ?? null;
+}
+/** Tiles that can draw this view setting. */
+const tilesWith = (option: keyof TileView) => tiles().filter((t) => { const type = catalogType(t); return type != null && TILE_OPTIONS[type].includes(option); }).map((t) => t.id);
+const allTiles = () => tiles().map((t) => t.id);
+
+function viewTool<A extends { tile: string }>(o: {
+  id: string; summary: string; keywords: string[]; value: (c: ToolContext) => ReturnType<typeof s.object>; patch: (a: A) => TileView;
+}) {
+  return defineTool<A, ToolContext>({
+    id: o.id, group: 'tile', effect: 'view', model: true, keywords: o.keywords, summary: o.summary,
+    args: o.value as never,
+    run: (a) => setTileView(a.tile, o.patch(a)),
+  });
+}
+
+const tile = {
+  'tile.scale': viewTool<{ tile: string; scale: 'linear' | 'log' }>({
+    id: 'tile.scale', keywords: ['log scale', 'linear', 'scale', 'skewed', 'huge values', 'outliers'],
+    summary: "Use a log or linear scale for a chart's values.",
+    value: () => s.object({ tile: s.oneOf(tilesWith('scale')), scale: s.oneOf(['linear', 'log'] as const) }),
+    patch: (a) => ({ scale: a.scale }),
+  }),
+  'tile.topN': viewTool<{ tile: string; n?: number }>({
+    id: 'tile.topN', keywords: ['top', 'top 10', 'only the largest', 'too many categories', 'limit', 'show all'],
+    summary: 'Show only the N largest categories in a chart. Leave out n to show all.',
+    value: () => s.object({ tile: s.oneOf(tilesWith('topN')), n: s.int({ min: 1, max: 100 }) }, ['n']),
+    patch: (a) => ({ topN: a.n }),
+  }),
+  'tile.sort': viewTool<{ tile: string; by: 'value' | 'label' }>({
+    id: 'tile.sort', keywords: ['sort', 'order by', 'largest first', 'alphabetical'],
+    summary: "Sort a chart's categories by value or by label.",
+    value: () => s.object({ tile: s.oneOf(tilesWith('sort')), by: s.oneOf(['value', 'label'] as const) }),
+    patch: (a) => ({ sort: a.by === 'label' ? undefined : 'value' }),
+  }),
+  'tile.labels': viewTool<{ tile: string; labels: 'auto' | 'rotate' | 'hide' }>({
+    id: 'tile.labels', keywords: ['labels', 'axis labels', 'rotate', 'unreadable', 'overlapping', 'hide labels'],
+    summary: "Rotate or hide a chart's axis labels, or put them back.",
+    value: () => s.object({ tile: s.oneOf(tilesWith('labels')), labels: s.oneOf(['auto', 'rotate', 'hide'] as const) }),
+    patch: (a) => ({ labels: a.labels }),
+  }),
+  'tile.title': viewTool<{ tile: string; title?: string }>({
+    id: 'tile.title', keywords: ['title', 'rename', 'call it', 'heading'],
+    summary: "Change a tile's title. Leave out title to use the original.",
+    value: () => s.object({ tile: s.oneOf(allTiles()), title: s.string({ maxLength: 80 }) }, ['title']),
+    patch: (a) => ({ title: a.title?.trim() || undefined }),
+  }),
+  'tile.size': viewTool<{ tile: string; size: 'half' | 'full' }>({
+    id: 'tile.size', keywords: ['size', 'bigger', 'wider', 'full width', 'smaller', 'half'],
+    summary: 'Make a tile half or full width.',
+    value: () => s.object({ tile: s.oneOf(allTiles()), size: s.oneOf(['half', 'full'] as const) }),
+    patch: (a) => ({ size: a.size }),
+  }),
+  'tile.hide': viewTool<{ tile: string; hidden: 'yes' | 'no' }>({
+    id: 'tile.hide', keywords: ['hide', 'show', 'remove chart', 'bring back', 'unhide'],
+    summary: 'Hide a tile from the dashboard, or show it again.',
+    value: () => s.object({ tile: s.oneOf(allTiles()), hidden: s.oneOf(['yes', 'no'] as const) }),
+    patch: (a) => ({ hidden: a.hidden === 'yes' }),
+  }),
+  'tile.chart': viewTool<{ tile: string; chart: 'line' | 'bar' | 'table' | 'number' }>({
+    id: 'tile.chart', keywords: ['chart type', 'line chart', 'bar chart', 'table', 'number', 'make this a'],
+    summary: 'Draw a SQL or answer tile as a line, bar, table or single number.',
+    value: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)), chart: s.oneOf(['line', 'bar', 'table', 'number'] as const) }),
+    patch: (a) => ({ chart: a.chart }),
+  }),
+  'tile.move': defineTool<{ tile: string; to: number }, ToolContext>({
+    id: 'tile.move', group: 'tile', effect: 'view', model: true,
+    keywords: ['move', 'reorder', 'first', 'put at the top', 'swap'],
+    summary: 'Move a tile to a position on the dashboard, counting from 0.',
+    args: () => s.object({ tile: s.oneOf(allTiles()), to: s.int({ min: 0 }) }),
+    run: ({ tile, to }) => moveTile(tile, to),
+  }),
+};
+
+// ---------- sql explorer ----------
+
+const sql = {
+  'sql.setText': defineTool({
+    id: 'sql.setText', group: 'sql', effect: 'view', model: true,
+    keywords: ['sql', 'editor', 'write', 'draft', 'query text'],
+    summary: "Put SQL in the SQL explorer's editor without running it.",
+    args: () => s.object({ sql: s.string() }),
+    run: ({ sql }) => useApp.setState({ sqlText: sql }),
+  }),
+  'sql.run': defineTool({
+    id: 'sql.run', group: 'sql', effect: 'view', model: true,
+    keywords: ['run sql', 'execute', 'query', 'explorer'],
+    summary: "Run SQL in the SQL explorer and show the result there. Without sql, runs the editor's text.",
+    args: () => s.object({ sql: s.string() }, ['sql']),
+    run: async ({ sql }) => {
+      if (sql != null) useApp.setState({ sqlText: sql });
+      await runSql(sql);
+      const r = useApp.getState().sqlRun;
+      if (r && !r.ok) throw new Error(r.blocked ? `Blocked: ${r.reason}` : r.reason);
+    },
+  }),
+  'sql.pin': defineTool({
+    id: 'sql.pin', group: 'sql', effect: 'view', model: true,
+    keywords: ['pin', 'sql tile', 'save query', 'add to dashboard'],
+    summary: "Pin the SQL explorer's last result to the dashboard as a SQL tile.",
+    args: () => s.object({ title: s.string({ maxLength: 80 }) }, ['title']),
+    run: async ({ title }) => {
+      if (!useApp.getState().sqlRun?.ok) throw new Error('Run a query that works first.');
+      await pinSql(title?.trim() || 'SQL tile');
+    },
+  }),
+};
+
+export const TOOLS = { ...data, ...brief, ...history, ...questionTools, ...layout, ...tile, ...sql };
+
+export type ToolId = keyof typeof TOOLS;
+type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
+
+/** Tools a caller may see, for the model's catalog and the UI. */
+export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<unknown, ToolContext>[], by);
+
+/**
+ * The one way to act. The UI passes `'user'`; the model's run will pass `'model'`.
+ * Arguments are checked against the Tool's schema for both, so a button and a prompt can't drift apart.
+ */
+export const run = <K extends ToolId>(id: K, args: ArgsOf<K>, by: Caller = 'user'): Promise<ToolResult> => runById(id, args, by);
+
+/** For callers that only know the id at runtime, such as the model's run. Unknown ids are refused. */
+export async function runById(id: string, args: unknown, by: Caller): Promise<ToolResult> {
+  const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
+  const result = await invoke(tool, args, by, ctx());
+  logEvent({
+    kind: 'tool', source: by === 'user' ? 'You' : 'Model', title: id,
+    status: result.ok ? 'ok' : result.refused ? 'blocked' : 'error',
+    request: args, response: result.ok ? result.result : undefined, error: result.ok ? undefined : result.error,
+  });
+  return result;
+}

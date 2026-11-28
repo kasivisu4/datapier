@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { EditorView, basicSetup } from 'codemirror';
 import { keymap } from '@codemirror/view';
 import { sql, PostgreSQL } from '@codemirror/lang-sql';
-import { pinSql, runSql, useApp, usePack } from '../app/store';
+import { useApp, usePack } from '../app/store';
+import { run as runTool } from '../tools';
 import { RAW_TABLE } from '../core/pack';
 import { ResultTable } from './Charts';
 import { Button, Card, CheckBadge } from './primitives';
@@ -17,7 +18,7 @@ export function SqlExplorer() {
   const sqlText = useApp((s) => s.sqlText);
   const run = useApp((s) => s.sqlRun);
   const profile = useApp((s) => s.profile);
-  const brief = useApp((s) => s.brief.present);
+  const brief = useApp((s) => s.history.present.brief);
   const pack = usePack();
   const examples = [...pack.sqlExamples(brief), ...GUARD_EXAMPLES];
   const derived = pack.derivedColumns;
@@ -28,7 +29,7 @@ export function SqlExplorer() {
 
   const execute = async () => {
     setBusy(true);
-    await runSql(view.current?.state.doc.toString() ?? sqlText);
+    await runTool('sql.run', { sql: view.current?.state.doc.toString() ?? sqlText });
     setBusy(false);
   };
 
@@ -53,6 +54,11 @@ export function SqlExplorer() {
     view.current?.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: text } });
   };
 
+  // The sql.setText Tool can change the text from outside the editor.
+  useEffect(() => {
+    if (view.current && view.current.state.doc.toString() !== sqlText) setDoc(sqlText);
+  }, [sqlText]);
+
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
       <div className="space-y-3">
@@ -76,7 +82,7 @@ export function SqlExplorer() {
           <Card
             title={`${run.rows.length.toLocaleString()} row${run.rows.length === 1 ? '' : 's'} · ${run.ms.toFixed(0)} ms`}
             right={
-              <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); pinSql(title || 'SQL tile'); setTitle(''); }}>
+              <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void runTool('sql.pin', { title }); setTitle(''); }}>
                 <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tile title" className="h-7 w-36 rounded border border-line px-2 text-xs" />
                 <Button size="sm" type="submit">Pin as SQL tile</Button>
               </form>

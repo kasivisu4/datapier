@@ -77,24 +77,6 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
   }
 }
 
-/** Undo history around the Brief. Direct edits can always be undone. */
-export interface BriefHistory {
-  present: Brief;
-  past: Brief[];
-}
-
-export function withHistory(h: BriefHistory, action: BriefAction | { type: 'undo' }): BriefHistory {
-  if (action.type === 'undo') {
-    const prev = h.past.at(-1);
-    return prev ? { present: { ...prev, version: h.present.version + 1 }, past: h.past.slice(0, -1) } : h;
-  }
-  const present = reduceBrief(h.present, action);
-  if (present === h.present) return h;
-  // Impact numbers are evidence, not edits: they don't create undo steps.
-  if (action.type === 'impact') return { ...h, present };
-  return { present, past: [...h.past, h.present].slice(-50) };
-}
-
 export const valueOf = (brief: Brief, id: string): string | null => brief.fields[id]?.value ?? null;
 
 export function optionLabel(field: BriefField): string {

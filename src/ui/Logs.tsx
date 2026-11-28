@@ -10,6 +10,7 @@ const KINDS: { id: LogKind | 'all'; label: string; hint: string }[] = [
   { id: 'guard', label: 'Guard', hint: 'SQL from you or the model, and whether the guard allowed it' },
   { id: 'chart', label: 'Charts', hint: 'Queries Mosaic ran to draw and filter charts' },
   { id: 'brief', label: 'Brief', hint: 'Every change to the Brief' },
+  { id: 'tool', label: 'Tools', hint: 'Every action you or the model took, with its arguments' },
 ];
 
 const KIND_STYLE: Record<LogKind, string> = {
@@ -18,6 +19,7 @@ const KIND_STYLE: Record<LogKind, string> = {
   guard: 'bg-[#fdf1dd] text-warn',
   chart: 'bg-[#e9f4f2] text-[#1f7a6c]',
   brief: 'bg-good-soft text-good',
+  tool: 'bg-[#fbeee8] text-[#a4502a]',
   app: 'bg-[#f0efea] text-ink-2',
 };
 
@@ -169,7 +171,7 @@ function Detail({ e }: { e: LogEntry }) {
         <span className="text-muted">{new Date(e.at).toLocaleString()}</span>
       </div>
       {e.error && <p className="rounded bg-bad-soft px-2 py-1.5 text-bad">{e.error}</p>}
-      {e.kind === 'model' ? <ModelDetail e={e} /> : e.kind === 'brief' ? <BriefDetail e={e} /> : <SqlDetail e={e} />}
+      {e.kind === 'model' ? <ModelDetail e={e} /> : e.kind === 'brief' ? <BriefDetail e={e} /> : e.kind === 'tool' ? <ToolDetail e={e} /> : <SqlDetail e={e} />}
     </div>
   );
 }
@@ -210,6 +212,15 @@ function ModelDetail({ e }: { e: LogEntry }) {
           ) : <Json value={res.body} />}
         </Section>
       )}
+    </>
+  );
+}
+
+function ToolDetail({ e }: { e: LogEntry }) {
+  return (
+    <>
+      <Section title={`Called by ${e.source}`} copy={e.request}><Json value={e.request ?? {}} /></Section>
+      {e.response !== undefined && <Section title="Result" copy={e.response}><Json value={e.response} /></Section>}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useApp, usePack } from '../app/store';
+import { useApp, usePack, useTiles } from '../app/store';
 import { optionLabel } from '../core/brief';
 import { describeForModel } from '../core/privacy';
 import { query } from '../engine/duckdb';
@@ -9,7 +9,7 @@ import { Button, Card, CheckBadge, StatusBadge, Tag } from './primitives';
 import { int, money, pct } from './format';
 
 export function SummaryPanel() {
-  const brief = useApp((s) => s.brief.present);
+  const brief = useApp((s) => s.history.present.brief);
   const version = useApp((s) => s.viewVersion);
   const checks = useApp((s) => s.checks);
   const built = useApp((s) => s.built);
@@ -52,11 +52,12 @@ export function SummaryPanel() {
 }
 
 export function TrustPanel() {
-  const brief = useApp((s) => s.brief.present);
+  const brief = useApp((s) => s.history.present.brief);
   const checks = useApp((s) => s.checks);
-  const pins = useApp((s) => s.pins);
+  const tiles = useTiles();
+  const sqlTiles = tiles.filter((t) => t.source.kind === 'sql');
   const pack = usePack();
-  const { charts } = useMemo(() => buildSpec(pack, brief, 800), [pack, brief]);
+  const { charts } = useMemo(() => buildSpec(pack, brief, tiles, 800), [pack, brief, tiles]);
   return (
     <div className="space-y-4">
       <Card title="Brief fields">
@@ -94,10 +95,10 @@ export function TrustPanel() {
         )}
       </Card>
       <Card title="Outside the Brief">
-        {pins.filter((p) => p.kind === 'sql').length === 0 ? <p className="text-xs text-muted">Nothing. SQL tiles you pin from the SQL explorer appear here.</p> : (
+        {sqlTiles.length === 0 ? <p className="text-xs text-muted">Nothing. SQL tiles you pin from the SQL explorer appear here.</p> : (
           <ul className="space-y-2 text-xs">
-            {pins.filter((p) => p.kind === 'sql').map((p) => (
-              <li key={p.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {p.title}</div><pre className="mt-1 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px]">{p.sql}</pre></li>
+            {sqlTiles.map((t) => (
+              <li key={t.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {t.view.title ?? 'SQL tile'}</div><pre className="mt-1 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px]">{t.source.kind === 'sql' ? t.source.sql : ''}</pre></li>
             ))}
           </ul>
         )}
@@ -107,9 +108,10 @@ export function TrustPanel() {
 }
 
 export function SpecPanel() {
-  const brief = useApp((s) => s.brief.present);
+  const brief = useApp((s) => s.history.present.brief);
+  const tiles = useTiles();
   const pack = usePack();
-  const { spec } = useMemo(() => buildSpec(pack, brief, 900), [pack, brief]);
+  const { spec } = useMemo(() => buildSpec(pack, brief, tiles, 900), [pack, brief, tiles]);
   const text = JSON.stringify(spec, null, 2);
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -120,7 +122,7 @@ export function SpecPanel() {
     <div className="space-y-3">
       <div className="flex items-center gap-3">
         <p className="flex-1 text-xs text-ink-2">
-          Generated from the Brief every time it changes. You can export and edit it, but edits never flow back into the Brief, and an edited spec is no longer covered by it. Charts read the <code className="rounded bg-[#f0efea] px-1">{pack.viewName}</code> view, which the Brief compiles to SQL.
+          Generated from the Brief and the Layout every time either changes. You can export and edit it, but edits never flow back into the Brief, and an edited spec is no longer covered by it. Charts read the <code className="rounded bg-[#f0efea] px-1">{pack.viewName}</code> view, which the Brief compiles to SQL.
         </p>
         <Button size="sm" onClick={download}>Export JSON</Button>
       </div>

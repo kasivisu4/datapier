@@ -1,11 +1,11 @@
-import { confirmField, setField, undo, useApp, usePack } from '../app/store';
+import { useApp, usePack } from '../app/store';
+import { run } from '../tools';
 import { columnsFor, kindOf } from '../domain/shared';
 import type { BriefField } from '../core/types';
 import { Button, StatusBadge } from './primitives';
 
 export function BriefPanel() {
-  const brief = useApp((s) => s.brief.present);
-  const canUndo = useApp((s) => s.brief.past.length > 0);
+  const brief = useApp((s) => s.history.present.brief);
   const profile = useApp((s) => s.profile);
   const pack = usePack();
   const fields = brief.order.map((id) => brief.fields[id]);
@@ -16,12 +16,9 @@ export function BriefPanel() {
 
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Brief</h2>
-        <Button size="sm" variant="ghost" disabled={!canUndo} onClick={() => void undo()} title="Undo the last change to the Brief">↶ Undo</Button>
-      </div>
+      <h2 className="text-sm font-semibold">Brief</h2>
       <p className="mt-1 text-xs text-muted">
-        The only thing you edit. Every chart is built from it. {counts.confirmed} confirmed · {counts.assumed} assumed · {counts.open} open
+        What the numbers mean. Every chart is built from it. {counts.confirmed} confirmed · {counts.assumed} assumed · {counts.open} open
       </p>
 
       {defs.length > 0 && (
@@ -55,7 +52,7 @@ function FieldRow({ field: f }: { field: BriefField }) {
         aria-label={f.label}
         className="mt-1.5 w-full cursor-pointer rounded border border-line bg-panel px-1.5 py-1 text-xs"
         value={f.value ?? ''}
-        onChange={(e) => void setField(f.id, e.target.value)}
+        onChange={(e) => void run('brief.set', { field: f.id, value: e.target.value })}
       >
         {f.value == null && <option value="">Not set</option>}
         {f.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
@@ -67,7 +64,7 @@ function FieldRow({ field: f }: { field: BriefField }) {
         </p>
       )}
       {f.status === 'assumed' && (
-        <button className="mt-1 cursor-pointer text-[11px] font-medium text-accent hover:underline" onClick={() => void confirmField(f.id)}>
+        <button className="mt-1 cursor-pointer text-[11px] font-medium text-accent hover:underline" onClick={() => void run('brief.confirm', { field: f.id })}>
           Confirm
         </button>
       )}

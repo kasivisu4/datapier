@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { emptyBrief, reduceBrief, withHistory, type BriefHistory } from './brief';
+import { emptyBrief, reduceBrief } from './brief';
+import { withHistory, type DocHistory } from './edit';
+import { emptyLayout } from './layout';
 import { pickQuestions, nextStep } from './questions';
 import { guardAst, preCheck } from './sqlGuard';
 import { classifyEndpoint, describeForModel } from './privacy';
@@ -46,12 +48,12 @@ describe('Brief', () => {
   });
 
   it('undoes edits but not impact updates', () => {
-    let h: BriefHistory = { present: reduceBrief(emptyBrief(), { type: 'draft', fields: [field('x')] }), past: [] };
-    h = withHistory(h, { type: 'set', id: 'x', value: 'b', by: 'user' });
-    h = withHistory(h, { type: 'impact', id: 'x', impact: { metric: 'm', unit: '%', values: {}, spread: 1 } });
+    let h: DocHistory = { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields: [field('x')] }), layout: emptyLayout() }, past: [] };
+    h = withHistory(h, [{ on: 'brief', action: { type: 'set', id: 'x', value: 'b', by: 'user' } }], () => []);
+    h = withHistory(h, [{ on: 'brief', action: { type: 'impact', id: 'x', impact: { metric: 'm', unit: '%', values: {}, spread: 1 } } }], () => []);
     expect(h.past).toHaveLength(1);
-    h = withHistory(h, { type: 'undo' });
-    expect(h.present.fields.x.value).toBe('a');
+    h = withHistory(h, 'undo', () => []);
+    expect(h.present.brief.fields.x.value).toBe('a');
   });
 });
 

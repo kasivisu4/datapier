@@ -7,7 +7,8 @@ What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.
 - **Brief.** The only editable source of truth. The Mosaic spec is generated from it, and every field has a Field status: open, assumed or confirmed. Edits to the spec are never copied back into the Brief, because a wrong sync could make a chart appear to use a confirmed definition when it does not. The cost is some freedom for power users: an exported and edited spec is no longer covered by the Brief, and hand-written SQL can only be pinned as a SQL tile.
 - **Questions.** Hybrid is the default Question mode, asking 3–5 questions at most, all about fields that affect numbers. Users can switch to Auto or Grill. Reviewing the Brief can be skipped.
 - **Definitions.** Saved with the dataset, editable and exportable.
-- **Follow-ups.** Produce Temporary answers that can be pinned. Direct edit requests change the Brief and can be undone.
+- **Prompts.** Every action in the app is a Tool, and one prompt box lets the model call any of them except the few only a person may use, such as confirming a field. Question mode decides what a model's changes do: Grill proposes everything, Hybrid applies presentation changes and proposes meaning changes, Auto applies both but keeps meaning changes assumed. Everything can be undone. A question becomes a Temporary answer, shown as a temporary Tile that can be pinned. Before each model call, the Tools likely to matter are found in the browser and only their schemas are sent; the model can search for more. Every step has a measured token budget, so prompts stay small for local models however many Tools there are. See [architecture](./architecture.md#changing-anything-with-a-prompt).
+- **Tile suggestions.** After a build, Tools (no model) check each Tile for readability, such as too many categories, multi-value columns or skewed values, and offer a fix. In Auto, presentation fixes are applied and listed in one undoable note.
 - **SQL.** Users can write their own. Pinned results become SQL tiles, marked as outside the Brief.
 - **Personas.** Provide starting Layouts of Panels. They never restrict users or change calculations.
 - **Charts.** The model works from the Mosaic spec and the Chart catalog.
@@ -15,7 +16,7 @@ What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.
 ## Trust rules
 
 1. Where possible, questions are ranked by how much each interpretation changes the result.
-2. Only a user action confirms a field. Every value records its source and evidence. Confirmed fields are rechecked when the data changes. Important assumptions appear on charts and exports.
+2. Only a user action confirms a field, in every Question mode; a model's change to the Brief stays assumed until then. Every value records its source and evidence. Confirmed fields are rechecked when the data changes. Important assumptions appear on charts and exports.
 3. SQL from users or models can only read loaded datasets: no access to other files, the network, or changes to source data. This does not restrict trusted extension code.
 4. Profiling, Checks and result comparisons are Tools, with no model. Fixed rules decide the next step.
 5. Unfinished Checks are labelled unchecked, and failures are shown. SQL tiles show which filters do not apply to them.
@@ -47,5 +48,5 @@ load a file → profile it → draft the Brief → ask targeted questions → bu
 
 ## Later
 
-- Unprompted suggestions.
+- Unprompted analysis suggestions from a model. (Tile suggestions from Tools are in v1.)
 - A separate exploration workspace. V1 starts with preset Layouts.

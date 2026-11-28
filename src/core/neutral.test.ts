@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const NEUTRAL_DIRS = ['src/core', 'src/engine', 'src/app', 'src/llm', 'src/spec', 'src/ui'];
+const NEUTRAL_DIRS = ['src/core', 'src/engine', 'src/app', 'src/llm', 'src/spec', 'src/ui', 'src/tools'];
 const DOMAIN_WORDS = /\b(loans?|lending|lender|borrower|default_def|default rate|charged off|delinquen\w*|days past due|cohort_month|interest rate|grade)\b/i;
 
 function files(dir: string): string[] {

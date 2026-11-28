@@ -1,7 +1,10 @@
 // App state and the flow between Tools, Skills and the Brief.
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode } from '../core/types';
-import { emptyBrief, withHistory, reduceBrief, type BriefAction, type BriefHistory } from '../core/brief';
+import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
+import { emptyLayout, resolveTiles, type LayoutOp, type Tile, type TileView } from '../core/layout';
 import { pickQuestions } from '../core/questions';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
@@ -24,20 +27,17 @@ export interface Answer {
   error?: string;
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
   uses?: { id: string; label: string; value: string; status: string }[];
-  pinned?: boolean;
 }
 
-export interface Pin {
-  id: string;
-  kind: 'qa' | 'sql';
-  title: string;
-  sql: string;
-  chart: ChartKind;
-  uses: string[];
+/** Rows behind a SQL or answer Tile. Results, not Layout: they are re-run, never undone. */
+export interface TileData {
   rows: Row[];
   columns: string[];
   error?: string;
 }
+
+/** A pinned answer's Tile id, so the answer can tell whether it is still on the dashboard. */
+export const answerTileId = (answerId: string) => `answer_${answerId}`;
 
 export type ChatItem =
   | { kind: 'note'; id: string; text: string }
@@ -46,7 +46,7 @@ export type ChatItem =
 
 export type SqlRun = { ok: true; rows: Row[]; columns: string[]; ms: number; sql: string } | { ok: false; reason: string; blocked: boolean; sql: string };
 
-interface State {
+export interface State {
   phase: 'empty' | 'loading' | 'ready';
   progress: string;
   error: string | null;
@@ -54,7 +54,8 @@ interface State {
   profile: DatasetProfile | null;
   /** The Domain pack in use. Chosen from the data; the user can switch. */
   packId: string;
-  brief: BriefHistory;
+  /** The Brief and the Layout, with one undo history over both. */
+  history: DocHistory;
   mode: QuestionMode;
   skipped: string[];
   built: boolean;
@@ -63,7 +64,7 @@ interface State {
   filterActive: boolean;
   answers: Record<string, Answer>;
   chat: ChatItem[];
-  pins: Pin[];
+  tileData: Record<string, TileData>;
   persona: PersonaId;
   panel: PanelId;
   sqlText: string;
@@ -84,7 +85,7 @@ export const useApp = create<State>(() => ({
   fileName: '',
   profile: null,
   packId: 'generic',
-  brief: { present: emptyBrief(), past: [] },
+  history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] },
   mode: 'hybrid',
   skipped: [],
   built: false,
@@ -93,7 +94,7 @@ export const useApp = create<State>(() => ({
   filterActive: false,
   answers: {},
   chat: [],
-  pins: [],
+  tileData: {},
   persona: 'analyst',
   panel: 'dashboard',
   sqlText: '',
@@ -109,7 +110,17 @@ const set = useApp.setState;
 const get = useApp.getState;
 const note = (text: string) => set((s) => ({ chat: [...s.chat, { kind: 'note', id: uid(), text }] }));
 
-export const brief = () => get().brief.present;
+export const brief = () => get().history.present.brief;
+/** The Tiles a Doc shows: its Layout over the charts the pack builds from its Brief. */
+const resolveDoc = (doc: Doc): Tile[] => resolveTiles(doc.layout, pack().charts(doc.brief).map((c) => c.id));
+export const tiles = () => resolveDoc(get().history.present);
+/** React hook for the Tiles the dashboard shows. */
+export const useTiles = (): Tile[] => {
+  const doc = useApp((s) => s.history.present);
+  const packId = useApp((s) => s.packId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => resolveDoc(doc), [doc, packId]);
+};
 export const pack = (): DomainPack => packById(get().packId);
 /** React hook for the Domain pack in use. */
 export const usePack = (): DomainPack => packById(useApp((s) => s.packId));
@@ -117,7 +128,7 @@ export const usePack = (): DomainPack => packById(useApp((s) => s.packId));
 export const readableTables = () => [RAW_TABLE, pack().viewName];
 export const questions = () => {
   const s = get();
-  return s.built ? [] : pickQuestions(s.brief.present, s.mode, new Set(s.skipped));
+  return s.built ? [] : pickQuestions(s.history.present.brief, s.mode, new Set(s.skipped));
 };
 
 // ---------- Model connection ----------
@@ -152,7 +163,7 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
     const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
     set({ profile, fileName: file.name });
 
-    if (sameShape && get().brief.present.order.length) {
+    if (sameShape && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
       dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
       note(`Loaded a new version of the data (${profile.rows.toLocaleString()} rows). Fields you confirmed are marked for rechecking.`);
@@ -171,7 +182,7 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
 /** Pick a Domain pack, draft the Brief, build the view and measure question impact. */
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Drafting the Brief…', built: false, skipped: [], pins: [], answers: {}, chat: [], checks: [], sqlRun: null });
+  set({ packId: chosen.id, progress: 'Drafting the Brief…', built: false, skipped: [], tileData: {}, answers: {}, chat: [], checks: [], sqlRun: null });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
   const rules = chosen.draftFields(profile);
   let fields: BriefField[] = rules;
@@ -183,7 +194,7 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
       note(`The model could not draft the Brief (${(e as Error).message}), so column-name rules were used instead.`);
     }
   }
-  set({ brief: { present: reduceBrief(emptyBrief(), { type: 'draft', fields }), past: [] } });
+  set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] } });
   logEvent({
     kind: 'brief', source: fields !== rules ? 'Model' : 'Rule', status: 'ok',
     title: `draft: ${fields.length} fields drafted`,
@@ -227,19 +238,35 @@ async function computeImpacts() {
 
 // ---------- Brief edits ----------
 
-export function dispatch(action: BriefAction | { type: 'undo' }) {
-  const before = get().brief.present;
-  set((s) => ({ brief: withHistory(s.brief, action) }));
-  if (action.type !== 'impact') {
-    const after = get().brief.present;
-    const changed = after.order.filter((id) => before.fields[id]?.value !== after.fields[id].value || before.fields[id]?.status !== after.fields[id].status);
-    logEvent({
-      kind: 'brief', source: 'by' in action ? (action.by === 'user' ? 'You' : action.by === 'model' ? 'Model' : 'Rule') : action.type === 'undo' ? 'You' : 'Tool',
-      title: `${action.type}${'id' in action ? ` ${action.id}` : ''}: ${changed.length} field${changed.length === 1 ? '' : 's'} changed`,
-      status: 'ok', request: action,
-      response: { changed: changed.map((id) => ({ id, from: before.fields[id] ? { value: before.fields[id].value, status: before.fields[id].status } : null, to: { value: after.fields[id].value, status: after.fields[id].status } })) },
-    });
-  }
+/** The only writer of the Brief and the Layout. Returns the Doc before and after. */
+function commit(edits: Edit[] | 'undo'): { before: Doc; after: Doc } {
+  const before = get().history.present;
+  set((s) => ({ history: withHistory(s.history, edits, resolveDoc) }));
+  const after = get().history.present;
+  const briefAction = edits === 'undo' ? { type: 'undo' as const } : edits.find((e) => e.on === 'brief')?.action;
+  if (briefAction && briefAction.type !== 'impact') logBriefChange(briefAction, before, after);
+  return { before, after };
+}
+
+function logBriefChange(action: BriefAction | { type: 'undo' }, beforeDoc: Doc, afterDoc: Doc) {
+  const before = beforeDoc.brief;
+  const after = afterDoc.brief;
+  const changed = after.order.filter((id) => before.fields[id]?.value !== after.fields[id].value || before.fields[id]?.status !== after.fields[id].status);
+  if (action.type === 'undo' && changed.length === 0) return;
+  logEvent({
+    kind: 'brief', source: 'by' in action ? (action.by === 'user' ? 'You' : action.by === 'model' ? 'Model' : 'Rule') : action.type === 'undo' ? 'You' : 'Tool',
+    title: `${action.type}${'id' in action ? ` ${action.id}` : ''}: ${changed.length} field${changed.length === 1 ? '' : 's'} changed`,
+    status: 'ok', request: action,
+    response: { changed: changed.map((id) => ({ id, from: before.fields[id] ? { value: before.fields[id].value, status: before.fields[id].status } : null, to: { value: after.fields[id].value, status: after.fields[id].status } })) },
+  });
+}
+
+export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);
+
+/** Change the Layout. Several ops are one undo step. */
+export async function editLayout(...ops: LayoutOp[]) {
+  commit(ops.map((op) => ({ on: 'layout' as const, op })));
+  await syncTileData();
 }
 
 /** Any change to the Brief rebuilds the view, then everything that reads it. */
@@ -247,12 +274,13 @@ async function refresh() {
   await applyView(pack().viewName, pack().compileSelect(brief()));
   set((s) => ({ viewVersion: s.viewVersion + 1 }));
   if (get().built) await runChecks();
-  await rerunPins();
+  await syncTileData(true);
   await computeImpacts();
 }
 
-export async function setField(id: string, value: string) {
-  dispatch({ type: 'set', id, value, by: 'user', fingerprint: get().profile?.fingerprint });
+/** A person's choice confirms the field; the model's stays assumed. */
+export async function setField(id: string, value: string, by: 'user' | 'model' = 'user') {
+  dispatch({ type: 'set', id, value, by, fingerprint: by === 'user' ? get().profile?.fingerprint : undefined });
   await refresh();
   if (!get().built && questions().length === 0) await build();
 }
@@ -262,9 +290,11 @@ export async function confirmField(id: string) {
   if (!get().built && questions().length === 0) await build();
 }
 
+/** Undo the last change to the Brief or the Layout. */
 export async function undo() {
-  dispatch({ type: 'undo' });
-  await refresh();
+  const { before, after } = commit('undo');
+  if (before.brief.fields !== after.brief.fields) await refresh();
+  else await syncTileData();
 }
 
 export async function skipQuestion(id: string) {
@@ -350,13 +380,15 @@ export async function ask(question: string, opts: { noClarify?: boolean } = {}) 
   }
 }
 
-export function pinAnswer(answerId: string) {
+export async function pinAnswer(answerId: string) {
   const a = get().answers[answerId];
   if (!a?.plan || !a.rows) return;
-  set((s) => ({
-    answers: { ...s.answers, [answerId]: { ...a, pinned: true } },
-    pins: [...s.pins, { id: uid(), kind: 'qa', title: a.plan!.title || a.question, sql: a.plan!.sql, chart: a.plan!.chart, uses: a.plan!.uses ?? [], rows: a.rows!, columns: a.columns! }],
-  }));
+  const id = answerTileId(answerId);
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: a.rows!, columns: a.columns! } } }));
+  await editLayout({
+    type: 'add',
+    tile: { id, source: { kind: 'answer', sql: a.plan.sql, question: a.question, uses: a.plan.uses ?? [] }, view: { title: a.plan.title || a.question, chart: a.plan.chart } },
+  });
 }
 
 // ---------- SQL explorer ----------
@@ -366,24 +398,34 @@ export async function runSql(sql = get().sqlText) {
   set({ sqlRun: { ...r, sql } as SqlRun });
 }
 
-export function pinSql(title: string) {
+export async function pinSql(title: string) {
   const r = get().sqlRun;
   if (!r?.ok) return;
   const chart: ChartKind = r.columns.length >= 2 && r.rows.length > 1 ? 'bar' : r.rows.length === 1 && r.columns.length === 1 ? 'number' : 'table';
-  set((s) => ({ pins: [...s.pins, { id: uid(), kind: 'sql', title, sql: r.sql, chart, uses: [], rows: r.rows, columns: r.columns }] }));
+  const id = `sql_${uid()}`;
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: r.rows, columns: r.columns } } }));
+  await editLayout({ type: 'add', tile: { id, source: { kind: 'sql', sql: r.sql }, view: { title, chart } } });
 }
 
-export const removePin = (id: string) => set((s) => ({ pins: s.pins.filter((p) => p.id !== id) }));
+export const removeTile = (id: string) => editLayout({ type: 'remove', tile: id });
+export const setTileView = (id: string, patch: TileView) => editLayout({ type: 'view', tile: id, patch });
+export const moveTile = (id: string, to: number) => editLayout({ type: 'move', tile: id, to });
 
-async function rerunPins() {
-  const pins = await Promise.all(get().pins.map(async (p) => {
-    const r = await guardedQuery(p.sql, readableTables(), `Pinned tile: ${p.title}`);
-    return r.ok ? { ...p, rows: r.rows, columns: r.columns, error: undefined } : { ...p, error: r.reason };
+/** Run the SQL behind SQL and answer Tiles: those missing rows, or all of them after the Brief changed. */
+async function syncTileData(all = false) {
+  const todo = tiles().filter((t) => t.source.kind !== 'brief' && (all || !get().tileData[t.id]));
+  if (!todo.length) return;
+  const results = await Promise.all(todo.map(async (t): Promise<[string, TileData]> => {
+    const sql = t.source.kind === 'brief' ? '' : t.source.sql;
+    const r = await guardedQuery(sql, readableTables(), `Tile: ${t.view.title ?? t.id}`);
+    return [t.id, r.ok ? { rows: r.rows, columns: r.columns } : { rows: [], columns: [], error: r.reason }];
   }));
-  set({ pins });
+  set((s) => ({ tileData: { ...s.tileData, ...Object.fromEntries(results) } }));
 }
 
 // ---------- Layout ----------
+
+export const openPanel = (panel: PanelId) => set({ panel });
 
 export function setPersona(persona: PersonaId) {
   set({ persona, panel: PERSONAS[persona].startPanel });

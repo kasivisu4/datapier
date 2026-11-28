@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { connectModel, setMode, setPersona, switchPack, useApp } from '../app/store';
+import { connectModel, useApp } from '../app/store';
+import { run } from '../tools';
 import { PACKS } from '../domain';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
 import type { QuestionMode } from '../core/types';
@@ -50,20 +51,20 @@ export function App() {
             <>
               <label className="flex items-center gap-2 text-xs text-ink-2" title="The Domain pack decides the Definitions, charts and questions. The core knows no domain.">
                 Domain pack
-                <select value={packId} onChange={(e) => void switchPack(e.target.value)} className="h-7 cursor-pointer rounded-md border border-line bg-panel px-1.5 text-xs">
+                <select value={packId} onChange={(e) => void run('brief.switchPack', { pack: e.target.value })} className="h-7 cursor-pointer rounded-md border border-line bg-panel px-1.5 text-xs">
                   {PACKS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                 </select>
               </label>
               <label className="flex items-center gap-2 text-xs text-ink-2">
                 View as
-                <Segmented<PersonaId> label="View as" value={persona} onChange={setPersona} options={Object.values(PERSONAS).map((x) => ({ id: x.id, label: x.label, title: x.description }))} />
+                <Segmented<PersonaId> label="View as" value={persona} onChange={(persona) => void run('layout.setPersona', { persona })} options={Object.values(PERSONAS).map((x) => ({ id: x.id, label: x.label, title: x.description }))} />
               </label>
               <label className="flex items-center gap-2 text-xs text-ink-2">
                 Questions
                 <Segmented<QuestionMode>
                   label="Question mode"
                   value={mode}
-                  onChange={(m) => void setMode(m)}
+                  onChange={(m) => void run('questions.setMode', { mode: m })}
                   options={[
                     { id: 'hybrid', label: 'Hybrid', title: 'Up to 3 questions about what changes the numbers' },
                     { id: 'auto', label: 'Auto', title: 'No questions; everything stays assumed' },
@@ -73,6 +74,7 @@ export function App() {
               </label>
             </>
           )}
+          <UndoButton />
           <LogsButton />
           <ModelPill />
         </div>
@@ -93,7 +95,7 @@ export function App() {
               {TABS.map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => useApp.setState({ panel: t.id })}
+                  onClick={() => void run('layout.openPanel', { panel: t.id })}
                   className={cx('-mb-px cursor-pointer whitespace-nowrap rounded-t-md border-b-2 px-3 py-1.5 text-[13px]', panel === t.id ? 'border-accent font-medium text-ink' : 'border-transparent text-ink-2 hover:text-ink')}
                 >
                   {t.label}
@@ -127,5 +129,19 @@ function Logo() {
       <rect x="2" y="2" width="20" height="20" rx="5" fill="#2a78d6" />
       <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
+  );
+}
+
+function UndoButton() {
+  const canUndo = useApp((s) => s.history.past.length > 0);
+  return (
+    <button
+      disabled={!canUndo}
+      onClick={() => void run('history.undo', {})}
+      title="Undo the last change to the Brief or the dashboard"
+      className="h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-xs text-ink-2 hover:text-ink disabled:cursor-default disabled:opacity-40"
+    >
+      ↶ Undo
+    </button>
   );
 }

@@ -25,7 +25,7 @@ A named meaning for a metric or field, such as what counts as a default, saved w
 _Avoid_: Metric, formula, rule
 
 **Question mode**:
-How much the agent asks before building: **Hybrid** (the default; a few questions about fields that affect numbers), **Auto** (no questions) or **Grill** (works through more of the open and assumed fields).
+How much the agent asks before building, and how much it may change on its own: **Hybrid** (the default; a few questions about fields that affect numbers; presentation changes apply, meaning changes are proposed), **Auto** (no questions; changes apply, and meaning changes stay assumed) or **Grill** (works through more of the open and assumed fields; every change is proposed).
 _Avoid_: Interview mode, strictness
 
 **Check**:
@@ -33,19 +33,38 @@ A Tool that tests a result against the data or the Brief. A result whose checks 
 _Avoid_: Validation, test
 
 **Temporary answer**:
-The response to a follow-up question, which leaves the Brief and the dashboard unchanged unless the user pins it. An explicit edit request is not a follow-up question; it changes the Brief.
+The response to a follow-up question: a Tile marked temporary, which leaves the Brief and the saved Layout unchanged unless the user pins it. A request to change something is not a follow-up question; it produces Edits.
 _Avoid_: Preview, draft
+
+**Edit**:
+One typed, undoable change to the Brief or the Layout, produced by a Tool. Edits to the Brief change what numbers mean; Edits to the Layout change only how things are shown. Question mode decides whether a model's Edits apply at once or become a Proposal.
+_Avoid_: Command, action, mutation
+
+**Run**:
+What one prompt starts: the model calls Tools on a draft copy of the Brief and Layout until it is done. Its Edits are then applied together or proposed together.
+_Avoid_: Session, chain
+
+**Proposal**:
+The Edits from a run that Question mode says the user must approve, shown together with how each changes the headline number. Approving a Brief Edit confirms that field.
+_Avoid_: Suggestion, draft
 
 **Panel**:
 One self-contained part of the app for working with the data, such as the dashboard, the Brief or a SQL editor.
 _Avoid_: View, widget
 
 **Layout**:
-A saved arrangement of Panels that the user can change.
+A saved arrangement of the dashboard's Tiles, and how each is drawn, that the user can change by hand or with Edits. It never changes what a number means, except through a Tile filter, which is labelled.
 _Avoid_: View, workspace
 
+**Tile**:
+One chart, number or table in the dashboard, drawn from the Chart catalog. A Tile built from the Brief follows it; a SQL tile does not.
+_Avoid_: Widget, card, visual
+
+**Tile facts**:
+What the data looks like in one Tile, such as how many categories it has or how skewed its values are. A Tool computes them; suggestions and prompts both read them.
+
 **Tool**:
-A repeatable operation that uses no model, such as profiling the data or running a check.
+A repeatable operation that uses no model, such as profiling the data, running a check or changing a Tile's scale. Every action in the app is a Tool; the UI and the model call the same ones, and a few, such as confirming a field, only a person may call.
 _Avoid_: Function, action
 
 **Skill**:

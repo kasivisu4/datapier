@@ -2,7 +2,7 @@
 // Kept in memory only. It is cleared when the tab closes and never sent anywhere.
 import { create } from 'zustand';
 
-export type LogKind = 'model' | 'sql' | 'chart' | 'guard' | 'brief' | 'app';
+export type LogKind = 'model' | 'sql' | 'chart' | 'guard' | 'brief' | 'tool' | 'app';
 export type LogStatus = 'pending' | 'ok' | 'error' | 'blocked';
 
 export interface LogEntry {

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ask, pinAnswer, setField, skipAll, skipQuestion, useApp, usePack, type Answer } from '../app/store';
+import { answerTileId, ask, useApp, usePack, useTiles, type Answer } from '../app/store';
+import { run } from '../tools';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
 import { Button, StatusBadge, Tag } from './primitives';
 
 export function Chat() {
-  const brief = useApp((s) => s.brief.present);
+  const brief = useApp((s) => s.history.present.brief);
   const mode = useApp((s) => s.mode);
   const skipped = useApp((s) => s.skipped);
   const built = useApp((s) => s.built);
@@ -41,7 +42,7 @@ export function Chat() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-semibold">{mode === 'grill' ? `${qs.length} questions` : `Before I build: ${qs.length} question${qs.length > 1 ? 's' : ''}`}</h3>
-              <Button size="sm" variant="ghost" onClick={() => void skipAll()}>Skip, use assumptions</Button>
+              <Button size="sm" variant="ghost" onClick={() => void run('questions.buildWithAssumptions', {})}>Skip, use assumptions</Button>
             </div>
             {qs.map((q, i) => <QuestionCard key={q.id} field={q} n={i + 1} />)}
           </div>
@@ -101,18 +102,20 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
       {f.reason && <p className="mt-2 text-[11px] text-muted">Drafted because: {f.reason}</p>}
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {f.options.map((o) => (
-          <Button key={o.id} size="sm" variant={o.id === f.value ? 'primary' : 'default'} onClick={() => void setField(f.id, o.id)}>
+          <Button key={o.id} size="sm" variant={o.id === f.value ? 'primary' : 'default'} onClick={() => void run('brief.set', { field: f.id, value: o.id })}>
             {o.label}
           </Button>
         ))}
-        <Button size="sm" variant="ghost" onClick={() => void skipQuestion(f.id)}>Skip</Button>
+        <Button size="sm" variant="ghost" onClick={() => void run('questions.skip', { field: f.id })}>Skip</Button>
       </div>
     </div>
   );
 }
 
 function AnswerCard({ answer: a }: { answer: Answer }) {
+  const tiles = useTiles();
   if (!a) return null;
+  const pinned = tiles.some((t) => t.id === answerTileId(a.id));
   if (a.status === 'thinking') {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-line p-3 text-xs text-ink-2">
@@ -138,7 +141,7 @@ function AnswerCard({ answer: a }: { answer: Answer }) {
     <div className="rounded-lg border border-line p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="text-[13px] font-medium">{plan.title || a.question}</div>
-        <Tag tone={a.pinned ? 'accent' : 'warn'}>{a.pinned ? 'Pinned' : 'Temporary'}</Tag>
+        <Tag tone={pinned ? 'accent' : 'warn'}>{pinned ? 'Pinned' : 'Temporary'}</Tag>
       </div>
       <div className="mt-2"><AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={150} /></div>
       {plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
@@ -152,7 +155,7 @@ function AnswerCard({ answer: a }: { answer: Answer }) {
         <pre className="mt-1.5 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px] leading-relaxed">{plan.sql}</pre>
         <p className="mt-1 text-[11px] text-muted">Checked by the SQL guard (read-only, loaded tables only) before it ran.</p>
       </details>
-      {!a.pinned && <Button size="sm" className="mt-2" onClick={() => pinAnswer(a.id)}>Pin to dashboard</Button>}
+      {!pinned && <Button size="sm" className="mt-2" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
     </div>
   );
 }
