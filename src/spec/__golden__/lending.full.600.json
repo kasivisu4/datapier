@@ -1,0 +1,446 @@
+{
+ "charts": [
+  {
+   "id": "rate_by_month",
+   "title": "Default rate by month",
+   "uses": [
+    "default_def",
+    "rate_basis",
+    "cohort_date",
+    "partial_month"
+   ],
+   "type": "line-over-time",
+   "size": "full",
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "lineY",
+      "data": {
+       "from": "loans",
+       "filterBy": "$filter"
+      },
+      "x": "cohort_month",
+      "y": {
+       "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+      },
+      "stroke": "#4381b8",
+      "strokeWidth": 2,
+      "tip": true
+     },
+     {
+      "select": "intervalX",
+      "as": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 352,
+    "marginLeft": 52,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "yGrid": true,
+    "yZero": true,
+    "xLabel": null,
+    "yLabel": "Default rate (%)"
+   }
+  },
+  {
+   "id": "rate_by_grade",
+   "title": "Default rate by grade",
+   "uses": [
+    "default_def",
+    "rate_basis"
+   ],
+   "type": "bar-by-category",
+   "size": "full",
+   "total": 7,
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "barY",
+      "data": {
+       "from": "loans",
+       "filterBy": "$filter"
+      },
+      "x": "grade",
+      "y": {
+       "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+      },
+      "fill": "#4381b8",
+      "inset": 1,
+      "tip": true
+     },
+     {
+      "select": "toggleX",
+      "as": "$filter"
+     },
+     {
+      "select": "highlight",
+      "by": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 352,
+    "marginLeft": 52,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "marginBottom": 30,
+    "yGrid": true,
+    "xLabel": null,
+    "xTickSize": 0,
+    "xTickPadding": 6,
+    "yLabel": "Default rate (%)"
+   }
+  },
+  {
+   "id": "lent_by_state",
+   "title": "Amount lent by state",
+   "uses": [
+    "amount"
+   ],
+   "type": "ranked-bars",
+   "size": "full",
+   "shown": 25,
+   "total": 51,
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "barX",
+      "data": {
+       "from": "loans",
+       "filterBy": "$filter"
+      },
+      "x": {
+       "sql": "sum(\"loan_amount\") / 1e6"
+      },
+      "y": "addr_state",
+      "fill": "#4381b8",
+      "inset": 1,
+      "tip": true,
+      "sort": {
+       "y": "-x",
+       "limit": 25
+      }
+     },
+     {
+      "select": "toggleY",
+      "as": "$filter"
+     },
+     {
+      "select": "highlight",
+      "by": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 625,
+    "marginLeft": 60,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "xGrid": true,
+    "xLabel": "Millions of dollars",
+    "xTickFormat": "~s",
+    "yLabel": null,
+    "yTickSize": 0,
+    "yTickPadding": 6
+   }
+  },
+  {
+   "id": "int_rate_hist",
+   "title": "Loans by interest rate",
+   "uses": [],
+   "type": "histogram",
+   "size": "full",
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "rectY",
+      "data": {
+       "from": "loans",
+       "filterBy": "$filter"
+      },
+      "x": {
+       "bin": "int_rate"
+      },
+      "y": {
+       "count": ""
+      },
+      "fill": "#4381b8",
+      "inset": 0.5,
+      "tip": true
+     },
+     {
+      "select": "intervalX",
+      "as": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 480,
+    "marginLeft": 52,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "yGrid": true,
+    "xLabel": "Interest rate (%)",
+    "yLabel": "Rows"
+   }
+  }
+ ],
+ "spec": {
+  "meta": {
+   "title": "Lending dashboard",
+   "description": "Generated from the Brief and the Layout. Editing this spec does not change either.",
+   "brief": {
+    "loan_id": {
+     "value": "loan_id",
+     "status": "assumed"
+    },
+    "issue_date": {
+     "value": "issue_date",
+     "status": "assumed"
+    },
+    "first_payment_date": {
+     "value": null,
+     "status": "open"
+    },
+    "amount": {
+     "value": "loan_amount",
+     "status": "assumed"
+    },
+    "status": {
+     "value": "loan_status",
+     "status": "assumed"
+    },
+    "dpd": {
+     "value": "days_past_due",
+     "status": "assumed"
+    },
+    "grade": {
+     "value": "grade",
+     "status": "assumed"
+    },
+    "state": {
+     "value": "addr_state",
+     "status": "assumed"
+    },
+    "int_rate": {
+     "value": "int_rate",
+     "status": "assumed"
+    },
+    "default_def": {
+     "value": "dpd90",
+     "status": "assumed"
+    },
+    "rate_basis": {
+     "value": "count",
+     "status": "assumed"
+    },
+    "cohort_date": {
+     "value": "issue_date",
+     "status": "assumed"
+    },
+    "partial_month": {
+     "value": "exclude",
+     "status": "assumed"
+    }
+   }
+  },
+  "params": {
+   "filter": {
+    "select": "crossfilter"
+   }
+  },
+  "vconcat": [
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "lineY",
+        "data": {
+         "from": "loans",
+         "filterBy": "$filter"
+        },
+        "x": "cohort_month",
+        "y": {
+         "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+        },
+        "stroke": "#4381b8",
+        "strokeWidth": 2,
+        "tip": true
+       },
+       {
+        "select": "intervalX",
+        "as": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 352,
+      "marginLeft": 52,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "yGrid": true,
+      "yZero": true,
+      "xLabel": null,
+      "yLabel": "Default rate (%)"
+     }
+    ]
+   },
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "barY",
+        "data": {
+         "from": "loans",
+         "filterBy": "$filter"
+        },
+        "x": "grade",
+        "y": {
+         "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+        },
+        "fill": "#4381b8",
+        "inset": 1,
+        "tip": true
+       },
+       {
+        "select": "toggleX",
+        "as": "$filter"
+       },
+       {
+        "select": "highlight",
+        "by": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 352,
+      "marginLeft": 52,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "marginBottom": 30,
+      "yGrid": true,
+      "xLabel": null,
+      "xTickSize": 0,
+      "xTickPadding": 6,
+      "yLabel": "Default rate (%)"
+     }
+    ]
+   },
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "barX",
+        "data": {
+         "from": "loans",
+         "filterBy": "$filter"
+        },
+        "x": {
+         "sql": "sum(\"loan_amount\") / 1e6"
+        },
+        "y": "addr_state",
+        "fill": "#4381b8",
+        "inset": 1,
+        "tip": true,
+        "sort": {
+         "y": "-x",
+         "limit": 25
+        }
+       },
+       {
+        "select": "toggleY",
+        "as": "$filter"
+       },
+       {
+        "select": "highlight",
+        "by": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 625,
+      "marginLeft": 60,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "xGrid": true,
+      "xLabel": "Millions of dollars",
+      "xTickFormat": "~s",
+      "yLabel": null,
+      "yTickSize": 0,
+      "yTickPadding": 6
+     }
+    ]
+   },
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "rectY",
+        "data": {
+         "from": "loans",
+         "filterBy": "$filter"
+        },
+        "x": {
+         "bin": "int_rate"
+        },
+        "y": {
+         "count": ""
+        },
+        "fill": "#4381b8",
+        "inset": 0.5,
+        "tip": true
+       },
+       {
+        "select": "intervalX",
+        "as": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 480,
+      "marginLeft": 52,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "yGrid": true,
+      "xLabel": "Interest rate (%)",
+      "yLabel": "Rows"
+     }
+    ]
+   }
+  ]
+ }
+}

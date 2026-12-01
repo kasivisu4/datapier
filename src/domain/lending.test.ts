@@ -67,7 +67,8 @@ describe('generic pack', () => {
     expect([g.fields.date.value, g.fields.measure.value, g.fields.category.value]).toEqual(['order_date', 'revenue', 'channel']);
   });
   it('builds charts and KPIs without any domain knowledge', () => {
-    expect(genericPack.charts(g).map((c) => c.chart.type)).toEqual(['line-over-time', 'ranked-bars', 'bar-by-category', 'histogram']);
+    expect(genericPack.charts(g).map((c) => c.spec.mark)).toEqual(['line', 'bar', 'bar', 'histogram']);
+    expect(genericPack.measures(g).map((m) => m.id)).toEqual(['rows', 'total', 'average']);
     expect(genericPack.kpis(g).map((k) => k.label)).toEqual(['Rows', 'Total revenue', 'Average revenue']);
   });
 });

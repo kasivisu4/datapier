@@ -98,7 +98,7 @@ export function TrustPanel() {
         {sqlTiles.length === 0 ? <p className="text-xs text-muted">Nothing. SQL tiles you pin from the SQL explorer appear here.</p> : (
           <ul className="space-y-2 text-xs">
             {sqlTiles.map((t) => (
-              <li key={t.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {t.view.title ?? 'SQL tile'}</div><pre className="mt-1 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px]">{t.source.kind === 'sql' ? t.source.sql : ''}</pre></li>
+              <li key={t.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {t.patch.title ?? 'SQL tile'}</div><pre className="mt-1 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px]">{t.source.kind === 'sql' ? t.source.sql : ''}</pre></li>
             ))}
           </ul>
         )}

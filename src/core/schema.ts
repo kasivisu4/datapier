@@ -50,6 +50,45 @@ function int(opts: { min?: number; max?: number; description?: string } = {}): S
   };
 }
 
+function number(opts: { description?: string } = {}): Schema<number> {
+  return {
+    json: { type: 'number', ...(opts.description ? { description: opts.description } : {}) },
+    parse: (v, path = '') => (typeof v === 'number' && Number.isFinite(v) ? { ok: true, value: v } : fail(path, 'must be a number.')),
+  };
+}
+
+function array<T>(item: Schema<T>, opts: { maxItems?: number; description?: string } = {}): Schema<T[]> {
+  return {
+    json: { type: 'array', items: item.json, ...(opts.maxItems ? { maxItems: opts.maxItems } : {}), ...(opts.description ? { description: opts.description } : {}) },
+    parse: (v, path = '') => {
+      if (!Array.isArray(v)) return fail(path, 'must be a list.');
+      if (opts.maxItems && v.length > opts.maxItems) return fail(path, `may have at most ${opts.maxItems} items.`);
+      const out: T[] = [];
+      for (let i = 0; i < v.length; i++) {
+        const r = item.parse(v[i], `${path}[${i}]`);
+        if (!r.ok) return r;
+        out.push(r.value);
+      }
+      return { ok: true, value: out };
+    },
+  };
+}
+
+function bool(description?: string): Schema<boolean> {
+  return {
+    json: { type: 'boolean', ...(description ? { description } : {}) },
+    parse: (v, path = '') => (typeof v === 'boolean' ? { ok: true, value: v } : fail(path, 'must be true or false.')),
+  };
+}
+
+/** The value, or null (which in a patch means "remove"). */
+function nullable<T>(inner: Schema<T>): Schema<T | null> {
+  return {
+    json: { anyOf: [inner.json, { type: 'null' }] },
+    parse: (v, path = '') => (v === null ? { ok: true, value: null } : inner.parse(v, path)),
+  };
+}
+
 type Shape = Record<string, Schema<unknown>>;
 type ObjectOf<P extends Shape, O extends keyof P> = { [K in Exclude<keyof P, O>]: Infer<P[K]> } & { [K in O]?: Infer<P[K]> };
 
@@ -87,4 +126,4 @@ function object<P extends Shape, O extends keyof P>(props: P, optional: readonly
   };
 }
 
-export const s = { string, int, oneOf, object };
+export const s = { string, int, number, bool, array, oneOf, object, nullable };

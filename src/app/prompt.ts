@@ -1,13 +1,14 @@
 // The prompt box. Fixed rules first; anything they can't fully explain goes to the model's run.
 // Question mode then decides whether the run's changes stay, or become a Proposal you approve.
 import { matchRules } from '../core/promptRules';
+import { parseMentions } from '../core/mentions';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
 import { TOOLS, ruleTiles, runById, runRuleCalls, titleOf } from '../tools';
 import type { Doc, Edit } from '../core/edit';
 import { needsApproval, type Effect } from '../core/tool';
 import {
-  addChat, approveEdits, headlineFor, historyNow, inOneStep, newId, note, recordEdits, resetHistory, updateChat, useApp,
+  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, newId, note, recordEdits, resetHistory, updateChat, useApp,
   type ProposalItem,
 } from './store';
 
@@ -26,8 +27,17 @@ const effectOf = (edits: Edit[]): Extract<Effect, 'view' | 'meaning'> => (edits.
 
 /** `target` is the Tile the prompt was typed on. */
 export async function prompt(text: string, target?: string) {
-  addChat({ kind: 'user', id: newId(), text: target ? `${text} (on "${titleOf(target)}")` : text });
-  const r = matchRules(text, ruleTiles(), target);
+  // Charts named with @ win over the chart the bar is aimed at: one mention aims the prompt at it.
+  const m = parseMentions(text, ruleTiles());
+  const aim = m.ids.length === 1 ? m.ids[0] : m.ids.length > 1 ? undefined : target;
+  addChat({ kind: 'user', id: newId(), text: aim && !m.ids.length ? `${text} (on "${titleOf(aim)}")` : text });
+  if (m.unknown.length) note(`I couldn't tell which chart ${m.unknown.map((u) => `@${u}`).join(', ')} means. Pick one from the list that appears after typing @.`);
+  // "Clear filters" needs no model: on a mentioned chart it clears that chart's, otherwise every filter.
+  if (/^(please\s+)?(clear|remove|reset|drop)\s+(all\s+)?(the\s+)?filters?\.?$/i.test((m.bare || text).trim())) {
+    return runRuleCalls([{ tool: 'filter.clear', args: { on: m.ids.length === 1 ? m.ids[0] : 'all' } }], [m.ids.length === 1 ? 'clear this chart\'s filters' : 'clear every filter']);
+  }
+  // Fixed rules read the prompt without its mentions; several charts at once go to the model.
+  const r = m.ids.length > 1 ? null : matchRules(m.bare || text, ruleTiles(), aim);
   if (r?.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`);
   if (r?.kind === 'calls') return runRuleCalls(r.calls, r.understood);
   if (r?.kind === 'choose') {
@@ -37,7 +47,7 @@ export async function prompt(text: string, target?: string) {
       options: [...r.options.map((o) => ({ label: o.title, calls: o.calls })), { label: 'All of them', calls: r.options.flatMap((o) => o.calls) }],
     });
   }
-  return runPrompt(text, target);
+  return runPrompt(text, aim, m.ids.length > 1 ? m.ids : []);
 }
 
 /** A plain description of one call, written against the Doc before the run. */
@@ -65,11 +75,75 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'layout.removeTile': return `Remove ${tile}`;
     case 'layout.pinAnswer': return 'Pin the answer to the dashboard';
     case 'sql.pin': return `Pin the SQL result${a.title ? ` as "${a.title}"` : ''}`;
+    case 'chart.update': {
+      const spec = (a.spec ?? {}) as Record<string, unknown>;
+      const what = (['mark', 'x', 'y', 'color', 'title', 'look'] as const).filter((k) => k in spec).map((k) => {
+        const v = spec[k] as Record<string, unknown> | string | null;
+        if (v === null) return `no ${k}`;
+        if (k === 'mark') return v === 'point' ? 'as a dot plot' : `as a ${v} chart`;
+        if (k === 'title') return `titled "${v}"`;
+        if (k === 'look') return Object.entries(v as Record<string, unknown>).map(([lk, lv]) => `${lk} ${lv}`).join(', ');
+        const c = v as Record<string, unknown>;
+        const name = c.role ?? c.field ?? c.measure;
+        return `${k}: ${c.aggregate ? `${c.aggregate} of ` : ''}${String(name)}${c.time ? ` by ${c.time}` : ''}${c.relative ? ' vs overall' : ''}${c.top !== undefined ? ` (top ${c.top || 'all'})` : ''}`;
+      });
+      return `${tile}: ${what.join('; ') || 'no change'}`;
+    }
+    case 'chart.create': return `New chart "${String(a.title)}"`;
+    case 'filter.set': {
+      const where = a.on === 'dashboard' ? 'the whole dashboard' : `"${titleOf(String(a.on))}"`;
+      const vals = (a.keep ?? a.drop) as string[] | undefined;
+      const what = a.keep ? `only ${a.label ?? vals!.join(', ')}` : a.drop ? `everything except ${a.label ?? vals!.join(', ')}` : a.missing ? `${a.missing === 'only' ? 'only' : 'no'} missing values` : [a.min != null && `from ${a.min}`, a.max != null && `to ${a.max}`].filter(Boolean).join(' ');
+      return `Filtered ${where} to ${what} (${String(a.column)})`;
+    }
+    case 'filter.clear':
+      return a.on === 'all' ? 'Cleared every filter' : `Cleared ${a.column ? `the ${String(a.column)} filter` : 'the filters'} on ${a.on === 'dashboard' ? 'the whole dashboard' : `"${titleOf(String(a.on))}"`}`;
+    case 'chart.annotate': {
+      const notes = (a.notes ?? []) as { kind: string; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; label?: string; value?: number; overall?: boolean }[];
+      const what = notes.map((n) => n.kind === 'highlight' ? `highlight ${[n.top && `top ${n.top}`, n.bottom && `bottom ${n.bottom}`, n.categories?.join(', ')].filter(Boolean).join(', ')}`
+        : n.kind === 'callout' ? `"${n.text}" beside ${n.category}` : `line "${n.label}" at ${n.overall ? 'the overall value' : n.value}`);
+      return `${tile}: ${a.clear ? 'clear notes' : ''}${a.clear && what.length ? '; ' : ''}${what.join('; ')}`;
+    }
+    case 'tile.reset': return `${tile}: back to its default`;
+    case 'answer.show': return `Answered with a query${a.title ? `: "${a.title}"` : ''}`;
+    case 'data.query': return 'Checked the data with a query (not shown to you)';
+    case 'data.tileFacts': return `Read what the data looks like${tile ? ` in ${tile}` : ''}`;
+    case 'data.profileColumn': return `Profiled the column "${String(a.column)}"`;
+    case 'data.runChecks': return 'Ran the Checks';
+    case 'sql.run': return 'Ran SQL in the SQL explorer';
+    case 'sql.setText': return 'Put SQL in the SQL explorer';
+    case 'layout.openPanel': return `Opened the ${String(a.panel)} panel`;
     default: return `${c.tool} ${JSON.stringify(a)}`;
   }
 }
 
-async function runPrompt(text: string, target?: string) {
+/**
+ * The conversation so far as prompt → reply pairs, so "make it bigger" or "undo that, try dots" can lean
+ * on what came before. The newest user line is the prompt being run, so it is left out. Replies are the
+ * model's own messages and DataPier's notes: no rows, so nothing reaches the model it didn't already see.
+ */
+function earlierTurns(limit = 6): { prompt: string; reply: string }[] {
+  const chat = useApp.getState().chat;
+  const lastUser = chat.map((c) => c.kind).lastIndexOf('user');
+  const turns: { prompt: string; reply: string }[] = [];
+  chat.slice(0, lastUser).forEach((c) => {
+    if (c.kind === 'user') return void turns.push({ prompt: c.text, reply: '' });
+    const t = turns[turns.length - 1];
+    if (!t) return;
+    const said = c.kind === 'run'
+      ? [(c.message ?? '').replace(/\s*Undo reverts it\.\s*/g, ' ').trim(), c.status === 'proposed' ? '(proposed, waiting for approval)' : c.status === 'discarded' ? '(the person discarded it)' : '',
+        c.calls.length ? `[${[...new Set(c.calls.map((x) => x.tool + (x.ok ? '' : ' failed')))].join(', ')}]` : ''].filter(Boolean).join(' ')
+      : c.kind === 'note' || c.kind === 'choice' ? c.text.replace(/\s*Undo reverts it\.\s*/g, ' ').trim()
+        : 'Showed an answer card.';
+    // A reverted change must not read as in place: the model would build on it, or repeat it.
+    const undone = (c.kind === 'run' || c.kind === 'note') && c.undone ? '(The person undid this: it is no longer on the dashboard.)' : '';
+    t.reply = [t.reply, said, undone].filter(Boolean).join(' ');
+  });
+  return turns.slice(-limit);
+}
+
+async function runPrompt(text: string, target?: string, mentions: string[] = []) {
+  const turns = earlierTurns();
   const { llm, llmStatus, mode } = useApp.getState();
   if (llmStatus !== 'ok') {
     return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.');
@@ -96,8 +170,9 @@ async function runPrompt(text: string, target?: string) {
           tool: c.tool, ok: c.ok,
           label: c.tool === 'tools.search' ? `Looked for tools: "${String(c.args.query ?? '')}"` : describeCall({ id: '', tool: c.tool, args: c.args, edits: [] }, start.present),
           note: !c.ok ? c.result : c.result.startsWith('No change') ? 'no change: it was already like that' : '',
+          sql: typeof c.args.sql === 'string' ? c.args.sql : undefined,
         })),
-      }), exec),
+      }), exec, mentions, turns),
     );
     // Approval follows what changed, not what a Tool is called: opening a panel changes neither record.
     const effects = new Set(recorded.map((c) => effectOf(c.edits)));
@@ -117,6 +192,7 @@ async function runPrompt(text: string, target?: string) {
     }
     const autoMeaning = mode === 'auto' && effects.has('meaning') ? ' Brief changes stay assumed until you confirm them.' : '';
     updateChat(id, { status: 'done', message: outcome.message + (changed ? ` Undo reverts it.${autoMeaning}` : '') });
+    creditChange(id, start.present);
   } catch (e) {
     // In Grill nothing may change without approval, even half a run.
     if (mode === 'grill' && historyNow().present !== start.present) await resetHistory(start);
@@ -135,8 +211,10 @@ export async function approve(runId: string, chosen: string[]) {
   }
   const edits = p.calls.filter((c) => chosen.includes(c.id)).flatMap((c) => c.edits);
   if (!edits.length) return discard(runId);
+  const before = historyNow().present;
   await approveEdits(edits);
   updateChat(runId, { status: 'applied', applied: chosen });
+  creditChange(runId, before);
 }
 
 export function discard(runId: string) {

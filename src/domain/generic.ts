@@ -2,7 +2,7 @@
 // It knows nothing about any field: it only picks a date, a measure and a category.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type PackChart, type RoleSpec } from '../core/pack';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { columnsFor, fmt, n } from './shared';
 
 const VIEW = 'data';
@@ -42,13 +42,25 @@ function compileSelect(brief: Brief): string {
   ].join('\n');
 }
 
+/** The governed numbers: rows, and the total and average of the main measure. */
+function measures(brief: Brief): Measure[] {
+  const measure = valueOf(brief, 'measure');
+  return [
+    { id: 'rows', label: 'Rows', sql: 'count(*)', unit: 'count', uses: [] },
+    ...(measure ? [
+      { id: 'total', label: `Total ${measure}`, sql: `sum(${q(measure)})`, unit: 'number' as const, uses: ['measure'] },
+      { id: 'average', label: `Average ${measure}`, sql: `avg(${q(measure)})`, unit: 'number' as const, uses: ['measure'] },
+    ] : []),
+  ];
+}
+
 function charts(brief: Brief): PackChart[] {
   const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
   const out: PackChart[] = [];
-  if (date) out.push({ id: 'rows_by_month', title: measure ? `Total ${measure} by month` : 'Rows by month', uses: ['date', 'measure'], chart: { type: 'line-over-time', x: 'period_month', y: measure ? `sum(${q(measure)})` : 'count(*)', yLabel: measure ? `Total ${measure}` : 'Rows' } });
-  if (category) out.push({ id: 'by_category', title: `Rows by ${category}`, uses: ['category'], chart: { type: 'ranked-bars', y: category, x: 'count(*)', xLabel: 'Rows' } });
-  if (category && measure) out.push({ id: 'avg_by_category', title: `Average ${measure} by ${category}`, uses: ['category', 'measure'], chart: { type: 'bar-by-category', x: category, y: `avg(${q(measure)})`, yLabel: `Average ${measure}` } });
-  if (measure) out.push({ id: 'measure_hist', title: `Distribution of ${measure}`, uses: ['measure'], chart: { type: 'histogram', x: measure, xLabel: measure } });
+  if (date) out.push({ id: 'rows_by_month', title: measure ? `Total ${measure} by month` : 'Rows by month', uses: ['date', 'measure'], spec: { mark: 'line', x: { field: 'period_month' }, y: { measure: measure ? 'total' : 'rows' } } });
+  if (category) out.push({ id: 'by_category', title: `Rows by ${category}`, uses: ['category'], spec: { mark: 'bar', y: { role: 'category' }, x: { measure: 'rows' } } });
+  if (category && measure) out.push({ id: 'avg_by_category', title: `Average ${measure} by ${category}`, uses: ['category', 'measure'], spec: { mark: 'bar', x: { role: 'category' }, y: { measure: 'average' } } });
+  if (measure) out.push({ id: 'measure_hist', title: `Distribution of ${measure}`, uses: ['measure'], spec: { mark: 'histogram', x: { role: 'measure', label: measure } } });
   return out;
 }
 
@@ -88,6 +100,7 @@ export const genericPack: DomainPack = {
   viewFilters: [],
   impactMetric: () => ({ metric: 'Rows', unit: 'count', sql: `SELECT count(*) AS v FROM ${VIEW}` }),
   checks,
+  measures,
   charts,
   kpis(brief) {
     const measure = valueOf(brief, 'measure');

@@ -6,12 +6,19 @@ import { approve, choose, discard } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
+import { SqlBlock } from './SqlBlock';
 import { Button, cx, StatusBadge, Tag } from './primitives';
 
 /** One conversation item. `compact` is the version shown above the prompt bar. */
 export function ChatItemView({ item: c, compact = false }: { item: ChatItem; compact?: boolean }) {
   const answers = useApp((s) => s.answers);
-  if (c.kind === 'note') return <p className={cx('px-1 text-xs leading-relaxed text-ink-2', compact && 'line-clamp-3')}>{c.text}</p>;
+  if (c.kind === 'note') {
+    return (
+      <p className={cx('px-1 text-xs leading-relaxed text-ink-2', compact && 'line-clamp-3', c.undone && 'text-muted')}>
+        {c.undone ? withoutUndoHint(c.text) : c.text}{c.undone && <UndoneMark />}
+      </p>
+    );
+  }
   if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-[#efeee9] px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
   if (c.kind === 'run') return <RunCard item={c} />;
   if (c.kind === 'choice') {
@@ -26,7 +33,7 @@ export function ChatItemView({ item: c, compact = false }: { item: ChatItem; com
       </div>
     );
   }
-  return <AnswerCard answer={answers[c.answerId]} />;
+  return <AnswerCard answer={answers[c.answerId]} compact={compact} />;
 }
 
 /** The whole conversation, on demand: a panel that slides over the right edge. */
@@ -105,8 +112,9 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
   );
 }
 
-function AnswerCard({ answer: a }: { answer: Answer }) {
+function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: boolean }) {
   const tiles = useTiles();
+  const [showSql, setShowSql] = useState(!compact);
   if (!a) return null;
   const pinned = tiles.some((t) => t.id === answerTileId(a.id));
   if (a.status === 'thinking') {
@@ -136,19 +144,26 @@ function AnswerCard({ answer: a }: { answer: Answer }) {
         <div className="text-[13px] font-medium">{plan.title || a.question}</div>
         <Tag tone={pinned ? 'accent' : 'warn'}>{pinned ? 'Pinned' : 'Temporary'}</Tag>
       </div>
-      <div className="mt-2"><AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={150} /></div>
+      {a.filtered && (
+        <p className={cx('mt-1 text-[11px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')} title={a.filtered.applied ? 'The dashboard filters applied to this answer. Open in SQL runs without them.' : 'This SQL reads the raw table, which filters do not reach.'}>
+          {a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}
+        </p>
+      )}
+      <div className="mt-2"><AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} /></div>
       {plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
       {a.uses && a.uses.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {a.uses.map((u) => <Tag key={u.id} tone={u.status === 'confirmed' ? 'accent' : 'warn'}>{u.label}: {u.value} ({u.status})</Tag>)}
         </div>
       )}
-      <details className="mt-2 text-xs">
-        <summary className="cursor-pointer text-ink-2">How I got this</summary>
-        <pre className="mt-1.5 overflow-x-auto rounded bg-[#f6f5f1] p-2 font-mono text-[11px] leading-relaxed">{plan.sql}</pre>
-        <p className="mt-1 text-[11px] text-muted">Checked by the SQL guard (read-only, loaded tables only) before it ran.</p>
-      </details>
-      {!pinned && <Button size="sm" className="mt-2" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
+      {showSql && <SqlBlock sql={plan.sql} className="mt-2" />}
+      <div className="mt-2 flex items-center gap-1.5">
+        {!pinned && <Button size="sm" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
+        <button className="cursor-pointer text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setShowSql(!showSql)}>
+          {showSql ? 'Hide SQL' : 'Show SQL'}
+        </button>
+        <span className="ml-auto text-[10px] text-muted" title="Read-only; only the loaded tables; checked by the SQL guard before it ran">Read-only query</span>
+      </div>
     </div>
   );
 }
@@ -156,10 +171,30 @@ function AnswerCard({ answer: a }: { answer: Answer }) {
 type RunItem = Extract<ChatItem, { kind: 'run' }>;
 
 /** A prompt the model worked on: progress, what it called, its reply, and any Proposal. */
+/** A message whose change was reverted: the "Undo reverts it." hint no longer applies. */
+const withoutUndoHint = (text: string) => text.replace(/\s*Undo reverts it\.\s*/g, ' ').trim();
+
+function UndoneMark() {
+  return <span className="ml-1.5 rounded border border-line px-1 py-px text-[10px] text-muted" title="This change was reverted with Undo">Undone</span>;
+}
+
 function RunCard({ item: c }: { item: RunItem }) {
   const [details, setDetails] = useState(false);
   const changed = c.calls.filter((x) => x.tool !== 'tools.search');
   const done = changed.filter((x) => x.ok && !x.note).length;
+  // Every tool the reply used, always visible: what the model did is never hidden.
+  const trail = c.calls.length > 0 && (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      {c.calls.map((x, i) => (
+        <span key={i} title={x.label ?? x.tool} className={cx('rounded border px-1.5 py-px font-mono text-[10px]', !x.ok ? 'border-bad/40 text-bad' : x.note ? 'border-line text-muted line-through' : 'border-line text-ink-2')}>
+          {x.tool}
+        </span>
+      ))}
+      <button className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setDetails(!details)} aria-expanded={details}>
+        {details ? 'Hide details' : 'Details'}
+      </button>
+    </div>
+  );
   return (
     <div className={cx('text-xs leading-relaxed', c.status === 'error' ? 'rounded-lg bg-bad-soft px-3 py-2' : c.status === 'proposed' ? 'rounded-lg border border-line bg-panel px-3 py-2' : 'px-1')}>
       {c.status === 'running' ? (
@@ -168,19 +203,20 @@ function RunCard({ item: c }: { item: RunItem }) {
           {c.step === 0 ? 'Thinking…' : `Working… ${done} change${done === 1 ? '' : 's'} so far`}
         </div>
       ) : (
-        <div className="flex items-start gap-2">
-          <p className={cx('flex-1', c.status === 'error' ? 'text-bad' : 'text-ink', !details && 'line-clamp-2')}>{c.message}</p>
-          {c.calls.length > 0 && (
-            <button className="shrink-0 cursor-pointer text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setDetails(!details)} aria-expanded={details}>
-              {details ? 'Hide' : 'Details'}
-            </button>
-          )}
-        </div>
+        <p className={cx(c.status === 'error' ? 'text-bad' : c.undone ? 'text-muted' : 'text-ink', !details && 'line-clamp-3')}>
+          {c.undone ? withoutUndoHint(c.message ?? '') : c.message}{c.undone && <UndoneMark />}
+        </p>
       )}
+      {trail}
       {c.proposal && c.status !== 'running' && c.status !== 'done' && <Proposal item={c} />}
       {details && (
-        <ul className="mt-1.5 space-y-0.5 border-t border-line pt-1.5 text-[11px]">
-          {c.calls.map((x, i) => <li key={i} className={!x.ok ? 'text-bad' : x.note ? 'text-muted' : 'text-ink-2'} title={x.tool}>{!x.ok ? '✕' : x.note ? '–' : '✓'} {x.label ?? x.tool}{x.note && ` (${x.note})`}</li>)}
+        <ul className="mt-1.5 space-y-1.5 border-t border-line pt-1.5 text-[11px]">
+          {c.calls.map((x, i) => (
+            <li key={i} className={!x.ok ? 'text-bad' : x.note ? 'text-muted' : 'text-ink-2'}>
+              <span className="font-mono text-[10px] text-muted">{x.tool}</span> {x.label ?? ''}{x.note && ` (${x.note})`}
+              {x.sql && <SqlBlock sql={x.sql} className="mt-1" />}
+            </li>
+          ))}
         </ul>
       )}
     </div>

@@ -51,3 +51,14 @@ describe('Prompt rules', () => {
     expect(matchRules('make it readable', tiles)).toEqual({ kind: 'calls', calls: [{ tool: 'tile.applySuggestions', args: {} }], understood: ['apply the suggested fixes'] });
   });
 });
+
+describe('Close values, without a model', () => {
+  const bars: RuleTile[] = [{ id: 'rate', title: 'Average rate by region', options: ['scale', 'topN', 'labels', 'dots', 'relative'], hidden: false }];
+  it('shows differences from the average', () => {
+    expect(matchRules('show it as differences', bars, 'rate')).toMatchObject({ kind: 'calls', calls: [{ tool: 'tile.relative', args: { tile: 'rate', relative: 'average' } }] });
+    expect(matchRules('vs average', bars)).toMatchObject({ kind: 'calls', calls: [{ tool: 'tile.relative' }] });
+  });
+  it('draws a chart as dots', () => {
+    expect(matchRules('as a dot plot', bars, 'rate')).toMatchObject({ kind: 'calls', calls: [{ tool: 'tile.dots', args: { dots: 'yes' } }] });
+  });
+});

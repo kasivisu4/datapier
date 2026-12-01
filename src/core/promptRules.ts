@@ -1,13 +1,15 @@
 // Prompt rules: common requests that need no model. Fixed rules, so they are fast, free, predictable
 // and work offline. A rule only fires when it accounts for the whole prompt; anything it can't
 // account for goes to the model, so a rule never silently drops part of what you asked.
-import type { TileView } from './layout';
+
+/** What a Tile can change by hand: the drawing options of its chart, or `chart` for SQL and answer tiles. */
+export type RuleOption = 'scale' | 'topN' | 'sort' | 'labels' | 'chart' | 'dots' | 'relative';
 
 export interface RuleTile {
   id: string;
   title: string;
   /** View settings this Tile can draw (see TILE_OPTIONS), plus 'chart' for SQL and answer Tiles. */
-  options: (keyof TileView)[];
+  options: RuleOption[];
   hidden: boolean;
 }
 
@@ -27,12 +29,14 @@ export type RuleResult =
 interface Rule {
   re: RegExp;
   /** The setting the target Tile must support; null for changes any Tile accepts. */
-  needs: keyof TileView | null;
+  needs: RuleOption | null;
   call: (m: RegExpMatchArray) => { tool: string; args: Record<string, unknown> };
   say: (m: RegExpMatchArray) => string;
 }
 
 const RULES: Rule[] = [
+  { re: /\b(?:as )?(?:differences?|relative)(?: (?:from|to) (?:the )?(?:overall )?average)?\b|\b(?:vs|versus|compared (?:to|with)|relative to) (?:the )?(?:overall )?average\b/i, needs: 'relative', call: () => ({ tool: 'tile.relative', args: { relative: 'average' } }), say: () => 'show differences from the average' },
+  { re: /\b(?:as )?(?:dots|a dot ?plot|dot ?chart)\b/i, needs: 'dots', call: () => ({ tool: 'tile.dots', args: { dots: 'yes' } }), say: () => 'draw it as dots' },
   { re: /\b(?:top|only(?: the)?(?: top)?|first|largest|biggest)\s+(\d{1,3})\b/i, needs: 'topN', call: (m) => ({ tool: 'tile.topN', args: { n: Number(m[1]) } }), say: (m) => `show the top ${m[1]}` },
   { re: /\blog(?:arithmic)?(?:[- ]scale)?\b/i, needs: 'scale', call: () => ({ tool: 'tile.scale', args: { scale: 'log' } }), say: () => 'use a log scale' },
   { re: /\blinear(?:[- ]scale)?\b/i, needs: 'scale', call: () => ({ tool: 'tile.scale', args: { scale: 'linear' } }), say: () => 'use a linear scale' },
@@ -80,7 +84,7 @@ export function matchRules(text: string, tiles: RuleTile[], target?: string): Ru
   if (left.length && !named.length) return null;
 
   const understood = hits.map((h) => h.rule.say(h.m));
-  const needs = hits.map((h) => h.rule.needs).filter((n): n is keyof TileView => n != null);
+  const needs = hits.map((h) => h.rule.needs).filter((n): n is RuleOption => n != null);
   const fits = (t: RuleTile) => needs.every((n) => t.options.includes(n));
   const callsFor = (tile: string) => hits.map((h) => {
     const c = h.rule.call(h.m);

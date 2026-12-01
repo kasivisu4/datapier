@@ -2,6 +2,7 @@
 // Everything field-specific (names, Definitions, metrics, charts, prompts, sample data)
 // lives behind this interface. The core, engine and UI never name a domain.
 import type { Brief, BriefField, CheckResult, DatasetProfile } from './types';
+import type { ChartSpec } from './chartSpec';
 
 /** The table every loaded file becomes. Never changed after loading. */
 export const RAW_TABLE = 'raw';
@@ -33,19 +34,30 @@ export interface CheckSpec {
   evaluate: (row: Record<string, unknown>) => Omit<CheckResult, 'id' | 'label'>;
 }
 
-/** A chart from the Chart catalog. The core turns it into a Mosaic spec. */
-export type CatalogChart =
-  | { type: 'line-over-time'; x: string; y: string; yLabel: string }
-  | { type: 'bar-by-category'; x: string; y: string; yLabel: string }
-  | { type: 'ranked-bars'; y: string; x: string; xLabel: string }
-  | { type: 'histogram'; x: string; xLabel: string };
+/**
+ * A governed number the pack publishes: the semantic layer. Charts, answers and the model refer to it
+ * by id instead of rewriting its formula.
+ */
+export interface Measure {
+  id: string;
+  /** Its name, e.g. "Conversion rate". */
+  label: string;
+  /** The axis title, if it should differ from the name, e.g. "Conversion rate (%)". */
+  axis?: string;
+  /** An aggregate SQL expression over the view. */
+  sql: string;
+  unit: '%' | 'count' | 'number';
+  /** Brief fields it rests on, for trust labels. */
+  uses: string[];
+}
 
+/** A chart a pack builds from the Brief, as a Chart spec. Charts name roles and measures, so they follow the Brief. */
 export interface PackChart {
   id: string;
   title: string;
   /** Brief fields this chart depends on, for its trust label. */
   uses: string[];
-  chart: CatalogChart;
+  spec: ChartSpec;
 }
 
 export interface Kpi {
@@ -80,6 +92,8 @@ export interface DomainPack {
   viewFilters: string[];
   impactMetric(fieldId: string): ImpactMetric;
   checks(brief: Brief): CheckSpec[];
+  /** The governed numbers, for the current Brief. */
+  measures(brief: Brief): Measure[];
   charts(brief: Brief): PackChart[];
   kpis(brief: Brief): Kpi[];
   /** Plain-sentence summary: one query, then sentences built from its single row. */

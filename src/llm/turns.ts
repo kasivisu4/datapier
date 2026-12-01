@@ -1,0 +1,60 @@
+// What a run carries over from the conversation, and the one number check it makes on the model's calls.
+// Pure: no DOM, no I/O, so it is tested on its own.
+
+/** Tokens for earlier turns: enough for a few prompt and reply pairs. */
+export const EARLIER_BUDGET = 350;
+
+const approxTokens = (s: string) => Math.ceil(s.length / 4);
+
+/** Numbers in the person's prompt ("12%", "0.1", "1,200"): the only numbers a model may place on a chart itself. */
+export function promptNumbers(text: string): number[] {
+  return [...text.matchAll(/-?\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, ''))).filter(Number.isFinite);
+}
+
+/**
+ * A line the model places at a number the person never gave is a number it made up (an "average" it
+ * guessed, say). Refused with the fix, before it reaches the chart.
+ */
+export function madeUpLine(tool: string, args: Record<string, unknown>, prompt: string): string | null {
+  if (tool !== 'chart.annotate' || !Array.isArray(args.notes)) return null;
+  const given = promptNumbers(prompt);
+  for (const n of args.notes as { kind?: string; value?: unknown; overall?: unknown }[]) {
+    if (n?.kind !== 'line' || n.overall || typeof n.value !== 'number') continue;
+    if (!given.some((g) => Math.abs(g - (n.value as number)) < 1e-9)) {
+      return `The person didn't give ${n.value}: a line sits at a number from the prompt, or at overall: true for the average (worked out from the data). Don't guess values.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * A measure is a formula, not a column, and a model that has only seen its name selects it like one.
+ * When SQL fails for that reason, the error says what to write instead.
+ */
+export function measureHint(error: string, measures: { id: string; sql: string }[]): string {
+  const missing = error.match(/Referenced column "([^"]+)" not found/i)?.[1]?.toLowerCase();
+  const m = missing ? measures.find((x) => x.id.toLowerCase() === missing) : undefined;
+  if (!m) return error;
+  return `${error} "${m.id}" is a measure, not a column: write its formula, ${m.sql} AS ${m.id}, and GROUP BY the category.`;
+}
+
+/**
+ * A prompt that opens as a question ("Which…", "How many…") wants an answer, and answers change nothing.
+ * "Can you filter…?" is a request, so it doesn't count; neither does a question that also asks for a change.
+ */
+export function asksOnly(prompt: string): boolean {
+  const p = prompt.replace(/@"[^"]*"|@\S+/g, ' ').trim().toLowerCase();
+  if (!/^(which|what|how|why|who|when|where|is|are|was|were|does|do|did)\b/.test(p) || /^(how|what) about\b/.test(p)) return false;
+  return !/\b(highlight|annotate|mark|point out|filter|show it|change|make|add|chart it|plot|pin|hide|sort|set)\b/.test(p);
+}
+
+/** Earlier prompts in this conversation and what came of them, newest last, cut to fit. */
+export function earlierText(turns: { prompt: string; reply: string }[], budget = EARLIER_BUDGET): string {
+  const lines = turns.map((t) => `Person: ${t.prompt}\nYou: ${t.reply || '(no reply)'}`);
+  let text = lines.length ? `Earlier in this conversation (for context; act only on the new prompt):\n${lines.join('\n')}` : '';
+  while (approxTokens(text) > budget && lines.length > 1) {
+    lines.shift();
+    text = `Earlier in this conversation (older left out; act only on the new prompt):\n${lines.join('\n')}`;
+  }
+  return approxTokens(text) > budget ? '' : text;
+}

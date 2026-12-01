@@ -1,11 +1,12 @@
 // The prompt bar at the bottom of the canvas. Replies to the latest prompt pop up above it; the whole
 // conversation opens on demand. Clicking a chart aims the bar at that chart.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePack, useApp, useTiles } from '../app/store';
+import { tileSpec, usePack, useApp, useTiles } from '../app/store';
 import { prompt } from '../app/prompt';
 import { run } from '../tools';
 import type { QuestionMode } from '../core/types';
 import { ChatItemView } from './Chat';
+import { completeMention, mentionAt } from '../core/mentions';
 import { cx } from './primitives';
 
 const MODES: { id: QuestionMode; label: string; title: string }[] = [
@@ -27,13 +28,17 @@ export function CommandBar() {
   const tiles = useTiles();
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const target = selected ? tiles.find((t) => t.id === selected) : undefined;
-  const targetTitle = target ? target.view.title || titles.get(target.id) || 'this chart' : null;
+  const targetTitle = target ? tileSpec(target).title || titles.get(target.id) || 'this chart' : null;
   const questions = useMemo(() => pack.suggestedQuestions(brief), [pack, brief]);
 
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [menuClosed, setMenuClosed] = useState(false);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const replies = useRef<HTMLDivElement>(null);
 
   // The current exchange: everything after the last thing you typed.
   const lastUser = chat.findLastIndex((c) => c.kind === 'user');
@@ -42,7 +47,25 @@ export function CommandBar() {
   const waiting = current.some((c) => (c.kind === 'run' && c.status === 'proposed') || (c.kind === 'choice' && !c.chosen));
   // With the conversation open, replies show there instead of over the canvas.
   const showReplies = current.length > 0 && (hiddenFor !== chat[lastUser]?.id || busy || waiting) && !historyOpen;
+  // @ mentions: the chart being typed at the caret, and the charts it could mean.
+  const charts = tiles.filter((t) => t.source.kind === 'brief' || t.source.kind === 'chart' || t.source.kind === 'sql' || t.source.kind === 'answer')
+    .map((t) => ({ id: t.id, title: tileSpec(t).title || titles.get(t.id) || t.id }));
+  const at = focused && !menuClosed ? mentionAt(text, caret) : null;
+  const matches = at ? charts.filter((c) => c.title.toLowerCase().includes(at.query.toLowerCase())).slice(0, 8) : [];
+  const complete = (title: string) => {
+    if (!at) return;
+    const next = completeMention(text, caret, at.start, title);
+    setText(next.text);
+    setCaret(next.caret);
+    requestAnimationFrame(() => input.current?.setSelectionRange(next.caret, next.caret));
+  };
   const showIdeas = focused && !text && !busy;
+
+  // Keep the newest reply in view: an answer card arrives after the message and would sit below the fold.
+  const lastId = current.at(-1)?.id;
+  useEffect(() => {
+    replies.current?.scrollTo({ top: replies.current.scrollHeight });
+  }, [lastId, busy]);
 
   // Esc lets go of the chart the bar is aimed at; "/" jumps to the bar.
   useEffect(() => {
@@ -68,11 +91,25 @@ export function CommandBar() {
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4">
       <div className="pointer-events-auto w-full max-w-3xl">
         {showReplies && !showIdeas && (
-          <div className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#fbfaf7]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
+          <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#fbfaf7]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
             {!busy && !waiting && (
               <button className="absolute right-2 top-1.5 z-10 cursor-pointer px-1 text-xs text-muted hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(chat[lastUser].id)}>✕</button>
             )}
             {current.map((c) => <ChatItemView key={c.id} item={c} compact />)}
+          </div>
+        )}
+        {matches.length > 0 && (
+          <div className="mb-2 rounded-xl border border-line bg-panel p-1 shadow-lg" role="listbox" aria-label="Charts">
+            <p className="px-2 pb-1 pt-0.5 text-[11px] text-muted">Charts</p>
+            {matches.map((c, i) => (
+              <button
+                key={c.id} role="option" aria-selected={i === pick % matches.length}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => complete(c.title)}
+                className={cx('block w-full cursor-pointer rounded-md px-2 py-1 text-left text-[12px]', i === pick % matches.length ? 'bg-[#efeee9] text-ink' : 'text-ink-2 hover:bg-[#f6f5f1]')}
+              >
+                {c.title}
+              </button>
+            ))}
           </div>
         )}
         {showIdeas && (
@@ -103,9 +140,17 @@ export function CommandBar() {
             </span>
           )}
           <input
-            ref={input} value={text} onChange={(e) => setText(e.target.value)}
+            ref={input} value={text}
+            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart ?? e.target.value.length); setPick(0); setMenuClosed(false); }}
+            onSelect={(e) => setCaret((e.target as HTMLInputElement).selectionStart ?? 0)}
+            onKeyDown={(e) => {
+              if (!matches.length) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length); }
+              else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); complete(matches[pick % matches.length].title); }
+              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenuClosed(true); }
+            }}
             onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-            placeholder={targetTitle ? `Change this chart: "top 10", "log scale"…` : llmStatus === 'ok' ? 'Ask a question, or change a chart…  ( / )' : 'Change a chart: "top 10", "log scale"…  ( / )'}
+            placeholder={targetTitle ? `Change this chart: "top 10", "log scale"…` : llmStatus === 'ok' ? 'Ask a question, or change a chart… type @ to name one' : 'Change a chart: "top 10", "log scale"… type @ to name one'}
             aria-label="Prompt"
             className="h-8 min-w-0 flex-1 bg-transparent px-1.5 text-[13px] outline-none"
           />

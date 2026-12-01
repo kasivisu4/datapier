@@ -1,47 +1,44 @@
 // The Layout: which Tiles the dashboard shows, in what order, and how each is drawn.
 // It never changes what a number means. Pure: no DOM, no I/O.
+import { combinePatches, samePatch, type ChartPatch } from './chartSpec';
+import type { Filter } from './filter';
 
 export type TileSource =
   /** A chart the Domain pack builds from the Brief. Follows the Brief. */
   | { kind: 'brief'; chartId: string }
+  /** A chart made from a Chart spec (by chart.create, or by hand). Reads the Brief's view through roles, fields and measures. */
+  | { kind: 'chart' }
   /** SQL you wrote and pinned. Outside the Brief. */
   | { kind: 'sql'; sql: string }
   /** SQL a model wrote for a question. Reads the Brief's view. */
   | { kind: 'answer'; sql: string; question: string; uses: string[] };
 
-export type TileChart = 'line' | 'bar' | 'table' | 'number';
-
-export interface TileView {
-  title?: string;
-  hidden?: boolean;
-  size?: 'half' | 'full';
-  scale?: 'linear' | 'log';
-  /** Show only the N largest categories. */
-  topN?: number;
-  sort?: 'value' | 'label';
-  labels?: 'auto' | 'rotate' | 'hide';
-  /** For SQL and answer tiles, which small chart draws the rows. */
-  chart?: TileChart;
-  /** Suggestions you turned down for this Tile. */
-  dismissed?: string[];
-}
-
 export interface Tile {
   id: string;
   source: TileSource;
-  view: TileView;
+  /** What you or the model changed, over the pack's Chart spec (or, for SQL and answer tiles, over a table). */
+  patch: ChartPatch;
+  /** Suggestions you turned down for this Tile. */
+  dismissed?: string[];
 }
 
 export interface Layout {
   /** Tiles you placed or changed. Pack charts you never touched are not stored; they appear in pack order. */
   tiles: Tile[];
+  /** Dashboard Filters: every chart and KPI shows only rows that pass them all. */
+  filters?: Filter[];
 }
 
 export type LayoutOp =
-  | { type: 'view'; tile: string; patch: TileView }
+  | { type: 'spec'; tile: string; patch: ChartPatch }
+  | { type: 'dismiss'; tile: string; suggestion: string }
+  /** Drop every change to a Tile's Chart spec: back to the pack's chart. */
+  | { type: 'reset'; tile: string }
   | { type: 'add'; tile: Tile }
   | { type: 'remove'; tile: string }
-  | { type: 'move'; tile: string; to: number };
+  | { type: 'move'; tile: string; to: number }
+  /** Replace the dashboard Filters. */
+  | { type: 'filters'; filters: Filter[] };
 
 export const emptyLayout = (): Layout => ({ tiles: [] });
 
@@ -56,7 +53,7 @@ export function resolveTiles(layout: Layout, chartIds: readonly string[]): Tile[
   const placed = new Set(out.flatMap((t) => (t.source.kind === 'brief' ? [t.source.chartId] : [])));
   chartIds.forEach((chartId, i) => {
     if (placed.has(chartId)) return;
-    const tile: Tile = { id: chartId, source: { kind: 'brief', chartId }, view: {} };
+    const tile: Tile = { id: chartId, source: { kind: 'brief', chartId }, patch: {} };
     const prev = i === 0 ? -1 : out.findIndex((t) => t.source.kind === 'brief' && t.source.chartId === chartIds[i - 1]);
     out.splice(prev + 1, 0, tile);
     placed.add(chartId);
@@ -71,17 +68,25 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
   const tiles = [...current, ...layout.tiles.filter((t) => !shown.has(t.id))];
   const at = tiles.findIndex((t) => t.id === ('tile' in op && typeof op.tile === 'string' ? op.tile : ''));
   switch (op.type) {
-    case 'view': {
+    case 'spec': {
       if (at < 0) return layout;
-      const view = clean({ ...tiles[at].view, ...op.patch });
-      if (sameView(view, tiles[at].view)) return layout;
-      return { tiles: tiles.map((t, i) => (i === at ? { ...t, view } : t)) };
+      const patch = combinePatches(tiles[at].patch, op.patch);
+      if (samePatch(patch, tiles[at].patch)) return layout;
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, patch } : t)) };
+    }
+    case 'reset': {
+      if (at < 0 || Object.keys(tiles[at].patch).length === 0) return layout;
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, patch: {} } : t)) };
+    }
+    case 'dismiss': {
+      if (at < 0 || tiles[at].dismissed?.includes(op.suggestion)) return layout;
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, dismissed: [...(t.dismissed ?? []), op.suggestion] } : t)) };
     }
     case 'add':
-      return tiles.some((t) => t.id === op.tile.id) ? layout : { tiles: [...tiles, op.tile] };
+      return tiles.some((t) => t.id === op.tile.id) ? layout : { ...layout, tiles: [...tiles, op.tile] };
     case 'remove':
       // A pack chart can only be hidden: the Brief builds it, so removing it would bring it straight back.
-      return at < 0 || tiles[at].source.kind === 'brief' ? layout : { tiles: tiles.filter((_, i) => i !== at) };
+      return at < 0 || tiles[at].source.kind === 'brief' ? layout : { ...layout, tiles: tiles.filter((_, i) => i !== at) };
     case 'move': {
       if (at < 0) return layout;
       const to = Math.max(0, Math.min(current.length - 1, op.to));
@@ -89,21 +94,12 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
       const next = [...tiles];
       const [t] = next.splice(at, 1);
       next.splice(to, 0, t);
-      return { tiles: next };
+      return { ...layout, tiles: next };
+    }
+    case 'filters': {
+      if (JSON.stringify(layout.filters ?? []) === JSON.stringify(op.filters)) return layout;
+      const { filters: _, ...rest } = layout;
+      return op.filters.length ? { ...rest, filters: op.filters } : rest;
     }
   }
 }
-
-/** Drop settings that are back to their default, so "undo by hand" leaves no trace. */
-function clean(view: TileView): TileView {
-  const out: TileView = {};
-  for (const [k, v] of Object.entries(view) as [keyof TileView, unknown][]) {
-    if (v === undefined || v === '' || v === false || (Array.isArray(v) && v.length === 0)) continue;
-    if ((k === 'scale' && v === 'linear') || (k === 'labels' && v === 'auto') || (k === 'size' && v === 'half')) continue;
-    (out as Record<string, unknown>)[k] = v;
-  }
-  return out;
-}
-
-const key = (v: TileView) => JSON.stringify(Object.entries(clean(v)).sort(([x], [y]) => x.localeCompare(y)));
-const sameView = (a: TileView, b: TileView) => key(a) === key(b);

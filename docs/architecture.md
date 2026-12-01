@@ -95,6 +95,8 @@ Each of these is one small change. You should be able to ask for it in plain wor
 
 ### Every action is a Tool
 
+This is v1, which is built. "Tools v2" below replaces its one-verb-per-change Tools with a few typed languages.
+
 Today the store has one function per action (`setField`, `pinSql`, `setPersona`, `ask`…) and the UI calls them directly. After this change, each action is a Tool in a registry, and both the UI and the model call it through one function:
 
 ```ts
@@ -234,7 +236,17 @@ If a step would go over, the oldest results shrink first, then the least recentl
 
 **What the model sees from `read` Tools** follows the privacy rule. A local model gets small results (at most 20 rows, aggregated where possible). A cloud model gets only the shape of a result (row count, column names and types, or the error) unless you turned on "Share data values with this model". The Privacy panel lists what each run sent.
 
-**Guards for small models.** The instructions say to call only a Tool that does what was asked, and to say plainly when none does. They also list what isn't built yet (axis ranges, filters, splitting values, changing a built-in chart's type), so the model can say so instead of reaching for a Tool that only sounds similar. A repeat of a call that already succeeded is skipped, and a step that only repeats ends the run.
+**Guards for small models.** The instructions say to call only a Tool that does what was asked, and to say plainly when none does. They also list what isn't built yet (axis ranges, filters, splitting values, changing a built-in chart's type), so the model can say so instead of reaching for a Tool that only sounds similar. A repeat of a call that already succeeded is skipped, and a step that only repeats ends the run. A reply sent in the same step as a query is written before the result exists, so after `answer.show` or `data.query` the model always gets one step (once per run) to read the result and state it. Without this, the model answered 12.5 when the query returned 2,304.53.
+
+**The data's profile.** When a run loads chart, answer, SQL or Brief Tools, the state lists the view's columns with values: top values for categories, range and average for numbers, date range, and the share missing when 5% or more (`llm/profileText.ts`). Values follow the privacy rule: a cloud model without "share values" gets kind and distinct count only. Columns the prompt names (or whose values it mentions) and those the aimed chart uses keep their detail when the rest shrinks to fit about 700 tokens.
+
+**Questions and measures.** A measure is a formula, not a column. So when a run can write SQL, the state gives each measure's SQL and the pack's formula note, and a "column not found" error for a measure's name comes back with the formula (`measureHint`). Before this, the model wrote `SELECT addr_state, default_rate`. A prompt that only asks ("Which…", "How many…") may change nothing: view and meaning calls are refused (`asksOnly`). Before this, answering which states had the highest default rate also highlighted the top 5 of "Amount lent by state", a different ranking.
+
+**Earlier turns.** Each run carries the last few prompts and what came of them: the model's reply and the Tools it used, oldest dropped first, within 350 tokens (`earlierTurns` in app/prompt.ts, `earlierText` in llm/turns.ts). So "that chart" or "make it bigger" resolve against what came before. Replies carry no rows, so nothing reaches the model it didn't already see. Before this, every prompt went to the model alone.
+
+**Undone turns say so.** The store remembers which chat message made each Doc (`creditChange`). When Undo reverts exactly that Doc, the message is marked undone: the chat greys it with an "Undone" mark, and the model's earlier turns add "(The person undid this: it is no longer on the dashboard.)". Before this, the model copied an undone colour-by-grade reply when asked again to show only grades A and B.
+
+**What you see of a run.** Each reply lists the tools it used as small chips, always visible. Details lists each call in plain words, with its SQL. SQL is laid out by clause (`core/sqlFormat.ts`, whitespace only) and has Copy and Open in SQL. Answer cards show their SQL in the conversation, and behind Show SQL in the reply above the prompt bar.
 
 **In practice**, with qwen3.6-35b-a3b on LM Studio, a step is about 450 tokens. Questions, multi-change requests ("clean up the notability charts and put the distribution first") and renames finished in one or two steps.
 
@@ -331,6 +343,288 @@ A failed call is returned to the model as the result of that step, so it can fix
 | Chat input "Ask about the data…" | one prompt box and a prompt box in each Tile's menu (built), and Proposal cards |
 
 Build order, each step usable on its own: the Tool registry and `run()`, with the UI moved onto it (no model); the Layout and one undo history; Tile facts and suggestions; rules; the Tool index with its retrieval test set; the run loop with `data`, `tile` and `layout`; then `brief`, `questions` and `sql`, with Proposals.
+
+## Tools v2: a few languages, not many verbs
+
+Status: steps 1 and 2 are built: Chart specs, semantic types, measures and the compiler, with every chart drawn from a spec; and `chart.update` / `chart.create`, which the model uses to change or add any chart. Steps 3–5 are designed. This replaces the one-verb-per-change Tools above.
+
+### Why v1 doesn't scale
+
+V1 gives the model one Tool per change: `tile.scale`, `tile.topN`, `tile.sort`, `tile.labels`, `tile.title`, `tile.size`, `tile.hide`… That works for presentation, but analysis requests don't come as a fixed list. "Interest rate by state", "average instead of total", "by quarter", "only 2020 onwards", "split by grade", "count each notability value separately" are each a new verb. We'd keep adding Tools, and the model would keep picking a near miss. With no Tool that could change what a chart plots, it renamed the chart instead.
+
+| What analysts ask for | v1 |
+| --- | --- |
+| Ask a question | `answer.show` |
+| Change what a chart plots: fields, aggregate, time grain, chart type | none |
+| A new chart | only by pinning an answer |
+| Filter, bucket, split multi-value fields, derive a column | none |
+| Change a definition | `brief.set` |
+| Change how a chart looks | 9 narrow `tile.*` Tools |
+| Arrange the dashboard | 4 `layout.*` Tools |
+| Look at the data | 4 `data.*` Tools |
+
+### What current practice says
+
+- **Fewer, richer tools.** Anthropic's guidance for agent tools: don't wrap every operation as its own tool. Consolidate the operations people combine into one tool, namespace tools by what they act on, return high-signal fields rather than ids, offer concise and detailed responses, and write each description as you would brief a new colleague. Then evaluate on realistic multi-step tasks and read the transcripts. ([Anthropic](https://www.anthropic.com/engineering/writing-tools-for-agents))
+- **A chart language the model writes, not a renderer's syntax.** Microsoft's Flint, which now powers Data Formulator, has the model write a short spec: semantic types for the fields, plus a chart type mapping fields to channels (x, y, color, size, facet). A compiler infers scales, axes, aggregation, formatting and layout. Its reasoning: models infer semantic types more reliably than low-level chart parameters. Microsoft reports higher LLM-judge scores than writing Vega-Lite directly, across three GPT models (its own evaluation). ([Microsoft Research](https://www.microsoft.com/en-us/research/blog/flint-a-visualization-language-for-the-ai-era/)) Other 2026 work also generates a declarative spec, checks it against a schema, and feeds errors back to the model. ([arXiv 2601.15385](https://arxiv.org/pdf/2601.15385))
+- **Governed meaning beats free SQL where accuracy matters.** With a semantic layer, accuracy rises on the questions it models. Its failures are refusals rather than confident wrong numbers. Free SQL stays for questions nobody modeled. ([dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026), [arXiv 2604.25149](https://arxiv.org/abs/2604.25149)) The Brief is DataPier's semantic layer.
+- **Code as the action.** Agents that write code calling tools ("programmatic tool calling", "code mode") cut tokens and round trips for large models. ([Anthropic](https://www.anthropic.com/engineering/code-execution-with-mcp)) It's noted here for cloud models later. For 7–14B local models, one JSON-schema-constrained step at a time is still more reliable.
+
+### Two shapes we considered
+
+| | A. More verbs | B. A few languages (chosen) |
+| --- | --- | --- |
+| How "interest rate by state" is done | add `tile.plot`; next request, `tile.filter`, `tile.derive`, … | one `chart.update` with a Chart spec patch |
+| Tools | grows with every scenario (28 today, dozens soon) | 12, stable; new abilities are new spec fields |
+| What the model must choose | which of many similar verbs | which record to change, then fill a typed spec |
+| Validation | one check per verb | one compiler checks every spec against field types and gives actionable errors |
+| Drawing defaults (axes, top N, sideways bars) | scattered across verbs | in the compiler, once |
+| Risk | near-miss Tool choices, as seen | a bigger schema per Tool. That schema goes into `response_format` (a grammar, not prompt text), and the prompt carries a short cheat sheet |
+
+### The four languages
+
+Every change is written in one of four small languages. Each belongs to the record it edits.
+
+```
+                       ┌──────────── what a prompt can write ────────────┐
+ prompt ─► rules ─►    │ Brief edit     field = option, or a Definition  │──► Brief ──► view SQL ─┐
+ retrieve (examples) ─►│ Chart spec     mark + channels + filters        │──► Layout (Tile.spec) ──┼─► compiler ─► Mosaic
+ model step(s)         │ Data SQL       a derived view, guarded          │──► Layout (Tile.from) ──┘    (axes.ts, defaults,
+                       │ Layout op      move · hide · show · pin · size  │──► Layout                     facts)
+                       └──────────────────────────────────────────────────┘
+ read-only:  data.describe · data.query · answer.show (an answer is a Chart spec over SQL, shown in the chat)
+```
+
+**1. Chart spec: what a chart shows.** A short spec the model writes, in the spirit of Flint and Vega-Lite. Pack charts become Chart specs too, so every chart on the dashboard can be changed the same way.
+
+```ts
+interface Channel {
+  field: string                       // a column of the Brief's view or of a derived view
+  aggregate?: 'count' | 'sum' | 'mean' | 'median' | 'min' | 'max' | 'distinct'
+  bin?: true | number                 // numbers into ranges
+  time?: 'year' | 'quarter' | 'month' | 'week' | 'day'
+  sort?: 'value' | '-value' | 'label'
+  top?: number                        // the largest N, the rest folded into "Other" when other is true
+  other?: boolean
+  split?: string                      // a separator: count "a,b" as a and b. Changes counts, so it is a meaning change
+}
+interface ChartSpec {
+  mark: 'bar' | 'line' | 'area' | 'point' | 'histogram' | 'heatmap' | 'number' | 'table'
+  x?: Channel; y?: Channel; color?: Channel; facet?: Channel; size?: Channel
+  from?: string                       // 'brief' (default) or a derived view
+  filter?: { field: string; op: '=' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'between' | 'contains'; value: unknown }[]
+  title?: string
+  look?: TileView                     // scale, labels, size: how it is drawn, as today
+}
+```
+
+"Change Loans by interest rate to interest rate by state" becomes:
+
+```json
+{ "tool": "chart.update", "args": { "tile": "int_rate_hist",
+  "spec": { "mark": "bar", "x": { "field": "addr_state", "sort": "-value" },
+            "y": { "field": "int_rate", "aggregate": "mean" }, "title": "Average interest rate by state" } } }
+```
+
+**Semantic types** come from the profile and Tile facts, not from the model: `time`, `number`, `category`, `id` (nearly every value unique), `multi` (a separator in most values), `flag`. The compiler uses them in three ways:
+- **To check a spec.** For example: "A histogram needs a number on x; addr_state is a category. Use mark bar." An `id` is never aggregated. A `multi` field suggests `split`.
+- **To choose defaults.** Time on x becomes a line. Many long category names become sideways bars. More than 25 categories show the top 25, said on the card. Axes come from `axes.ts`.
+- **To size the prompt.** A field list with types is a few tokens per column.
+
+**2. Data SQL: derived data.** For what channels can't express (window functions, joins, a ratio of two aggregates), the model writes a named derived view: one guarded SELECT over the Brief's view. A chart can use it as `from`. A derived view is outside the Brief and labelled so, like SQL tiles today. Turning one into a Definition is a Brief edit, and needs a person.
+
+**3. Brief edit: meaning.** As today (`brief.set`), plus `brief.define` later: a named Definition as a guarded SQL expression. These are the governed numbers. Where a question maps onto them, answers rest on them rather than on free SQL.
+
+**4. Layout op: arrangement.** One Tool with an op: move, hide, show, remove, pin, size.
+
+### The Tool list
+
+Twelve Tools, namespaced by the record they act on. Each has a description written for a new colleague, two or three example prompts with their arguments, and a concise result by default (`detail: 'full'` on request).
+
+| Tool | Does | Effect |
+| --- | --- | --- |
+| `data.describe` | One look at a column, a chart's Tile facts, the Checks, or the whole dataset | read |
+| `data.query` | A private check with SQL; never shown to the person | read |
+| `answer.show` | Answer a question: SQL, plus a Chart spec for the card | read |
+| `chart.create` | Add a chart from a Chart spec | view |
+| `chart.update` | Change a chart: a patch to its Chart spec, covering fields, aggregate, filters, look and title | view, or meaning with `split` |
+| `chart.fix` | Apply its suggested readability fixes | view |
+| `data.derive` | Create or replace a derived view (guarded SQL) | view, labelled outside the Brief |
+| `layout.arrange` | Move, hide, show, remove, pin or size Tiles | view |
+| `layout.open` | Open a panel | navigation |
+| `brief.set` | Set a Brief field | meaning |
+| `brief.define` | Add a Definition (later) | meaning |
+| `sql.open` | Put SQL in the SQL explorer for the person | navigation |
+
+The 9 `tile.*` presentation Tools fold into `chart.update`, which is one schema with many optional fields. Prompt rules keep working: "top 10" becomes `chart.update { spec: { x: { top: 10 } } }`.
+
+### How the model finds and uses them
+
+- **Retrieval over examples.** Each Tool's example prompts are indexed with its summary and keywords. People phrase requests the way examples do ("change X to Y by Z"), not the way summaries do, so a request finds `chart.update` through its examples. With 12 Tools the first call can carry all the signatures. Retrieval and `tools.search` stay for Extensions, which may add hundreds.
+- **A cheat sheet, not the full schema, in the prompt.** When chart Tools are loaded, the prompt carries a Chart spec cheat sheet of about 150 tokens: marks, channel options, two examples. The full schema is in `response_format`, which servers turn into a grammar for decoding rather than prompt text.
+- **Fields as a typed list.** Columns are listed once, with their semantic type ("addr_state: category · 51"), so the model chooses fields by meaning.
+- **Actionable errors.** The compiler's checks return the fix ("use mark bar"), and the run gives the model the step it needs to retry.
+- **A model that can't do something says so.** What isn't possible becomes a compiler error, not a missing Tool. So instead of reaching for a near miss, the model gets told why.
+
+### How we'll know it works
+
+The retrieval test set grows into a **task set**: a prompt, a starting dashboard, and the expected final state, such as the resulting Chart spec or a refusal. It runs against the index without a model in CI, and against a chosen local model on demand. That's how Anthropic recommends evaluating tools, and it's the only honest way to compare v1 and v2. Your "interest rate w.r.t state" request is the first case.
+
+### Build order
+
+1. **Built.** `ChartSpec`, semantic types and the compiler, with pack charts converted to Chart specs. No change for the person: the same dashboard is drawn from specs. What's in place:
+   - **Chart spec:** `core/chartSpec.ts`. Marks are bar, line, histogram, number and table. Channels are x, y and color. A channel names a Brief `role`, a `field` or a `measure`, and has `aggregate`, `time`, `bin`, `sort`, `top` and `label`. `look` holds scale, labels, size and hidden.
+   - **Patches:** a channel in a patch replaces the whole channel, `null` removes it, `look` merges key by key, and settings back at their default are dropped.
+   - **Semantic types:** `core/semantic.ts` derives them from the profile (time, number, category, id, flag). Multi-value detection waits for step 5, because it needs the data.
+   - **Measures:** each pack publishes them (`measures(brief)`). Generic has rows, total and average. Lending has default rate, loans, amount lent and average interest rate. Pack charts name roles and measures, so they follow the Brief.
+   - **Compiler:** `spec/compile.ts` resolves a spec into one of the four shapes the drawing code knows (`core/chartShape.ts`). It checks against field types and gives errors with the fix: "A histogram needs a number on x; "Domain" is a category. Use mark "bar"". When the data no longer has something, the error names it, and the chart says so with Reset to default and Hide, keeping the change.
+   - **Tiles:** a tile stores a `patch` over the pack's spec, plus dismissed suggestions (`view` is gone). The `tile.*` Tools write patches; `tile.reset` drops them. Tile facts are measured on each tile's compiled shape.
+   - **Trust labels:** a changed channel adds the Brief fields it uses. Limiting or sorting doesn't count as a change.
+   - **Golden tests:** `spec/golden.test.ts` holds 44 recorded Mosaic specs for both packs, under 11 settings at two widths, recorded from the drawing code before Chart specs. All 44 are identical after the change.
+   - **Not drawn yet:** color groups and number or table marks on the dashboard. The compiler says so; step 2 draws them, since that's when the model can ask for them.
+2. **Built.** `chart.update` and `chart.create`.
+   - **`chart.update { tile, spec }`** takes a Chart spec patch. Before applying, it checks that each channel names exactly one of role, field or measure, then compiles the result. If it can't be drawn, nothing changes, and the model gets the compiler's fix ("use y: {"field":"int_rate","aggregate":"mean"}, or y: {"measure":"avg_int_rate"}").
+   - **Titles follow what's shown:** a change that re-plots a chart (another mark, or an x or y that draws something different) gets a title written from the spec ("Average int_rate by State"). Adding only color keeps the title ("…, colored by Grade"). A title given explicitly wins.
+   - **`chart.create { title, spec }`** adds a chart Tile that is only a Chart spec (source `chart`). It reads the Brief's view through roles, fields and measures, so it follows the Brief like a pack chart.
+   - **Color groups** are drawn: a category of up to 8 values, in the validated categorical palette, in fixed order, with a legend. More than 8 is refused with what to do instead.
+   - **Number and table charts** compile to a query (`compileQuery`) and are drawn from rows. A changed query fetches its rows again.
+   - **The model's tool list:** the one-setting `tile.*` Tools (scale, topN, sort, labels, title, size, chart) leave it, since `chart.update` covers them. They stay for the tile menu and the no-model prompt rules, which write spec patches through them. `chart.update` carries their keywords, so search still finds it for "too many categories" or "make it wider".
+   - **Worked examples:** Tools can now carry them. They're indexed for search and shown to the model under the loaded Tool. When chart Tools are loaded, the prompt adds a Chart spec cheat sheet, the columns with their field types and value counts, and the measures.
+   - **Re-measuring:** a chart whose shape changes gets its Tile facts measured again, so crowded-chart defaults apply to re-plotted charts.
+   - **Checked with qwen3.6-35b on LM Studio**, each in one `chart.update` call:
+     - "can you change loans by interest rate to interest rate w.r.t state" → average interest rate by state, titled to match;
+     - "show default rate by month colored by grade" → five colored lines with a legend;
+     - "add a chart with the total amount lent as a single number" → a new number tile.
+   - **Close values** (added after "all are 12, what could be better?"). A log scale doesn't separate values that sit close together, so there are two charts made for it:
+     - **Dot plots:** `mark: "point"` puts categories down the left and dots on an axis zoomed to the data, sorted, with a dashed line at the overall value (the same aggregate over every row). Bars must start at zero to be honest; dots needn't.
+     - **Differences:** `relative: "average"` on a value shows each category minus the overall value (the same SQL over the whole view), around a solid zero line. Works for measures too, not just averages.
+     - **How you reach them:** the tile menu has **Draw** (Bars / Dots) and **Values** (As is / vs average). The fixed prompt rules understand "as differences", "vs average" and "as dots". The model is told to use these, and never a log scale, when values are close.
+     - **Checked:** on the sample, "show it as differences" gives −0.15 … +0.15 points around zero, which makes the 0.35-point spread between states readable.
+   - **Chart mentions:** `@"Chart title"` (or `@word` when one word names one chart) names charts in a prompt. Typing `@` lists the charts; arrow keys and Enter or Tab insert a quoted title. `core/mentions.ts` resolves mentions to Tile ids:
+     - one mention aims the prompt at that chart, like clicking its title, so no-model rules work on it ("@"Amount lent by state" top 5");
+     - several are listed for the model;
+     - a mention that names no chart gets a note.
+
+     `@` is for things (charts). `/` stays free for commands later.
+   - **Notes (annotations).** `notes` in the Chart spec. The model adds them with `chart.annotate`, and the tile menu has Clear notes. Three kinds:
+     - **highlight:** top or bottom N by value, or categories by name. The rest fade to 25% opacity, and the highlighted values are printed beside their marks. Top and bottom are worked out from the data by a ranking query in the store (`rankQuery`, `resolveHighlights`), re-run when the chart or the data changes, so "the highest" stays true.
+     - **callout:** a few words beside one category, printed as "words · value".
+     - **line:** a dashed line at a value given as a parameter (a target or threshold), or at the overall value. Its label sits in a legend under the chart.
+
+     **Numbers only come from the data:** note text may not contain digits (the compiler refuses it with what to do instead). Values beside marks are printed by the chart's own query; a line's number is the parameter it was given. Named categories are checked against the chart's categories before a note is added.
+     Highlights and callouts work on category charts (bars, dots). Lines work on any chart with a value axis.
+
+     **Lines keep the measure's units, and the legend prints the overall value:**
+     - A line's value is in the measure's own units, even on a chart of differences ("a goal of 12%" sits at 12 minus the overall). The overall value itself sits at zero there.
+     - The legend under the chart prints the overall value from the data: "Average · 13.64", "Zero is the overall value · 13.64" (`resolveOveralls` in the store, one row per chart).
+     - **Made-up numbers are refused:** a model's line must sit at a number in the person's prompt, or at `overall: true` (`madeUpLine` in llm/turns.ts). Before this, "annotate the average" drew a line at 10.5, a guess; the real average was 13.64.
+     - **Off-scale lines are refused:** `chart.annotate` refuses a line more than twice the values' spread away from them, naming the range. A line that far out squashes every mark into a sliver.
+
+     **Checked with qwen3.6-35b:**
+     - "point out the highest and lowest states, and mark the overall average" → VA +0.18 and OR −0.17 highlighted, the rest faded, a line at the overall value;
+     - "call out VA as the highest rate, and add a goal line at 0.1" → "Highest rate · 0.18" and a goal line.
+   - **Interactions stay on the chart:** Mosaic binds each interactor (toggle, highlight, interval) to the mark just before it. So a chart's mark comes first, then its interactors, then reference lines and notes. A test checks this for every chart kind. Before, a reference line placed between a chart's mark and its interactors broke click-to-filter ("Missing channel: y").
+   - **Run safety:** an unchanged retry of a call that already ran is skipped. When that's all the model does, the run stops and says why the change couldn't be made, instead of looping until the step limit. When a patch changes only x or y, the error says what the other channel still is and what the changed one was.
+3. The task set, with your examples, run against your local model.
+4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec.
+5. `split` and `top`+`other` in the compiler, which closes the split-values and axis-range gaps. Filters have their own plan: see Filters below.
+
+## Filters
+
+"Can you filter out the east coast?" got: "there is no tool available for filtering charts". The person needs to be able to narrow the whole dashboard or one chart by prompt, see what's narrowed, and undo it. Cross-filtering (brush or click on a chart) already works through Mosaic's `$filter` selection, but it is temporary, and the model can't see or set it.
+
+### Two shapes we considered
+
+| | **A. Filters are data, compiled to views (chosen)** | B. Filters are Mosaic selection clauses |
+| --- | --- | --- |
+| Who owns the state | The Layout: `Layout.filters` for the dashboard, `ChartSpec.filter` for one chart | Mosaic `Selection` objects in the page |
+| Undo, save, the model's view of the dashboard | Free: they're in the one undo history, saved with the Layout, and in the state the model reads | Kept beside the Layout and synced by hand |
+| KPIs, Tile facts, highlights, overall values, answers | Read a view name, as today | Each would have to turn Mosaic's predicate back into SQL |
+| Cross-filter "Clear filter" | Clears the brush only | Would also clear the filters the person asked for |
+
+Shape B saves a view per filtered chart, but it splits one piece of state across two owners. Shape A keeps it with one owner: every reader asks one function which view a chart reads.
+
+### One small language
+
+```ts
+// core/filter.ts — pure
+type Value = string | number | boolean;            // dates as ISO text: "2024-01-01"
+type Filter = ({ role: string } | { field: string }) & {
+  keep?: Value[];          // only these values
+  drop?: Value[];          // everything except these
+  min?: Value; max?: Value; // a range, either end open, both ends included
+  missing?: 'drop' | 'only';
+  label?: string;          // what the person called it: "East coast". No numbers, like Notes.
+};
+```
+
+- **One filter per column per scope.** Setting a column again replaces its filter. The model sees the current filters, so "also drop TX" sends the old list plus TX. Each change is one plain step to undo.
+- **Concepts become values, shown to the person.** "East coast" is world knowledge: the model turns it into a list of states. The Tool checks every value against the column's real values and refuses ones that aren't there, naming some that are, as `chart.annotate` does for categories. The chip shows "State: not East coast (14)"; hovering lists the 14, so a wrong guess is easy to spot.
+- **Compiled, never written as SQL by the model.** `filterSql(filters, ctx)` in the compiler resolves roles through the Brief, checks types (a range needs numbers or dates), and quotes every literal. The model can't put SQL into a view.
+
+### Views: one function says what a chart reads
+
+```
+ raw ─► Brief view (pack.compileSelect)              Checks, Brief impact, Trust: never filtered
+          └─► "shown"   = Brief view + dashboard filters       KPIs, answers, every chart
+                └─► "tile_<id>" = shown + that chart's filter  only charts with their own filter
+                       └─► Mosaic marks, with filterBy $filter (cross-filter on top, as now)
+```
+
+- `viewFor(tileId)` in the store is the one place that answers "which view?". Charts (`buildSpec`), Tile facts, `rankQuery`, `resolveOveralls`, the note checks, KPIs and the compile context's `view` call it instead of `pack().viewName`. So a chart of differences compares against the overall of what is shown, and "top 1" highlights the top of what is shown.
+- **View names carry a short hash of their filters** (`shown_3fa1`). Mosaic caches query results by SQL text, so a view rebuilt under the same name would draw stale data. A new name makes new SQL. Old views are dropped once nothing reads them.
+- **With no filters, nothing changes:** `shown` is the Brief view itself, and the 44 golden specs stay identical.
+
+### Who sees filtered numbers
+
+| Reader | Filtered? | Why |
+| --- | --- | --- |
+| Charts, KPIs | Yes | They're the dashboard |
+| Answers (`answer.show`, `data.query`) | Yes, and the card says "Filtered: …" | An answer next to a filtered dashboard should match it. The model's SQL names the Brief view, and the guard runs it as `WITH "<view>" AS (SELECT * FROM "shown_…")`, so the model needs no second name |
+| Checks, Brief impact, Trust | No | They judge the data and its definitions, not a slice |
+| SQL explorer | No, unless the person names the view | It is the person's own SQL |
+
+### Tools
+
+| Tool | Args | Effect |
+| --- | --- | --- |
+| `filter.set` | `on` ("dashboard" or a chart), a column (role or field), then `keep`, `drop`, `min`/`max` or `missing`, and `label` | view |
+| `filter.clear` | `on`, and optionally a column; without one, clears every filter there | view |
+
+- Example prompts with their arguments: "filter out the east coast", "only 2024", "just grades A and B on this chart", "remove the filters".
+- Prompt rules, no model: "clear filters" and "remove the filter".
+- **Effect is view, but it is never quiet.** A filter changes every number on screen, so a filter bar above the KPIs shows each dashboard filter as a chip (with ✕); a filtered chart gets a chip under its title. In Grill mode it is proposed like any view change. The KPI strip says "Filtered" while any filter or brush is on.
+- **The model's state** lists the dashboard filters and each chart's own filter in one line each. The "not built yet" line in the instructions drops filtering.
+
+### Cross-filter, later
+
+The brush stays Mosaic's and stays temporary. Two later steps join it to the above:
+1. **The model can see it:** the run's state includes the current brush as text ("brushed: State in CA, TX"). Then "why is this lower?" can refer to it.
+2. **Keep it:** a "Keep as filter" button beside "Clear filter", and a `filter.keep` Tool. Each turns the brush into a `Filter` (a toggle into `keep`, an interval into `min`/`max`) and clears the brush.
+
+### Built (steps 1 and 2)
+
+- `core/filter.ts`: the type, checks, `filterWhere`, `describeFilter`, `setFilter`. `Layout.filters` with a `filters` op; `ChartSpec.filter`.
+- Views: `syncViews` in the store makes `<view>_f<hash>` for dashboard filters and `<shown>_t<hash>` per filtered chart; `viewFor(tileId)` is read by charts, KPIs, Tile facts, highlights, overall values and the note checks. A filter that no longer fits is left out and its chip is struck through with why.
+- `filter.set` / `filter.clear`. Values the data doesn't have are left out and named in the result; none at all is an error that lists the real values (the model retried "New York" as "NY" from it). "Clear filters" is a prompt rule.
+- **The filter bar** above the KPIs lists every filter in force: the whole dashboard's, each chart's own (by chart title), and a brush or click selection ("Selection on a chart", not saved). Every chip has ✕; "Clear all" clears filters and the selection. A filtered chart also shows "This chart only: …" chips under its title. Hovering a chip lists every value.
+- When a prompt names a chart, the filter tools are loaded with the chart tools; `chart.update`'s description says narrowing rows is `filter.set`'s job. Without that, the model coloured the chart by grade with top 2 instead of filtering.
+- Checked with qwen3.6-35b: "can you filter out the east coast?" → State not NY, FL, MA, NJ, PA (KPIs 56,371 → 39,122 loans); "@"Default rate by month" filter this chart to grades A and B only" → a chart filter; ✕ and "clear filters" undo them.
+
+### Built (step 3): answers follow the filters
+
+- `answerScope(sql)` runs `answer.show`, `data.query`, the Q&A path and pinned answer Tiles over the dashboard's filtered rows: `WITH "<view>" AS (SELECT * FROM main."<view>" WHERE …) SELECT * FROM (<sql>)`. The guard checks the SQL as written. Chart filters and brushes don't apply to answers.
+- SQL that reads around the scope (`raw`, or `main.<view>`) runs unfiltered, and the card says "Not filtered".
+- The answer card says "Filtered like the dashboard: …" with the filters in force when it ran. A pinned answer re-runs when the filters change. The person's own SQL (explorer, SQL Tiles) is never filtered, and a SQL Tile says so while filters are on.
+- Fixed with it: number and table charts on a filtered view were refused by the SQL guard as an unknown table.
+- Checked with qwen3.6-35b: with PA, IL and FL filtered out, "Which 5 states have the highest default rate?" → MA, AZ, NY, TX, GA; clearing the filter changed the pinned Tile to PA, IL, FL, MA, AZ.
+
+### Build order
+
+1. `core/filter.ts` (the type, checks, `filterSql`) with tests. `Layout.filters` and a `filters` Layout op. `ChartSpec.filter`. Hashed views, `viewFor`, and every reader moved onto it. Golden specs unchanged.
+2. `filter.set` / `filter.clear` with examples and value checks; the filter bar and chart chips; model state; prompt rules. Checked with your local model: "filter out the east coast", "only grade A on @…", "clear filters".
+3. Answers read the filtered view and say so.
+4. Cross-filter: the brush in the model's state, then "Keep as filter".
 
 ## Fixed rules vs model work
 

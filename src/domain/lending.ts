@@ -2,7 +2,7 @@
 // Pure: it produces SQL text and reads plain rows. The engine runs it.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type PackChart, type RoleSpec } from '../core/pack';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { draftRoles, fmt, money, n, pct, roleFit } from './shared';
 
 const VIEW = 'loans';
@@ -152,17 +152,30 @@ function checks(brief: Brief): CheckSpec[] {
   return list;
 }
 
+/** The governed numbers. Charts, answers and the model use these instead of rewriting the formulas. */
+function measures(brief: Brief): Measure[] {
+  const v = (id: string) => valueOf(brief, id);
+  const amount = v('amount'), intRate = v('int_rate');
+  return [
+    { id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'] },
+    { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', uses: [] },
+    ...(amount ? [
+      { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, uses: ['amount'] },
+    ] : []),
+    ...(intRate ? [
+      { id: 'avg_int_rate', label: 'Average interest rate', axis: 'Average interest rate (%)', sql: `avg(${q(intRate)})`, unit: '%' as const, uses: [] },
+    ] : []),
+  ];
+}
+
 function charts(brief: Brief): PackChart[] {
   const v = (id: string) => valueOf(brief, id);
   const out: PackChart[] = [
-    { id: 'rate_by_month', title: 'Default rate by month', uses: ['default_def', 'rate_basis', 'cohort_date', 'partial_month'], chart: { type: 'line-over-time', x: 'cohort_month', y: `${RATE} * 100`, yLabel: 'Default rate (%)' } },
+    { id: 'rate_by_month', title: 'Default rate by month', uses: ['default_def', 'rate_basis', 'cohort_date', 'partial_month'], spec: { mark: 'line', x: { field: 'cohort_month' }, y: { measure: 'default_rate' } } },
   ];
-  const grade = v('grade');
-  if (grade) out.push({ id: 'rate_by_grade', title: 'Default rate by grade', uses: ['default_def', 'rate_basis'], chart: { type: 'bar-by-category', x: grade, y: `${RATE} * 100`, yLabel: 'Default rate (%)' } });
-  const state = v('state'), amount = v('amount');
-  if (state && amount) out.push({ id: 'lent_by_state', title: 'Amount lent by state', uses: ['amount'], chart: { type: 'ranked-bars', y: state, x: `sum(${q(amount)}) / 1e6`, xLabel: 'Millions of dollars' } });
-  const intRate = v('int_rate');
-  if (intRate) out.push({ id: 'int_rate_hist', title: 'Loans by interest rate', uses: [], chart: { type: 'histogram', x: intRate, xLabel: 'Interest rate (%)' } });
+  if (v('grade')) out.push({ id: 'rate_by_grade', title: 'Default rate by grade', uses: ['default_def', 'rate_basis'], spec: { mark: 'bar', x: { role: 'grade' }, y: { measure: 'default_rate' } } });
+  if (v('state') && v('amount')) out.push({ id: 'lent_by_state', title: 'Amount lent by state', uses: ['amount'], spec: { mark: 'bar', y: { role: 'state' }, x: { measure: 'amount_lent' } } });
+  if (v('int_rate')) out.push({ id: 'int_rate_hist', title: 'Loans by interest rate', uses: [], spec: { mark: 'histogram', x: { role: 'int_rate', label: 'Interest rate (%)' } } });
   return out;
 }
 
@@ -196,6 +209,7 @@ export const lendingPack: DomainPack = {
     }
   },
   checks,
+  measures,
   charts,
   kpis(brief) {
     const amount = valueOf(brief, 'amount'), intRate = valueOf(brief, 'int_rate');

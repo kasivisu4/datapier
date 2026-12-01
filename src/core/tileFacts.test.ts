@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { factsQuery, parseFacts, suggest, type TileFacts } from './tileFacts';
-import type { CatalogChart } from './pack';
+import type { ChartShape } from './chartShape';
 
-const ranked: CatalogChart = { type: 'ranked-bars', y: 'notability', x: 'count(*)', xLabel: 'Rows' };
-const bars: CatalogChart = { type: 'bar-by-category', x: 'notability', y: 'avg("hw")', yLabel: 'Avg' };
-const hist: CatalogChart = { type: 'histogram', x: 'hw', xLabel: 'hw' };
-const line: CatalogChart = { type: 'line-over-time', x: 'period_month', y: 'count(*)', yLabel: 'Rows' };
+const ranked: ChartShape = { type: 'ranked-bars', y: 'notability', x: 'count(*)', xLabel: 'Rows' };
+const bars: ChartShape = { type: 'bar-by-category', x: 'notability', y: 'avg("hw")', yLabel: 'Avg' };
+const hist: ChartShape = { type: 'histogram', x: 'hw', xLabel: 'hw' };
+const line: ChartShape = { type: 'line-over-time', x: 'period_month', y: 'count(*)', yLabel: 'Rows' };
 
 const cat = (over: Partial<Extract<TileFacts, { kind: 'category' }>> = {}): TileFacts => ({
   kind: 'category', categories: 5, longestLabel: 4, multiValueShare: 0, separator: null, example: null, skew: 2, max: 10, ...over,
@@ -36,7 +36,7 @@ describe('Suggestions', () => {
   it('suggests a log scale and flags multi-value categories; crowding is left to the drawing defaults', () => {
     const s = suggest('ranked-bars', cat({ categories: 312, skew: 500, multiValueShare: 0.71, separator: ',', example: 'a,b' }), {});
     expect(s.map((x) => x.id)).toEqual(['splitValues', 'logScale']);
-    expect(s.find((x) => x.id === 'logScale')?.patch).toEqual({ scale: 'log' });
+    expect(s.find((x) => x.id === 'logScale')?.patch).toEqual({ look: { scale: 'log' } });
     // Splitting changes counts and is not built: no patch to apply.
     expect(s.find((x) => x.id === 'splitValues')).toMatchObject({ effect: 'meaning' });
     expect(s.find((x) => x.id === 'splitValues')?.patch).toBeUndefined();

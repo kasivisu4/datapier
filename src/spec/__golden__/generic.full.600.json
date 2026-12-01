@@ -1,0 +1,202 @@
+{
+ "charts": [
+  {
+   "id": "rows_by_month",
+   "title": "Total Citations by month",
+   "uses": [
+    "date",
+    "measure"
+   ],
+   "type": "line-over-time",
+   "size": "full",
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "lineY",
+      "data": {
+       "from": "data",
+       "filterBy": "$filter"
+      },
+      "x": "period_month",
+      "y": {
+       "sql": "sum(\"Citations\")"
+      },
+      "stroke": "#4381b8",
+      "strokeWidth": 2,
+      "tip": true
+     },
+     {
+      "select": "intervalX",
+      "as": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 352,
+    "marginLeft": 52,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "yGrid": true,
+    "yZero": true,
+    "xLabel": null,
+    "yLabel": "Total Citations"
+   }
+  },
+  {
+   "id": "measure_hist",
+   "title": "Distribution of Citations",
+   "uses": [
+    "measure"
+   ],
+   "type": "histogram",
+   "size": "full",
+   "spec": {
+    "params": {
+     "filter": {
+      "select": "crossfilter"
+     }
+    },
+    "plot": [
+     {
+      "mark": "rectY",
+      "data": {
+       "from": "data",
+       "filterBy": "$filter"
+      },
+      "x": {
+       "bin": "Citations"
+      },
+      "y": {
+       "count": ""
+      },
+      "fill": "#4381b8",
+      "inset": 0.5,
+      "tip": true
+     },
+     {
+      "select": "intervalX",
+      "as": "$filter"
+     }
+    ],
+    "width": 566,
+    "height": 480,
+    "marginLeft": 52,
+    "style": {
+     "fontSize": "11px"
+    },
+    "grid": false,
+    "yGrid": true,
+    "xLabel": "Citations",
+    "yLabel": "Rows"
+   }
+  }
+ ],
+ "spec": {
+  "meta": {
+   "title": "Any data dashboard",
+   "description": "Generated from the Brief and the Layout. Editing this spec does not change either.",
+   "brief": {
+    "date": {
+     "value": "Publication date",
+     "status": "assumed"
+    },
+    "measure": {
+     "value": "Citations",
+     "status": "assumed"
+    },
+    "category": {
+     "value": null,
+     "status": "open"
+    }
+   }
+  },
+  "params": {
+   "filter": {
+    "select": "crossfilter"
+   }
+  },
+  "vconcat": [
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "lineY",
+        "data": {
+         "from": "data",
+         "filterBy": "$filter"
+        },
+        "x": "period_month",
+        "y": {
+         "sql": "sum(\"Citations\")"
+        },
+        "stroke": "#4381b8",
+        "strokeWidth": 2,
+        "tip": true
+       },
+       {
+        "select": "intervalX",
+        "as": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 352,
+      "marginLeft": 52,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "yGrid": true,
+      "yZero": true,
+      "xLabel": null,
+      "yLabel": "Total Citations"
+     }
+    ]
+   },
+   {
+    "hconcat": [
+     {
+      "plot": [
+       {
+        "mark": "rectY",
+        "data": {
+         "from": "data",
+         "filterBy": "$filter"
+        },
+        "x": {
+         "bin": "Citations"
+        },
+        "y": {
+         "count": ""
+        },
+        "fill": "#4381b8",
+        "inset": 0.5,
+        "tip": true
+       },
+       {
+        "select": "intervalX",
+        "as": "$filter"
+       }
+      ],
+      "width": 566,
+      "height": 480,
+      "marginLeft": 52,
+      "style": {
+       "fontSize": "11px"
+      },
+      "grid": false,
+      "yGrid": true,
+      "xLabel": "Citations",
+      "yLabel": "Rows"
+     }
+    ]
+   }
+  ]
+ }
+}

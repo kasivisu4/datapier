@@ -15,6 +15,11 @@ export interface Tool<A, C> {
   summary: string;
   /** Words and short phrases people use for this, so retrieval finds it from a prompt. */
   keywords: string[];
+  /**
+   * Worked examples: a request as people phrase it, and the arguments that do it. Indexed for retrieval
+   * (people phrase requests like examples, not like summaries) and shown to the model when the Tool is loaded.
+   */
+  examples?: { prompt: string; args: unknown }[];
   effect: Effect;
   /** false: only a person may call it, and it never appears in the model's catalog. */
   model: boolean;

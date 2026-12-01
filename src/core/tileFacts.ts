@@ -1,7 +1,8 @@
 // Tile facts: what the data looks like inside one Tile, and the readability fixes that follow.
 // Fixed rules, no model. The same facts feed the suggestions on each Tile, the chart axes, and the model.
-import { quoteIdent, type CatalogChart } from './pack';
-import type { TileView } from './layout';
+import { quoteIdent } from './pack';
+import { dimColumn, type ChartShape } from './chartShape';
+import type { ChartPatch } from './chartSpec';
 
 export type TileFacts =
   | {
@@ -40,7 +41,7 @@ export interface Suggestion {
   id: SuggestionId;
   text: string;
   /** What applying it changes. Missing when the fix is not built yet. */
-  patch?: TileView;
+  patch?: ChartPatch;
   effect: 'view' | 'meaning';
 }
 
@@ -48,12 +49,16 @@ const SEPARATORS = [',', ';', '|'] as const;
 const sqlText = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
 /** One query that returns one row of facts, or null for charts with nothing to measure. */
-export function factsQuery(chart: CatalogChart, view: string): string | null {
+export function factsQuery(chart: ChartShape, view: string): string | null {
   const from = quoteIdent(view);
   switch (chart.type) {
     case 'bar-by-category':
-    case 'ranked-bars': {
-      const cat = quoteIdent(chart.type === 'bar-by-category' ? chart.x : chart.y);
+    case 'ranked-bars':
+    case 'dot-plot': {
+      // Facts are measured on a plain column; a date grain or other expression has none.
+      const column = dimColumn(chart.type === 'bar-by-category' ? chart.x : chart.y);
+      if (!column) return null;
+      const cat = quoteIdent(column);
       const value = chart.type === 'bar-by-category' ? chart.y : chart.x;
       const share = (sep: string) => `coalesce(sum(n) FILTER (WHERE contains(c, ${sqlText(sep)})), 0) / sum(n) AS "sep${sep}"`;
       return [
@@ -74,7 +79,9 @@ export function factsQuery(chart: CatalogChart, view: string): string | null {
       ].join('\n');
     }
     case 'line-over-time': {
-      const x = quoteIdent(chart.x);
+      const column = dimColumn(chart.x);
+      if (!column) return null;
+      const x = quoteIdent(column);
       return `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(quantile_disc(${x}, 0.05) AS VARCHAR) AS p5 FROM ${from} WHERE ${x} IS NOT NULL`;
     }
   }
@@ -83,10 +90,11 @@ export function factsQuery(chart: CatalogChart, view: string): string | null {
 const num = (v: unknown): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 const str = (v: unknown): string | null => (v == null ? null : String(v));
 
-export function parseFacts(chart: CatalogChart, row: Record<string, unknown>): TileFacts {
+export function parseFacts(chart: ChartShape, row: Record<string, unknown>): TileFacts {
   switch (chart.type) {
     case 'bar-by-category':
-    case 'ranked-bars': {
+    case 'ranked-bars':
+    case 'dot-plot': {
       const shares = SEPARATORS.map((s) => [s, num(row[`sep${s}`]) ?? 0] as const).sort((a, b) => b[1] - a[1]);
       const [separator, multiValueShare] = shares[0];
       const vmax = num(row.vmax), vmed = num(row.vmed);
@@ -117,7 +125,8 @@ export function parseFacts(chart: CatalogChart, row: Record<string, unknown>): T
 export const LIMITS = { skew: 50, firstBinShare: 0.8, multiValueShare: 0.3 };
 
 /** Readability fixes for one Tile, given its facts and how it is drawn now. Dismissed ones are left out. */
-export function suggest(type: CatalogChart['type'], facts: TileFacts, view: TileView): Suggestion[] {
+/** `view`: how the Tile is drawn now, and what was turned down. */
+export function suggest(type: ChartShape['type'], facts: TileFacts, view: { scale?: string; dismissed?: string[] }): Suggestion[] {
   const out: Suggestion[] = [];
   if (facts.kind === 'category') {
     if (facts.multiValueShare >= LIMITS.multiValueShare && facts.separator) {
@@ -130,11 +139,11 @@ export function suggest(type: CatalogChart['type'], facts: TileFacts, view: Tile
     // Crowded charts and long labels have readable defaults when drawn (top 25, turned labels),
     // so they need no suggestion. Suggestions are for judgment calls.
     if (facts.skew != null && facts.skew >= LIMITS.skew && view.scale !== 'log') {
-      out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { scale: 'log' } });
+      out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { look: { scale: 'log' } } });
     }
   }
   if (facts.kind === 'distribution' && facts.firstBinShare >= LIMITS.firstBinShare && view.scale !== 'log') {
-    out.push({ id: 'logScale', effect: 'view', text: `${Math.round(facts.firstBinShare * 100)}% of rows fall in the lowest bar. Use a log scale so the other bars show.`, patch: { scale: 'log' } });
+    out.push({ id: 'logScale', effect: 'view', text: `${Math.round(facts.firstBinShare * 100)}% of rows fall in the lowest bar. Use a log scale so the other bars show.`, patch: { look: { scale: 'log' } } });
   }
   const dismissed = new Set(view.dismissed ?? []);
   return out.filter((s) => !dismissed.has(s.id));

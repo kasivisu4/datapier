@@ -7,6 +7,7 @@ export interface IndexedTool {
   group: string;
   summary: string;
   keywords: string[];
+  examples?: { prompt: string }[];
 }
 
 interface Doc {
@@ -42,7 +43,7 @@ function stem(w: string): string {
 export function buildIndex(tools: IndexedTool[]): ToolIndex {
   const docs = tools.map((t) => {
     // Names and keywords count twice: they are what people say; summaries are how we describe it.
-    const words = [...tokens(t.id), ...tokens(t.id), ...t.keywords.flatMap((k) => [...tokens(k), ...tokens(k)]), ...tokens(t.summary)];
+    const words = [...tokens(t.id), ...tokens(t.id), ...t.keywords.flatMap((k) => [...tokens(k), ...tokens(k)]), ...tokens(t.summary), ...(t.examples ?? []).flatMap((e) => tokens(e.prompt))];
     const tf = new Map<string, number>();
     for (const w of words) tf.set(w, (tf.get(w) ?? 0) + 1);
     return { id: t.id, tf, length: words.length };

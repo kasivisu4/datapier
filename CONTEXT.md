@@ -60,6 +60,30 @@ _Avoid_: View, workspace
 One chart, number or table in the dashboard, drawn from the Chart catalog. A Tile built from the Brief follows it; a SQL tile does not.
 _Avoid_: Widget, card, visual
 
+**Measure**:
+A governed number a Domain pack publishes (later also the Brief's Definitions), such as a rate or a total: a name, an aggregate SQL expression over the view, and the Brief fields it rests on. Charts, answers and the model refer to it by name instead of rewriting its formula.
+_Avoid_: Metric, KPI formula
+
+**Chart spec**:
+What a Tile shows, in DataPier's own small chart language: a mark, which fields go to which channel (x, y, color, facet) with their aggregate, binning or time grain, and any filters. The model and the person write Chart specs; a compiler turns them into a Mosaic spec, choosing axes and readable defaults. Pack charts are Chart specs too.
+_Avoid_: Encoding, chart config, Vega-Lite spec
+
+**Note**:
+An annotation on a chart, part of its Chart spec: a highlight (top or bottom by value, or named categories), a callout beside one category, or a labelled line. Note text never contains numbers; numbers on a chart come from the data.
+_Avoid_: Annotation layer, comment
+
+**Filter**:
+Which rows a view shows: keep or drop some values of one column, or a range. A dashboard Filter is part of the Layout and applies to every chart and KPI; a chart Filter is part of that chart's Chart spec and narrows it further. Filters never change the Brief, and Checks ignore them. A brush or a click on a chart is a cross-filter: it stays on screen until cleared and isn't saved, unless the person keeps it as a Filter.
+_Avoid_: Slicer, where clause, segment
+
+**Mention**:
+A chart named in a prompt with @, as @"Chart title". One mention aims the prompt at that chart; several are passed to the model.
+_Avoid_: Tag, reference
+
+**Derived view**:
+A named, guarded SELECT over the Brief's view, which a chart can draw from. It is outside the Brief and labelled so, like a SQL tile.
+_Avoid_: Dataset, table, transform
+
 **Tile facts**:
 What the data looks like in one Tile, such as how many categories it has or how skewed its values are. A Tool computes them; suggestions and prompts both read them.
 

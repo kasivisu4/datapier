@@ -1,0 +1,29 @@
+{
+ "charts": [],
+ "spec": {
+  "meta": {
+   "title": "Any data dashboard",
+   "description": "Generated from the Brief and the Layout. Editing this spec does not change either.",
+   "brief": {
+    "date": {
+     "value": "Publication date",
+     "status": "assumed"
+    },
+    "measure": {
+     "value": "Citations",
+     "status": "assumed"
+    },
+    "category": {
+     "value": null,
+     "status": "open"
+    }
+   }
+  },
+  "params": {
+   "filter": {
+    "select": "crossfilter"
+   }
+  },
+  "vconcat": []
+ }
+}

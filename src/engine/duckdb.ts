@@ -167,7 +167,11 @@ function normalise(row: Row): Row {
 export type GuardedResult = { ok: true; rows: Row[]; columns: string[]; ms: number } | { ok: false; reason: string; blocked: boolean };
 
 /** SQL from users or models: parsed by DuckDB, checked by the guard, then run. */
-export async function guardedQuery(sql: string, allowedTables: string[], source = 'SQL', limit = 1000): Promise<GuardedResult> {
+export async function guardedQuery(
+  sql: string, allowedTables: string[], source = 'SQL', limit = 1000,
+  /** Wraps the checked SQL before it runs, e.g. to filter the rows it reads. The guard checks the SQL as written. */
+  scope: (body: string) => string = (body) => body,
+): Promise<GuardedResult> {
   const done = logStart({ kind: 'guard', source, title: firstLine(sql), request: { sql, allowedTables } });
   const pre = preCheck(sql);
   if (!pre.ok) {
@@ -193,8 +197,9 @@ export async function guardedQuery(sql: string, allowedTables: string[], source 
   done({ response: { stage: 'parsed tree', verdict: 'allowed', parsedTree: ast } });
   const t0 = performance.now();
   try {
-    const rows = await query(`SELECT * FROM (${body}) LIMIT ${limit}`, source);
-    const columns = rows[0] ? Object.keys(rows[0]) : await columnsOf(body);
+    const scoped = scope(body);
+    const rows = await query(`SELECT * FROM (${scoped}) LIMIT ${limit}`, source);
+    const columns = rows[0] ? Object.keys(rows[0]) : await columnsOf(scoped);
     return { ok: true, rows, columns, ms: performance.now() - t0 };
   } catch (e) {
     return { ok: false, reason: errorText(e), blocked: false };

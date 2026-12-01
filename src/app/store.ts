@@ -4,7 +4,13 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
 import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
-import { emptyLayout, resolveTiles, type LayoutOp, type Tile, type TileView } from '../core/layout';
+import { emptyLayout, resolveTiles, type LayoutOp, type Tile } from '../core/layout';
+import type { ChartPatch, ChartSpec } from '../core/chartSpec';
+import { semanticTypes, type FieldInfo } from '../core/semantic';
+import type { ChartShape } from '../core/chartShape';
+import { checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
+import { specOf } from '../spec/buildSpec';
+import { compile, compileQuery } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
@@ -26,6 +32,8 @@ export interface Answer {
   rows?: Row[];
   columns?: string[];
   error?: string;
+  /** The dashboard Filters in force when it ran: `applied` false when its SQL reads around them. */
+  filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
   uses?: { id: string; label: string; value: string; status: string }[];
 }
@@ -35,17 +43,22 @@ export interface TileData {
   rows: Row[];
   columns: string[];
   error?: string;
+  /** The SQL these rows came from: when a Tile's query changes, its rows are fetched again. */
+  sql?: string;
+  /** The Filter clause applied to them, for answer Tiles: when it changes they are fetched again. */
+  where?: string;
 }
 
 /** A pinned answer's Tile id, so the answer can tell whether it is still on the dashboard. */
 export const answerTileId = (answerId: string) => `answer_${answerId}`;
 
 export type ChatItem =
-  | { kind: 'note'; id: string; text: string }
+  /** `undone`: the change this message reported was reverted with Undo. */
+  | { kind: 'note'; id: string; text: string; undone?: boolean }
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
   /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. */
-  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[] }
+  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
 
@@ -86,6 +99,12 @@ export interface State {
   tileData: Record<string, TileData>;
   /** What the data looks like in each pack chart's Tile, keyed by Tile id. Measured after each build. */
   tileFacts: Record<string, TileFacts>;
+  /** For charts with a highlight by rank: the categories it picks right now, worked out from the data. */
+  highlights: Record<string, string[]>;
+  /** Each chart's overall value (its measure over every row), printed in the legend under it. */
+  overalls: Record<string, number>;
+  /** The views Filters made: the dashboard's ('' when unfiltered) and each filtered chart's. `viewFor` reads them. */
+  views: { shown: string; tiles: Record<string, string> };
   persona: PersonaId;
   panel: PanelId;
   sqlText: string;
@@ -104,7 +123,8 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 // In development, a hot reload of this file keeps the existing store, so editing code doesn't drop the
 // dataset loaded in the tab. (The DuckDB engine lives in its own module and survives the same way.)
-export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(() => ({
+/** A fresh app state. */
+const initialState = (): State => ({
   phase: 'empty',
   progress: '',
   error: null,
@@ -122,6 +142,9 @@ export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useA
   chat: [],
   tileData: {},
   tileFacts: {},
+  highlights: {},
+  overalls: {},
+  views: { shown: '', tiles: {} },
   persona: 'analyst',
   panel: 'dashboard',
   sqlText: '',
@@ -133,8 +156,14 @@ export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useA
   settingsOpen: false,
   selectedTile: null,
   historyOpen: false,
-}));
-if (import.meta.hot) import.meta.hot.data.useApp = useApp;
+});
+
+export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(initialState);
+if (import.meta.hot) {
+  // A kept store may predate fields added since: give those their initial values, keep everything else.
+  if (import.meta.hot.data.useApp) useApp.setState((s) => ({ ...initialState(), ...s }));
+  import.meta.hot.data.useApp = useApp;
+}
 
 const set = useApp.setState;
 const get = useApp.getState;
@@ -332,7 +361,7 @@ export async function approveEdits(edits: Edit[]) {
   const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e));
   const { before, after } = commit(asUser);
   if (before.brief.fields !== after.brief.fields) await refresh();
-  else await syncTileData();
+  else await relayout();
 }
 
 /** The headline number for a Brief field, under the current Brief and with one change. A Tool: no model. */
@@ -357,7 +386,7 @@ export async function resetHistory(h: DocHistory) {
   const briefChanged = h.present.brief.fields !== get().history.present.brief.fields;
   set({ history: h });
   if (briefChanged) await refresh();
-  else await syncTileData();
+  else await relayout();
 }
 
 /** Apply a proposed Doc as one undo step. */
@@ -366,7 +395,7 @@ export async function applyDoc(doc: Doc) {
   const briefChanged = doc.brief.fields !== now.present.brief.fields;
   set({ history: { present: doc, past: [...now.past, now.present].slice(-50) } });
   if (briefChanged) await refresh();
-  else await syncTileData();
+  else await relayout();
 }
 
 export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);
@@ -374,14 +403,16 @@ export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }
 /** Change the Layout. Several ops are one undo step. */
 export async function editLayout(...ops: LayoutOp[]) {
   commit(ops.map((op) => ({ on: 'layout' as const, op })));
-  await syncTileData();
+  // A chart that now shows something else needs its Tile facts measured again, for readable defaults.
+  await relayout();
 }
 
 /** Any change to the Brief rebuilds the view, then everything that reads it. */
 async function refresh() {
   await applyView(pack().viewName, pack().compileSelect(brief()));
+  await syncViews();
   set((s) => ({ viewVersion: s.viewVersion + 1 }));
-  if (get().built) await Promise.all([runChecks(), measureTiles()]);
+  if (get().built) await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
   await syncTileData(true);
   await computeImpacts();
 }
@@ -398,9 +429,24 @@ export async function confirmField(id: string) {
   if (!get().built && questions().length === 0) await build();
 }
 
+/**
+ * Which chat message made each Doc: the Doc a run or a prompt rule left behind, by identity. When Undo
+ * reverts exactly that Doc, the message is marked undone, so neither the person nor the model reads a
+ * reverted change as still in place.
+ */
+const madeBy = new WeakMap<Doc, string>();
+
+/** Credit the change since `start` to a chat message. Call it right after the change, before anything else edits. */
+export function creditChange(chatId: string, start: Doc) {
+  const now = get().history.present;
+  if (now !== start) madeBy.set(now, chatId);
+}
+
 /** Undo the last change to the Brief or the Layout. */
 export async function undo() {
   const { before, after } = commit('undo');
+  const by = before !== after ? madeBy.get(before) : undefined;
+  if (by) updateChat(by, { undone: true });
   if (before.brief.fields !== after.brief.fields) await refresh();
   else await syncTileData();
 }
@@ -425,7 +471,7 @@ export async function setMode(mode: QuestionMode) {
 export async function build() {
   set((s) => ({ built: true, viewVersion: s.viewVersion + 1 }));
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
-  await Promise.all([runChecks(), measureTiles()]);
+  await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
   for (const fn of afterBuild.values()) await fn();
 }
 
@@ -433,20 +479,188 @@ const afterBuild = new Map<string, () => Promise<void> | void>();
 /** Run something once the dashboard is built and its Tiles measured. Keyed, so reloading a module replaces it. */
 export const onBuilt = (key: string, fn: () => Promise<void> | void) => void afterBuild.set(key, fn);
 
-/** Tile facts for every pack chart: one small query each over the Brief's view. A Tool: no model. */
-async function measureTiles() {
+/** The view's columns and what kind of thing each is. Fixed rules, from the profile. */
+export const fieldTypes = (): Record<string, FieldInfo> => {
+  const profile = get().profile;
+  return profile ? semanticTypes(profile, pack().derivedColumns) : {};
+};
+
+/**
+ * The view a chart reads: its own filtered view, else the dashboard's, else the Brief's. Every reader of
+ * chart data asks here, so charts, Tile facts, highlights, overall values and KPIs all see the same rows.
+ */
+export function viewFor(tileId?: string): string {
+  const v = get().views;
+  return (tileId && v?.tiles[tileId]) || v?.shown || pack().viewName;
+}
+
+/**
+ * Create the views the Filters need. A view's name carries a hash of its WHERE clause: Mosaic caches
+ * results by SQL text, so different filters need a different name. A filter that no longer fits (a
+ * role unset, say) is left out; the filter bar shows why.
+ */
+async function syncViews() {
   const p = pack();
-  const entries = await Promise.all(p.charts(brief()).map(async (c): Promise<[string, TileFacts] | null> => {
-    const sql = factsQuery(c.chart, p.viewName);
-    if (!sql) return null;
+  const ctx = { brief: brief(), fields: fieldTypes() };
+  const make = async (name: string, from: string, where: string) => {
+    await applyView(name, `SELECT * FROM ${quoteIdent(from)} ${where}`);
+    return name;
+  };
+  const dashWhere = dashboardWhere();
+  const shown = dashWhere ? await make(`${p.viewName}_f${filterHash(dashWhere)}`, p.viewName, dashWhere) : '';
+  const own: Record<string, string> = {};
+  for (const t of tiles()) {
+    if (t.source.kind !== 'brief' && t.source.kind !== 'chart') continue;
+    const where = usableFilters(tileSpec(t).filter, ctx).where;
+    if (!where) continue;
+    const from = shown || p.viewName;
+    own[t.id] = await make(`${from}_t${filterHash(where)}`, from, where);
+  }
+  const next = { shown, tiles: own };
+  if (JSON.stringify(next) !== JSON.stringify(get().views)) set({ views: next });
+}
+
+/** The Filters that still fit the data, and their WHERE clause. One that no longer fits is left out. */
+function usableFilters(filters: readonly Filter[] | undefined, ctx = { brief: brief(), fields: fieldTypes() }) {
+  const fit = (filters ?? []).filter((f) => {
+    try { checkFilter(f, ctx); return true; } catch { return false; }
+  });
+  return { fit, where: filterWhere(fit, ctx) };
+}
+
+const dashboardWhere = () => usableFilters(get().history.present.layout.filters).where;
+
+/**
+ * How a question's SQL runs next to a filtered dashboard: it names the Brief's view and reads only the
+ * rows the dashboard shows, so the answer matches it. `filtered` is what the answer says about that.
+ */
+export function answerScope(sql: string): { wrap: (body: string) => string; where: string; filtered?: Answer['filtered'] } {
+  const { fit, where } = usableFilters(get().history.present.layout.filters);
+  const unwrapped = { wrap: (body: string) => body, where: '' };
+  if (!where) return unwrapped;
+  const b = brief();
+  const filters = fit.map((f) => {
+    const col = filterColumn(f, b);
+    const role = 'role' in f ? b.fields[f.role]?.label : undefined;
+    return describeFilter(f, role ?? col);
+  });
+  if (readsAround(sql, RAW_TABLE)) return { ...unwrapped, filtered: { applied: false, filters } };
+  return { wrap: (body) => scopeSql(body, pack().viewName, where), where, filtered: { applied: true, filters } };
+}
+
+/** After the Layout changes: views first, then everything that reads them. */
+async function relayout() {
+  await syncViews();
+  await Promise.all([syncTileData(), measureTiles(true), resolveHighlights(true), resolveOveralls(true)]);
+}
+
+/** A chart Tile's full Chart spec: the pack's, with what was changed. Null for SQL and answer tiles. */
+export function tileSpec(tile: Tile): ChartSpec {
+  const packChart = tile.source.kind === 'brief' ? pack().charts(brief()).find((c) => c.id === (tile.source as { chartId: string }).chartId) : undefined;
+  return specOf(tile, packChart);
+}
+
+/** What a chart Tile draws once compiled, or null when it can't be drawn. */
+export function tileShape(tile: Tile): ChartShape | null {
+  if (tile.source.kind !== 'brief' && tile.source.kind !== 'chart') return null;
+  const out = compile(tileSpec(tile), { brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view: viewFor(tile.id) });
+  return out.ok ? out.shape : null;
+}
+
+/** Tile facts for every chart Tile, as it is drawn now: one small query each over the Brief's view. A Tool: no model. */
+/** The SQL that ranks a category chart's categories by value, largest first. */
+export function rankQuery(shape: ChartShape, view: string): string | null {
+  if (shape.type !== 'bar-by-category' && shape.type !== 'ranked-bars' && shape.type !== 'dot-plot') return null;
+  const dim = shape.type === 'bar-by-category' ? shape.x : shape.y;
+  const value = shape.type === 'bar-by-category' ? shape.y : shape.x;
+  const cat = typeof dim === 'string' ? quoteIdent(dim) : dim.sql;
+  return `SELECT CAST(${cat} AS VARCHAR) AS c, ${value} AS v FROM ${quoteIdent(view)} GROUP BY 1 ORDER BY 2 DESC NULLS LAST`;
+}
+
+/** The ranking each highlight was last worked out with: a chart is ranked again only when it changes. */
+const rankedWith = new Map<string, string>();
+
+/** Turn "top 1" / "bottom 1" highlights into the categories they pick now. Fixed rules over the data, no model. */
+async function resolveHighlights(changedOnly = false) {
+  const p = pack();
+  // A chart whose rank highlight was removed keeps nothing picked: drop it before working out the rest.
+  const ranks = new Set(tiles().filter((t) => { const h = tileShape(t)?.notes?.highlight; return !!(h?.top || h?.bottom); }).map((t) => t.id));
+  const stale = Object.keys(get().highlights ?? {}).filter((id) => !ranks.has(id));
+  if (stale.length) {
+    for (const id of stale) rankedWith.delete(id);
+    set((s) => ({ highlights: Object.fromEntries(Object.entries(s.highlights).filter(([id]) => ranks.has(id))) }));
+  }
+  const todo = tiles().flatMap((t) => {
+    const shape = tileShape(t);
+    const h = shape?.notes?.highlight;
+    if (!shape || !h || (!h.top && !h.bottom)) return [];
+    const sql = rankQuery(shape, viewFor(t.id));
+    const key = `${sql}|${h.top}|${h.bottom}`;
+    if (!sql || (changedOnly && rankedWith.get(t.id) === key)) return [];
+    return [{ t, sql, h, key }];
+  });
+  if (!todo.length) return;
+  const picked = await Promise.all(todo.map(async ({ t, sql, h, key }): Promise<[string, string[]]> => {
     try {
-      const [row] = await query(sql, `Tile facts: ${c.title}`);
-      return [c.id, parseFacts(c.chart, row ?? {})];
+      const rows = await query(sql, `Highlight: ${t.id}`);
+      rankedWith.set(t.id, key);
+      const names = rows.map((r) => String(r.c));
+      return [t.id, [...names.slice(0, h.top ?? 0), ...(h.bottom ? names.slice(-h.bottom) : [])]];
+    } catch {
+      return [t.id, []];
+    }
+  }));
+  set((s) => ({ highlights: { ...s.highlights, ...Object.fromEntries(picked) } }));
+}
+
+/** The query each overall value was last worked out with. */
+const overallWith = new Map<string, string>();
+
+/** Each chart's overall value, from the data: one row per chart, never from a model. */
+async function resolveOveralls(changedOnly = false) {
+  const todo = tiles().flatMap((t) => {
+    const o = tileShape(t)?.overall;
+    if (!o) return [];
+    const sql = `SELECT ${o.sql} AS v FROM ${o.view}`;
+    return changedOnly && overallWith.get(t.id) === sql ? [] : [{ t, sql }];
+  });
+  if (!todo.length) return;
+  const found = await Promise.all(todo.map(async ({ t, sql }): Promise<[string, number][]> => {
+    try {
+      const v = Number((await query(sql, `Overall: ${t.id}`))[0]?.v);
+      overallWith.set(t.id, sql);
+      return Number.isFinite(v) ? [[t.id, v]] : [];
+    } catch {
+      return [];
+    }
+  }));
+  set((s) => ({ overalls: { ...s.overalls, ...Object.fromEntries(found.flat()) } }));
+}
+
+/** The facts query each Tile was last measured with: a Tile is measured again only when it changes. */
+const measuredWith = new Map<string, string>();
+
+/** `changedOnly`: measure only Tiles whose shape changed since they were last measured (after a Layout edit). */
+async function measureTiles(changedOnly = false) {
+  const p = pack();
+  const todo = tiles().flatMap((t) => {
+    const shape = tileShape(t);
+    const sql = shape && factsQuery(shape, viewFor(t.id));
+    if (!shape || !sql || (changedOnly && measuredWith.get(t.id) === sql)) return [];
+    return [{ t, shape, sql }];
+  });
+  if (changedOnly && !todo.length) return;
+  const entries = await Promise.all(todo.map(async ({ t, shape, sql }): Promise<[string, TileFacts] | null> => {
+    try {
+      const [row] = await query(sql, `Tile facts: ${t.id}`);
+      measuredWith.set(t.id, sql);
+      return [t.id, parseFacts(shape, row ?? {})];
     } catch {
       return null;
     }
   }));
-  set({ tileFacts: Object.fromEntries(entries.filter((e): e is [string, TileFacts] => e != null)) });
+  const fresh = Object.fromEntries(entries.filter((e): e is [string, TileFacts] => e != null));
+  set((s) => ({ tileFacts: changedOnly ? { ...s.tileFacts, ...fresh } : fresh }));
 }
 
 export async function runChecks() {
@@ -488,17 +702,19 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
       update({ status: 'clarify', plan });
       return;
     }
-    let run = await guardedQuery(plan.sql, readableTables(), `Q&A: ${question}`);
+    let scope = answerScope(plan.sql);
+    let run = await guardedQuery(plan.sql, readableTables(), `Q&A: ${question}`, 1000, scope.wrap);
     // One repair attempt: small models often fix their own SQL given the error.
     if (!run.ok && !run.blocked) {
       plan = await planAnswer(get().llm, pack(), b, profile, question, { noClarify: true, previousError: { sql: plan.sql, error: run.reason } });
-      run = await guardedQuery(plan.sql, readableTables(), `Q&A (fixed SQL): ${question}`);
+      scope = answerScope(plan.sql);
+      run = await guardedQuery(plan.sql, readableTables(), `Q&A (fixed SQL): ${question}`, 1000, scope.wrap);
     }
     if (!run.ok) {
       update({ status: 'error', plan, error: run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}` });
       return;
     }
-    update(finishAnswer(plan, b, run));
+    update({ ...finishAnswer(plan, b, run), filtered: scope.filtered });
   } catch (e) {
     update({ status: 'error', error: e instanceof Error ? e.message : String(e) });
   }
@@ -516,23 +732,26 @@ function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows
 
 /** Show the answer to a question as a temporary card in the chat, from SQL the model wrote. Throws if the SQL can't run. */
 export async function showAnswer(question: string, sql: string, title: string, chart: ChartKind, explanation: string) {
-  const run = await guardedQuery(sql, readableTables(), `Answer: ${question}`);
+  const scope = answerScope(sql);
+  const run = await guardedQuery(sql, readableTables(), `Answer: ${question}`, 1000, scope.wrap);
   if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
-  const answer = { id, question, ...finishAnswer(plan, brief(), run) } as Answer;
+  const answer = { id, question, ...finishAnswer(plan, brief(), run), filtered: scope.filtered } as Answer;
   set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
-  return { answer: id, rows: run.rows.length, columns: run.columns };
+  return { answer: id, rows: run.rows.length, columns: run.columns, ...(scope.filtered ? { filtered: scope.filtered } : {}) };
 }
 
 export async function pinAnswer(answerId: string) {
   const a = get().answers[answerId];
   if (!a?.plan || !a.rows) return;
   const id = answerTileId(answerId);
-  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: a.rows!, columns: a.columns! } } }));
+  // Shown at once; fetched again when the dashboard's filters aren't the ones these rows were read under.
+  const same = JSON.stringify(answerScope(a.plan.sql).filtered) === JSON.stringify(a.filtered);
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: a.rows!, columns: a.columns!, sql: a.plan!.sql, where: same ? answerScope(a.plan!.sql).where : undefined } } }));
   await editLayout({
     type: 'add',
-    tile: { id, source: { kind: 'answer', sql: a.plan.sql, question: a.question, uses: a.plan.uses ?? [] }, view: { title: a.plan.title || a.question, chart: a.plan.chart } },
+    tile: { id, source: { kind: 'answer', sql: a.plan.sql, question: a.question, uses: a.plan.uses ?? [] }, patch: { title: a.plan.title || a.question, mark: a.plan.chart } },
   });
 }
 
@@ -548,22 +767,49 @@ export async function pinSql(title: string) {
   if (!r?.ok) return;
   const chart: ChartKind = r.columns.length >= 2 && r.rows.length > 1 ? 'bar' : r.rows.length === 1 && r.columns.length === 1 ? 'number' : 'table';
   const id = `sql_${uid()}`;
-  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: r.rows, columns: r.columns } } }));
-  await editLayout({ type: 'add', tile: { id, source: { kind: 'sql', sql: r.sql }, view: { title, chart } } });
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: r.rows, columns: r.columns, sql: r.sql } } }));
+  await editLayout({ type: 'add', tile: { id, source: { kind: 'sql', sql: r.sql }, patch: { title, mark: chart } } });
 }
 
 export const removeTile = (id: string) => editLayout({ type: 'remove', tile: id });
-export const setTileView = (id: string, patch: TileView) => editLayout({ type: 'view', tile: id, patch });
+export const setTilePatch = (id: string, patch: ChartPatch) => editLayout({ type: 'spec', tile: id, patch });
+/** Add a chart made from a Chart spec, after the last Tile. Returns its id. */
+export async function addChart(spec: ChartPatch): Promise<string> {
+  const id = `chart_${uid()}`;
+  await editLayout({ type: 'add', tile: { id, source: { kind: 'chart' }, patch: spec } });
+  return id;
+}
+
+export const resetTile = (id: string) => editLayout({ type: 'reset', tile: id });
+export const dismissSuggestion = (id: string, suggestion: string) => editLayout({ type: 'dismiss', tile: id, suggestion });
 export const moveTile = (id: string, to: number) => editLayout({ type: 'move', tile: id, to });
 
 /** Run the SQL behind SQL and answer Tiles: those missing rows, or all of them after the Brief changed. */
+/** The SQL behind a Tile drawn from rows: a SQL or answer tile, or a number or table chart. Null for Mosaic charts. */
+function tileQuery(t: Tile): string | null {
+  if (t.source.kind === 'sql' || t.source.kind === 'answer') return t.source.sql;
+  const spec = tileSpec(t);
+  if (spec.mark !== 'number' && spec.mark !== 'table') return null;
+  const q = compileQuery(spec, { brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view: viewFor(t.id) }, viewFor(t.id));
+  return q.ok ? q.sql : null;
+}
+
 async function syncTileData(all = false) {
-  const todo = tiles().filter((t) => t.source.kind !== 'brief' && (all || !get().tileData[t.id]));
+  const todo = tiles().flatMap((t) => {
+    const sql = tileQuery(t);
+    if (!sql) return [];
+    // Answer tiles follow the dashboard's filters; your own SQL tiles show what your SQL says.
+    const scope = t.source.kind === 'answer' ? answerScope(sql) : null;
+    const where = scope?.where ?? '';
+    const had = get().tileData[t.id];
+    return all || had?.sql !== sql || (had.where ?? (t.source.kind === 'answer' ? undefined : '')) !== where ? [{ t, sql, where, wrap: scope?.wrap }] : [];
+  });
   if (!todo.length) return;
-  const results = await Promise.all(todo.map(async (t): Promise<[string, TileData]> => {
-    const sql = t.source.kind === 'brief' ? '' : t.source.sql;
-    const r = await guardedQuery(sql, readableTables(), `Tile: ${t.view.title ?? t.id}`);
-    return [t.id, r.ok ? { rows: r.rows, columns: r.columns } : { rows: [], columns: [], error: r.reason }];
+  const results = await Promise.all(todo.map(async ({ t, sql, where, wrap }): Promise<[string, TileData]> => {
+    // A number or table chart's SQL is compiled here and reads its own filtered view.
+    const tables = t.source.kind === 'chart' || t.source.kind === 'brief' ? [...readableTables(), viewFor(t.id)] : readableTables();
+    const r = await guardedQuery(sql, tables, `Tile: ${tileSpec(t).title ?? t.id}`, 1000, wrap);
+    return [t.id, r.ok ? { rows: r.rows, columns: r.columns, sql, where } : { rows: [], columns: [], error: r.reason, sql, where }];
   }));
   set((s) => ({ tileData: { ...s.tileData, ...Object.fromEntries(results) } }));
 }

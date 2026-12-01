@@ -1,0 +1,69 @@
+{
+ "charts": [],
+ "spec": {
+  "meta": {
+   "title": "Lending dashboard",
+   "description": "Generated from the Brief and the Layout. Editing this spec does not change either.",
+   "brief": {
+    "loan_id": {
+     "value": "loan_id",
+     "status": "assumed"
+    },
+    "issue_date": {
+     "value": "issue_date",
+     "status": "assumed"
+    },
+    "first_payment_date": {
+     "value": null,
+     "status": "open"
+    },
+    "amount": {
+     "value": "loan_amount",
+     "status": "assumed"
+    },
+    "status": {
+     "value": "loan_status",
+     "status": "assumed"
+    },
+    "dpd": {
+     "value": "days_past_due",
+     "status": "assumed"
+    },
+    "grade": {
+     "value": "grade",
+     "status": "assumed"
+    },
+    "state": {
+     "value": "addr_state",
+     "status": "assumed"
+    },
+    "int_rate": {
+     "value": "int_rate",
+     "status": "assumed"
+    },
+    "default_def": {
+     "value": "dpd90",
+     "status": "assumed"
+    },
+    "rate_basis": {
+     "value": "count",
+     "status": "assumed"
+    },
+    "cohort_date": {
+     "value": "issue_date",
+     "status": "assumed"
+    },
+    "partial_month": {
+     "value": "exclude",
+     "status": "assumed"
+    }
+   }
+  },
+  "params": {
+   "filter": {
+    "select": "crossfilter"
+   }
+  },
+  "vconcat": []
+ }
+}
