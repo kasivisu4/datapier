@@ -45,9 +45,9 @@ interface CallResult {
 }
 
 /** Every HTTP call to a model server goes through here, so the Logs panel shows it. Headers (API keys) are never logged. */
-async function call(source: string, url: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<CallResult> {
+async function call(source: string, url: string, init: { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal; run?: string } = {}): Promise<CallResult> {
   const method = init.method ?? 'GET';
-  const done = logStart({ kind: 'model', source, title: `${method} ${url}`, request: init.body === undefined ? { method, url } : { method, url, body: init.body } });
+  const done = logStart({ kind: 'model', source, title: `${method} ${url}`, run: init.run, request: init.body === undefined ? { method, url } : { method, url, body: init.body } });
   try {
     const res = await fetch(url, {
       method,
@@ -125,10 +125,10 @@ export const onSent = (fn: (l: SentLog) => void) => (listeners.add(fn), () => li
 export const getLastSent = () => lastSent;
 
 /** Ask for JSON that matches a schema. Retries once with the parse error if the model slips. */
-export async function chatJson<T>(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object }, opts: { purpose: string; signal?: AbortSignal }): Promise<T> {
+export async function chatJson<T>(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object }, opts: { purpose: string; signal?: AbortSignal; /** Tags the request in the Logs, so a reply can show its own prompt. */ run?: string }): Promise<T> {
   let attempt = messages;
   for (let i = 0; i < 2; i++) {
-    const text = await chat(s, attempt, schema, i === 0 ? opts.purpose : `${opts.purpose} (retry: invalid JSON)`, opts.signal);
+    const text = await chat(s, attempt, schema, i === 0 ? opts.purpose : `${opts.purpose} (retry: invalid JSON)`, opts.signal, opts.run);
     try {
       return parseJson<T>(text);
     } catch (e) {
@@ -138,7 +138,7 @@ export async function chatJson<T>(s: LlmSettings, messages: ChatMessage[], schem
   throw new Error('The model did not return valid JSON.');
 }
 
-async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object } | undefined, purpose: string, signal?: AbortSignal): Promise<string> {
+async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object } | undefined, purpose: string, signal?: AbortSignal, run?: string): Promise<string> {
   if (!s.model) throw new Error('Choose a model in Model settings.');
   lastSent = { at: Date.now(), trust: trustOf(s), model: s.model, messages };
   listeners.forEach((fn) => fn(lastSent!));
@@ -148,10 +148,10 @@ async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: str
   // Local reasoning models can be slow, but never wait forever.
   const timeout = AbortSignal.timeout(180_000);
   signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  let res = await call(purpose, url, { method: 'POST', headers: headers(s), body, signal });
+  let res = await call(purpose, url, { method: 'POST', headers: headers(s), body, signal, run });
   // Some servers don't support json_schema yet: fall back to plain JSON mode.
   if (res.status === 400 && schema) {
-    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...body, response_format: { type: 'json_object' } }, signal });
+    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...body, response_format: { type: 'json_object' } }, signal, run });
   }
   if (!res.ok) throw new Error(`The model server answered ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
   const msg = res.data?.choices?.[0]?.message ?? {};

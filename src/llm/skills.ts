@@ -119,7 +119,7 @@ Rules:
 - "explanation" is one plain sentence on how the number is worked out.
 - Fill unused text fields with "" and unused arrays with [].`;
 
-export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile, question: string, opts: { noClarify?: boolean; previousError?: { sql: string; error: string } } = {}): Promise<AnswerPlan> {
+export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile, question: string, opts: { noClarify?: boolean; previousError?: { sql: string; error: string }; run?: string } = {}): Promise<AnswerPlan> {
   const messages: ChatMessage[] = [
     { role: 'system' as const, content: `${answerRules(pack.viewName)}\n\n${schemaPrompt(pack, brief, profile, s)}` },
     { role: 'user' as const, content: opts.noClarify ? `${question}\n(The meaning is settled: do not ask, write the SQL.)` : question },
@@ -130,5 +130,5 @@ export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief,
       { role: 'user' as const, content: `That SQL failed: ${opts.previousError.error}\nFix it and reply with the full JSON again.` },
     );
   }
-  return chatJson<AnswerPlan>(s, messages, answerSchema(brief.order), { purpose: opts.previousError ? `Fix SQL: ${question}` : `Answer: ${question}` });
+  return chatJson<AnswerPlan>(s, messages, answerSchema(brief.order), { purpose: opts.previousError ? `Fix SQL: ${question}` : `Answer: ${question}`, run: opts.run });
 }

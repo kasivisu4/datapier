@@ -697,7 +697,7 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
   const b = brief();
   const profile = get().profile!;
   try {
-    let plan = await planAnswer(get().llm, pack(), b, profile, question, opts);
+    let plan = await planAnswer(get().llm, pack(), b, profile, question, { ...opts, run: id });
     if (plan.kind === 'clarify' && plan.options?.length) {
       update({ status: 'clarify', plan });
       return;
@@ -706,7 +706,7 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
     let run = await guardedQuery(plan.sql, readableTables(), `Q&A: ${question}`, 1000, scope.wrap);
     // One repair attempt: small models often fix their own SQL given the error.
     if (!run.ok && !run.blocked) {
-      plan = await planAnswer(get().llm, pack(), b, profile, question, { noClarify: true, previousError: { sql: plan.sql, error: run.reason } });
+      plan = await planAnswer(get().llm, pack(), b, profile, question, { noClarify: true, previousError: { sql: plan.sql, error: run.reason }, run: id });
       scope = answerScope(plan.sql);
       run = await guardedQuery(plan.sql, readableTables(), `Q&A (fixed SQL): ${question}`, 1000, scope.wrap);
     }

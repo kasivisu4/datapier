@@ -239,6 +239,8 @@ export async function runModel(
   mentions: string[] = [],
   /** Earlier prompts in this conversation and what came of them, oldest first. */
   turns: { prompt: string; reply: string }[] = [],
+  /** The run's chat id, so its reply can show the prompts sent for it. */
+  runId?: string,
 ): Promise<RunOutcome> {
   const share = trustOf(s) === 'local' || s.shareValues;
   const index = toolIndex();
@@ -270,7 +272,7 @@ export async function runModel(
       request: { tokens: { fixed: approxTokens(fixed), tools: approxTokens(tools), names: approxTokens(names), earlier: approxTokens(earlier), state: approxTokens(state), results: approxTokens(results), prompt: approxTokens(text) }, loaded },
     });
 
-    const reply = await chatJson<StepReply>(s, messages, stepSchema(loaded), { purpose: `Run step ${step}: ${text}` });
+    const reply = await chatJson<StepReply>(s, messages, stepSchema(loaded), { purpose: `Run step ${step}: ${text}`, run: runId });
     const calls: RunCall[] = [];
     const searched: string[] = [];
     let repeats = 0;

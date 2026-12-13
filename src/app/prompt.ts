@@ -172,7 +172,7 @@ async function runPrompt(text: string, target?: string, mentions: string[] = [])
           note: !c.ok ? c.result : c.result.startsWith('No change') ? 'no change: it was already like that' : '',
           sql: typeof c.args.sql === 'string' ? c.args.sql : undefined,
         })),
-      }), exec, mentions, turns),
+      }), exec, mentions, turns, id),
     );
     // Approval follows what changed, not what a Tool is called: opening a panel changes neither record.
     const effects = new Set(recorded.map((c) => effectOf(c.edits)));

@@ -178,7 +178,7 @@ function Detail({ e }: { e: LogEntry }) {
 
 interface ChatBody { model?: string; messages?: { role: string; content: string }[]; temperature?: number; response_format?: unknown }
 
-function ModelDetail({ e }: { e: LogEntry }) {
+export function ModelDetail({ e }: { e: LogEntry }) {
   const req = e.request as { method: string; url: string; body?: ChatBody };
   const res = e.response as { status: number; body: any } | undefined;
   const msg = res?.body?.choices?.[0]?.message;

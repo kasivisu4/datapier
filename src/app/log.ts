@@ -19,6 +19,8 @@ export interface LogEntry {
   /** What came back. */
   response?: unknown;
   error?: string;
+  /** The prompt or question this request was for: a run's chat id or an answer id. */
+  run?: string;
 }
 
 const MAX = 1500;

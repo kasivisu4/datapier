@@ -7,6 +7,8 @@ import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
 import { SqlBlock } from './SqlBlock';
+import { ModelDetail } from './Logs';
+import { useLog } from '../app/log';
 import { Button, cx, StatusBadge, Tag } from './primitives';
 
 /** One conversation item. `compact` is the version shown above the prompt bar. */
@@ -115,6 +117,7 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
 function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: boolean }) {
   const tiles = useTiles();
   const [showSql, setShowSql] = useState(!compact);
+  const [showPrompt, setShowPrompt] = useState(false);
   if (!a) return null;
   const pinned = tiles.some((t) => t.id === answerTileId(a.id));
   if (a.status === 'thinking') {
@@ -124,7 +127,14 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
       </div>
     );
   }
-  if (a.status === 'error') return <p className="rounded-lg bg-bad-soft p-3 text-xs text-bad">{a.error}</p>;
+  if (a.status === 'error') {
+    return (
+      <div className="rounded-lg bg-bad-soft p-3 text-xs">
+        <p className="text-bad">{a.error}</p>
+        <SentPrompts run={a.id} className="mt-1.5" />
+      </div>
+    );
+  }
   if (a.status === 'clarify' && a.plan) {
     return (
       <div className="rounded-lg border border-warn/40 bg-warn-soft/40 p-3">
@@ -162,8 +172,10 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
         <button className="cursor-pointer text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setShowSql(!showSql)}>
           {showSql ? 'Hide SQL' : 'Show SQL'}
         </button>
+        <SentPrompts.Toggle run={a.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} />
         <span className="ml-auto text-[10px] text-muted" title="Read-only; only the loaded tables; checked by the SQL guard before it ran">Read-only query</span>
       </div>
+      {showPrompt && <SentPrompts.List run={a.id} className="mt-2" />}
     </div>
   );
 }
@@ -180,6 +192,7 @@ function UndoneMark() {
 
 function RunCard({ item: c }: { item: RunItem }) {
   const [details, setDetails] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
   const changed = c.calls.filter((x) => x.tool !== 'tools.search');
   const done = changed.filter((x) => x.ok && !x.note).length;
   // Every tool the reply used, always visible: what the model did is never hidden.
@@ -193,6 +206,7 @@ function RunCard({ item: c }: { item: RunItem }) {
       <button className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setDetails(!details)} aria-expanded={details}>
         {details ? 'Hide details' : 'Details'}
       </button>
+      <SentPrompts.Toggle run={c.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} />
     </div>
   );
   return (
@@ -208,6 +222,11 @@ function RunCard({ item: c }: { item: RunItem }) {
         </p>
       )}
       {trail}
+      {/* A run that failed before any Tool call has no trail; its prompt still shows. */}
+      {c.calls.length === 0 && c.status !== 'running' && (
+        <div className="mt-1.5"><SentPrompts.Toggle run={c.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} /></div>
+      )}
+      {showPrompt && <SentPrompts.List run={c.id} className="mt-1.5" />}
       {c.proposal && c.status !== 'running' && c.status !== 'done' && <Proposal item={c} />}
       {details && (
         <ul className="mt-1.5 space-y-1.5 border-t border-line pt-1.5 text-[11px]">
@@ -265,3 +284,63 @@ function Proposal({ item: c }: { item: RunItem }) {
     </div>
   );
 }
+
+/** The model requests made for one run or answer, read from the Logs. */
+const useSent = (run: string) => {
+  const entries = useLog((s) => s.entries);
+  return useMemo(() => entries.filter((e) => e.kind === 'model' && e.run === run), [entries, run]);
+};
+
+/** What was sent to the model for one reply, and what came back: the prompt behind the answer. */
+function SentPrompts({ run, className }: { run: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={className}>
+      <SentPrompts.Toggle run={run} open={open} onToggle={() => setOpen(!open)} />
+      {open && <SentPrompts.List run={run} className="mt-1.5" />}
+    </div>
+  );
+}
+
+SentPrompts.Toggle = function Toggle({ run, open, onToggle }: { run: string; open: boolean; onToggle: () => void }) {
+  const sent = useSent(run);
+  if (sent.length === 0) return null;
+  return (
+    <button
+      className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink"
+      onClick={onToggle}
+      aria-expanded={open}
+      title="Exactly what DataPier sent to the model for this reply, and what came back"
+    >
+      {open ? 'Hide prompt' : sent.length > 1 ? `Prompt (${sent.length} calls)` : 'Prompt'}
+    </button>
+  );
+};
+
+SentPrompts.List = function List({ run, className }: { run: string; className?: string }) {
+  const sent = useSent(run);
+  const [shown, setShown] = useState(() => sent.length - 1);
+  const e = sent[Math.min(shown, sent.length - 1)];
+  if (!e) return null;
+  return (
+    <div className={cx('max-h-[60vh] space-y-2 overflow-auto rounded-lg border border-line bg-white p-2 text-xs', className)}>
+      {sent.length > 1 && (
+        <div className="flex flex-wrap gap-1">
+          {sent.map((x, i) => (
+            <button
+              key={x.id}
+              onClick={() => setShown(i)}
+              title={x.source}
+              className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-[#f4f3ef]', x.status === 'error' && 'text-bad')}
+            >
+              {i + 1}. {x.source.replace(/:.*$/, '')}
+            </button>
+          ))}
+        </div>
+      )}
+      {e.error && <p className="rounded bg-bad-soft px-2 py-1 text-bad">{e.error}</p>}
+      {e.status === 'pending' && <p className="text-muted">Waiting for the model…</p>}
+      <ModelDetail e={e} />
+    </div>
+  );
+};
