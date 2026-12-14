@@ -13,6 +13,10 @@ import { coordinator, wasmConnector } from '@uwdata/vgplot';
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
+import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
+import { holdsYears } from '../core/period';
+import { csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
 
 let dbPromise: Promise<{ db: duckdb.AsyncDuckDB; con: duckdb.AsyncDuckDBConnection; threads: boolean }> | null = null;
@@ -57,6 +61,7 @@ async function startEngine(bundle: duckdb.DuckDBBundle, label: string, timeoutMs
     clearTimeout(timer);
     await db.open({ query: { castBigIntToDouble: true, castTimestampToDate: true } });
     const con = await db.connect();
+    await neverFetchExtensions(con);
     done({ response: { engine: label, version: await db.getVersion() } });
     return { db, con, threads: bundle.mainModule === threadsWasm };
   } catch (e) {
@@ -65,6 +70,12 @@ async function startEngine(bundle: duckdb.DuckDBBundle, label: string, timeoutMs
     done({ status: 'error', error: errorText(e) });
     throw e;
   }
+}
+
+/** DuckDB downloads extensions from its website when SQL needs one. With this, that SQL fails and says so instead. */
+async function neverFetchExtensions(con: duckdb.AsyncDuckDBConnection) {
+  await con.query('SET autoinstall_known_extensions = false');
+  await con.query('SET autoload_known_extensions = false');
 }
 
 /** Wrap Mosaic's connector so every chart query shows in the Logs panel. */
@@ -87,24 +98,33 @@ function loggedConnector(inner: ReturnType<typeof wasmConnector>) {
 
 const firstLine = (sql: string) => sql.replace(/\s+/g, ' ').trim().slice(0, 140);
 
-let parserPromise: Promise<duckdb.AsyncDuckDBConnection> | null = null;
-
 /**
- * A second, empty DuckDB used only to parse SQL before it runs. It holds no data,
- * and loads its json extension from this app (the threaded build can't load extensions).
+ * A second, empty DuckDB that can load extensions, which the threaded build can't. Single-threaded, and the
+ * extension comes from this app. `stop` gives its memory back.
  */
-function getParser() {
-  parserPromise ??= (async () => {
-    const worker = new Worker(baseWorker, { type: 'classic' });
+async function startHelper(extension: 'json' | 'parquet') {
+  const worker = new Worker(baseWorker, { type: 'classic' });
+  try {
     const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
     await db.instantiate(baseWasm);
     const con = await db.connect();
     const repo = appUrl('duckdb-extensions').replace(/\/$/, '');
     await con.query(`SET custom_extension_repository = '${repo}'`);
     await con.query(`SET autoinstall_extension_repository = '${repo}'`);
-    await con.query('LOAD json');
-    return con;
-  })();
+    await con.query(`LOAD ${extension}`);
+    await neverFetchExtensions(con);
+    return { db, con, stop: () => worker.terminate() };
+  } catch (e) {
+    worker.terminate();
+    throw e;
+  }
+}
+
+let parserPromise: Promise<duckdb.AsyncDuckDBConnection> | null = null;
+
+/** Parses SQL before it runs. It holds no data. */
+function getParser() {
+  parserPromise ??= startHelper('json').then((h) => h.con);
   return parserPromise;
 }
 
@@ -164,6 +184,36 @@ function normalise(row: Row): Row {
   return out;
 }
 
+/**
+ * A connection for specs a person edits: every query is parsed and checked first, and only reading `tables` is let
+ * through. `onProblem` hears why a chart's query was refused or failed.
+ */
+export function guardedConnector(tables: string[], onProblem: (message: string) => void) {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async query(req: any): Promise<any> {
+      const sql = String(req.sql);
+      const describe = /^\s*DESC(RIBE)?\s+/i.exec(sql);
+      const body = describe ? sql.slice(describe[0].length) : sql;
+      try {
+        await getDB();
+        // Mosaic also describes a table by its name alone.
+        const verdict = guardAst(await parse(describe && !/^\s*(SELECT|WITH|FROM|\()/i.test(body) ? `FROM ${body}` : body), tables);
+        if (!verdict.ok) {
+          logStart({ kind: 'guard', source: 'Spec editor', title: firstLine(sql), request: { sql, allowedTables: tables } })({ status: 'blocked', response: { verdict: 'blocked', reason: verdict.reason } });
+          throw new Error(verdict.reason);
+        }
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return await (coordinator().databaseConnector() as any).query(req);
+      } catch (e) {
+        // Mosaic carries on when it can't describe a column, and the chart's own query then says what is wrong.
+        if (!describe) onProblem(errorText(e));
+        throw e;
+      }
+    },
+  };
+}
+
 export type GuardedResult = { ok: true; rows: Row[]; columns: string[]; ms: number } | { ok: false; reason: string; blocked: boolean };
 
 /** SQL from users or models: parsed by DuckDB, checked by the guard, then run. */
@@ -214,24 +264,166 @@ async function columnsOf(body: string): Promise<string[]> {
 export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '').split('\n')[0];
 
-/** Load a CSV or Parquet file into the `raw` table. The file never leaves the browser. */
-export async function loadFile(file: File | { name: string; url: string }): Promise<void> {
-  const { db } = await getDB();
-  const name = file.name.toLowerCase();
-  const registered = `upload_${Date.now()}${name.endsWith('.parquet') ? '.parquet' : '.csv'}`;
-  if ('url' in file) {
-    const buf = new Uint8Array(await (await fetch(appUrl(file.url))).arrayBuffer());
-    await db.registerFileBuffer(registered, buf);
-  } else {
-    await db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
-  }
-  const reader = name.endsWith('.parquet') ? `read_parquet('${registered}')` : `read_csv('${registered}', sample_size = 20000)`;
-  await exec(`CREATE OR REPLACE TABLE ${RAW_TABLE} AS SELECT * FROM ${reader}`, `Load ${file.name}`);
-  await db.dropFile(registered).catch(() => {});
+/**
+ * Load a data file into the `raw` table. Reading it sends nothing anywhere. If it fails, the table stays as it was.
+ * Returns the columns that were quarters written as text, now dates.
+ */
+export async function loadFile(source: File | { name: string; url: string }): Promise<string[]> {
+  const file = 'url' in source ? new File([await (await fetch(appUrl(source.url))).blob()], source.name) : source;
+  const format = formatOf(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
+  await (format === 'csv' ? loadCsv(file) : loadThroughHelper(file, format));
+  return readQuarters();
 }
 
-/** Profiling is a Tool: plain SQL, no model. */
-export async function profile(fileName: string): Promise<DatasetProfile> {
+async function readQuarters(): Promise<string[]> {
+  const texts = (await query(`DESCRIBE ${RAW_TABLE}`, 'Look for quarters')).filter((c) => c.column_type === 'VARCHAR').map((c) => String(c.column_name));
+  if (!texts.length) return [];
+  const [first] = await query(firstValuesSql(RAW_TABLE, texts), 'Look for quarters');
+  const found: string[] = [];
+  for (const [i, c] of texts.entries()) {
+    if (!looksLikeQuarter(first?.[`c${i}`]) || !(await query(allQuartersSql(RAW_TABLE, c), 'Look for quarters'))[0]?.ok) continue;
+    await exec(toDatesSql(RAW_TABLE, c), `Read ${c} as quarters`);
+    found.push(c);
+  }
+  return found;
+}
+
+/** The columns a reader finds in a file, and the SQL that reads them as the types DataPier stores. */
+async function columnsToRead(con: duckdb.AsyncDuckDBConnection, reader: string) {
+  const columns = (await con.query(`DESCRIBE SELECT * FROM ${reader}`)).toArray().map((r) => ({ name: quoteIdent(String(r.column_name)), type: String(r.column_type) }));
+  return {
+    definitions: columns.map((c) => `${c.name} ${storedType(c.type)}`).join(', '),
+    select: `SELECT ${columns.map((c) => (storedType(c.type) === c.type ? c.name : `CAST(${c.name} AS ${storedType(c.type)}) AS ${c.name}`)).join(', ')} FROM ${reader}`,
+  };
+}
+
+async function loadCsv(file: File): Promise<void> {
+  const { db, con } = await getDB();
+  const registered = `upload_${Date.now()}.csv`;
+  await db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+  try {
+    const rows = csvRowsToCheck(file.size, new Uint8Array(await file.slice(0, 1024 ** 2).arrayBuffer()));
+    const { select } = await columnsToRead(con, `read_csv('${registered}', sample_size = ${rows})`);
+    await exec(`CREATE OR REPLACE TABLE ${RAW_TABLE} AS ${select}`, `Load ${file.name}`);
+  } catch (e) {
+    // Checking every row says only that some row doesn't fit. Reading on from a short look at the start says which.
+    const named = /when sniffing/.test(String(e)) && await con.query(findBrokenRowSql(registered)).then(() => null, (found) => found);
+    throw new Error(csvProblem(String((named || e).message ?? e).replaceAll(registered, file.name)));
+  } finally {
+    await db.dropFile(registered).catch(() => {});
+  }
+}
+
+/** The most a Parquet or JSON file may unpack to. A tab has 4 GB for the engine, which stops answering as it fills up. */
+const MAX_TABLE = 2.5 * 1024 ** 3;
+/** Rows move between the engines in pieces of about this many bytes, so only one piece is held twice. */
+const PIECE = 16 * 1024 ** 2;
+/** Marks the end of an Arrow stream. */
+const ARROW_END = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 0]);
+
+function joined(parts: (Uint8Array | null)[]): Uint8Array {
+  const all = parts.filter((p) => p != null);
+  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of all) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+/**
+ * Parquet and JSON need a DuckDB extension, so a helper reads the file and hands the rows to the main engine in
+ * Arrow, which keeps every type. Both engines load this way, so a file gives the same table in each.
+ */
+async function loadThroughHelper(file: File, format: Exclude<DataFormat, 'csv'>): Promise<void> {
+  const { db } = await getDB();
+  const done = logStart({ kind: 'sql', source: `Load ${file.name}`, title: `Read the ${format === 'json' ? 'JSON' : 'Parquet'} file into ${RAW_TABLE}`, request: { file: file.name, bytes: file.size } });
+  let helper: Awaited<ReturnType<typeof startHelper>> | undefined;
+  // A connection of its own, so charts keep seeing the old table until the new one is complete.
+  const con = await db.connect();
+  let moved = 0;
+  try {
+    helper = await startHelper(format);
+    const registered = `upload.${format}`;
+    await helper.db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+    const { definitions, select } = await columnsToRead(helper.con, `read_${format}('${registered}')`)
+      .catch((e) => { throw new Error(`This ${format === 'json' ? 'JSON' : 'Parquet'} file can't be read. DuckDB says: ${errorText(e).replaceAll(registered, file.name)}`); });
+    await con.query('BEGIN');
+    await con.query(`CREATE OR REPLACE TABLE ${RAW_TABLE} (${definitions})`);
+    await helper.con.useUnsafe(async (reader, id) => {
+      let schema = await reader.startPendingQuery(id, select, true);
+      while (schema == null) schema = await reader.pollPendingQuery(id);
+      let held: Uint8Array[] = [], size = 0;
+      const hand = async () => {
+        const piece = joined([schema, ...held, ARROW_END]);
+        [held, size] = [[], 0];
+        await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: RAW_TABLE, create: false }));
+      };
+      for (;;) {
+        const rows = await reader.fetchQueryResults(id);
+        if (rows == null) continue; // Not ready yet.
+        if (!rows.length) break;
+        held.push(rows);
+        size += rows.length;
+        moved += rows.length;
+        if (moved > MAX_TABLE) throw new Error(`This file holds more than ${MAX_TABLE / 1024 ** 3} GB of data once unpacked, which is more than a browser tab can work with. Load a file with fewer rows or columns.`);
+        if (size > PIECE) await hand();
+      }
+      if (size) await hand();
+    });
+    await con.query('COMMIT');
+    done({ response: { columns: definitions, unpackedBytes: moved } });
+  } catch (e) {
+    await con.query('ROLLBACK').catch(() => {});
+    done({ status: 'error', error: errorText(e) });
+    throw e;
+  } finally {
+    helper?.stop();
+    await con.close().catch(() => {});
+  }
+}
+
+/** The most a shared file may unpack to, so a small link can't fill the memory of whoever opens it. */
+const MAX_UNPACKED = 1024 ** 3;
+
+/** The loaded data as gzipped CSV, and its columns. Only sharing calls this. */
+export async function exportData(): Promise<{ data: Blob; columns: SharedColumn[] }> {
+  const { db } = await getDB();
+  const columns = sharedColumns((await query(`DESCRIBE ${RAW_TABLE}`, 'Read the columns to share')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
+  const name = `share_${Date.now()}.csv`;
+  try {
+    await exec(writeCsvSql(RAW_TABLE, columns, name), 'Copy the data for sharing');
+    const csv = await db.copyFileToBuffer(name);
+    const data = await new Response(new Blob([csv as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    return { data, columns };
+  } finally {
+    await db.dropFile(name).catch(() => {});
+  }
+}
+
+/** Load what `exportData` made into the `raw` table. */
+export async function loadShared(data: Blob, columns: SharedColumn[]): Promise<void> {
+  const { db } = await getDB();
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  const reader = data.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.byteLength;
+    if (size > MAX_UNPACKED) {
+      await reader.cancel();
+      throw new Error('The data in this link is too large to open in a browser.');
+    }
+    chunks.push(part.value as BlobPart);
+  }
+  const name = `shared_${Date.now()}.csv`;
+  await db.registerFileBuffer(name, new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  try {
+    await exec(readCsvSql(RAW_TABLE, columns, name), 'Load the shared data');
+  } finally {
+    await db.dropFile(name).catch(() => {});
+  }
+}
+
+/** Profiling is a Tool: plain SQL, no model. `quarters`: the columns `loadFile` read as quarters. */
+export async function profile(fileName: string, quarters: string[] = []): Promise<DatasetProfile> {
   const summary = await query(`SUMMARIZE ${RAW_TABLE}`, 'Profile');
   const [{ n }] = await query(`SELECT count(*) AS n FROM ${RAW_TABLE}`, 'Profile');
   const columns: ColumnProfile[] = [];
@@ -250,6 +442,8 @@ export async function profile(fileName: string): Promise<DatasetProfile> {
       const qn = `"${name.replaceAll('"', '""')}"`;
       col.top = (await query(`SELECT CAST(${qn} AS VARCHAR) AS v, count(*) AS n FROM ${RAW_TABLE} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, 'Profile')).map((r) => ({ value: String(r.v), n: Number(r.n) }));
     }
+    if (/^(DATE|TIMESTAMP)/.test(type) && (quarters.includes(name) || (await query(isQuarterlySql(RAW_TABLE, name), 'Profile'))[0]?.ok)) col.grain = 'quarter';
+    else if (holdsYears(col)) col.grain = 'year';
     columns.push(col);
   }
   const rows = Number(n);
@@ -261,4 +455,12 @@ export async function profile(fileName: string): Promise<DatasetProfile> {
 export async function applyView(viewName: string, select: string): Promise<void> {
   await exec(`CREATE OR REPLACE VIEW ${quoteIdent(viewName)} AS ${select}`, 'Rebuild view from the Brief');
   coordinator().clear({ cache: true, clients: false });
+}
+
+/**
+ * Create the view one set of Filters needs. Its name says what it holds, so nothing cached is out of date, and
+ * queries other charts are waiting for go on: clearing would cancel them and leave those charts as they were.
+ */
+export async function addFilteredView(viewName: string, select: string): Promise<void> {
+  await exec(`CREATE OR REPLACE VIEW ${quoteIdent(viewName)} AS ${select}`, 'View for a filter');
 }

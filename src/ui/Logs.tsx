@@ -20,7 +20,7 @@ const KIND_STYLE: Record<LogKind, string> = {
   chart: 'bg-[#e9f4f2] text-[#1f7a6c]',
   brief: 'bg-good-soft text-good',
   tool: 'bg-[#fbeee8] text-[#a4502a]',
-  app: 'bg-[#f0efea] text-ink-2',
+  app: 'bg-[#eef2f6] text-ink-2',
 };
 
 const STATUS_STYLE = {
@@ -38,7 +38,7 @@ export function LogsButton() {
     <button
       onClick={() => useLog.setState({ open: !open })}
       title="Show every request sent to the model and DuckDB (⌘/Ctrl + J)"
-      className={cx('flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs', open ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f4f3ef]')}
+      className={cx('flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs', open ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f1f4f8]')}
     >
       {pending ? <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-[#6a4fb0] border-t-transparent" /> : <span aria-hidden>≡</span>}
       Logs <span className="tabular-nums text-muted">{count}</span>
@@ -109,12 +109,12 @@ export function LogsDrawer() {
 
   return (
     <section aria-label="Logs" className="flex shrink-0 flex-col border-t border-line bg-panel" style={{ height }}>
-      <div onPointerDown={startResize} className="h-1.5 cursor-row-resize bg-[#f0efea] hover:bg-accent/30" title="Drag to resize" />
+      <div onPointerDown={startResize} className="h-1.5 cursor-row-resize bg-[#eef2f6] hover:bg-accent/30" title="Drag to resize" />
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
         <span className="text-xs font-semibold">Logs</span>
         <div className="flex gap-1">
           {KINDS.map((k) => (
-            <button key={k.id} title={k.hint} onClick={() => setKind(k.id)} className={cx('cursor-pointer rounded px-2 py-0.5 text-[11px]', kind === k.id ? 'bg-ink text-white' : 'text-ink-2 hover:bg-[#f0efea]')}>
+            <button key={k.id} title={k.hint} onClick={() => setKind(k.id)} className={cx('cursor-pointer rounded px-2 py-0.5 text-[11px]', kind === k.id ? 'bg-ink text-white' : 'text-ink-2 hover:bg-[#eef2f6]')}>
               {k.label} <span className="opacity-60">{counts[k.id] ?? 0}</span>
             </button>
           ))}
@@ -140,7 +140,7 @@ export function LogsDrawer() {
           <table className="w-full text-[11px]">
             <tbody>
               {shown.map((e) => (
-                <tr key={e.id} onClick={() => setSelected(e.id)} className={cx('cursor-pointer border-b border-line/60 align-top', selected === e.id ? 'bg-accent-soft' : 'hover:bg-[#f7f6f2]')}>
+                <tr key={e.id} onClick={() => setSelected(e.id)} className={cx('cursor-pointer border-b border-line/60 align-top', selected === e.id ? 'bg-accent-soft' : 'hover:bg-[#f6f8fb]')}>
                   <td className="whitespace-nowrap py-1 pl-3 pr-2 font-mono text-muted">{time(e.at)}</td>
                   <td className="pr-2"><span className={cx('rounded px-1.5 py-px text-[10px] font-medium', KIND_STYLE[e.kind])}>{e.kind}</span></td>
                   <td className="max-w-40 truncate pr-2 text-ink-2" title={e.source}>{e.source}</td>
@@ -280,7 +280,7 @@ function Section({ title, copy, children }: { title: string; copy?: unknown; chi
   const [copied, setCopied] = useState(false);
   return (
     <div className="rounded-md border border-line">
-      <div className="flex items-center justify-between border-b border-line bg-[#f8f7f3] px-2.5 py-1">
+      <div className="flex items-center justify-between border-b border-line bg-[#f7f9fb] px-2.5 py-1">
         <span className="text-[11px] font-semibold">{title}</span>
         {copy !== undefined && (
           <button
@@ -301,7 +301,7 @@ function Section({ title, copy, children }: { title: string; copy?: unknown; chi
 }
 
 const Pre = ({ children }: { children: ReactNode }) => (
-  <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-[#f6f5f1] p-2 font-mono text-[11px] leading-relaxed">{children}</pre>
+  <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-[#f5f7fa] p-2 font-mono text-[11px] leading-relaxed">{children}</pre>
 );
 
 const Json = ({ value }: { value: unknown }) => <Pre>{JSON.stringify(value, null, 2)}</Pre>;

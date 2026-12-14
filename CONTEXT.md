@@ -25,7 +25,7 @@ A named meaning for a metric or field, such as what counts as a default, saved w
 _Avoid_: Metric, formula, rule
 
 **Question mode**:
-How much the agent asks before building, and how much it may change on its own: **Hybrid** (the default; a few questions about fields that affect numbers; presentation changes apply, meaning changes are proposed), **Auto** (no questions; changes apply, and meaning changes stay assumed) or **Grill** (works through more of the open and assumed fields; every change is proposed).
+How much the agent asks, and how much it may change on its own: **Hybrid** (the default; a few questions about fields that affect numbers; presentation changes apply, meaning changes are proposed), **Auto** (no questions; changes apply, and meaning changes stay assumed) or **Grill** (works through more of the open and assumed fields; every change is proposed).
 _Avoid_: Interview mode, strictness
 
 **Check**:
@@ -75,6 +75,10 @@ _Avoid_: Annotation layer, comment
 **Filter**:
 Which rows a view shows: keep or drop some values of one column, or a range. A dashboard Filter is part of the Layout and applies to every chart and KPI; a chart Filter is part of that chart's Chart spec and narrows it further. Filters never change the Brief, and Checks ignore them. A brush or a click on a chart is a cross-filter: it stays on screen until cleared and isn't saved, unless the person keeps it as a Filter.
 _Avoid_: Slicer, where clause, segment
+
+**Share link**:
+A link that opens a copy of a dashboard, with its data, for anyone who has it. It is a snapshot: changes on either side don't reach the other. Only a person can make one.
+_Avoid_: Publish, export, invite
 
 **Mention**:
 A chart named in a prompt with @, as @"Chart title". One mention aims the prompt at that chart; several are passed to the model.

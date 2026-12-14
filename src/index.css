@@ -3,17 +3,17 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --color-surface: #fcfcfb;
+  --color-surface: #f7f9fb;
   --color-panel: #ffffff;
-  --color-line: #e7e5df;
-  --color-ink: #1d1d1b;
-  --color-ink-2: #55534d;
-  --color-muted: #8a877f;
-  /* The interface is ink on warm paper; color is kept for data and status. */
-  --color-accent: #1d1d1b;
-  --color-accent-soft: #efeee9;
-  /* The one data color: a deepened steelblue, validated (lightness, chroma >= 0.10, contrast). */
-  --color-data: #4381b8;
+  --color-line: #e2e7ed;
+  --color-ink: #16202b;
+  --color-ink-2: #475260;
+  --color-muted: #76808d;
+  /* The interface is ink on cool paper; color is kept for data and status. */
+  --color-accent: #16202b;
+  --color-accent-soft: #edf1f5;
+  /* The first data color, validated (lightness, chroma >= 0.10, contrast). */
+  --color-data: #0088fe;
   --color-good: #0a8a0a;
   --color-good-soft: #e6f5e6;
   --color-warn: #a86400;
@@ -21,6 +21,7 @@
   --color-bad: #d03b3b;
   --color-bad-soft: #fbe9e9;
   --color-series-2: #eb6834;
+  --shadow-card: 0 1px 2px rgb(22 32 43 / 0.04), 0 2px 8px rgb(22 32 43 / 0.04);
 }
 
 html, body, #root { height: 100%; }
@@ -31,19 +32,62 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: #e3e1da; }
+::selection { background: #cfe3fb; }
+
+/* Cards: a hairline and a soft shadow, a little more of it under the pointer. */
+.card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: var(--shadow-card); }
+.kpi { padding: 12px 16px; }
+
+/* The chart editor sits over the dashboard, which stays visible behind it. */
+.editor::backdrop { background: rgb(22 32 43 / 0.28); backdrop-filter: blur(2px); }
+
+/* A chart being sketched by hand until the real one is ready. Strokes draw themselves, rest, and start over. */
+.sketch { display: block; fill: none; stroke: #c4c8cf; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sketch path { stroke-dasharray: 1; }
+.sketch-axis { stroke: #d9dfe7; stroke-width: 1.5; }
+.sketch-mark { animation: sketch 2.6s ease-in-out infinite alternate both; }
+@keyframes sketch { 0% { stroke-dashoffset: 1; } 45%, 100% { stroke-dashoffset: 0; } }
+.fading { animation: fade-out 0.25s ease-out both; }
+.arriving { animation: fade-in 0.3s ease-out both; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+.shimmer { background: linear-gradient(90deg, #edf1f5 25%, #f7f9fb 50%, #edf1f5 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sketch-mark, .shimmer { animation: none; }
+  .fading, .arriving { animation-duration: 1ms; }
+}
 
 /* Mosaic / Observable Plot charts */
+/* Dragging: one cursor everywhere, and the place a lifted chart will land. */
+.dragging, .dragging * { cursor: var(--drag-cursor) !important; }
+.landing { border-style: dashed; border-color: var(--color-ink); background: #f1f4f8; }
+.landing > * { opacity: 0.25; }
+.landing > [role="separator"], .landing > [data-corner], [data-lifted] [role="separator"], [data-lifted] [data-corner] { display: none; }
+.drag-says { position: fixed; left: 0; top: 0; z-index: 61; pointer-events: none; border-radius: 6px; background: var(--color-ink); color: #fff; padding: 4px 8px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.drag-says:empty { display: none; }
+/* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
+.mosaic-chart .plot { flex-direction: column; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
-.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: #ecebe6; stroke-opacity: 1; }
+.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: #dde3ea; stroke-opacity: 1; stroke-dasharray: 3 3; }
+/* Bars: round where they end, square where they start. Cut, not drawn: their size stays their value. */
+.mosaic-chart rect[data-end="up"] { clip-path: inset(0 round 4px 4px 0 0); }
+.mosaic-chart rect[data-end="down"] { clip-path: inset(0 round 0 0 4px 4px); }
+.mosaic-chart rect[data-end="right"] { clip-path: inset(0 round 0 4px 4px 0); }
+.mosaic-chart rect[data-end="left"] { clip-path: inset(0 round 4px 0 0 4px); }
+.mosaic-chart rect[data-end]:hover { filter: brightness(0.9); }
+.mosaic-chart g[aria-label="line"] path { stroke-linejoin: round; stroke-linecap: round; }
+.mosaic-chart g[aria-label="dot"] circle { stroke: #fff; stroke-width: 1.5; }
 .mosaic-chart [aria-label^="x-axis"] text, .mosaic-chart [aria-label^="y-axis"] text { fill: var(--color-muted); }
 /* Numbers line up; tick marks recede; axis titles read one step darker than tick labels. */
 .mosaic-chart svg { font-variant-numeric: tabular-nums; --plot-background: #fff; }
-.mosaic-chart [aria-label$="-axis tick"] { stroke: #cfccc4; }
+.mosaic-chart [aria-label$="-axis tick"] { stroke: #d9dfe7; }
+.mosaic-chart [aria-label="y-axis tick"] { stroke: none; }
 .mosaic-chart [aria-label$="-axis label"] text { fill: var(--color-ink-2); }
 /* Hover tooltips: white card, hairline border, ink text. */
-.mosaic-chart [aria-label="tip"] path { stroke: #d9d6ce; }
+.mosaic-chart [aria-label="tip"] path { stroke: #e2e7ed; filter: drop-shadow(0 4px 10px rgb(22 32 43 / 0.12)); }
 .mosaic-chart [aria-label="tip"] text { fill: var(--color-ink); }
 .cm-editor { font-size: 12.5px; height: 100%; }
 .cm-editor.cm-focused { outline: none; }
 .cm-scroller { font-family: var(--font-mono); }
+.yaml-value, .yaml-value * { color: #b4481a; }

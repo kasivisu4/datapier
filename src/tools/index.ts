@@ -1,6 +1,7 @@
 // Every action in the app, as Tools. The UI calls these through `run`, and so will the model.
 // Loading a file and model or privacy settings stay plain store functions: they take a
 // File or a secret, and only a person can do them, so they are never offered to the model.
+import { readable } from '../core/number';
 import { s } from '../core/schema';
 import { defineTool, invoke, visibleTo, type Caller, type Tool, type ToolResult } from '../core/tool';
 import { PANEL_IDS, PERSONA_IDS } from '../core/personas';
@@ -8,18 +9,21 @@ import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
-import type { Tile } from '../core/layout';
-import { AGGREGATES, applyPatch, categoryPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note } from '../core/chartSpec';
+import { isChanged, type Tile } from '../core/layout';
+import { AGGREGATES, applyPatch, categoryPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, HUE_NAMES } from '../core/chartSpec';
+import { columnOf, notesThatFit } from '../core/chartEdit';
+import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
 import { quoteIdent } from '../core/pack';
 import { checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
 import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
 import { suggest, type Suggestion } from '../core/tileFacts';
 import type { RuleCall, RuleTile } from '../core/promptRules';
+import { columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addChat, answerScope, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, takeDraft, keepBrief, viewFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -122,6 +126,21 @@ const brief = {
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
   }),
+  'brief.useDraft': defineTool({
+    // Person only: the model would be approving its own draft.
+    id: 'brief.useDraft', group: 'brief', effect: 'meaning', model: false,
+    keywords: ['use draft', 'accept draft', "model's draft"],
+    summary: "Use the Brief the model drafted. What a person chose or confirmed stays.",
+    args: noArgs,
+    run: () => takeDraft(),
+  }),
+  'brief.keep': defineTool({
+    id: 'brief.keep', group: 'brief', effect: 'view', model: false,
+    keywords: ['dismiss draft', 'keep the brief'],
+    summary: "Keep the Brief as it is and put the model's draft away.",
+    args: noArgs,
+    run: () => keepBrief(),
+  }),
   'brief.switchPack': defineTool({
     // Person only: switching packs redrafts the whole Brief and resets the Layout, which no Proposal can hold back.
     id: 'brief.switchPack', group: 'brief', effect: 'meaning', model: false,
@@ -154,10 +173,10 @@ const questionTools = {
     args: () => s.object({ field: s.oneOf(questions().map((q) => q.id)) }),
     run: ({ field }) => skipQuestion(field),
   }),
-  'questions.buildWithAssumptions': defineTool({
-    id: 'questions.buildWithAssumptions', group: 'questions', effect: 'view', model: true,
-    keywords: ['build', 'dashboard', 'skip all', 'use assumptions', 'go ahead'],
-    summary: 'Skip the remaining questions and build the dashboard on the current assumptions.',
+  'questions.skipAll': defineTool({
+    id: 'questions.skipAll', group: 'questions', effect: 'view', model: true,
+    keywords: ['skip all', 'use assumptions', 'stop asking', 'keep assumptions'],
+    summary: 'Skip every open question. The dashboard stays on the current assumptions.',
     args: noArgs,
     run: () => skipAll(),
   }),
@@ -172,11 +191,14 @@ const questionTools = {
 
 // ---------- layout: presentation ----------
 
+/** A row as `layout.arrange` takes it: its columns, each named by its top Tile. */
+export interface ArrangedRow { tiles: { tile: string; width?: number; under?: { tile: string }[] }[]; height?: number }
+
 const layout = {
   'layout.openPanel': defineTool({
     id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
     keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'profile', 'privacy', 'spec'],
-    summary: 'Open a Panel: summary, dashboard, trust, sql, spec, profile or privacy.',
+    summary: 'Open a Panel: summary (findings, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile or privacy.',
     args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
     run: ({ panel }) => openPanel(panel),
   }),
@@ -197,12 +219,46 @@ const layout = {
     },
     run: ({ answer }) => pinAnswer(answer),
   }),
+  'layout.arrange': defineTool<{ rows: ArrangedRow[] }, ToolContext>({
+    id: 'layout.arrange', group: 'layout', effect: 'view', model: true,
+    keywords: ['arrange', 'rearrange', 'layout', 'rows', 'grid', 'two on top', 'one below', 'organize the dashboard', 'tidy', 'stack', 'two columns', 'one chart on the left and two on the right', 'split the screen'],
+    summary: 'Arrange the whole dashboard at once: rows from top to bottom, each with its tiles from left to right and their share of the width in percent. A tile can have others under it in the same column, so one tall chart can stand beside two stacked ones. Tiles left out keep their order, below.',
+    examples: [
+      { prompt: 'one chart on the left and two on the right', args: { rows: [{ tiles: [{ tile: 'rows_by_month' }, { tile: 'rows_by_region', under: [{ tile: 'price_hist' }] }] }] } },
+    ],
+    args: () => s.object({
+      rows: s.array(s.object({
+        tiles: s.array(s.object({ tile: s.oneOf(shownTiles()), width: s.int({ min: 1, max: 100, description: 'Percent of the row. Leave out to share equally' }),
+          under: s.array(s.object({ tile: s.oneOf(shownTiles()) }), { maxItems: 4, description: 'Tiles below this one in the same column, from top to bottom' }),
+        }, ['width', 'under']), { maxItems: 4 }),
+        height: s.int({ min: 0, max: 900, description: 'Plot height in pixels. Leave out for automatic' }),
+      }, ['height']), { maxItems: 40 }),
+    }),
+    run: ({ rows }) => {
+      const named = rows.flatMap((r) => r.tiles.flatMap((t) => [t, ...(t.under ?? [])].map((x) => x.tile)));
+      const twice = named.find((id, i) => named.indexOf(id) !== i);
+      if (twice) throw new Error(`"${twice}" is listed twice: a tile can only be in one place.`);
+      const top = fromRows(rows.map((r) => ({ height: r.height, columns: r.tiles.map((t) => ({ width: t.width, tiles: [t.tile, ...(t.under ?? []).map((x) => x.tile)] })) })));
+      const end = endOf(top);
+      return setGrid(settle([...top, ...named.reduce(remove, currentGrid()).map((t) => ({ ...t, y: t.y + end }))]));
+    },
+  }),
+  'layout.grid': defineTool<{ tiles: ({ tile: string } & Box)[] }, ToolContext>({
+    id: 'layout.grid', group: 'layout', effect: 'view', model: false,
+    keywords: [],
+    summary: 'Put every tile in a box on the 12-column grid: what dragging a chart or one of its edges does.',
+    args: () => s.object({
+      tiles: s.array(s.object({ tile: s.oneOf(shownTiles()), x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), { maxItems: 200 }),
+    }),
+    run: ({ tiles: list }) => setGrid(settle(list.map(({ tile, ...box }) => ({ id: tile, ...box, ...(box.h ? {} : { auto: true }) })))),
+  }),
   'layout.removeTile': defineTool<{ tile: string }, ToolContext>({
     id: 'layout.removeTile', group: 'layout', effect: 'view', model: true,
     keywords: ['remove', 'delete', 'unpin', 'tile', 'close'],
     summary: 'Remove a pinned SQL or answer tile. Charts built from the Brief can only be hidden.',
     args: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)) }),
-    run: ({ tile }) => removeTile(tile),
+    // Its neighbours take its room, if they can, before it goes.
+    run: ({ tile }) => inOneStep(async () => { if (isPlaced()) await setGrid(remove(currentGrid(), tile)); await removeTile(tile); }),
   }),
 };
 
@@ -214,6 +270,27 @@ const isHidden = (t: Tile) => settingsOf(tileSpec(t)).hidden;
 /** Tiles that can draw this view setting. */
 const tilesWith = (option: (typeof DRAW_OPTIONS)[keyof typeof DRAW_OPTIONS][number]) => tiles().filter((t) => { const type = shapeType(t); return type != null && DRAW_OPTIONS[type].includes(option); }).map((t) => t.id);
 const allTiles = () => tiles().map((t) => t.id);
+/** Whether Tiles have boxes on the grid yet. Until one is moved, they flow two to a row, each with its own share. */
+const isPlaced = () => tiles().some((t) => !isHidden(t) && t.patch.look?.at);
+/** The dashboard's grid on a wide page. Heights nobody chose stay open: what is drawn decides them. */
+const currentGrid = (): Grid => gridFor(tiles().map((t) => { const { at, width, height } = tileSpec(t).look ?? {}; return { id: t.id, at, width, height, gone: isHidden(t) }; }), 1200);
+const setGrid = async (grid: Grid) => { if (!sameGrid(grid, currentGrid()) || !isPlaced()) await editLayout({ type: 'arrange', tiles: placesOf(grid) }); };
+
+/** Give a Tile a width (percent), a plot height (pixels, 0 for automatic), or both. */
+async function sizeTile(id: string, width?: number, height?: number) {
+  const t = tiles().find((x) => x.id === id)!;
+  // Hidden, its size waits for it. With nothing placed yet, half and full widths still flow with the rest.
+  if (isHidden(t) || (!isPlaced() && (!width || width === 50 || width === 100))) {
+    return setTilePatch(id, { look: { ...(width ? { width } : {}), ...(height !== undefined ? { height } : {}) } });
+  }
+  let grid = currentGrid();
+  if (width) grid = setColumns(grid, id, columnsOf(width));
+  if (height) grid = pullBottom(grid, id, rowsFor(height));
+  else if (height === 0) grid = grid.map((x) => (x.id === id ? { ...x, auto: true } : x));
+  // `auto` isn't part of where a Tile is, so it is stored even when nothing moved.
+  return height === 0 ? editLayout({ type: 'arrange', tiles: placesOf(grid) }) : setGrid(grid);
+}
+const shownTiles = () => tiles().filter((t) => !isHidden(t)).map((t) => t.id);
 
 /** Readability fixes for a Tile, from its Tile facts. Fixed rules, no model. */
 export function suggestionsFor(t: Tile): Suggestion[] {
@@ -266,7 +343,7 @@ const tile = {
     id: 'tile.sort', keywords: ['sort', 'order by', 'largest first', 'alphabetical'],
     summary: "Sort a chart's categories by value or by label.",
     value: () => s.object({ tile: s.oneOf(tilesWith('sort')), by: s.oneOf(['value', 'label'] as const) }),
-    patch: (a, spec) => onCategory(spec, { sort: a.by === 'label' ? undefined : 'value' }),
+    patch: (a, spec) => onCategory(spec, { sort: a.by }),
   }),
   'tile.labels': viewTool<{ tile: string; labels: 'auto' | 'rotate' | 'hide' }>({
     id: 'tile.labels', keywords: ['labels', 'axis labels', 'rotate', 'unreadable', 'overlapping', 'hide labels'],
@@ -280,11 +357,11 @@ const tile = {
     value: () => s.object({ tile: s.oneOf(allTiles()), title: s.string({ maxLength: 80 }) }, ['title']),
     patch: (a) => ({ title: a.title?.trim() || null }),
   }),
-  'tile.size': viewTool<{ tile: string; size: 'half' | 'full' }>({
-    id: 'tile.size', keywords: ['size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'one per row', 'separate rows', 'smaller', 'half', 'side by side'],
-    summary: 'Make a tile bigger or smaller. full: the tile gets a whole row to itself and is drawn larger. half: two tiles share a row (the default).',
-    value: () => s.object({ tile: s.oneOf(allTiles()), size: s.oneOf(['half', 'full'] as const) }),
-    patch: (a) => ({ look: { size: a.size } }),
+  'tile.size': defineTool<{ tile: string; width?: number; height?: number }, ToolContext>({
+    id: 'tile.size', group: 'tile', effect: 'view', model: true, keywords: ['size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'one per row', 'separate rows', 'smaller', 'half', 'side by side', 'taller', 'shorter', 'height', 'width', 'percent', 'third'],
+    summary: 'Change how wide or tall a tile is. width: its share of the dashboard in percent. 100 is the whole width (bigger), 50 is half (the default, two side by side), 33 a third. height: the plot height in pixels, 0 for automatic. Only this tile gets taller; the ones under it move down.',
+    args: () => s.object({ tile: s.oneOf(allTiles()), width: s.int({ min: MIN_WIDTH, max: 100 }), height: s.int({ min: 0, max: 900 }) }, ['width', 'height']),
+    run: ({ tile, width, height }) => sizeTile(tile, width, height),
   }),
   'tile.hide': viewTool<{ tile: string; hidden: 'yes' | 'no' }>({
     id: 'tile.hide', keywords: ['hide', 'show', 'remove chart', 'bring back', 'unhide'],
@@ -306,7 +383,7 @@ const tile = {
   }),
   'tile.relative': viewTool<{ tile: string; relative: 'average' | 'none' }>({
     id: 'tile.relative', keywords: ['vs average', 'differences', 'above average', 'below average', 'relative'],
-    summary: "Show a category chart's values as differences from the overall value, or as they are.",
+    summary: "Show a category chart's values as differences from the average (for sums and counts, the average per category), or as they are.",
     value: () => s.object({ tile: s.oneOf(tilesWith('relative')), relative: s.oneOf(['average', 'none'] as const) }),
     patch: (a, spec) => {
       const p = relativePatch(spec, a.relative === 'average');
@@ -339,7 +416,8 @@ const tile = {
     id: 'tile.reset', group: 'tile', effect: 'view', model: true,
     keywords: ['reset', 'back to default', 'original', 'undo my changes to this chart', 'start over'],
     summary: 'Put a chart back the way its Domain pack draws it, dropping every change to it.',
-    args: () => s.object({ tile: s.oneOf(tiles().filter((t) => Object.keys(t.patch).length > 0).map((t) => t.id)) }),
+    // A chart someone added is nothing but its changes: there is no original to go back to.
+    args: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind === 'brief' && isChanged(t)).map((t) => t.id)) }),
     run: ({ tile }) => resetTile(tile),
   }),
   'tile.move': defineTool<{ tile: string; to: number }, ToolContext>({
@@ -347,7 +425,18 @@ const tile = {
     keywords: ['move', 'reorder', 'first', 'put at the top', 'swap'],
     summary: 'Move a tile to a position on the dashboard, counting from 0.',
     args: () => s.object({ tile: s.oneOf(allTiles()), to: s.int({ min: 0 }) }),
-    run: ({ tile, to }) => moveTile(tile, to),
+    run: ({ tile, to }) => {
+      const all = tiles();
+      if (!isPlaced() || isHidden(all.find((t) => t.id === tile)!)) return moveTile(tile, to);
+      return setGrid(toIndex(currentGrid(), tile, all.filter((t) => t.id !== tile).slice(0, to).filter((t) => !isHidden(t)).length));
+    },
+  }),
+  'tile.place': defineTool<{ tile: string; on: string; side: Side }, ToolContext>({
+    id: 'tile.place', group: 'tile', effect: 'view', model: true,
+    keywords: ['next to', 'beside', 'side by side with', 'swap with', 'above', 'below', 'under', 'on top of', 'stack', 'same column', 'drag', 'place', 'arrange'],
+    summary: 'Put a tile next to another one. above or below: in the same column, as wide as it. left or right: beside it, sharing its width. swap: the two trade places. To give a tile the whole width, use tile.size.',
+    args: () => s.object({ tile: s.oneOf(shownTiles()), on: s.oneOf(shownTiles(), 'The tile to put it next to'), side: s.oneOf(SIDES) }),
+    run: ({ tile, on, side }) => setGrid(put(currentGrid(), tile, on, side)),
   }),
 };
 
@@ -370,7 +459,7 @@ function channelSchema() {
     sort: s.oneOf(['value', 'label'] as const, 'For a category: largest first, or by name'),
     top: s.int({ min: 0, max: 500, description: 'For a category: the largest N; 0 means all' }),
     label: s.string({ maxLength: 80 }),
-    relative: s.oneOf(['average'] as const, 'For a value: show the difference from the overall value'),
+    relative: s.oneOf(['average'] as const, 'For a value: show the difference from the average (for sums and counts, the average per category)'),
   }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative']);
 }
 
@@ -378,9 +467,14 @@ function lookSchema() {
   return s.object({
     scale: s.oneOf(['linear', 'log'] as const),
     labels: s.oneOf(['auto', 'rotate', 'hide'] as const),
-    size: s.oneOf(['half', 'full'] as const),
+    hue: s.oneOf(HUE_NAMES),
+    area: s.bool(),
+    curve: s.oneOf(['straight', 'smooth'] as const),
+    grid: s.bool(),
+    width: s.int({ min: MIN_WIDTH, max: 100, description: 'Share of its row in percent: 100 a whole row, 50 half' }),
+    height: s.int({ min: 0, max: 900, description: 'Plot height in pixels, 0 for automatic' }),
     hidden: s.bool(),
-  }, ['scale', 'labels', 'size', 'hidden']);
+  }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'hidden']);
 }
 
 /** Check a channel names exactly one thing to draw. */
@@ -413,7 +507,7 @@ const chart = {
       'top', 'only the largest', 'too many categories', 'limit', 'show all', 'log scale', 'linear', 'skewed', 'huge values', 'outliers',
       'sort', 'order by', 'largest first', 'alphabetical', 'labels', 'axis labels', 'rotate', 'unreadable', 'overlapping',
       'title', 'rename', 'call it', 'size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'separate rows', 'smaller', 'side by side',
-      'all similar', 'all the same', 'close together', 'hard to see', 'difficult to understand', 'differences', 'above average', 'below average', 'compare to average', 'dot plot'],
+      'orange', 'green', 'red', 'area chart', 'shade', 'smooth', 'curved', 'grid lines', 'all similar', 'all the same', 'close together', 'hard to see', 'difficult to understand', 'differences', 'above average', 'below average', 'compare to average', 'dot plot'],
     summary: 'Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; look merges. Checked before it applies. Not for narrowing rows ("only A and B", "without X"): that is filter.set.',
     examples: [
       // Examples stay domain-neutral: they teach the shape of a change, not a field.
@@ -441,13 +535,19 @@ const chart = {
       const current = tileSpec(t);
       // A re-plot is a change to what is drawn, not a channel resent as it was (models often resend x).
       const what = (c?: Channel | null) => (c ? JSON.stringify([refName(c), c.aggregate, c.time, c.bin]) : '');
-      // Bars and dots show the same thing; only a mark that changes what is shown counts.
-      const sameKind = (m?: string) => (m === 'point' ? 'bar' : m);
+      // Bars, dots and lines show the same thing; only a mark that changes what is shown counts.
+      const sameKind = (m?: string) => (m === 'point' || m === 'line' ? 'bar' : m);
       const replots = (spec.mark !== undefined && sameKind(spec.mark) !== sameKind(current.mark)) || (['x', 'y'] as const).some((k) => k in spec && what(spec[k]) !== what(current[k]));
       const draft = applyPatch(current, spec);
       // Only adding color keeps the title and says so; any other re-plot gets a title from the spec.
       const colorOnly = !replots && spec.color && current.title ? `${current.title}, colored by ${channelName(spec.color, ctx)}` : undefined;
-      const patch = 'title' in spec ? spec : replots ? { ...spec, title: autoTitle(draft, ctx) ?? null } : colorOnly ? { ...spec, title: colorOnly } : spec;
+      const titled: ChartPatch = 'title' in spec ? spec : replots ? { ...spec, title: autoTitle(draft, ctx) ?? null } : colorOnly ? { ...spec, title: colorOnly } : spec;
+      // Notes the new kind of chart can't draw go with the old one.
+      const notes = notesThatFit(draft);
+      const whole: ChartPatch = notes.length < (draft.notes?.length ?? 0) ? { ...titled, notes: notes.length ? notes : null } : titled;
+      // A size is a place on the dashboard, which other tiles have a say in.
+      const { width, height, ...look } = whole.look ?? {};
+      const patch: ChartPatch = whole.look ? { ...whole, look } : whole;
       const next = applyPatch(tileSpec(t), patch);
       try {
         checkDrawable(next);
@@ -463,8 +563,51 @@ const chart = {
         }
         throw e;
       }
-      await setTilePatch(tile, patch);
+      await inOneStep(async () => {
+        await setTilePatch(tile, patch);
+        if (width || height !== undefined) await sizeTile(tile, width, height);
+      });
       return { tile, shows: shows(next), title: next.title };
+    },
+  }),
+  'chart.zoom': defineTool<{ tile: string; min?: string; max?: string; keep?: number }, ToolContext>({
+    id: 'chart.zoom', group: 'chart', effect: 'view', model: true,
+    keywords: ['zoom', 'zoom in', 'zoom out', 'drill', 'drill down', 'drilldown', 'look inside', 'days of', 'closer look'],
+    summary: 'Zoom one chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).',
+    examples: [
+      { prompt: 'zoom in on June 2014', args: { tile: 'rows_by_month', min: '2014-06-01', max: '2014-07-01' } },
+      { prompt: 'zoom back out', args: { tile: 'rows_by_month', keep: 0 } },
+    ],
+    args: (() => s.object({ tile: s.oneOf(chartTiles()), min: s.string({ maxLength: 40, description: 'where it starts, included: a number or an ISO date' }), max: s.string({ maxLength: 40, description: 'where it ends, not included' }), keep: s.int({ min: 0, max: 20 }) }, ['min', 'max', 'keep'])) as never,
+    run: async ({ tile, min, max, keep }) => {
+      const t = tiles().find((x) => x.id === tile)!;
+      const spec = tileSpec(t);
+      const steps = spec.drill ?? [];
+      const inwards = min !== undefined || max !== undefined;
+      const stay = steps.slice(0, keep ?? (inwards ? steps.length : 0));
+      if (!inwards) {
+        await setTilePatch(tile, { drill: stay.length ? stay : null });
+        return { tile, zoomed: stay.length ? partName(stay.at(-1)!) : 'all the way out' };
+      }
+      if (min === undefined || max === undefined) throw new Error('Zooming in needs both min and max.');
+      const c = { brief: currentBrief(), measures: pack().measures(currentBrief()), fields: fieldTypes(), derived: pack().derivedColumns };
+      const from: ChartSpec = { ...spec, drill: stay };
+      const where = zoomable(from, c);
+      if (!where) throw new Error('Only a histogram, or bars and lines over dates, can be zoomed in on.');
+      const numbers = where.unit === null;
+      if ([min, max].some((v) => (numbers ? v.trim() === '' || !Number.isFinite(Number(v)) : !/^\d{4}-\d{2}-\d{2}/.test(v) || Number.isNaN(Date.parse(v.slice(0, 10)))))) {
+        throw new Error(numbers ? 'This chart is over numbers: min and max must be numbers.' : 'This chart is over dates: min and max must be dates, as YYYY-MM-DD.');
+      }
+      const step = zoomStep(from, numbers ? { min: Number(min), max: Number(max) } : { min, max }, c);
+      if (!step) throw new Error('There is nothing finer to see there.');
+      const next: ChartSpec = { ...spec, drill: [...stay, step] };
+      const column = columnOf(step.channel, c.brief)!;
+      const [row] = await query(`SELECT count(DISTINCT ${quoteIdent(column)}) AS n FROM ${quoteIdent(useApp.getState().views?.shown || pack().viewName)} WHERE ${drillWhere(next, c)}`, `Zoom: ${tile}`);
+      const n = Number(row?.n ?? 0);
+      if (n === 0) throw new Error(`There are no rows in ${partName(step)}.`);
+      if (n === 1 && numbers) throw new Error(`Every row in ${partName(step)} has the same value, so there is nothing more to see.`);
+      await setTilePatch(tile, { drill: next.drill });
+      return { tile, zoomed: partName(step), ...(step.channel.time ? { by: step.channel.time } : {}) };
     },
   }),
   'chart.create': defineTool<{ title: string; spec: ChartPatch & { mark: ChartSpec['mark'] } }, ToolContext>({
@@ -512,7 +655,7 @@ function toNote(a: NoteArgs): Note {
  * A line far outside a chart's values squashes them into a sliver: refuse it and say where the values are.
  * Values are in the measure's own units; on a chart of differences they are compared after taking the overall away.
  */
-async function checkLinesFit(shape: ChartShape, notes: Note[], tile: string) {
+async function checkLinesFit(shape: ChartShape, notes: Note[], tile: string, by: Caller) {
   const at = notes.flatMap((n) => (n.kind === 'line' && typeof n.value === 'number' ? [n.value] : []));
   const rq = at.length ? rankQuery(shape, viewFor(tile)) : null;
   if (!rq) return;
@@ -524,13 +667,13 @@ async function checkLinesFit(shape: ChartShape, notes: Note[], tile: string) {
   const lo = Math.min(Number(r.lo), fromZero ? 0 : Infinity);
   const hi = Math.max(Number(r.hi), fromZero ? 0 : -Infinity);
   const span = hi - lo || Math.abs(hi) || 1;
-  const fmt = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const fmt = (x: number) => readable(x);
   for (const v of at) {
     const pos = v - base;
     if (pos >= lo - 2 * span && pos <= hi + 2 * span) continue;
     throw new Error(`A line at ${fmt(v)} would sit far outside this chart's values (${fmt(Number(r.lo) + base)} to ${fmt(Number(r.hi) + base)}, in the measure's own units) and squash them.`
-      + (o?.relative ? ` The chart shows differences from the overall value, ${fmt(base)}.` : '')
-      + ' For the average, use overall: true instead of a number. Otherwise ask the person for a value in that range.');
+      + (o?.relative ? ` The chart shows differences from the ${o.per ? `average per ${o.per}` : 'overall value'}, ${fmt(base)}.` : '')
+      + (by === 'user' ? ' Choose a value nearer to them.' : ' For the average, use overall: true instead of a number. Otherwise ask the person for a value in that range.'));
   }
 }
 
@@ -558,7 +701,7 @@ const annotate = {
       }, ['top', 'bottom', 'categories', 'category', 'text', 'value', 'overall', 'label']), { maxItems: 6 }),
       clear: s.bool('Remove the notes already on the chart first'),
     }, ['notes', 'clear']),
-    run: async ({ tile, notes = [], clear }) => {
+    run: async ({ tile, notes = [], clear }, _c, by) => {
       const t = tiles().find((x) => x.id === tile)!;
       const current = tileSpec(t);
       const added = notes.map(toNote);
@@ -574,7 +717,7 @@ const annotate = {
       const all = clear ? added : [...(current.notes ?? []), ...added];
       const next = applyPatch(current, { notes: all });
       checkDrawable(next);
-      if (shape) await checkLinesFit(shape, added, tile);
+      if (shape) await checkLinesFit(shape, added, tile, by);
       await setTilePatch(tile, { notes: all.length ? all : null });
       return { tile, notes: all.length };
     },
@@ -793,7 +936,7 @@ export function ruleTiles(): RuleTile[] {
     return {
       id: t.id,
       title: set.title || titles.get(t.id) || t.id,
-      options: type ? [...DRAW_OPTIONS[type]] : t.source.kind !== 'brief' ? ['chart'] : [],
+      options: type ? [...DRAW_OPTIONS[type], ...(type === 'line-over-time' || type === 'histogram' ? [] : ['highlight' as const])] : t.source.kind !== 'brief' ? ['chart'] : [],
       hidden: set.hidden,
     };
   });
@@ -804,6 +947,8 @@ export const titleOf = (id: string) => ruleTiles().find((t) => t.id === id)?.tit
 /** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
 export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
   const errors: string[] = [];
+  const fix = calls.length === 1 && calls[0].tool === 'tile.applySuggestions' ? calls[0].args.tile : undefined;
+  if (typeof fix === 'string' && !withSuggestions(true).includes(fix)) return note(`"${titleOf(fix)}" needs no fixes: DataPier found nothing that makes it hard to read.`);
   const start = useApp.getState().history.present;
   await inOneStep(async () => {
     for (const c of calls) {

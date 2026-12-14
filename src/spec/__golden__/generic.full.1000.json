@@ -8,7 +8,7 @@
     "measure"
    ],
    "type": "line-over-time",
-   "size": "full",
+   "across": 1000,
    "spec": {
     "params": {
      "filter": {
@@ -20,23 +20,72 @@
       "mark": "lineY",
       "data": {
        "from": "data",
-       "filterBy": "$filter"
+       "filterBy": "$filter",
+       "optimize": false
       },
       "x": "period_month",
       "y": {
        "sql": "sum(\"Citations\")"
       },
-      "stroke": "#4381b8",
+      "filter": {
+       "sql": "(sum(\"Citations\")) IS NOT NULL"
+      },
+      "stroke": "#0088fe",
       "strokeWidth": 2,
       "tip": true
      },
      {
       "select": "intervalX",
       "as": "$filter"
+     },
+     {
+      "mark": "areaY",
+      "data": {
+       "from": "data",
+       "filterBy": "$filter",
+       "optimize": false
+      },
+      "x": "period_month",
+      "y": {
+       "sql": "sum(\"Citations\")"
+      },
+      "filter": {
+       "sql": "(sum(\"Citations\")) IS NOT NULL"
+      },
+      "fill": "#0088fe",
+      "fillOpacity": 0.12
+     },
+     {
+      "mark": "ruleY",
+      "data": {
+       "from": "data"
+      },
+      "y": {
+       "sql": "min(0) + (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))"
+      },
+      "stroke": "#475569",
+      "strokeWidth": 1.5,
+      "strokeDasharray": "4,4"
+     },
+     {
+      "mark": "text",
+      "data": {
+       "from": "data"
+      },
+      "text": {
+       "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END)"
+      },
+      "frameAnchor": "top-right",
+      "dy": -20,
+      "fill": "#475569",
+      "fontSize": 11,
+      "fontWeight": 500
      }
     ],
     "width": 966,
-    "height": 352,
+    "height": 380,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 52,
     "style": {
      "fontSize": "11px"
@@ -45,7 +94,8 @@
     "yGrid": true,
     "yZero": true,
     "xLabel": null,
-    "yLabel": "Total Citations"
+    "yLabel": "Total Citations",
+    "yTicks": 6
    }
   },
   {
@@ -55,7 +105,7 @@
     "measure"
    ],
    "type": "histogram",
-   "size": "full",
+   "across": 1000,
    "spec": {
     "params": {
      "filter": {
@@ -73,9 +123,9 @@
        "bin": "Citations"
       },
       "y": {
-       "count": ""
+       "count": "Citations"
       },
-      "fill": "#4381b8",
+      "fill": "#0088fe",
       "inset": 0.5,
       "tip": true
      },
@@ -85,7 +135,9 @@
      }
     ],
     "width": 966,
-    "height": 480,
+    "height": 380,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 52,
     "style": {
      "fontSize": "11px"
@@ -93,8 +145,54 @@
     "grid": false,
     "yGrid": true,
     "xLabel": "Citations",
-    "yLabel": "Rows"
+    "xTicks": 6,
+    "yLabel": "Rows",
+    "yTicks": 6
    }
+  }
+ ],
+ "cells": [
+  {
+   "id": "rows_by_month",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 12
+   },
+   "width": 966,
+   "frame": {
+    "height": 380,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  },
+  {
+   "id": "measure_hist",
+   "box": {
+    "x": 0,
+    "y": 12,
+    "w": 12,
+    "h": 12
+   },
+   "width": 966,
+   "frame": {
+    "height": 380,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  }
+ ],
+ "slots": [
+  {
+   "id": "rows_by_month",
+   "width": 100,
+   "chrome": 84
+  },
+  {
+   "id": "measure_hist",
+   "width": 100,
+   "chrome": 84
   }
  ],
  "spec": {
@@ -130,23 +228,72 @@
         "mark": "lineY",
         "data": {
          "from": "data",
-         "filterBy": "$filter"
+         "filterBy": "$filter",
+         "optimize": false
         },
         "x": "period_month",
         "y": {
          "sql": "sum(\"Citations\")"
         },
-        "stroke": "#4381b8",
+        "filter": {
+         "sql": "(sum(\"Citations\")) IS NOT NULL"
+        },
+        "stroke": "#0088fe",
         "strokeWidth": 2,
         "tip": true
        },
        {
         "select": "intervalX",
         "as": "$filter"
+       },
+       {
+        "mark": "areaY",
+        "data": {
+         "from": "data",
+         "filterBy": "$filter",
+         "optimize": false
+        },
+        "x": "period_month",
+        "y": {
+         "sql": "sum(\"Citations\")"
+        },
+        "filter": {
+         "sql": "(sum(\"Citations\")) IS NOT NULL"
+        },
+        "fill": "#0088fe",
+        "fillOpacity": 0.12
+       },
+       {
+        "mark": "ruleY",
+        "data": {
+         "from": "data"
+        },
+        "y": {
+         "sql": "min(0) + (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))"
+        },
+        "stroke": "#475569",
+        "strokeWidth": 1.5,
+        "strokeDasharray": "4,4"
+       },
+       {
+        "mark": "text",
+        "data": {
+         "from": "data"
+        },
+        "text": {
+         "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")) AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"Citations\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\"))), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END)"
+        },
+        "frameAnchor": "top-right",
+        "dy": -20,
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 500
        }
       ],
       "width": 966,
-      "height": 352,
+      "height": 380,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 52,
       "style": {
        "fontSize": "11px"
@@ -155,7 +302,8 @@
       "yGrid": true,
       "yZero": true,
       "xLabel": null,
-      "yLabel": "Total Citations"
+      "yLabel": "Total Citations",
+      "yTicks": 6
      }
     ]
    },
@@ -173,9 +321,9 @@
          "bin": "Citations"
         },
         "y": {
-         "count": ""
+         "count": "Citations"
         },
-        "fill": "#4381b8",
+        "fill": "#0088fe",
         "inset": 0.5,
         "tip": true
        },
@@ -185,7 +333,9 @@
        }
       ],
       "width": 966,
-      "height": 480,
+      "height": 380,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 52,
       "style": {
        "fontSize": "11px"
@@ -193,7 +343,9 @@
       "grid": false,
       "yGrid": true,
       "xLabel": "Citations",
-      "yLabel": "Rows"
+      "xTicks": 6,
+      "yLabel": "Rows",
+      "yTicks": 6
      }
     ]
    }

@@ -10,7 +10,7 @@
     "partial_month"
    ],
    "type": "line-over-time",
-   "size": "half",
+   "across": 292,
    "spec": {
     "params": {
      "filter": {
@@ -22,23 +22,72 @@
       "mark": "lineY",
       "data": {
        "from": "loans",
-       "filterBy": "$filter"
+       "filterBy": "$filter",
+       "optimize": false
       },
       "x": "cohort_month",
       "y": {
        "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
       },
-      "stroke": "#4381b8",
+      "filter": {
+       "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
+      },
+      "stroke": "#0088fe",
       "strokeWidth": 2,
       "tip": true
      },
      {
       "select": "intervalX",
       "as": "$filter"
+     },
+     {
+      "mark": "areaY",
+      "data": {
+       "from": "loans",
+       "filterBy": "$filter",
+       "optimize": false
+      },
+      "x": "cohort_month",
+      "y": {
+       "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+      },
+      "filter": {
+       "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
+      },
+      "fill": "#0088fe",
+      "fillOpacity": 0.12
+     },
+     {
+      "mark": "ruleY",
+      "data": {
+       "from": "loans"
+      },
+      "y": {
+       "sql": "min(0) + (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")"
+      },
+      "stroke": "#475569",
+      "strokeWidth": 1.5,
+      "strokeDasharray": "4,4"
+     },
+     {
+      "mark": "text",
+      "data": {
+       "from": "loans"
+      },
+      "text": {
+       "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END) || '%'"
+      },
+      "frameAnchor": "top-right",
+      "dy": -20,
+      "fill": "#475569",
+      "fontSize": 11,
+      "fontWeight": 500
      }
     ],
-    "width": 566,
-    "height": 220,
+    "width": 258,
+    "height": 260,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 52,
     "style": {
      "fontSize": "11px"
@@ -47,7 +96,8 @@
     "yGrid": true,
     "yZero": true,
     "xLabel": null,
-    "yLabel": "Default rate (%)"
+    "yLabel": "Default rate (%)",
+    "yTicks": 6
    }
   },
   {
@@ -58,7 +108,7 @@
     "rate_basis"
    ],
    "type": "bar-by-category",
-   "size": "half",
+   "across": 292,
    "total": 7,
    "spec": {
     "params": {
@@ -77,7 +127,7 @@
       "y": {
        "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
       },
-      "fill": "#4381b8",
+      "fill": "#0088fe",
       "inset": 1,
       "tip": true
      },
@@ -86,23 +136,48 @@
       "as": "$filter"
      },
      {
-      "select": "highlight",
-      "by": "$filter"
+      "mark": "ruleY",
+      "data": {
+       "from": "loans"
+      },
+      "y": {
+       "sql": "min(0) + (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")"
+      },
+      "stroke": "#475569",
+      "strokeWidth": 1.5,
+      "strokeDasharray": "4,4"
+     },
+     {
+      "mark": "text",
+      "data": {
+       "from": "loans"
+      },
+      "text": {
+       "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END) || '%'"
+      },
+      "frameAnchor": "top-right",
+      "dy": -20,
+      "fill": "#475569",
+      "fontSize": 11,
+      "fontWeight": 500
      }
     ],
-    "width": 566,
-    "height": 220,
+    "width": 258,
+    "height": 260,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 52,
     "style": {
      "fontSize": "11px"
     },
     "grid": false,
-    "marginBottom": 30,
     "yGrid": true,
+    "xPadding": 0.12,
     "xLabel": null,
     "xTickSize": 0,
     "xTickPadding": 6,
-    "yLabel": "Default rate (%)"
+    "yLabel": "Default rate (%)",
+    "yTicks": 6
    }
   },
   {
@@ -112,7 +187,8 @@
     "amount"
    ],
    "type": "ranked-bars",
-   "size": "half",
+   "sideways": true,
+   "across": 292,
    "total": 51,
    "spec": {
     "params": {
@@ -131,7 +207,7 @@
        "sql": "sum(\"loan_amount\") / 1e6"
       },
       "y": "addr_state",
-      "fill": "#4381b8",
+      "fill": "#0088fe",
       "inset": 1,
       "tip": true,
       "sort": {
@@ -143,20 +219,46 @@
       "as": "$filter"
      },
      {
-      "select": "highlight",
-      "by": "$filter"
+      "mark": "ruleX",
+      "data": {
+       "from": "loans"
+      },
+      "x": {
+       "sql": "min(0) + (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))"
+      },
+      "stroke": "#475569",
+      "strokeWidth": 1.5,
+      "strokeDasharray": "4,4"
+     },
+     {
+      "mark": "text",
+      "data": {
+       "from": "loans"
+      },
+      "text": {
+       "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END)"
+      },
+      "frameAnchor": "top-right",
+      "dy": -20,
+      "fill": "#475569",
+      "fontSize": 11,
+      "fontWeight": 500
      }
     ],
-    "width": 566,
-    "height": 620,
+    "width": 258,
+    "height": 660,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 60,
     "style": {
      "fontSize": "11px"
     },
     "grid": false,
     "xGrid": true,
+    "yPadding": 0.12,
     "xLabel": "Millions of dollars",
     "xTickFormat": "~s",
+    "xTicks": 3,
     "yLabel": null,
     "yTickSize": 0,
     "yTickPadding": 6
@@ -167,7 +269,7 @@
    "title": "Loans by interest rate",
    "uses": [],
    "type": "histogram",
-   "size": "half",
+   "across": 292,
    "spec": {
     "params": {
      "filter": {
@@ -185,9 +287,9 @@
        "bin": "int_rate"
       },
       "y": {
-       "count": ""
+       "count": "int_rate"
       },
-      "fill": "#4381b8",
+      "fill": "#0088fe",
       "inset": 0.5,
       "tip": true
      },
@@ -196,8 +298,10 @@
       "as": "$filter"
      }
     ],
-    "width": 566,
-    "height": 300,
+    "width": 258,
+    "height": 660,
+    "marginTop": 24,
+    "marginBottom": 40,
     "marginLeft": 52,
     "style": {
      "fontSize": "11px"
@@ -205,8 +309,92 @@
     "grid": false,
     "yGrid": true,
     "xLabel": "Interest rate (%)",
-    "yLabel": "Rows"
+    "xTicks": 3,
+    "yLabel": "Rows",
+    "yTicks": 6
    }
+  }
+ ],
+ "cells": [
+  {
+   "id": "rate_by_month",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 9
+   },
+   "width": 258,
+   "frame": {
+    "height": 260,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  },
+  {
+   "id": "rate_by_grade",
+   "box": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 9
+   },
+   "width": 258,
+   "frame": {
+    "height": 260,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  },
+  {
+   "id": "lent_by_state",
+   "box": {
+    "x": 0,
+    "y": 9,
+    "w": 6,
+    "h": 19
+   },
+   "width": 258,
+   "frame": {
+    "height": 660,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  },
+  {
+   "id": "int_rate_hist",
+   "box": {
+    "x": 6,
+    "y": 9,
+    "w": 6,
+    "h": 19
+   },
+   "width": 258,
+   "frame": {
+    "height": 660,
+    "marginTop": 24,
+    "marginBottom": 40
+   }
+  }
+ ],
+ "slots": [
+  {
+   "id": "rate_by_month",
+   "chrome": 84
+  },
+  {
+   "id": "rate_by_grade",
+   "chrome": 84
+  },
+  {
+   "id": "lent_by_state",
+   "chrome": 84,
+   "bars": 51,
+   "min": 240
+  },
+  {
+   "id": "int_rate_hist",
+   "chrome": 84
   }
  ],
  "spec": {
@@ -282,23 +470,72 @@
         "mark": "lineY",
         "data": {
          "from": "loans",
-         "filterBy": "$filter"
+         "filterBy": "$filter",
+         "optimize": false
         },
         "x": "cohort_month",
         "y": {
          "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
         },
-        "stroke": "#4381b8",
+        "filter": {
+         "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
+        },
+        "stroke": "#0088fe",
         "strokeWidth": 2,
         "tip": true
        },
        {
         "select": "intervalX",
         "as": "$filter"
+       },
+       {
+        "mark": "areaY",
+        "data": {
+         "from": "loans",
+         "filterBy": "$filter",
+         "optimize": false
+        },
+        "x": "cohort_month",
+        "y": {
+         "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
+        },
+        "filter": {
+         "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
+        },
+        "fill": "#0088fe",
+        "fillOpacity": 0.12
+       },
+       {
+        "mark": "ruleY",
+        "data": {
+         "from": "loans"
+        },
+        "y": {
+         "sql": "min(0) + (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")"
+        },
+        "stroke": "#475569",
+        "strokeWidth": 1.5,
+        "strokeDasharray": "4,4"
+       },
+       {
+        "mark": "text",
+        "data": {
+         "from": "loans"
+        },
+        "text": {
+         "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END) || '%'"
+        },
+        "frameAnchor": "top-right",
+        "dy": -20,
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 500
        }
       ],
-      "width": 566,
-      "height": 220,
+      "width": 258,
+      "height": 260,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 52,
       "style": {
        "fontSize": "11px"
@@ -307,7 +544,8 @@
       "yGrid": true,
       "yZero": true,
       "xLabel": null,
-      "yLabel": "Default rate (%)"
+      "yLabel": "Default rate (%)",
+      "yTicks": 6
      },
      {
       "plot": [
@@ -321,7 +559,7 @@
         "y": {
          "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
         },
-        "fill": "#4381b8",
+        "fill": "#0088fe",
         "inset": 1,
         "tip": true
        },
@@ -330,23 +568,48 @@
         "as": "$filter"
        },
        {
-        "select": "highlight",
-        "by": "$filter"
+        "mark": "ruleY",
+        "data": {
+         "from": "loans"
+        },
+        "y": {
+         "sql": "min(0) + (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")"
+        },
+        "stroke": "#475569",
+        "strokeWidth": 1.5,
+        "strokeDasharray": "4,4"
+       },
+       {
+        "mark": "text",
+        "data": {
+         "from": "loans"
+        },
+        "text": {
+         "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\") AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS DOUBLE) FROM \"loans\")), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END) || '%'"
+        },
+        "frameAnchor": "top-right",
+        "dy": -20,
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 500
        }
       ],
-      "width": 566,
-      "height": 220,
+      "width": 258,
+      "height": 260,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 52,
       "style": {
        "fontSize": "11px"
       },
       "grid": false,
-      "marginBottom": 30,
       "yGrid": true,
+      "xPadding": 0.12,
       "xLabel": null,
       "xTickSize": 0,
       "xTickPadding": 6,
-      "yLabel": "Default rate (%)"
+      "yLabel": "Default rate (%)",
+      "yTicks": 6
      }
     ]
    },
@@ -364,7 +627,7 @@
          "sql": "sum(\"loan_amount\") / 1e6"
         },
         "y": "addr_state",
-        "fill": "#4381b8",
+        "fill": "#0088fe",
         "inset": 1,
         "tip": true,
         "sort": {
@@ -376,20 +639,46 @@
         "as": "$filter"
        },
        {
-        "select": "highlight",
-        "by": "$filter"
+        "mark": "ruleX",
+        "data": {
+         "from": "loans"
+        },
+        "x": {
+         "sql": "min(0) + (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))"
+        },
+        "stroke": "#475569",
+        "strokeWidth": 1.5,
+        "strokeDasharray": "4,4"
+       },
+       {
+        "mark": "text",
+        "data": {
+         "from": "loans"
+        },
+        "text": {
+         "sql": "min('┄ Average ') || (CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e15 THEN split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹') WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e12 THEN format('{:.2f}T', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE) / 1e12) WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1e9 THEN format('{:.2f}B', CAST((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")) AS DOUBLE) / 1e9) ELSE regexp_replace(format(CASE WHEN abs((SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, (SELECT CAST(avg(v) AS DOUBLE) FROM (SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\"))), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1') END)"
+        },
+        "frameAnchor": "top-right",
+        "dy": -20,
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 500
        }
       ],
-      "width": 566,
-      "height": 620,
+      "width": 258,
+      "height": 660,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 60,
       "style": {
        "fontSize": "11px"
       },
       "grid": false,
       "xGrid": true,
+      "yPadding": 0.12,
       "xLabel": "Millions of dollars",
       "xTickFormat": "~s",
+      "xTicks": 3,
       "yLabel": null,
       "yTickSize": 0,
       "yTickPadding": 6
@@ -406,9 +695,9 @@
          "bin": "int_rate"
         },
         "y": {
-         "count": ""
+         "count": "int_rate"
         },
-        "fill": "#4381b8",
+        "fill": "#0088fe",
         "inset": 0.5,
         "tip": true
        },
@@ -417,8 +706,10 @@
         "as": "$filter"
        }
       ],
-      "width": 566,
-      "height": 300,
+      "width": 258,
+      "height": 660,
+      "marginTop": 24,
+      "marginBottom": 40,
       "marginLeft": 52,
       "style": {
        "fontSize": "11px"
@@ -426,7 +717,9 @@
       "grid": false,
       "yGrid": true,
       "xLabel": "Interest rate (%)",
-      "yLabel": "Rows"
+      "xTicks": 3,
+      "yLabel": "Rows",
+      "yTicks": 6
      }
     ]
    }

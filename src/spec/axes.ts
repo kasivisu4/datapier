@@ -8,6 +8,9 @@
 // - very big numbers: past a million, labels are compact ("2.5M"). Plot formats every tick with one
 //   shared SI prefix (as D3's tickFormat does), so below that, compact labels would read "0k" for 1.
 
+import { HUGE, tick } from '../core/number';
+import { PERIOD_FORMAT, type Period } from '../core/period';
+
 type Spec = Record<string, unknown>;
 
 export type AxisKind =
@@ -26,26 +29,67 @@ export interface Axis {
   log?: boolean;
   /** The largest value the axis must show, if known (from Tile facts). */
   max?: number | null;
+  /** The lowest value, if known. Below zero, a log axis reaches down to it as well. */
+  min?: number | null;
+  /** The smallest value that isn't zero, ignoring its sign: where a log axis should start counting. */
+  low?: number | null;
   /** Pixels along the axis, for spacing ticks. */
   length: number;
   label?: string | null;
   hide?: boolean;
+  /** For dates: how they are grouped. */
+  period?: Period;
+  /** For dates grouped by quarter: how many there are from first to last. */
+  quarters?: number;
 }
 
 /** Labels never closer than this along a log axis. */
 const MIN_LOG_GAP = 28;
 /** From here on, tick labels are compact: 2.5M. */
 const COMPACT_FROM = 1e6;
+/** Pixels a label such as "Q1" needs along a line. */
+const QUARTER_ROOM = 34;
 
-/** Powers of ten from 1 up to the first one at or above `max`, with 0 first (symlog draws zero). */
-export function logTicks(max: number, length: number): { domain: [number, number]; ticks: number[] } {
-  const top = 10 ** Math.max(1, Math.ceil(Math.log10(Math.max(1, max))));
-  const decades = [0, ...Array.from({ length: Math.log10(top) + 1 }, (_, i) => 10 ** i)];
+/**
+ * Powers of ten from 1 up to the first one at or above `max`, with 0 first (symlog draws zero).
+ * When values go below zero, the same again downwards, each side getting its share of the axis.
+ * `unit` is the first power after 0, and `gap` the pixels each label needs.
+ */
+export function logTicks(max: number, length: number, min = 0, unit = 1, gap = MIN_LOG_GAP): { domain: [number, number]; ticks: number[] } {
+  const base = Math.round(Math.log10(unit));
+  if (min < 0) {
+    const decades = (v: number) => Math.max(1, Math.ceil(Math.log10(Math.max(unit, v))) - base) + 1;
+    const share = decades(max) / (decades(max) + decades(-min));
+    const up = logTicks(max, length * share, 0, unit, gap), down = logTicks(-min, length * (1 - share), 0, unit, gap);
+    return { domain: [-down.domain[1], up.domain[1]], ticks: [...down.ticks.slice(1).reverse().map((t) => -t), ...up.ticks] };
+  }
+  const last = Math.max(base + 1, Math.ceil(Math.log10(Math.max(unit, max))));
+  const power = (e: number) => Number(`1e${e}`);
+  const top = power(last);
+  const decades = [0, ...Array.from({ length: last - base + 1 }, (_, i) => power(base + i))];
   // Thin decades evenly when the axis is too short for all of them; always keep 0 and the top.
-  const room = Math.max(2, Math.floor(length / MIN_LOG_GAP));
+  const room = Math.max(2, Math.floor(length / gap));
   const step = Math.ceil((decades.length - 1) / (room - 1));
   const ticks = decades.filter((v, i) => i === 0 || i === decades.length - 1 || i % step === 0);
   return { domain: [0, top], ticks };
+}
+
+/**
+ * Where a log axis starts counting. From 1, unless every value is far above it (or below it): starting at 1,
+ * bars of 10²⁴ and 10²⁶ would look the same length.
+ */
+export function logUnit(max: number, low: number | null | undefined): number {
+  if (!low || low <= 0 || (low < 1000 && max >= 1)) return 1;
+  return Number(`1e${Math.floor(Math.log10(low))}`);
+}
+
+/** Ticks for a true log axis, with no zero: from the power at or below `low` to the one at or above `max`. */
+export function powerTicks(low: number, max: number, length: number): { domain: [number, number]; ticks: number[] } {
+  const from = Math.floor(Math.log10(low)), to = Math.max(from + 1, Math.ceil(Math.log10(max)));
+  const step = Math.max(1, Math.ceil((to - from) / Math.max(1, Math.floor(length / 48))));
+  const ticks: number[] = [];
+  for (let e = from; e <= to; e += step) ticks.push(Number(`1e${e}`));
+  return { domain: [Number(`1e${from}`), Number(`1e${to}`)], ticks };
 }
 
 /** Plot options for one axis, prefixed with its channel: `yScale`, `yTicks`, `yTickFormat`… */
@@ -61,15 +105,29 @@ export function axis(ch: 'x' | 'y', a: Axis): Spec {
     // Names carry the axis; tick marks and a grid would only add ink.
     set('TickSize', 0);
     set('TickPadding', 6);
+    // Named, or Plot marks the chart with a warning sign: it expects dates on a continuous axis.
+    if (a.period) { set('Scale', 'band'); set('TickFormat', PERIOD_FORMAT[a.period]); }
     return o;
   }
-  if (a.kind === 'time') return o;
+  if (a.kind === 'time') {
+    // Left alone, a quarter is marked by the month it starts in ("Apr"). Years speak for themselves.
+    if (a.period === 'quarter' && a.quarters) {
+      const every = [1, 2].find((n) => (a.quarters! / n) * QUARTER_ROOM <= a.length);
+      if (every) { set('Ticks', every === 1 ? 'quarter' : '6 months'); set('TickFormat', PERIOD_FORMAT.quarter); }
+    }
+    return o;
+  }
 
   const big = a.max != null && Math.abs(a.max) >= COMPACT_FROM;
   if (a.log) {
     set('Scale', 'symlog');
     if (a.max != null && a.max > 0) {
-      const { domain, ticks } = logTicks(a.max, a.length);
+      const unit = logUnit(a.max, a.low);
+      // Along the bottom, labels sit side by side: each needs its own width.
+      const gap = ch === 'x' ? Math.max(MIN_LOG_GAP, 12 + 6 * Math.max(...[unit, a.max].map((v) => tick(10 ** Math.ceil(Math.log10(Math.max(unit, v)))).length))) : MIN_LOG_GAP;
+      const { domain, ticks } = logTicks(a.max, a.length, a.min ?? 0, unit, gap);
+      if (unit !== 1) set('Constant', unit);
+      if (domain[1] >= HUGE) set('TickFormat', '~e');
       set('Domain', domain);
       set('Ticks', ticks);
     } else {
@@ -78,7 +136,10 @@ export function axis(ch: 'x' | 'y', a: Axis): Spec {
     // Plain numbers: log ticks are few, and a shared prefix would print 1 as "0k".
     return o;
   }
-  if (big) set('TickFormat', '~s');
+  // Past a thousand trillion, SI prefixes are ones nobody knows ("500Y").
+  if (big) set('TickFormat', Math.abs(a.max!) >= HUGE ? '~e' : '~s');
   if (a.kind === 'count' && a.max != null && a.max < 10) set('Ticks', Math.max(1, Math.ceil(a.max)));
+  // A few round numbers are enough to read a value by; a tall chart doesn't need more of them.
+  else if (!('Ticks' in o)) set('Ticks', Math.max(3, Math.min(6, Math.round(a.length / (ch === 'y' ? 45 : 80)))));
   return o;
 }

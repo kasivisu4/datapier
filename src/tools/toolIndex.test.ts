@@ -21,6 +21,8 @@ const CASES: [string, string][] = [
   ['divide these into 2 rows so they can increase size', 'chart.update'],
   ['hide the histogram', 'tile.hide'],
   ['put the monthly chart first', 'tile.move'],
+  ['put the state chart next to the grade chart', 'tile.place'],
+  ['arrange the dashboard with two on top and one below', 'layout.arrange'],
   ['clean up the dashboard so it is readable', 'tile.applySuggestions'],
   ['which month had the most models', 'answer.show'],
   ['how many rows have no date', 'answer.show'],

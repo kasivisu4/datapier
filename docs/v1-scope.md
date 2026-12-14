@@ -24,7 +24,7 @@ What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.
 ## Technical choices
 
 - TypeScript throughout.
-- CSV or Parquet files up to about 1 GB, in local DuckDB.
+- CSV, JSON or Parquet files up to about 1 GB, from the computer or a public link, in local DuckDB.
 - Models through an OpenAI-compatible connection, such as LM Studio or Ollama, targeting 7–14B models on a 16 GB laptop. These models draft the Brief, generate the Mosaic spec and write analysis SQL.
 - Cloud models see only column names and types unless the user opts in to more. Every connection follows the user's local-or-cloud trust rule.
 - Domain-neutral core, with lending as the first Domain pack.
@@ -44,7 +44,7 @@ What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.
 
 One complete lending flow, with a small test set:
 
-load a file → profile it → draft the Brief → ask targeted questions → build a linked dashboard → run basic Checks
+load a file → profile it → draft the Brief → build a linked dashboard → offer targeted questions → run basic Checks
 
 ## Later
 

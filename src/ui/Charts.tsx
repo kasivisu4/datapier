@@ -4,51 +4,144 @@ import { Selection } from '@uwdata/vgplot';
 import type { Row } from '../engine/duckdb';
 import type { ChartKind } from '../app/store';
 import { BLUE } from '../spec/buildSpec';
-import { cell, headline, pct } from './format';
+import { dressAxes } from '../spec/dress';
+import type { Frame } from '../spec/arrange';
+import { readable, tick } from '../core/number';
+import { cell, pct } from './format';
+import { cx } from './primitives';
+import { Sketch, sketchOf } from './Sketch';
+import { followOn, smooth, type SmoothPlot } from './smooth';
+import { dropPicked, partAt, partPicked, type DrawnChart } from './zoom';
+import type { Part, Zoomable } from '../core/drill';
 
 /** One cross-filter selection shared by every chart on the dashboard. */
 export const dashboardFilter = Selection.crossfilter();
 const sharedParams = () => new Map<string, unknown>([['filter', dashboardFilter]]);
 
-export function MosaicChart({ spec, version }: { spec: Record<string, unknown>; version: number }) {
+/** What can change on a drawn chart without building it again: its size, and the ticks that follow from it. */
+const SIZING = ['width', 'height', 'marginTop', 'marginBottom', 'xTicks', 'yTicks', 'xPadding', 'yPadding'];
+const split = (spec: Record<string, unknown>) => ({
+  size: Object.fromEntries(SIZING.map((k) => [k, spec[k]])),
+  rest: JSON.stringify(Object.fromEntries(Object.entries(spec).filter(([k]) => !SIZING.includes(k)))),
+});
+interface DrawnPlot extends DrawnChart, Pick<SmoothPlot, 'getAttribute'> { marks: (DrawnChart['marks'][number] & { destroy?(): void; queryError?(e: Error): unknown })[]; setAttribute(name: string, value: unknown, options?: { silent: boolean }): boolean; render(): Promise<void> }
+
+/** Zooming by hand: a double-click zooms in, and `onPick` hears what a click or a drag selected, with a way to let go of it. */
+export interface ZoomHands { where: Zoomable; onPick(part: Part | null, drop?: () => void): void; zoom(part: Part): void }
+
+/** Until its first picture arrives, a sketch of it stands in. `wait`: what it needs to know about its data isn't in yet. */
+export function MosaicChart({ spec, version, wait = false, width, frame, hands }: { spec: Record<string, unknown>; version: number; wait?: boolean; width: number; frame: Frame; hands?: ZoomHands }) {
   const ref = useRef<HTMLDivElement>(null);
+  /** The sketch is there, fading as the chart appears, or gone. */
+  const [sketch, setSketch] = useState<'on' | 'fading' | 'off'>('on');
   const [error, setError] = useState<string | null>(null);
-  const key = JSON.stringify(spec);
+  const { size, rest } = split(spec);
+  const sizeKey = JSON.stringify(size);
+  /** The size the chart should have now, and the one it was last drawn at. */
+  const wanted = useRef(size);
+  wanted.current = size;
+  const drawn = useRef<{ plot: DrawnPlot; at: string } | null>(null);
+  const reach = useRef(hands);
+  reach.current = hands;
+  useEffect(() => {
+    const onChange = () => { const h = reach.current, d = drawn.current; if (h) h.onPick(d && partPicked(d.plot, h.where), d ? () => dropPicked(d.plot) : undefined); };
+    dashboardFilter.addEventListener('value', onChange);
+    return () => dashboardFilter.removeEventListener('value', onChange);
+  }, []);
+
+  const resize = () => {
+    const d = drawn.current;
+    const at = JSON.stringify(wanted.current);
+    // Not drawn yet, even if the picture before it is still up: it is checked again once it is.
+    if (!d || d.at === at || !d.plot.element.querySelector('svg')) return;
+    d.at = at;
+    for (const [k, v] of Object.entries(wanted.current)) d.plot.setAttribute(k, v, { silent: true });
+    void d.plot.render();
+  };
 
   useEffect(() => {
+    if (wait) return;
     let cancelled = false;
     let el: Element | null = null;
+    let plot: DrawnPlot | undefined;
+    let late: ReturnType<typeof setTimeout> | undefined;
     setError(null);
     (async () => {
       try {
-        const ast = parseSpec(spec as never);
+        const at = JSON.stringify(wanted.current);
+        const ast = parseSpec({ ...JSON.parse(rest), ...JSON.parse(at) } as never);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { element } = await astToDOM(ast, { params: sharedParams() as any });
-        if (cancelled) return;
+        const made = (element as unknown as { value?: DrawnPlot }).value;
+        // No longer wanted, but already asking for data: let go of it here, as nothing else knows of it.
+        if (cancelled) { for (const m of made?.marks ?? []) m.destroy?.(); return; }
+        dressAxes(element);
         el = element as Element;
-        ref.current?.replaceChildren(el);
+        plot = made;
+        if (plot) smooth(plot as unknown as SmoothPlot);
+        drawn.current = plot ? { plot, at } : null;
+        // The chart drawn before stays up until this one has its picture, then this one moves on from it.
+        const show = () => {
+          if (cancelled || !el || el.parentNode === ref.current) return;
+          clearTimeout(late);
+          const old = ref.current?.firstElementChild;
+          ref.current?.replaceChildren(el);
+          setSketch((s) => (s === 'on' ? 'fading' : s));
+          if (plot) followOn(old, plot as unknown as SmoothPlot);
+          resize(); // The size can change while the chart is being drawn.
+        };
+        const seen = new MutationObserver(() => { seen.disconnect(); show(); });
+        seen.observe(el, { childList: true });
+        // If it can't be drawn, an old picture must not pass for it. A sketch can't: it goes on until there is an answer.
+        if (ref.current?.firstElementChild) late = setTimeout(show, 10_000);
+        for (const m of plot?.marks ?? []) m.queryError = (e) => { if (!cancelled && !ref.current?.querySelector('svg')) { setSketch('off'); setError(e.message); } };
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (cancelled) return;
+        ref.current?.replaceChildren();
+        setSketch('off');
+        setError(e instanceof Error ? e.message : String(e));
       }
     })();
     return () => {
       cancelled = true;
-      el?.remove();
+      drawn.current = null;
+      reach.current?.onPick(null);
+      clearTimeout(late);
+      // Let go of its queries too: a chart no one sees would go on asking for data at every selection.
+      for (const m of plot?.marks ?? []) m.destroy?.();
     };
-  }, [key, version]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rest, version, wait]);
+
+  // A new size redraws the chart in place: no flash, and a selection made on it stays.
+  useEffect(() => {
+    resize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sizeKey]);
 
   return (
-    <div className="mosaic-chart min-h-[200px]">
+    <div
+      data-plot className="mosaic-chart relative" style={{ minHeight: frame.height }} aria-busy={sketch === 'on'}
+      onDoubleClick={(e) => {
+        const plot = drawn.current?.plot;
+        const part = hands && plot ? partAt(plot, hands.where, e) : null;
+        if (!part) return;
+        window.getSelection()?.removeAllRanges();
+        dropPicked(plot!);
+        hands!.zoom(part);
+      }}
+    >
       {error && <p className="text-xs text-bad">This chart could not be drawn: {error}</p>}
-      <div ref={ref} />
+      {sketch !== 'off' && <div className={cx('pointer-events-none absolute left-0 top-0', sketch === 'fading' && 'fading')} onAnimationEnd={(e) => e.target === e.currentTarget && setSketch('off')}><Sketch kind={sketchOf(spec)} width={width} frame={frame} /></div>}
+      <div ref={ref} className={cx(sketch === 'fading' && 'arriving')} />
     </div>
   );
 }
 
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
 
-/** Small chart for answers and pinned tiles: line, bar, number or table. */
-export function AutoChart({ rows, columns, kind, height = 170 }: { rows: Row[]; columns: string[]; kind: ChartKind; height?: number }) {
+/** Small chart for answers and pinned tiles: line, bar, number or table. On the dashboard, `width` and `frame` come from its place in the row, so it lines up with the charts beside it. */
+export function AutoChart({ rows, columns, kind, width = 420, height = 170, frame = { height, marginTop: 10, marginBottom: 24 } }: { rows: Row[]; columns: string[]; kind: ChartKind; width?: number; height?: number; frame?: Frame }) {
   if (!rows.length) return <p className="text-xs text-muted">No rows.</p>;
   // Prefer a rate or share; otherwise the last number column.
   const nums = columns.filter((c, i) => i > 0 && isNum(rows[0][c]));
@@ -60,7 +153,7 @@ export function AutoChart({ rows, columns, kind, height = 170 }: { rows: Row[]; 
     const label = numCol ?? columns[0];
     return (
       <div className="py-2">
-        <div className="break-words text-3xl font-semibold tabular-nums" title={String(v)}>{/pct|rate|percent/i.test(label) && isNum(v) ? pct(v as number) : isNum(v) ? headline(v as number) : cell(v)}</div>
+        <div className="break-words text-3xl font-semibold tabular-nums" title={String(v)}>{/pct|rate|percent/i.test(label) && isNum(v) ? pct(v as number) : isNum(v) ? readable(v as number) : cell(v)}</div>
         <div className="text-xs text-muted mt-1">{label.replaceAll('_', ' ')}</div>
       </div>
     );
@@ -68,11 +161,11 @@ export function AutoChart({ rows, columns, kind, height = 170 }: { rows: Row[]; 
   if (kind === 'table' || !numCol || columns.length < 2) return <ResultTable rows={rows} columns={columns} max={8} />;
   const xCol = columns[0] === numCol ? columns[1] : columns[0];
   const data = rows.slice(0, 60).map((r) => ({ x: String(r[xCol]), y: Number(r[numCol]) }));
-  return <MiniChart data={data} kind={kind === 'line' ? 'line' : 'bar'} yLabel={numCol} height={height} />;
+  return <MiniChart data={data} kind={kind === 'line' ? 'line' : 'bar'} yLabel={numCol} width={width} frame={frame} />;
 }
 
-function MiniChart({ data, kind, yLabel, height }: { data: { x: string; y: number }[]; kind: 'line' | 'bar'; yLabel: string; height: number }) {
-  const W = 420, H = height, m = { l: 40, r: 10, t: 10, b: 24 };
+function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string; y: number }[]; kind: 'line' | 'bar'; yLabel: string; width: number; frame: Frame }) {
+  const H = frame.height, m = { l: 40, r: 10, t: frame.marginTop, b: frame.marginBottom };
   const max = Math.max(0, ...data.map((d) => d.y));
   const min = Math.min(0, ...data.map((d) => d.y));
   const yMax = niceMax(max);
@@ -82,13 +175,13 @@ function MiniChart({ data, kind, yLabel, height }: { data: { x: string; y: numbe
   const ticks = [0, 0.5, 1].map((t) => min + (yMax - min) * t);
   const every = Math.ceil(data.length / 8);
   const isPct = /pct|rate|percent/i.test(yLabel);
-  const fmtY = (v: number) => (isPct ? `${+v.toFixed(1)}%` : Math.abs(v) >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `${+(v / 1e3).toFixed(0)}K` : `${+v.toFixed(1)}`);
+  const fmtY = (v: number) => (isPct ? `${+v.toFixed(1)}%` : Math.abs(v) >= 1e6 ? tick(Number(v.toPrecision(3))) : Math.abs(v) >= 1e3 ? `${+(v / 1e3).toFixed(0)}K` : `${+v.toFixed(1)}`);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${kind} chart of ${yLabel}`}>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="#ecebe6" />
-          <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#8a877f">{fmtY(t)}</text>
+          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="#e8ecf1" />
+          <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#76808d">{fmtY(t)}</text>
         </g>
       ))}
       {kind === 'bar'
@@ -107,7 +200,7 @@ function MiniChart({ data, kind, yLabel, height }: { data: { x: string; y: numbe
             ))}
           </>
         )}
-      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="#8a877f">{d.x.length > 10 ? d.x.slice(0, 7) : d.x}</text> : null))}
+      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 18} textAnchor="middle" fontSize="10" fill="#76808d">{d.x.length > 10 ? d.x.slice(0, 7) : d.x}</text> : null))}
     </svg>
   );
 }
@@ -123,13 +216,13 @@ export function ResultTable({ rows, columns, max = 200 }: { rows: Row[]; columns
   return (
     <div className="overflow-auto max-h-[420px] rounded border border-line">
       <table className="w-full text-xs tabular-nums">
-        <thead className="sticky top-0 bg-[#f6f5f1]">
-          <tr>{columns.map((c) => <th key={c} className="px-2.5 py-1.5 text-left font-medium text-ink-2 whitespace-nowrap">{c}</th>)}</tr>
+        <thead className="sticky top-0 bg-[#f5f7fa]">
+          <tr>{columns.map((c) => <th key={c} className={cx('px-2.5 py-1.5 font-medium text-ink-2 whitespace-nowrap', isNum(rows[0]?.[c]) ? 'text-right' : 'text-left')}>{c}</th>)}</tr>
         </thead>
         <tbody>
           {rows.slice(0, max).map((r, i) => (
             <tr key={i} className="border-t border-line">
-              {columns.map((c) => <td key={c} className={`px-2.5 py-1 whitespace-nowrap ${typeof r[c] === 'number' ? 'text-right' : ''}`}>{cell(r[c])}</td>)}
+              {columns.map((c) => <td key={c} className={`px-2.5 py-1 whitespace-nowrap ${typeof r[c] === 'number' ? 'text-right' : ''}`} title={isNum(r[c]) && !Number.isInteger(r[c]) ? String(r[c]) : undefined}>{cell(r[c])}</td>)}
             </tr>
           ))}
         </tbody>
@@ -149,13 +242,16 @@ export function ImpactBars({ values, labels, current, unit = '%' }: { values: Re
         <div key={id} className="grid grid-cols-[1fr_auto] items-center gap-2">
           <div>
             <div className="text-[11px] text-ink-2 truncate">{labels[id] ?? id}{id === current && <span className="text-muted"> · drafted</span>}</div>
-            <div className="h-2 rounded-r-sm bg-[#efeee9]">
-              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? BLUE : '#d6d4cd' }} />
+            <div className="h-2 rounded-r-sm bg-[#edf1f5]">
+              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? BLUE : '#d0d7e0' }} />
             </div>
           </div>
-          <div className="text-xs font-semibold tabular-nums w-14 text-right">{unit === '%' ? pct(v) : Math.round(v).toLocaleString('en-US')}</div>
+          <div className="text-xs font-semibold tabular-nums w-14 text-right">{unit === '%' ? pct(v) : readable(Math.round(v))}</div>
         </div>
       ))}
     </div>
   );
 }
+
+/** SQL and answer tiles draw their rows with a small chart: these marks map onto it. */
+export const tableKind = (mark?: string): 'line' | 'bar' | 'table' | 'number' => (mark === 'line' || mark === 'bar' || mark === 'number' ? mark : mark === 'histogram' ? 'bar' : 'table');

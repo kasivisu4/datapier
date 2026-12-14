@@ -19,6 +19,25 @@ describe('Layout', () => {
     expect(next[1].patch).toEqual({ look: { scale: 'log' } });
   });
 
+  it('arranges the shown tiles in one step, leaving hidden ones where they are', () => {
+    const now = resolveTiles(emptyLayout(), ['a', 'b', 'c', 'd']);
+    const box = (x: number, y: number, w = 6) => ({ x, y, w, h: 9 });
+    const placed = [{ id: 'd', at: box(0, 0, 12) }, { id: 'a', at: box(0, 9) }, { id: 'c', at: box(6, 9) }];
+    const l = reduceLayout(emptyLayout(), { type: 'arrange', tiles: placed }, now);
+    expect(l.tiles.map((t) => t.id)).toEqual(['d', 'b', 'a', 'c']);
+    expect(l.tiles[0].patch).toEqual({ look: { at: box(0, 0, 12) } });
+    expect(reduceLayout(l, { type: 'arrange', tiles: placed }, l.tiles)).toBe(l);
+    // A hidden Tile's old place may be taken by now, so it is let go.
+    const next = reduceLayout(l, { type: 'arrange', tiles: placed.slice(1) }, l.tiles);
+    expect(next.tiles.find((t) => t.id === 'd')!.patch).toEqual({});
+  });
+  it('resets a chart without moving it', () => {
+    const at = { x: 0, y: 0, w: 6, h: 9 };
+    const l: Layout = { tiles: [{ id: 'a', source: { kind: 'brief', chartId: 'a' }, patch: { title: 'Mine', look: { at } } }] };
+    const back = reduceLayout(l, { type: 'reset', tile: 'a' }, l.tiles);
+    expect(back.tiles[0].patch).toEqual({ look: { at } });
+    expect(reduceLayout(back, { type: 'reset', tile: 'a' }, back.tiles)).toBe(back);
+  });
   it('moves, adds and removes tiles', () => {
     let l: Layout = emptyLayout();
     const charts = ['a', 'b', 'c'];

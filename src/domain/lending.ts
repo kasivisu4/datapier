@@ -158,9 +158,9 @@ function measures(brief: Brief): Measure[] {
   const amount = v('amount'), intRate = v('int_rate');
   return [
     { id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'] },
-    { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', uses: [] },
+    { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', additive: true, uses: [] },
     ...(amount ? [
-      { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, uses: ['amount'] },
+      { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, additive: true, uses: ['amount'] },
     ] : []),
     ...(intRate ? [
       { id: 'avg_int_rate', label: 'Average interest rate', axis: 'Average interest rate (%)', sql: `avg(${q(intRate)})`, unit: '%' as const, uses: [] },
@@ -171,7 +171,7 @@ function measures(brief: Brief): Measure[] {
 function charts(brief: Brief): PackChart[] {
   const v = (id: string) => valueOf(brief, id);
   const out: PackChart[] = [
-    { id: 'rate_by_month', title: 'Default rate by month', uses: ['default_def', 'rate_basis', 'cohort_date', 'partial_month'], spec: { mark: 'line', x: { field: 'cohort_month' }, y: { measure: 'default_rate' } } },
+    { id: 'rate_by_month', title: 'Default rate by month', uses: ['default_def', 'rate_basis', 'cohort_date', 'partial_month'], spec: { mark: 'line', x: { field: 'cohort_month' }, y: { measure: 'default_rate' }, look: { area: true } } },
   ];
   if (v('grade')) out.push({ id: 'rate_by_grade', title: 'Default rate by grade', uses: ['default_def', 'rate_basis'], spec: { mark: 'bar', x: { role: 'grade' }, y: { measure: 'default_rate' } } });
   if (v('state') && v('amount')) out.push({ id: 'lent_by_state', title: 'Amount lent by state', uses: ['amount'], spec: { mark: 'bar', y: { role: 'state' }, x: { measure: 'amount_lent' } } });
@@ -195,7 +195,7 @@ export const lendingPack: DomainPack = {
     { name: 'is_default', type: 'INTEGER', from: ['default_def'], meaning: '1 if the loan counts as a default under the Brief' },
     { name: 'rate_weight', type: 'DOUBLE', from: ['rate_basis'], meaning: '1 per loan, or the loan amount' },
     { name: 'default_weight', type: 'DOUBLE', from: ['default_def', 'rate_basis'], meaning: 'is_default * rate_weight' },
-    { name: 'cohort_month', type: 'DATE', from: ['cohort_date'], meaning: 'First day of the month the loan is grouped in' },
+    { name: 'cohort_month', type: 'DATE', from: ['cohort_date'], meaning: 'First day of the month the loan is grouped in', grain: 'month' },
   ],
   viewFilters: ['partial_month'],
   impactMetric(fieldId) {

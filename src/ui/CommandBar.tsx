@@ -91,7 +91,7 @@ export function CommandBar() {
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4">
       <div className="pointer-events-auto w-full max-w-3xl">
         {showReplies && !showIdeas && (
-          <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#fbfaf7]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
+          <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#f8fafc]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
             {!busy && !waiting && (
               <button className="absolute right-2 top-1.5 z-10 cursor-pointer px-1 text-xs text-muted hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(chat[lastUser].id)}>✕</button>
             )}
@@ -105,7 +105,7 @@ export function CommandBar() {
               <button
                 key={c.id} role="option" aria-selected={i === pick % matches.length}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => complete(c.title)}
-                className={cx('block w-full cursor-pointer rounded-md px-2 py-1 text-left text-[12px]', i === pick % matches.length ? 'bg-[#efeee9] text-ink' : 'text-ink-2 hover:bg-[#f6f5f1]')}
+                className={cx('block w-full cursor-pointer rounded-md px-2 py-1 text-left text-[12px]', i === pick % matches.length ? 'bg-[#edf1f5] text-ink' : 'text-ink-2 hover:bg-[#f5f7fa]')}
               >
                 {c.title}
               </button>
@@ -117,24 +117,24 @@ export function CommandBar() {
             <p className="px-1 pb-1 text-[11px] text-muted">{targetTitle ? `Try on "${targetTitle}"` : 'Ask a question'}</p>
             <div className="flex flex-wrap gap-1.5">
               {(targetTitle ? EXAMPLES : questions).map((q) => (
-                <button key={q} onMouseDown={(e) => e.preventDefault()} onClick={() => send(q)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-[#c9c6bd] hover:text-ink">{q}</button>
+                <button key={q} onMouseDown={(e) => e.preventDefault()} onClick={() => send(q)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-[#c3cbd5] hover:text-ink">{q}</button>
               ))}
             </div>
           </div>
         )}
         <form
           onSubmit={(e) => { e.preventDefault(); send(text); }}
-          className="flex items-center gap-1.5 rounded-xl border border-line bg-panel px-2 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-[#c9c6bd]"
+          className="flex items-center gap-1.5 rounded-xl border border-line bg-panel px-2 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-[#c3cbd5]"
         >
           <select
             value={mode} aria-label="Question mode" title={MODES.find((m) => m.id === mode)?.title}
             onChange={(e) => void run('questions.setMode', { mode: e.target.value as QuestionMode })}
-            className="h-7 cursor-pointer rounded-md bg-[#f4f3ef] px-1.5 text-[11px] text-ink-2 outline-none"
+            className="h-7 cursor-pointer rounded-md bg-[#f1f4f8] px-1.5 text-[11px] text-ink-2 outline-none"
           >
             {MODES.map((m) => <option key={m.id} value={m.id} title={m.title}>{m.label}</option>)}
           </select>
           {targetTitle && (
-            <span className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-line bg-[#f6f5f1] px-2 py-1 text-[11px] text-ink">
+            <span className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-line bg-[#f5f7fa] px-2 py-1 text-[11px] text-ink">
               <span className="truncate">{targetTitle}</span>
               <button type="button" className="cursor-pointer opacity-70 hover:opacity-100" aria-label="Stop aiming at this chart" onClick={() => useApp.setState({ selectedTile: null })}>✕</button>
             </span>
@@ -160,7 +160,7 @@ export function CommandBar() {
           <button
             type="button" title="The whole conversation"
             onClick={() => useApp.setState({ historyOpen: !historyOpen })}
-            className={cx('h-7 cursor-pointer rounded-md px-2 text-[11px]', historyOpen ? 'bg-[#efeee9] text-ink' : 'text-ink-2 hover:bg-[#f4f3ef]')}
+            className={cx('h-7 cursor-pointer rounded-md px-2 text-[11px]', historyOpen ? 'bg-[#edf1f5] text-ink' : 'text-ink-2 hover:bg-[#f1f4f8]')}
           >
             History {chat.length > 0 && <span className="tabular-nums text-muted">{chat.filter((c) => c.kind === 'user').length}</span>}
           </button>

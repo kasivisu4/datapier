@@ -8,7 +8,7 @@ const hist: ChartShape = { type: 'histogram', x: 'hw', xLabel: 'hw' };
 const line: ChartShape = { type: 'line-over-time', x: 'period_month', y: 'count(*)', yLabel: 'Rows' };
 
 const cat = (over: Partial<Extract<TileFacts, { kind: 'category' }>> = {}): TileFacts => ({
-  kind: 'category', categories: 5, longestLabel: 4, multiValueShare: 0, separator: null, example: null, skew: 2, max: 10, ...over,
+  kind: 'category', categories: 5, longestLabel: 4, multiValueShare: 0, separator: null, example: null, skew: 2, max: 10, min: 1, ...over,
 });
 
 describe('Tile facts', () => {
@@ -18,8 +18,8 @@ describe('Tile facts', () => {
   });
 
   it('reads the separator most rows use, and the skew', () => {
-    const f = parseFacts(ranked, { categories: 312, longest: 60, 'sep,': 0.71, 'sep;': 0, 'sep|': 0.01, example: 'Highly cited,SOTA', vmax: 1500, vmed: 3 });
-    expect(f).toEqual({ kind: 'category', categories: 312, longestLabel: 60, multiValueShare: 0.71, separator: ',', example: 'Highly cited,SOTA', skew: 500, max: 1500 });
+    const f = parseFacts(ranked, { categories: 312, longest: 60, 'sep,': 0.71, 'sep;': 0, 'sep|': 0.01, example: 'Highly cited,SOTA', vmin: 1, vmax: 1500, vmed: 3 });
+    expect(f).toMatchObject({ kind: 'category', categories: 312, longestLabel: 60, multiValueShare: 0.71, separator: ',', example: 'Highly cited,SOTA', skew: 500, max: 1500, min: 1 });
   });
 
   it('finds where dates get dense', () => {

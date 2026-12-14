@@ -44,7 +44,7 @@ describe('The compiler', () => {
     expect(ok({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Citations', aggregate: 'mean' } }).shape)
       .toEqual({ type: 'bar-by-category', x: 'Domain', y: 'avg("Citations")', yLabel: 'Average Citations', overall: { sql: 'avg("Citations")', view: '"data"' } });
     expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'rows' } }).shape)
-      .toEqual({ type: 'ranked-bars', y: 'Domain', x: 'count(*)', xLabel: 'Rows', count: true, overall: { sql: 'count(*)', view: '"data"' } });
+      .toEqual({ type: 'ranked-bars', y: 'Domain', x: 'count(*)', xLabel: 'Rows', count: true, overall: { sql: 'avg(v)', view: '(SELECT count(*) AS v FROM "data" WHERE "Domain" IS NOT NULL GROUP BY "Domain")', per: 'Domain' } });
   });
 
   it('follows the Brief through roles, and lists the role among what the chart uses', () => {
@@ -81,8 +81,8 @@ describe('The compiler', () => {
 describe('Patches', () => {
   it('replace a whole channel, remove one with null, and merge look key by key', () => {
     const base: ChartSpec = { mark: 'bar', x: { role: 'category' }, y: { measure: 'rows' }, look: { scale: 'log' } };
-    const out = applyPatch(base, { y: { field: 'Citations', aggregate: 'mean' }, look: { size: 'full' }, title: 'Mine' });
-    expect(out).toEqual({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' }, look: { scale: 'log', size: 'full' }, title: 'Mine' });
+    const out = applyPatch(base, { y: { field: 'Citations', aggregate: 'mean' }, look: { width: 100 }, title: 'Mine' });
+    expect(out).toEqual({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' }, look: { scale: 'log', width: 100 }, title: 'Mine' });
     expect(applyPatch(base, { x: null }).x).toBeUndefined();
   });
 });
@@ -118,24 +118,39 @@ describe('Helping the model fix a spec', () => {
     expect(e).toContain('{"measure":"total"}');
   });
   it('writes a title that says what a changed chart shows', () => {
-    expect(autoTitle({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' } }, ctx)).toBe('Average Citations by Main category');
+    expect(autoTitle({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' } }, ctx)).toBe('Average Citations by Open weights');
     expect(autoTitle({ mark: 'line', x: { field: 'Publication date', time: 'year' }, y: { measure: 'rows' } }, ctx)).toBe('Rows by Publication date (year)');
     expect(autoTitle({ mark: 'histogram', x: { field: 'Citations' } }, ctx)).toBe('Distribution of Citations');
   });
 });
 
 describe('Close values', () => {
-  it('a dot plot puts categories down the left, dots on a zoomed axis, and a line at the overall value', () => {
+  it('a dot plot puts categories down the left, dots on a zoomed axis, compared with the overall value', () => {
     expect(ok({ mark: 'point', x: { field: 'Domain' }, y: { field: 'Citations', aggregate: 'mean' } }).shape).toEqual({
-      type: 'dot-plot', y: 'Domain', x: 'avg("Citations")', xLabel: 'Average Citations', reference: { sql: 'avg("Citations")', label: 'Overall' },
+      type: 'dot-plot', y: 'Domain', x: 'avg("Citations")', xLabel: 'Average Citations',
       overall: { sql: 'avg("Citations")', view: '"data"' },
     });
   });
   it('relative shows each value as the difference from the overall value, around a zero line', () => {
     const out = ok({ mark: 'bar', y: { field: 'Domain' }, x: { field: 'Citations', aggregate: 'mean', relative: 'average' } });
     expect(out.shape).toMatchObject({
-      type: 'ranked-bars', x: '(avg("Citations")) - (SELECT avg("Citations") FROM "data")', xLabel: 'Average Citations vs overall', reference: { zero: true },
+      type: 'ranked-bars', x: '(avg("Citations")) - (SELECT avg("Citations") FROM "data")', xLabel: 'Average Citations vs overall', overall: { relative: true },
     });
+  });
+  it('relative compares a sum or count with the average per category, not with the total', () => {
+    const per = (v: string) => `(SELECT ${v} AS v FROM "data" WHERE "Domain" IS NOT NULL GROUP BY "Domain")`;
+    const sum = ok({ mark: 'point', y: { field: 'Domain' }, x: { measure: 'total', relative: 'average' } }).shape;
+    expect(sum).toMatchObject({
+      type: 'dot-plot', x: `(sum("Citations")) - (SELECT avg(v) FROM ${per('sum("Citations")')})`, xLabel: 'Total Citations vs average',
+      overall: { sql: 'avg(v)', view: per('sum("Citations")'), relative: true, per: 'Domain' },
+    });
+    expect(ok({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Citations', aggregate: 'sum', relative: 'average' } }).shape.overall).toEqual(sum.overall);
+    expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'rows', relative: 'average' } }).shape.overall?.view).toBe(per('count(*)'));
+    // An average measure still compares with the overall average, and a plain sum has the same average, not its total.
+    expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'average', relative: 'average' } }).shape.overall).toEqual({ sql: 'avg("Citations")', view: '"data"', relative: true });
+    expect(ok({ mark: 'point', y: { field: 'Domain' }, x: { measure: 'total' } }).shape.overall).toEqual({ sql: 'avg(v)', view: per('sum("Citations")'), per: 'Domain' });
+    // Colors stack on a bar: its average is of whole bars, so color is left out.
+    expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'total' }, color: { field: 'Open weights' } }).shape.overall?.per).toBe('Domain');
   });
   it('refuses relative on a category, and dot plots over dates', () => {
     expect(error({ mark: 'point', x: { field: 'Domain', relative: 'average' }, y: { measure: 'rows' } }).error).toContain('relative works on a value');
@@ -155,7 +170,8 @@ describe('Notes', () => {
     expect(out.shape.notes).toEqual({
       highlight: { kind: 'highlight', top: 1, bottom: 1 },
       callouts: [{ category: 'Language', text: 'Most models' }],
-      lines: [{ sql: 'avg("Citations")', label: 'Average' }, { sql: 'min(5000)', label: 'Target' }],
+      average: 'Average',
+      lines: [{ sql: 'min(5000)', label: 'Target' }],
     });
   });
   it('refuses numbers written in note text: numbers come from the data', () => {
@@ -164,14 +180,13 @@ describe('Notes', () => {
   });
   it('keeps highlights and callouts to charts of categories', () => {
     expect(error({ mark: 'line', x: { field: 'Publication date' }, y: { measure: 'rows' }, notes: [{ kind: 'highlight', top: 1 }] }).error).toContain('charts of categories');
-    expect(ok({ mark: 'line', x: { field: 'Publication date' }, y: { measure: 'rows' }, notes: [{ kind: 'line', value: 'overall', label: 'Average' }] }).shape.notes?.lines).toHaveLength(1);
+    expect(ok({ mark: 'line', x: { field: 'Publication date' }, y: { measure: 'rows' }, notes: [{ kind: 'line', value: 'overall', label: 'Average' }] }).shape.notes?.average).toBe('Average');
   });
-  it('on a chart of differences, a line keeps the measure\'s units: the overall value sits at zero', () => {
+  it('on a chart of differences, a line keeps the measure\'s units: the overall value is the zero line', () => {
     const diff: ChartSpec = { ...bars, x: { field: 'Citations', aggregate: 'mean', relative: 'average' } };
     const out = ok({ ...diff, notes: [{ kind: 'line', value: 'overall', label: 'Average' }, { kind: 'line', value: 12, label: 'Goal' }] });
     expect(out.shape.overall).toEqual({ sql: 'avg("Citations")', view: '"data"', relative: true });
     expect(out.shape.notes?.lines).toEqual([
-      { sql: 'min(0)', label: 'Average' },
       { sql: 'min(12) - (SELECT avg("Citations") FROM "data")', label: 'Goal' },
     ]);
   });

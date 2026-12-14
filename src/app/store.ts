@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
-import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { emptyBrief, redraftChanges, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, resolveTiles, type LayoutOp, type Tile } from '../core/layout';
 import type { ChartPatch, ChartSpec } from '../core/chartSpec';
@@ -10,16 +10,20 @@ import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
 import { checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
+import { drillWhere, endsZoom } from '../core/drill';
 import { compile, compileQuery } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
-import { packById, pickPack } from '../domain';
+import { PACKS, packById, pickPack } from '../domain';
 import { fieldsUsedBy } from '../domain/shared';
-import { applyView, guardedQuery, loadFile, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { resolveLink } from '../core/dataLink';
+import { download } from './download';
+import { addFilteredView, applyView, guardedQuery, loadFile, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
+import { briefFrom, readShare } from '../core/share';
 import { logEvent } from './log';
 
 export type ChartKind = AnswerPlan['chart'];
@@ -92,6 +96,14 @@ export interface State {
   skipped: string[];
   built: boolean;
   viewVersion: number;
+  /** Charts are waiting for facts about their data. One whose facts are in is drawn; the others show a sketch. */
+  measuring: boolean;
+  /** How much each question changes the numbers is being worked out, so which to ask isn't known yet. */
+  weighing: boolean;
+  /** The model's draft of the Brief, which arrives after the dashboard: being written, or waiting for a yes. */
+  draft: { status: 'writing' } | { status: 'ready'; fields: BriefField[]; model: string } | null;
+  /** The link typed on the start page, kept in case it has to be corrected. */
+  link: string;
   checks: CheckResult[];
   filterActive: boolean;
   answers: Record<string, Answer>;
@@ -117,6 +129,9 @@ export interface State {
   /** The Tile the prompt bar is aimed at, if any. Navigation, not history. */
   selectedTile: string | null;
   historyOpen: boolean;
+  shareOpen: boolean;
+  /** The title of the link this dashboard was opened from, if it was. */
+  openedShare: string | null;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -136,6 +151,10 @@ const initialState = (): State => ({
   skipped: [],
   built: false,
   viewVersion: 0,
+  measuring: false,
+  weighing: false,
+  draft: null,
+  link: '',
   checks: [],
   filterActive: false,
   answers: {},
@@ -156,6 +175,8 @@ const initialState = (): State => ({
   settingsOpen: false,
   selectedTile: null,
   historyOpen: false,
+  shareOpen: false,
+  openedShare: null,
 });
 
 export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(initialState);
@@ -187,7 +208,7 @@ export const usePack = (): DomainPack => packById(useApp((s) => s.packId));
 export const readableTables = () => [RAW_TABLE, pack().viewName];
 export const questions = () => {
   const s = get();
-  return s.built ? [] : pickQuestions(s.history.present.brief, s.mode, new Set(s.skipped));
+  return pickQuestions(s.history.present.brief, s.mode, new Set(s.skipped));
 };
 
 // ---------- Model connection ----------
@@ -214,13 +235,13 @@ export async function connectModel(next?: Partial<LlmSettings>) {
 
 export async function loadDataset(file: File | { name: string; url: string }, packId?: string) {
   const prev = get().profile;
-  set({ phase: 'loading', error: null, progress: 'Reading the file in your browser…' });
+  set({ phase: 'loading', error: null, progress: `Reading ${file.name} in your browser…` });
   try {
-    await loadFile(file);
+    const quarters = await loadFile(file);
     set({ progress: 'Profiling columns…' });
-    const profile = await runProfile(file.name);
+    const profile = await runProfile(file.name, quarters);
     const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName: file.name });
+    set({ profile, fileName: file.name, openedShare: null });
 
     if (sameShape && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
@@ -238,43 +259,136 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
 }
 
 
-/** Pick a Domain pack, draft the Brief, build the view and measure question impact. */
-async function startBrief(profile: DatasetProfile, packId?: string) {
-  const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Drafting the Brief…', built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null });
-  logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
-  const rules = chosen.draftFields(profile);
-  let fields: BriefField[] = rules;
-  if (get().llmStatus === 'ok') {
-    try {
-      set({ progress: `Drafting the Brief with ${get().llm.model}. Local models can take 20–60 s…` });
-      fields = await draftBriefWithModel(get().llm, chosen, profile, rules);
-    } catch (e) {
-      note(`The model could not draft the Brief (${(e as Error).message}), so column-name rules were used instead.`);
+/** Load the file behind a link a person pasted. Only the website that holds it is contacted. */
+export async function loadLink(text: string) {
+  const prev = get().profile;
+  set({ phase: 'loading', error: null, progress: 'Finding the file…', link: text });
+  let file: File;
+  try {
+    file = await download(resolveLink(text), (progress) => set({ progress }));
+  } catch (e) {
+    set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  await loadDataset(file);
+}
+
+/** Open a dashboard someone shared. `fetchIt` gets the link's contents, none of which is trusted (see core/share). */
+export async function openShared(fetchIt: () => Promise<{ title: string; fileName: string; doc: unknown; data: Blob }>) {
+  const prev = get().profile;
+  let replaced = false;
+  set({ phase: 'loading', error: null, progress: 'Opening the shared dashboard…' });
+  try {
+    const { title, fileName, doc, data } = await fetchIt();
+    const share = readShare(doc, PACKS.map((p) => p.id));
+    const p = packById(share.pack);
+    set({ progress: 'Reading the data in your browser…' });
+    replaced = true;
+    drafts++; // A draft still being written is about the file that was open before.
+    await loadShared(data, share.columns);
+    const profile = await runProfile(fileName);
+    const shared = briefFrom(share, p, profile);
+    set({
+      profile, fileName, packId: p.id, openedShare: title,
+      history: { present: { brief: shared, layout: share.layout }, past: [] },
+      built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null,
+      sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
+    });
+    await applyView(p.viewName, p.compileSelect(shared));
+    await syncViews();
+    const built = build({ panel: 'dashboard' });
+    note(`Opened "${title}", shared with you: ${profile.rows.toLocaleString()} rows. What you change here stays on your screen.`);
+    await Promise.all([built, syncTileData(true)]);
+    await computeImpacts();
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    if (prev && !replaced) {
+      // What was open before is untouched: go back to it and say why.
+      set({ phase: 'ready', historyOpen: true });
+      note(`The link couldn't be opened. ${error}`);
+    } else {
+      set({ phase: 'empty', profile: null, fileName: '', openedShare: null, error });
     }
   }
-  set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] } });
-  logEvent({
-    kind: 'brief', source: fields !== rules ? 'Model' : 'Rule', status: 'ok',
-    title: `draft: ${fields.length} fields drafted`,
-    request: { type: 'draft' },
-    response: { changed: fields.map((f) => ({ id: f.id, from: null, to: { value: f.value, status: f.value == null ? 'open' : 'assumed' } })) },
-  });
+}
+
+/** Counts the drafts started, so what a background step finds out about an earlier one is dropped. */
+let drafts = 0;
+
+/**
+ * Pick a Domain pack, draft the Brief from the column names and show the dashboard at once. What takes longer
+ * comes after, beside the charts: how much each question matters, and the model's draft.
+ */
+async function startBrief(profile: DatasetProfile, packId?: string) {
+  const mine = ++drafts;
+  const chosen = packId ? packById(packId) : pickPack(profile);
+  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null });
+  logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
+  const fields = chosen.draftFields(profile);
+  set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
+  logDraft('Rule', fields);
   await applyView(chosen.viewName, chosen.compileSelect(brief()));
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
-  set({ progress: 'Measuring how much each question matters…' });
-  await computeImpacts();
-  set({ phase: 'ready', panel: PERSONAS[get().persona].startPanel });
-  const modelUsed = fields !== rules;
-  note(`I profiled ${profile.rows.toLocaleString()} rows and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and drafted the Brief ${modelUsed ? `with ${get().llm.model}` : 'from column names'}. Everything is assumed until you confirm it.`);
-  if (get().mode === 'auto' || questions().length === 0) await build();
+  const built = build({ panel: PERSONAS[get().persona].startPanel });
+  note(`I profiled ${profile.rows.toLocaleString()} rows and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and drafted the Brief from column names. Everything is assumed until you confirm it.`);
+  if (get().llmStatus === 'ok') void draftWithModel(mine, chosen, profile, fields);
+  await built;
+  if (mine === drafts) await computeImpacts();
 }
+
+const logDraft = (source: 'Rule' | 'Model', fields: BriefField[]) => logEvent({
+  kind: 'brief', source, status: 'ok',
+  title: `draft: ${fields.length} fields drafted`,
+  request: { type: 'draft' },
+  response: { changed: fields.map((f) => ({ id: f.id, from: null, to: { value: f.value, status: f.value == null ? 'open' : 'assumed' } })) },
+});
+
+/** The model reads the columns while the person already has the dashboard. Its draft is offered, not applied, except in Auto mode. */
+async function draftWithModel(mine: number, chosen: DomainPack, profile: DatasetProfile, rules: BriefField[]) {
+  const { llm } = get();
+  set({ draft: { status: 'writing' } });
+  try {
+    const fields = await draftBriefWithModel(llm, chosen, profile, rules);
+    if (mine !== drafts) return;
+    logDraft('Model', fields);
+    const changes = redraftChanges(brief(), fields).length;
+    if (!changes) {
+      set({ draft: null });
+      note(`${llm.model} read the columns too, and would choose the same ones.`);
+      return;
+    }
+    set({ draft: { status: 'ready', fields, model: llm.model } });
+    if (get().mode === 'auto') await takeDraft();
+  } catch (e) {
+    if (mine !== drafts) return;
+    set({ draft: null });
+    note(`The model could not draft the Brief (${(e as Error).message}), so the one from column names stays.`);
+  }
+}
+
+/** Take the model's draft: one step to undo. What a person chose or confirmed stays. */
+export async function takeDraft() {
+  const { draft } = get();
+  if (draft?.status !== 'ready') return;
+  const n = redraftChanges(brief(), draft.fields).length;
+  set({ draft: null });
+  dispatch({ type: 'redraft', fields: draft.fields });
+  note(`Used the draft from ${draft.model}: ${n} change${n === 1 ? '' : 's'} to the Brief. Undo puts it back.`);
+  await refresh();
+}
+
+export const keepBrief = () => set({ draft: null });
+
+/** Which run of `computeImpacts` is the latest: an older one stops, since the Brief it read is gone. */
+let weighings = 0;
 
 /** For each question, run the headline number under every option. A Tool: no model. */
 async function computeImpacts() {
+  const mine = ++weighings;
   const b = brief();
   const p = pack();
+  set({ weighing: true });
   for (const id of b.order) {
     const f = b.fields[id];
     if (!f.affectsNumbers || f.options.length < 2 || f.kind === 'role') continue;
@@ -283,6 +397,7 @@ async function computeImpacts() {
     for (const o of f.options) {
       const variant = reduceBrief(b, { type: 'set', id, value: o.id, by: 'rule' });
       try {
+        if (mine !== weighings) return;
         const [r] = await query(`WITH ${quoteIdent(p.viewName)} AS (${p.compileSelect(variant)}) ${sql}`, `Evidence: ${f.label} = ${o.label}`);
         values[o.id] = Number(r?.v ?? NaN);
       } catch {
@@ -291,8 +406,10 @@ async function computeImpacts() {
     }
     const nums = Object.values(values).filter(Number.isFinite);
     const spread = nums.length ? Math.max(...nums) - Math.min(...nums) : 0;
+    if (mine !== weighings) return;
     dispatch({ type: 'impact', id, impact: { metric, unit, values, spread } });
   }
+  set({ weighing: false });
 }
 
 // ---------- Brief edits ----------
@@ -421,12 +538,10 @@ async function refresh() {
 export async function setField(id: string, value: string, by: Source = 'user') {
   dispatch({ type: 'set', id, value, by, fingerprint: by === 'user' ? get().profile?.fingerprint : undefined });
   await refresh();
-  if (!get().built && questions().length === 0) await build();
 }
 
 export async function confirmField(id: string) {
   dispatch({ type: 'confirm', id, by: 'user', fingerprint: get().profile?.fingerprint ?? '' });
-  if (!get().built && questions().length === 0) await build();
 }
 
 /**
@@ -448,28 +563,19 @@ export async function undo() {
   const by = before !== after ? madeBy.get(before) : undefined;
   if (by) updateChat(by, { undone: true });
   if (before.brief.fields !== after.brief.fields) await refresh();
-  else await syncTileData();
+  // Filters, zooms and what charts show may all be back to what they were.
+  else await relayout();
 }
 
-export async function skipQuestion(id: string) {
-  set((s) => ({ skipped: [...s.skipped, id] }));
-  if (questions().length === 0) await build();
-}
-
-export async function skipAll() {
-  set((s) => ({ skipped: [...s.skipped, ...questions().map((q) => q.id)] }));
-  await build();
-}
-
-export async function setMode(mode: QuestionMode) {
-  set({ mode });
-  if (get().phase === 'ready' && !get().built && questions().length === 0) await build();
-}
+export const skipQuestion = (id: string) => set((s) => ({ skipped: [...s.skipped, id] }));
+export const skipAll = () => set((s) => ({ skipped: [...s.skipped, ...questions().map((q) => q.id)] }));
+export const setMode = (mode: QuestionMode) => set({ mode });
 
 // ---------- Build and check ----------
 
-export async function build() {
-  set((s) => ({ built: true, viewVersion: s.viewVersion + 1 }));
+/** Show the dashboard and work out what its charts need. Each chart appears as soon as its own facts are in. */
+async function build(to: { panel: PanelId }) {
+  set((s) => ({ phase: 'ready', ...to, built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
   for (const fn of afterBuild.values()) await fn();
@@ -482,7 +588,7 @@ export const onBuilt = (key: string, fn: () => Promise<void> | void) => void aft
 /** The view's columns and what kind of thing each is. Fixed rules, from the profile. */
 export const fieldTypes = (): Record<string, FieldInfo> => {
   const profile = get().profile;
-  return profile ? semanticTypes(profile, pack().derivedColumns) : {};
+  return profile ? semanticTypes(profile, pack().derivedColumns, brief()) : {};
 };
 
 /**
@@ -503,7 +609,7 @@ async function syncViews() {
   const p = pack();
   const ctx = { brief: brief(), fields: fieldTypes() };
   const make = async (name: string, from: string, where: string) => {
-    await applyView(name, `SELECT * FROM ${quoteIdent(from)} ${where}`);
+    await addFilteredView(name, `SELECT * FROM ${quoteIdent(from)} ${where}`);
     return name;
   };
   const dashWhere = dashboardWhere();
@@ -511,7 +617,9 @@ async function syncViews() {
   const own: Record<string, string> = {};
   for (const t of tiles()) {
     if (t.source.kind !== 'brief' && t.source.kind !== 'chart') continue;
-    const where = usableFilters(tileSpec(t).filter, ctx).where;
+    const spec = tileSpec(t);
+    const filtered = usableFilters(spec.filter, ctx).where, zoomed = drillWhere(spec, ctx);
+    const where = zoomed ? `${filtered ? `${filtered} AND` : 'WHERE'} (${zoomed})` : filtered;
     if (!where) continue;
     const from = shown || p.viewName;
     own[t.id] = await make(`${from}_t${filterHash(where)}`, from, where);
@@ -654,13 +762,15 @@ async function measureTiles(changedOnly = false) {
     try {
       const [row] = await query(sql, `Tile facts: ${t.id}`);
       measuredWith.set(t.id, sql);
-      return [t.id, parseFacts(shape, row ?? {})];
+      const facts = parseFacts(shape, row ?? {});
+      if (get().measuring) set((s) => ({ tileFacts: { ...s.tileFacts, [t.id]: facts } }));
+      return [t.id, facts];
     } catch {
       return null;
     }
   }));
   const fresh = Object.fromEntries(entries.filter((e): e is [string, TileFacts] => e != null));
-  set((s) => ({ tileFacts: changedOnly ? { ...s.tileFacts, ...fresh } : fresh }));
+  set((s) => ({ tileFacts: changedOnly ? { ...s.tileFacts, ...fresh } : fresh, measuring: false }));
 }
 
 export async function runChecks() {
@@ -772,7 +882,10 @@ export async function pinSql(title: string) {
 }
 
 export const removeTile = (id: string) => editLayout({ type: 'remove', tile: id });
-export const setTilePatch = (id: string, patch: ChartPatch) => editLayout({ type: 'spec', tile: id, patch });
+export const setTilePatch = (id: string, patch: ChartPatch) => {
+  const t = tiles().find((x) => x.id === id);
+  return editLayout({ type: 'spec', tile: id, patch: t && endsZoom(tileSpec(t), patch) ? { ...patch, drill: null } : patch });
+};
 /** Add a chart made from a Chart spec, after the last Tile. Returns its id. */
 export async function addChart(spec: ChartPatch): Promise<string> {
   const id = `chart_${uid()}`;

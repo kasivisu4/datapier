@@ -4,7 +4,7 @@ How v1 is built. The scope is in [v1-scope.md](./v1-scope.md) and the terms are 
 
 ## Shape
 
-DataPier v1 is a web app that runs on your own machine. You start it with `pnpm dev` and open it in a browser. All the data work happens in that browser tab, and the only other connection is to the model you choose.
+DataPier v1 is a web app. You start it with `pnpm dev`, or open the hosted copy. All the data work happens in that browser tab. The only other connections are to the model you choose and, if you make or open a share link, to the sharing service.
 
 ```
 browser tab
@@ -13,28 +13,32 @@ browser tab
 ├─ domain/                    Domain packs: lending, plus a generic pack for any data
 ├─ engine/ (DuckDB-Wasm)      loads files, profiles, runs SQL in a Web Worker
 ├─ spec/                      catalog charts → Mosaic spec → linked charts (vgplot)
-└─ llm/                       OpenAI-compatible client ──► LM Studio / Ollama / cloud
+├─ llm/                       OpenAI-compatible client ──► LM Studio / Ollama / cloud
+└─ app/cloud.ts               accounts and share links ──► Supabase, only when used
 ```
 
 ## The screen
 
 The dashboard is the canvas and gets the full width. Everything else stays out of its way until needed:
 
-- **Top bar:** the file, the panels (Dashboard, Summary, Trust, SQL, Profile, Spec, Privacy), Undo, and one settings menu. The menu holds the model, the Domain pack, View as (Persona) and the Logs.
-- **Brief rail:** the Brief is open beside the canvas while you answer the build questions, and folds into a narrow rail once the dashboard is built. Folded, it still shows how many fields are confirmed, assumed and open.
-- **Before the build:** the questions that change the numbers most sit in the middle of the screen, where the dashboard will appear.
+- **Top bar:** the file, the panels (Dashboard, Summary, SQL, Profile, Spec, Privacy), Undo, and one settings menu. The menu holds the model, the Domain pack, View as (Persona) and the Logs. Summary shows the findings, then the Checks and the Brief's definitions, those needing a look first. Profile lists the columns, with what the Brief uses each one as; Summary only counts those not confirmed, and links there. It replaced two panels, Summary and Trust, which listed the same warnings twice.
+- **Brief rail:** the Brief is folded into a narrow rail beside the canvas, and opens on a click. Folded, it still shows how many fields are confirmed, assumed and open.
+- **While it loads:** the dashboard opens at once, with the Brief drafted by fixed rules. Each chart is sketched until its own data arrives, so they appear one by one. Nothing waits for a model, and nothing is said while it writes. If its draft differs, one line offers it ("Review", then "Use them" or "Keep mine"); it never changes charts under your hands. The questions that change the numbers most are optional, behind "Answer 3 questions".
 - **Prompt bar:** at the bottom of the canvas. On its left is Question mode, which sets how much the model may change without asking. Replies to the latest prompt (a short message with Details, a Proposal, a choice, or an answer card) pop up just above it and can be closed. Every reply that used the model has a **Prompt** link showing exactly what was sent for it (each call, with its system and user messages) and what came back, so nothing the model sees is hidden. It reads the same records as the Logs, so it is empty while the Logs are paused. The whole conversation opens from History as a panel docked beside the canvas, so the canvas and its bar make room instead of being covered. `/` jumps to the bar.
 - **Aiming at a chart:** clicking a chart's title aims the prompt bar at it. A chip in the bar shows which chart, and Esc lets go. The chart body keeps its clicks for cross-filtering.
-- **Charts:** a chart's readability fixes fold into one badge ("2 fixes") with Apply, Apply all and dismiss. The "⋯" menu holds the hand controls. A chart is drawn at its card's real width, measured live, and the dashboard uses two columns only when two charts fit side by side. A full-width chart takes its own row and is drawn taller. Category labels get as much room as the longest one needs (from Tile facts), up to 200px.
-- **Color:** the interface is ink on warm paper: near-black for actions, warm grays for chips and selection. Color is kept for data and status. Charts use one data color, `#4381b8`, a slightly deepened steelblue, checked with the data-viz palette validator: inside the lightness band, OKLCH chroma at least 0.10 so it reads as data rather than gray, and at least 3:1 contrast on the page. The validator ruled out a pure gray, because it reads as "not data".
+- **Charts:** a chart's readability fixes fold into one badge ("2 fixes") with Apply, Apply all and dismiss. The pencil opens the chart editor: a large live picture, the kinds of chart, the columns to drag onto an axis or Color, and four tabs: Prompt, Data, Style and Spec. Changes apply to the dashboard at once; Undo takes back one, Discard all since it opened. Trying another kind of chart and coming back gives the chart it was, notes included. "+ Add chart" adds one and opens its editor. A histogram says under it how to read it. A chart is drawn at its card's real width, measured live, and the dashboard uses two columns only when two charts fit side by side. A full-width chart takes its own row and is drawn taller. Category labels get as much room as the longest one needs (from Tile facts), up to 200px.
+- **Color:** the interface is ink on cool paper: near-black for actions, cool grays for chips and selection. Color is kept for data and status. Charts use one data color, `#0088fe` unless you choose another of the 8 in `HUES` (`core/chartSpec.ts`), checked together with the data-viz palette validator: inside the lightness band, OKLCH chroma at least 0.10 so it reads as data rather than gray, and at least 3:1 contrast on the page. The validator ruled out a pure gray, because it reads as "not data".
 
 ## Chart style
 
 Every chart is drawn by `spec/buildSpec.ts`, and all of its axes are decided in one place, `spec/axes.ts`. A chart says what each axis measures: a `count`, a `quantity`, `time`, or a `category`, and whether it is log. `axis()` turns that into Observable Plot options. We considered patching each chart type instead, but then every chart makes its own axis choices and they drift. That drift is how a log histogram ended up with crowded ticks.
 
 - **Linear and time axes keep Plot's choice.** Plot, like D3, asks the scale for about one tick per 35px (y) or 80px (x), and its time format adapts ("1960 … 2020", or months within a year). We set no format of our own.
-- **Log axes** (symlog, so zeros still draw) get ticks at powers of ten, from 0 to the first power at or above the axis maximum, thinned so labels stay at least 28px apart. Plot's own symlog ticks are evenly spaced numbers, which bunch at the top. Plot doesn't remove ticks outside the axis, so the range is set explicitly from the maximum in Tile facts. For a histogram that maximum is the row count, since no bar can hold more.
-- **Number labels** stay plain (1,000; 150,000) until an axis passes a million, then become compact (2.5M). Plot formats all ticks with one shared SI prefix, so compact labels at smaller sizes would print 1 as "0k".
+- **Log axes** (symlog, so zeros still draw) get ticks at powers of ten, from 0 to the first power at or above the axis maximum, thinned so labels stay at least 28px apart. Plot's own symlog ticks are evenly spaced numbers, which bunch at the top. Plot doesn't remove ticks outside the axis, so the range is set explicitly from the maximum in Tile facts. For a histogram that maximum is the row count, since no bar can hold more. When values go below zero (differences from the average), the axis reaches down the same way, so bars never run off the chart.
+  The axis counts from 1 unless every value shown is far above it: bars of 10²⁴ and 10²⁶ on an axis from 1 look the same length, so it starts at the power of ten below the smallest value shown.
+- **A log histogram** whose values span a thousand times or more gets log-spaced bars and a log value axis, with Rows left linear. Otherwise nearly every row sits in the first bar. With a smaller span, or zeros, Log changes the Rows axis instead. Rows with no value are never counted.
+- **Number labels** stay plain (1,000; 150,000) until an axis passes a million, then become compact (2.5M), and from 10¹⁵ powers of ten (1.5×10²⁶), as SI prefixes are ones nobody knows there ("500Y"). `core/number.ts` is the one place numbers are written: KPIs, axes, Summary sentences and, as SQL, the average label and note values. A Mosaic spec can only name a d3 format, so `spec/dress.ts` swaps in the app's labels just before drawing, also shortening long category names to their margin and calling a missing one "(blank)".
+- **A period with no value** is left out of a line, so the line runs on instead of breaking into specks.
 - **Category axes** show names only, with no tick marks or grid.
 - **Marks** use the one data color. Bars are flat, with a 2px gap between neighbours. Lines are 2px without a dot on every point. Every mark has a hover tooltip (`tip: true`). Gridlines run only along the value axis. Tick labels use tabular numbers, and axis titles are one step darker than tick labels (`index.css`).
 
@@ -44,10 +48,12 @@ Every chart is drawn by `spec/buildSpec.ts`, and all of its axes are decided in 
 | --- | --- | --- |
 | Language | TypeScript | One language for the app and for extensions. |
 | UI | React 19, Vite, Tailwind CSS 4, Zustand | Common and well supported, with fast reloads. |
-| Data | DuckDB-Wasm in a Web Worker | Files never leave the browser. The engine is loaded from the app itself, not a CDN, so it also works offline. |
+| Data | DuckDB-Wasm in a Web Worker | Files stay in the browser unless you share them. The engine is loaded from the app itself, not a CDN, so it also works offline. |
 | Charts | Mosaic vgplot, from a generated Mosaic spec | Cross-filtering runs as SQL in DuckDB, so it stays fast on large data. The spec can be validated before anything is drawn. |
 | SQL editor | CodeMirror 6 | Syntax highlighting and table and column suggestions. |
+| Spec panel | YAML (`yaml`) in CodeMirror, with the chart beside it | Like the Vega Editor, for Mosaic specs. See "The Spec panel". |
 | Models | Any OpenAI-compatible server | LM Studio and Ollama run locally. A cloud endpoint works too, under the privacy rule below. |
+| Accounts and share links | Supabase: sign-in, one table, one private file bucket | Free at this size, and its database rules decide who may read what, so there is no server of our own. See "Share links". |
 | Tests | Vitest | Covers the pure core, the SQL guard, the packs, and that no domain words leak outside `src/domain/`. |
 
 ## Domain packs
@@ -59,7 +65,7 @@ The core, engine, prompts and UI know no domain. Everything field-specific sits 
 - the number each question is compared on, the Checks, KPIs, catalog charts and summary sentences
 - suggested questions, SQL examples, notes for the model, and sample data
 
-After profiling, every installed pack scores how well it fits the data, and the best one is used. A pack must match at least half its roles; otherwise the **generic** pack is used, which only picks a date, a measure and a category. You can switch packs from the top bar. A test fails if a domain word appears anywhere outside `src/domain/`.
+After profiling, every installed pack scores how well it fits the data, and the best one is used. A pack must match at least half its roles; otherwise the **generic** pack is used, which only picks a date, a measure and a category. Whole numbers in a column named like a year (1952, 1957…) count as dates there, and a measure named like a rate is averaged, not totalled. You can switch packs from the top bar. A test fails if a domain word appears anywhere outside `src/domain/`.
 
 To add a pack, write a file in `src/domain/` that exports a `DomainPack` and list it in `src/domain/index.ts`.
 
@@ -131,7 +137,7 @@ Tools live in `src/tools/<group>.ts`. Extensions add Tools the same way.
 | --- | --- | --- |
 | `data` | profile a column, Tile facts, run a guarded query, list Check results | read |
 | `brief` | set a field, add a Definition (a guarded SQL expression), split a multi-value column, exclude rows, switch the Domain pack | meaning |
-| `questions` | skip a question, build with the current assumptions | view: skipped fields stay marked assumed |
+| `questions` | skip a question, or all of them | view: skipped fields stay marked assumed |
 | `tile` | chart type, encoding, aggregate, top N with "Other", sort, scale, axis range, labels, title, size, filters | view |
 | `layout` | add, remove, reorder, show or hide Tiles; pin a temporary Tile; open a Panel; switch Persona | view |
 | `sql` | set the SQL explorer's text, run it, pin the result as a SQL tile | view |
@@ -184,7 +190,7 @@ type Edit = { on: 'brief'; action: BriefAction } | { on: 'layout'; op: LayoutOp 
 
 The dashboard draws `resolveTiles(layout, chartIds)`: stored Tiles in their order, plus every pack chart you never touched, placed after the pack chart before it. So a fresh Layout is empty and costs nothing. Tiles are keyed by id, so settings survive Brief changes. If the Brief stops building a chart, its Tile is left out but kept, and its settings come back with the chart. A pack chart can be hidden but not removed, because the Brief would build it again.
 
-`TILE_OPTIONS` in `spec/buildSpec.ts` says which settings each catalog chart can draw. The tile menu and the `tile.*` Tools both read it, so neither offers a setting the chart ignores.
+`TILE_OPTIONS` in `spec/buildSpec.ts` says which settings each catalog chart can draw. The chart editor and the `tile.*` Tools both read it, so neither offers a setting the chart ignores. What X, Y and color may be comes from `core/chartEdit.ts`, which also makes the Chart spec patch for each pick. It offers only what draws, and `spec/chartEdit.data.test.mjs` runs all of it in DuckDB. Charts over dates and histograms can be zoomed in on (`core/drill.ts`, the `chart.zoom` Tool): a double-click, or a click or drag and the button under the chart, adds a step to the Chart spec's `drill`. Each step holds the part (from `min` up to but not including `max`) and the finer grouping shown there; the chart's own channels don't change, so going back out restores them. Only that chart is narrowed, through its own filtered view. Dates on bars are named by `core/period.ts`, in UTC. While a selection on one chart filters the others, `ui/smooth.ts` holds their axes and order and moves each mark from its old place to its new one; the value axis rescales only when the values outgrow it or fill under 35% of it. A chart that is built again takes over from the old picture, and the old one leaves the coordinator. Quarters are always named Q1 to Q4. A text column in which every value is a quarter ("2026-Q1", "2027Q2", "Q3 2025") is stored as dates when a file loads (`core/quarter.ts`); its profile keeps `grain: 'quarter'`, so nothing offers months or days it doesn't have.
 
 `Pin` is gone: a pinned SQL result or answer is a Tile. A question's result still lives in the chat until the run loop (step 5) makes it a temporary Tile; its Tile id is `answer_<id>`, so the chat knows whether it is pinned.
 
@@ -192,7 +198,61 @@ The dashboard draws `resolveTiles(layout, chartIds)`: stored Tiles in their orde
 
 ### Drawing a Tile
 
-`buildSpec(pack, brief, tiles, width)` turns each visible Tile into a Mosaic spec, in Tile order. Drawing settings map straight to Mosaic options: `symlog` scales, `sort: { x: '-y', limit: N }` for top N, `xTickRotate` or `xAxis: null` for labels. Half-width charts pair up in a row; a full-width chart takes its own row.
+`buildSpec(pack, brief, tiles, width)` turns each visible Tile into a Mosaic spec, in Tile order. Drawing settings map straight to Mosaic options: `symlog` scales, `sort: { x: '-y', limit: N }` for top N, `xTickRotate` or `xAxis: null` for labels. Where each Tile sits and how big it is comes from `arrange` (below).
+
+### Arranging the dashboard
+
+The dashboard is a grid of 12 columns, with rows of 24px and gaps of 16px. Each Tile has its own box: `x`, `y`, width and height. That list of boxes is a **Grid** (`spec/arrange.ts`), and it is the only idea behind moving and resizing: pulling an edge, dragging a card and asking the model all make a new Grid.
+
+| What you do | Function | Tool |
+| --- | --- | --- |
+| Drag a card beside, above or below another, or onto its middle to trade places | `put` | `layout.grid` (the model has `layout.arrange` and `tile.place`) |
+| Drag a card into an empty space | `fillHole` | `layout.grid` |
+| Pull a right edge | `pullSide` | `layout.grid` |
+| Pull a bottom edge | `pullBottom` | `layout.grid` |
+| "full width", "make it taller" | `setColumns`, `pullBottom` | `tile.size` |
+
+Two rules keep it predictable:
+
+- **A height belongs to one Tile.** Growing a Tile never stretches another. What is under it moves down; what is beside it stays.
+- **Tiles rise until they touch something** (`settle`). An empty space that is left is drawn as a place for a chart: drop one there, or choose "+ Add a chart here".
+
+The box is stored in the Tile's `look.at`; a height of 0 is automatic. Until something is moved, Tiles flow two per row, read from the older `width` and `height`, so links shared before the grid still open.
+
+We had rows with stacked columns before. A height then belonged to the whole row, so growing one chart stretched its neighbours, and one tall chart beside two was hard to make.
+
+`arrange(slots, width)` turns the Grid into cells for one window:
+
+- **Level plots.** Cards side by side with the same top and height get the same margins, set by the neediest one, so their plots start level and share a baseline.
+- **Extras go under the chart:** filter chips, "The 10 largest of 20", legends and notices. Above it, they would push one plot down.
+- **Narrow windows don't change what is stored.** Cards too narrow to read wrap in that window only. Below 600px there is one column.
+
+### Moving and resizing by hand
+
+`ui/drag.tsx` holds the gestures. Each move makes a Grid and the dashboard draws it (`preview` in `Dashboard.tsx`), so what is on screen while dragging is the result. We had marked drop zones first; people had to work out what each zone would do.
+
+- **Letting go is one Tool call**, so one Undo. Esc puts everything back.
+- **Dragging.** A small copy of the card follows the pointer with a few words on what letting go does, and the others make room. A chart's left or right side means beside it, its middle means trade places, and the rest above or below it in its column. After the charts move, the pointer has to travel 14px before they move again, or they would flicker at a border.
+- **In one column** a drag changes only the order (`tile.move`), so widths chosen in a wide window are kept.
+- **Keyboard.** Every edge takes focus and arrow keys. Double-click a right edge for the full width, a bottom edge for automatic height.
+- **Charts resize in place.** `MosaicChart` changes the size of the drawn plot and renders it again. Nothing is queried, nothing flashes, and a selection made on the chart stays. Any other change builds the chart again.
+
+### Selecting on a chart
+
+A selection filters the other charts. Two Mosaic features broke this and are off:
+
+- **`highlight`** (fade the bars outside the selection) asked the other bar charts for a column they don't have. Those charts then stopped updating and showed unfiltered numbers.
+- **Line thinning** (`optimize`) counts rows, not points. With a selection on another chart it undid the grouping by month, and the line jumped between 0 and 100%. The setting belongs on the mark's `data`; on the mark itself Mosaic ignores it.
+
+### The Spec panel
+
+`ui/SpecPanel.tsx`: pick a chart or the whole dashboard, edit its Mosaic spec on the left, and see it redrawn on the right. It is YAML because that reads more easily than JSON; `specYaml` names each chart in a comment. JSON can be pasted in (it is valid YAML) and exported.
+
+- **A place to try things.** Edits stay in the panel, marked "Edited", and Reset drops them. They never reach the Brief, the Layout or the dashboard, so a number on the dashboard always comes from the Brief.
+- **Same inputs as the dashboard.** Both call `useChartInputs`, so an unedited spec draws the chart you have.
+- **Apart from the dashboard.** Each drawing gets its own Mosaic coordinator and selections.
+- **Read-only.** That coordinator's connection (`guardedConnector`) parses every query and lets through only those that read the loaded data. It checks queries, not the spec, so no part of a spec can get around it. `data:` and `config:` at the top are refused with a clear message.
+- **Mistakes.** The last good chart stays, faded, with the reason under it and the line marked when it is known.
 
 ### A prompt is a run
 
@@ -200,7 +260,7 @@ A prompt starts a **run**: a short loop in which the model calls Tools until it 
 
 ### Many Tools, small prompts
 
-Status: built for the `data`, `answer`, `brief`, `tile`, `layout` and `sql` groups (`RUN_GROUPS`). The `questions` group stays out: the prompt box only appears after the build. `brief.switchPack` is person-only, because it redrafts the Brief and resets the Layout, which no Proposal can hold back.
+Status: built for the `data`, `answer`, `brief`, `tile`, `layout` and `sql` groups (`RUN_GROUPS`). The `questions` group stays out: answering is the person's part. `brief.switchPack` is person-only, because it redrafts the Brief and resets the Layout, which no Proposal can hold back.
 
 DataPier will have dozens of Tools now and hundreds once Extensions add theirs. Sending every schema every time would cost far more than a 7–14B model's useful context, and accuracy drops as the list grows: in the RAG-MCP study, picking the right tool from a large set went from 14% with every tool in the prompt to 43% when tools were first retrieved. Current agent stacks handle this the same way: the model sees names and one-line summaries, and full schemas load only when needed (Claude's tool search with `defer_loading`, MCP clients that load tools on demand, Agent Skills' progressive disclosure). Those features rely on a provider's native tool calling, which local servers don't do reliably, so DataPier does the same thing itself, in the browser, before each model call.
 
@@ -339,7 +399,7 @@ A failed call is returned to the model as the result of that step, so it can fix
 | `brief: BriefHistory`, `pins` | one history of `{ brief, layout }`; pins are Tiles (built) |
 | `buildSpec(pack, brief, width)` | `buildSpec(pack, brief, tiles, width)` with a `TileView` per chart (built) |
 | `planAnswer` in `llm/skills.ts` | `llm/run.ts`: the loop, the step schema and the token budget; `core/toolIndex.ts`: BM25 retrieval; `app/prompt.ts`: rules, then the run, then Question mode and Proposals (built). The answer card's own Q&A stays for the suggested-question chips. |
-| Question mode only shapes the questions before build | Question mode also decides what a run applies |
+| Question mode only shapes the questions asked | Question mode also decides what a run applies |
 | Chat input "Ask about the data…" | one prompt box and a prompt box in each Tile's menu (built), and Proposal cards |
 
 Build order, each step usable on its own: the Tool registry and `run()`, with the UI moved onto it (no model); the Layout and one undo history; Tile facts and suggestions; rules; the Tool index with its retrieval test set; the run loop with `data`, `tile` and `layout`; then `brief`, `questions` and `sql`, with Proposals.
@@ -496,9 +556,9 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
      - "show default rate by month colored by grade" → five colored lines with a legend;
      - "add a chart with the total amount lent as a single number" → a new number tile.
    - **Close values** (added after "all are 12, what could be better?"). A log scale doesn't separate values that sit close together, so there are two charts made for it:
-     - **Dot plots:** `mark: "point"` puts categories down the left and dots on an axis zoomed to the data, sorted, with a dashed line at the overall value (the same aggregate over every row). Bars must start at zero to be honest; dots needn't.
-     - **Differences:** `relative: "average"` on a value shows each category minus the overall value (the same SQL over the whole view), around a solid zero line. Works for measures too, not just averages.
-     - **How you reach them:** the tile menu has **Draw** (Bars / Dots) and **Values** (As is / vs average). The fixed prompt rules understand "as differences", "vs average" and "as dots". The model is told to use these, and never a log scale, when values are close.
+     - **Dot plots:** `mark: "point"` puts categories down the left and dots on an axis zoomed to the data, sorted, with the average line. Bars must start at zero to be honest; dots needn't.
+     - **Differences:** `relative: "average"` on a value shows each category minus the overall value (the same SQL over the whole view), around a solid zero line. Works for measures too. A sum or count (`additive` on a measure) and a lowest or highest are compared with the **average per category** instead: their overall value is a total or an extreme, which would put every category on one side of zero. The average covers every category, not only those shown.
+     - **How you reach them:** the chart editor has **Chart** (Bars, Dots and the other kinds) and **Values** (As is / vs average). The fixed prompt rules understand "as differences", "vs average" and "as dots". The model is told to use these, and never a log scale, when values are close.
      - **Checked:** on the sample, "show it as differences" gives −0.15 … +0.15 points around zero, which makes the 0.35-point spread between states readable.
    - **Chart mentions:** `@"Chart title"` (or `@word` when one word names one chart) names charts in a prompt. Typing `@` lists the charts; arrow keys and Enter or Tab insert a quoted title. `core/mentions.ts` resolves mentions to Tile ids:
      - one mention aims the prompt at that chart, like clicking its title, so no-model rules work on it ("@"Amount lent by state" top 5");
@@ -506,17 +566,19 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
      - a mention that names no chart gets a note.
 
      `@` is for things (charts). `/` stays free for commands later.
-   - **Notes (annotations).** `notes` in the Chart spec. The model adds them with `chart.annotate`, and the tile menu has Clear notes. Three kinds:
+   - **Notes (annotations).** `notes` in the Chart spec. The model adds them with `chart.annotate`, and a person adds and removes them in the chart editor. Three kinds:
      - **highlight:** top or bottom N by value, or categories by name. The rest fade to 25% opacity, and the highlighted values are printed beside their marks. Top and bottom are worked out from the data by a ranking query in the store (`rankQuery`, `resolveHighlights`), re-run when the chart or the data changes, so "the highest" stays true.
      - **callout:** a few words beside one category, printed as "words · value".
-     - **line:** a dashed line at a value given as a parameter (a target or threshold), or at the overall value. Its label sits in a legend under the chart.
+     - **line:** a dashed line at a value given as a parameter (a target or threshold), with its label in a legend under the chart; or the overall value, which names the chart's average line.
 
      **Numbers only come from the data:** note text may not contain digits (the compiler refuses it with what to do instead). Values beside marks are printed by the chart's own query; a line's number is the parameter it was given. Named categories are checked against the chart's categories before a note is added.
      Highlights and callouts work on category charts (bars, dots). Lines work on any chart with a value axis.
 
-     **Lines keep the measure's units, and the legend prints the overall value:**
+     **The average line.** Every bar, dot and line chart has a dashed orange line at its average, with its name and value written on it ("Average 5.58%"). It is the same value "vs average" uses as zero (`shape.overall`): the overall value for a rate or an average, the average per category for a sum or count. It reads the chart's view, so clicking or dragging on another chart doesn't move it. Stacked bars only get it when asked, and a histogram has no value axis to put it on.
+
+     **Lines keep the measure's units, and the numbers come from the data:**
      - A line's value is in the measure's own units, even on a chart of differences ("a goal of 12%" sits at 12 minus the overall). The overall value itself sits at zero there.
-     - The legend under the chart prints the overall value from the data: "Average · 13.64", "Zero is the overall value · 13.64" (`resolveOveralls` in the store, one row per chart).
+     - On a chart of differences, the legend says what zero is: "Zero is the overall value · 13.64", "Zero is the average per addr_state · 18.66" (`resolveOveralls` in the store, one row per chart).
      - **Made-up numbers are refused:** a model's line must sit at a number in the person's prompt, or at `overall: true` (`madeUpLine` in llm/turns.ts). Before this, "annotate the average" drew a line at 10.5, a guess; the real average was 13.64.
      - **Off-scale lines are refused:** `chart.annotate` refuses a line more than twice the values' spread away from them, naming the range. A line that far out squashes every mark into a sliver.
 
@@ -642,17 +704,44 @@ The brush stays Mosaic's and stays temporary. Two later steps join it to the abo
 
 If no model is connected, drafting falls back to the Domain pack's column-name rules and marks every field as assumed. Everything except free-form prompts still works, including prompts that match a rule and every Tile suggestion.
 
+## Loading data
+
+`loadFile` in `engine/duckdb.ts` fills the `raw` table from a file. `core/dataFormat.ts` tells the format from the name and the first bytes.
+
+- **CSV** is read by the main engine. It looks at every row before settling the quotes and column types, because DuckDB's guess from the first rows fails on a first quote further down and silently rounds a first decimal further down. That check holds the file in memory, so above 500 MB only about the first 500 MB is checked (`csvRowsToCheck`).
+- **Parquet and JSON** need a DuckDB extension, which the threaded build can't load, even from this app. A helper, a second single-threaded DuckDB, loads the bundled extension, reads the file and hands the rows over in Arrow, about 16 MB at a time. The table is first created with the helper's column types, so types such as `DECIMAL` and `UUID` are kept. The helper is then stopped, which frees its memory. Both engines load this way, so a file gives the same table in each.
+- **The old table stays** until the new one is complete, and after a failed load.
+- **Times with a time zone** are stored as UTC timestamps. Grouping them by month needs the `icu` extension, which the threaded build can't load either.
+- **The limit is 2.5 GB of unpacked data.** An engine has at most 4 GB of memory. In Chrome, 2.6 GB (25 million rows of 10 columns) loaded and profiled in both engines, and about 3.1 GB stopped the tab from answering. A 980 MB Parquet file with 17 million rows took about 6 s to read and 12 s to profile, single-threaded.
+- **No extension is ever fetched from DuckDB's website.** Both engines have automatic installing switched off.
+
+**Links.** `core/dataLink.ts` turns a link a person copies into the address of the file, and `app/download.ts` fetches it, without cookies or a referrer. Only that website is contacted. There is no proxy, so a website that doesn't allow other sites to read its files can't be used. Like sharing, opening a link is not a Tool: a model can't make the app contact a website.
+
 ## Read-only SQL
 
 All SQL from you or a model goes through `engine.guardedQuery`:
 
-1. A second, empty DuckDB instance parses it with `json_serialize_sql`, which only accepts `SELECT` statements. It runs single-threaded because the threaded build can't load extensions, and it holds no data.
+1. A second, empty DuckDB instance parses it with `json_serialize_sql`, which only accepts `SELECT` statements. It is single-threaded, like the helper that loads files, and it holds no data.
 2. `core/sqlGuard` walks the parsed tree. Only `raw` and the pack's view are allowed. Table functions such as `read_csv`, and any file or URL, are refused.
 3. Only then does the query run.
 
 ## Privacy
 
 The model connection is classed as **local** if it points to `localhost`, `127.0.0.1` or a private network address, and as **cloud** otherwise. For a cloud connection, the prompt contains column names and types only. Sample values and statistics are sent only if you turn on "Share data values with this model". The Privacy panel shows exactly what was sent last time.
+
+## Share links
+
+A share link opens a dashboard with its data, with no account needed. Making one needs an account, so that the person can find and delete it later.
+
+- **What is stored.** A copy of the loaded data (all rows and columns, as gzipped CSV) and a small document: the Domain pack, the Brief's choices, the Layout, and the column types. Prompts, answers not pinned, reasons and model settings stay behind. A link is a snapshot; later changes need a new one.
+- **Only a person can share.** `createShare` in `app/cloud.ts` is the only code that uploads data. It is deliberately not a Tool, so no model can call it. The dialog says how many rows and columns will be uploaded before the button does it.
+- **Who can do what** is decided in the database, not the app: see `supabase/migrations`. Owners see and delete only their own links, 10 at most. A guest can open a link by its exact id and can't list any. A file can be read only while its link exists, so deleting a link cuts off the data. A file can be 10 MB, compressed, and uploads stop once 900 MB are stored in all, because the free plan holds 1 GB. Whoever owns the Supabase project can see every upload, and the dialog says so.
+- **A link is not trusted.** Anyone can write one. `core/share.ts` drafts the Brief again from the data and takes over only choices that the data and the pack offer, and the Layout must match a strict schema. Text can't reach SQL where the chart language has fixed words. Pinned SQL goes through `guardedQuery` like any other.
+- **Why CSV.** The threaded DuckDB build can't load its Parquet extension. Types are written down beside the CSV, and every value is quoted except missing ones, so empty text and missing stay apart (`core/share.data.test.mjs`).
+- **Signing in** happens in a window of its own, because leaving the page would lose the loaded data. The dialog offers the providers that are switched on in the Supabase project.
+- **The id is after the `#`** in the address, which browsers don't send to the web host.
+
+Supabase's client is loaded on first use. Someone who never signs in or opens a link never contacts it.
 
 ## Running a local model
 

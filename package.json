@@ -14,10 +14,16 @@
     "postinstall": "node scripts/make-sample.mjs && node scripts/setup-duckdb.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.0",
     "@duckdb/duckdb-wasm": "1.33.1-dev114.0",
+    "@lezer/highlight": "^1.2.5",
+    "@supabase/supabase-js": "^2.120.0",
     "@uwdata/mosaic-core": "^0.35.1",
     "@uwdata/mosaic-spec": "^0.35.1",
     "@uwdata/mosaic-sql": "^0.35.1",
@@ -25,6 +31,7 @@
     "codemirror": "^6.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

@@ -24,7 +24,7 @@ function patchFor(spec: ChartSpec, setting: GoldenSetting): ChartPatch {
     case 'log': return { look: { scale: 'log' } };
     case 'rotate': return { look: { labels: 'rotate' } };
     case 'hideLabels': return { look: { labels: 'hide' } };
-    case 'full': return { look: { size: 'full' } };
+    case 'full': return { look: { width: 100 } };
     // Sorting by label is the default for upright bars; sideways bars always rank by value.
     case 'sortValue': return cat === 'x' ? onCategory({ sort: 'value' }) : {};
     case 'sortLabel': return cat === 'x' ? onCategory({ sort: 'label' }) : {};

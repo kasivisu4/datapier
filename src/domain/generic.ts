@@ -2,6 +2,7 @@
 // It knows nothing about any field: it only picks a date, a measure and a category.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
+import { periodName } from '../core/period';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { columnsFor, fmt, n } from './shared';
 
@@ -18,26 +19,44 @@ function draftFields(profile: DatasetProfile): BriefField[] {
   const used = new Set<string>();
   return ROLES.map((r) => {
     let candidates = columnsFor(r.kind, profile.columns);
+    // Years written as numbers are dates, not something to add up. A full date says more, so those come first.
+    const years = profile.columns.filter((c) => c.grain === 'year');
+    if (r.id === 'date') candidates = [...candidates, ...years];
     if (r.id === 'category') candidates = candidates.filter((c) => c.distinct > 1 && c.distinct <= 60);
-    if (r.id === 'measure') candidates = candidates.filter((c) => c.distinct > 2 && !/(^|_)id$/i.test(c.name));
+    if (r.id === 'measure') candidates = candidates.filter((c) => c.distinct > 2 && !years.includes(c) && !/(^|_)id$/i.test(c.name));
     const named = candidates.filter((c) => r.patterns.some((p) => p.test(c.name)));
     const pick = [...named, ...candidates].find((c) => !used.has(c.name)) ?? null;
     if (pick) used.add(pick.name);
     return {
-      id: r.id, label: r.label, kind: 'role', affectsNumbers: r.affectsNumbers,
+      id: r.id, label: r.label, anyColumn: true, kind: 'role', affectsNumbers: r.affectsNumbers,
       value: pick?.name ?? null,
-      options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type })),
+      options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
       status: 'open', source: pick ? 'rule' : undefined,
       reason: pick ? (named.includes(pick) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
     };
   });
 }
 
+const dateOption = (brief: Brief) => brief.fields.date?.options.find((o) => o.id === brief.fields.date.value);
+/** How the main date is grouped: by month, or by quarter or year when that is all it has. */
+const unitOf = (brief: Brief) => dateOption(brief)?.grain ?? 'month';
+
+/** The main date as a date. Any column can be chosen for it: a number is read as a year, and what isn't a date is left empty. */
+function asDate(brief: Brief, column: string): string {
+  const option = dateOption(brief);
+  if (option && option.grain !== 'year') return `CAST(${q(column)} AS DATE)`;
+  const text = `CAST(${q(column)} AS VARCHAR)`, year = `TRY_CAST(${text} AS INTEGER)`;
+  return `coalesce(TRY_CAST(${text} AS DATE), CASE WHEN ${year} BETWEEN 1500 AND 2199 THEN make_date(${year}, 1, 1) END)`;
+}
+
+/** Numbers that mean something as an average, not added up: nobody asks for the total of a rate. */
+const averaged = (measure: string) => /rate|ratio|percent|pct|average|avg|mean|median|expectancy|life_?exp|per_?cap|index|score|rating|temperature|(^|_)age$/i.test(measure);
+
 function compileSelect(brief: Brief): string {
   const date = valueOf(brief, 'date');
   return [
     'SELECT *,',
-    `  ${date ? `CAST(date_trunc('month', CAST(${q(date)} AS DATE)) AS DATE)` : 'NULL::DATE'} AS period_month`,
+    `  ${date ? `CAST(date_trunc('month', ${asDate(brief, date)}) AS DATE)` : 'NULL::DATE'} AS period_month`,
     `FROM ${RAW_TABLE}`,
   ].join('\n');
 }
@@ -46,9 +65,9 @@ function compileSelect(brief: Brief): string {
 function measures(brief: Brief): Measure[] {
   const measure = valueOf(brief, 'measure');
   return [
-    { id: 'rows', label: 'Rows', sql: 'count(*)', unit: 'count', uses: [] },
+    { id: 'rows', label: 'Rows', sql: 'count(*)', unit: 'count', additive: true, uses: [] },
     ...(measure ? [
-      { id: 'total', label: `Total ${measure}`, sql: `sum(${q(measure)})`, unit: 'number' as const, uses: ['measure'] },
+      { id: 'total', label: `Total ${measure}`, sql: `sum(${q(measure)})`, unit: 'number' as const, additive: true, uses: ['measure'] },
       { id: 'average', label: `Average ${measure}`, sql: `avg(${q(measure)})`, unit: 'number' as const, uses: ['measure'] },
     ] : []),
   ];
@@ -57,7 +76,7 @@ function measures(brief: Brief): Measure[] {
 function charts(brief: Brief): PackChart[] {
   const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
   const out: PackChart[] = [];
-  if (date) out.push({ id: 'rows_by_month', title: measure ? `Total ${measure} by month` : 'Rows by month', uses: ['date', 'measure'], spec: { mark: 'line', x: { field: 'period_month' }, y: { measure: measure ? 'total' : 'rows' } } });
+  if (date) out.push({ id: 'rows_by_month', title: measure ? `${averaged(measure) ? 'Average' : 'Total'} ${measure} by ${unitOf(brief)}` : `Rows by ${unitOf(brief)}`, uses: ['date', 'measure'], spec: { mark: 'line', x: { field: 'period_month' }, y: { measure: !measure ? 'rows' : averaged(measure) ? 'average' : 'total' }, look: { area: true } } });
   if (category) out.push({ id: 'by_category', title: `Rows by ${category}`, uses: ['category'], spec: { mark: 'bar', y: { role: 'category' }, x: { measure: 'rows' } } });
   if (category && measure) out.push({ id: 'avg_by_category', title: `Average ${measure} by ${category}`, uses: ['category', 'measure'], spec: { mark: 'bar', x: { role: 'category' }, y: { measure: 'average' } } });
   if (measure) out.push({ id: 'measure_hist', title: `Distribution of ${measure}`, uses: ['measure'], spec: { mark: 'histogram', x: { role: 'measure', label: measure } } });
@@ -96,7 +115,7 @@ export const genericPack: DomainPack = {
   draftFields,
   definitionFields: () => [],
   compileSelect,
-  derivedColumns: [{ name: 'period_month', type: 'DATE', from: ['date'], meaning: 'First day of the month of the date column' }],
+  derivedColumns: [{ name: 'period_month', type: 'DATE', from: ['date'], meaning: 'First day of the month of the date column', grain: 'month' }],
   viewFilters: [],
   impactMetric: () => ({ metric: 'Rows', unit: 'count', sql: `SELECT count(*) AS v FROM ${VIEW}` }),
   checks,
@@ -107,21 +126,22 @@ export const genericPack: DomainPack = {
     return [
       { label: 'Rows', sql: 'count(*)', format: 'int' },
       ...(measure ? [
-        { label: `Total ${measure}`, sql: `sum(${q(measure)})`, format: 'number' as const },
+        ...(averaged(measure) ? [] : [{ label: `Total ${measure}`, sql: `sum(${q(measure)})`, format: 'number' as const }]),
         { label: `Average ${measure}`, sql: `avg(${q(measure)})`, format: 'number' as const },
       ] : []),
     ];
   },
   summary(brief) {
     const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
+    const named = (v: unknown) => (unitOf(brief) === 'quarter' ? periodName(new Date(`${String(v).slice(0, 10)}T00:00:00Z`), 'quarter') : String(v).slice(0, unitOf(brief) === 'year' ? 4 : 7));
     return {
       sql: `SELECT count(*) AS rows, min(period_month) AS first, max(period_month) AS last
         ${measure ? `, sum(${q(measure)}) AS total, avg(${q(measure)}) AS mean` : ''}
         ${category ? `, (SELECT ${q(category)} FROM ${VIEW} GROUP BY 1 ORDER BY count(*) DESC LIMIT 1) AS top` : ''}
         FROM ${VIEW}`,
       sentences: (r) => [
-        `${fmt(n(r.rows))} rows${date && r.first ? `, from ${String(r.first).slice(0, 7)} to ${String(r.last).slice(0, 7)}` : ''}.`,
-        ...(measure ? [`${measure} totals ${fmt(Math.round(n(r.total)))}, averaging ${n(r.mean).toFixed(2)} per row.`] : []),
+        `${fmt(n(r.rows))} rows${date && r.first ? `, from ${named(r.first)} to ${named(r.last)}` : ''}.`,
+        ...(measure ? [averaged(measure) ? `${measure} averages ${fmt(n(r.mean))} per row.` : `${measure} totals ${fmt(Math.round(n(r.total)))}, averaging ${fmt(n(r.mean))} per row.`] : []),
         ...(category && r.top != null ? [`The most common ${category} is ${r.top}.`] : []),
       ],
     };
@@ -129,8 +149,8 @@ export const genericPack: DomainPack = {
   suggestedQuestions(brief) {
     const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
     return [
-      ...(date ? [`How has ${measure ? `total ${measure}` : 'the number of rows'} changed over time?`] : []),
-      ...(category && measure ? [`Which ${category} has the highest total ${measure}?`] : []),
+      ...(date ? [`How has ${measure ? `${averaged(measure) ? 'average' : 'total'} ${measure}` : 'the number of rows'} changed over time?`] : []),
+      ...(category && measure ? [`Which ${category} has the highest ${averaged(measure) ? 'average' : 'total'} ${measure}?`] : []),
       ...(measure ? [`Are there unusual values of ${measure}?`] : []),
     ];
   },

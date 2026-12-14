@@ -1,6 +1,7 @@
 // A prompt's run: a short loop in which the model calls Tools until it is done.
 // Only the Tools a prompt probably needs are loaded (found in the browser with BM25), every step has a
 // measured token budget, and what the model sees of results follows the privacy rule.
+import { partName } from '../core/drill';
 import { asksOnly, earlierText, madeUpLine, measureHint } from './turns';
 import { columnsInPrompt, profileText } from './profileText';
 import { describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
@@ -75,11 +76,12 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
     // What it shows, as its Chart spec reads: "bar x=role:category y=measure:average".
     const channels = (['x', 'y', 'color'] as const).flatMap((k) => (spec[k] ? [`${k}=${refKind(spec[k]!)}:${refName(spec[k]!)}${spec[k]!.aggregate ? `(${spec[k]!.aggregate})` : ''}`] : []));
     const shows = t.source.kind === 'brief' ? [spec.mark, ...channels].join(' ') : `${t.source.kind} tile, drawn as ${spec.mark}`;
-    // Size is always shown: "make it bigger" needs to know it is half width now.
-    const view = [`size=${set.size}`, set.scale !== 'linear' && `scale=${set.scale}`, set.labels !== 'auto' && `labels=${set.labels}`,
+    // Width is always shown: "make it bigger" needs to know it is half a row now.
+    const view = [`width=${set.width}%`, set.height && `height=${set.height}px`, set.scale !== 'linear' && `scale=${set.scale}`, set.labels !== 'auto' && `labels=${set.labels}`,
       set.top !== undefined && `top=${set.top === 0 ? 'all' : set.top}`, set.sort && `sort=${set.sort}`, set.hidden && 'hidden'].filter(Boolean).join(' ');
     const own = (spec.filter ?? []).map((f) => describeFilter(f, filterColumnLabel(f))).join('; ');
-    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}`;
+    const zoom = spec.drill?.length ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : '';
+    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}`;
   });
   const b = currentBrief();
   // With brief.set loaded, the model needs each field's choices; otherwise one short line is enough.
@@ -156,7 +158,7 @@ const CHART_SHEET = [
   '  plus optional aggregate (count|sum|mean|median|min|max|distinct), time (year|quarter|month|week|day), sort (value|label), top (N; 0 = all), label.',
   'bar: one category (no aggregate) and one value (a measure, or a field with an aggregate); category on y gives sideways bars.',
   'point: a dot plot of the same: an axis zoomed to the data and a line at the overall value. Best when values sit close together.',
-  'relative: "average" on a value shows each category\'s difference from the overall value (bars around zero).',
+  'relative: "average" on a value shows each category\'s difference from the overall value, or from the average per category for sums and counts (bars around zero).',
   'line: a date on x and a value on y. histogram: a number field on x. number: one value. table: categories and values.',
   'color: a category with at most 8 values. Prefer measures and roles over raw fields when they fit.',
   'To point something out on a chart, use chart.annotate: highlight (top/bottom N, or categories by name), callout (a few words beside one category) or line (a labelled value).',

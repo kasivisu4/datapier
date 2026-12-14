@@ -9,6 +9,8 @@ export interface FieldOption {
   id: string;
   label: string;
   detail?: string;
+  /** For a date column with one date per quarter. */
+  grain?: 'quarter' | 'year';
 }
 
 /** What changes in the headline number under each option. */
@@ -31,6 +33,8 @@ export interface BriefField {
   source?: Source;
   reason?: string;
   affectsNumbers: boolean;
+  /** The label says nothing about the data ("Main measure"), so titles use the column's name. */
+  anyColumn?: true;
   impact?: Impact;
   /** Fingerprint of the data the user saw when confirming. */
   confirmedOn?: string;
@@ -64,6 +68,8 @@ export interface ColumnProfile {
   max?: string;
   avg?: number;
   top?: { value: string; n: number }[];
+  /** The finest period the column knows: a date column with one date per quarter, or whole numbers that are years. */
+  grain?: 'quarter' | 'year';
 }
 
 export interface DatasetProfile {

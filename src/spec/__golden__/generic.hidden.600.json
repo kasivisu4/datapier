@@ -1,5 +1,16 @@
 {
  "charts": [],
+ "cells": [],
+ "slots": [
+  {
+   "id": "rows_by_month",
+   "gone": true
+  },
+  {
+   "id": "measure_hist",
+   "gone": true
+  }
+ ],
  "spec": {
   "meta": {
    "title": "Any data dashboard",

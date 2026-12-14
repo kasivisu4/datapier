@@ -2,7 +2,7 @@
 
 **Try it:** https://kasivisu4.github.io/datapier/
 
-Explore your own data with an agent that shows its working. Load a file, answer only the questions that change your numbers, and get a linked dashboard. Your data stays in the browser, and a local model does the language work.
+Explore your own data with an agent that shows its working. Load a file and get a linked dashboard at once, then answer only the questions that change your numbers. Your data stays in the browser unless you choose to share it, and a local model does the language work.
 
 - Terms: [CONTEXT.md](CONTEXT.md)
 - Promises: [docs/pillars.md](docs/pillars.md)
@@ -19,7 +19,19 @@ pnpm install
 pnpm dev
 ```
 
-Then open http://localhost:5178 and click **Use sample lending data**, or drop in your own CSV or Parquet file. DataPier picks the Domain pack that fits your data; any table works with the generic pack.
+Then open http://localhost:5178 and click **Use sample lending data**, or load your own. DataPier picks the Domain pack that fits your data; any table works with the generic pack.
+
+## Load your data
+
+| From | What works |
+| --- | --- |
+| Your computer | Drop in or choose a CSV, TSV, JSON, JSON Lines or Parquet file |
+| A link | GitHub, Gist, Google Sheets, Google Drive, Dropbox, OneDrive, SharePoint, Box, GitLab, Bitbucket, Hugging Face, S3, Google Cloud Storage, R2, Azure, or a direct link. **Which links work?** on the start screen says how to copy each one |
+| A sample | The bundled data, or three public files on GitHub |
+
+A linked file goes straight from its website to your browser tab, so anyone with the link must be able to open it, and the website must let other sites read it (CORS). Some, such as SharePoint, usually don't: download the file and load it from your computer.
+
+Files can be up to about 1 GB. A Parquet or JSON file can also hold at most 2.5 GB of data once unpacked, because a browser tab can't work with more; DataPier stops and says so. Times with a time zone are stored in UTC.
 
 ## Connect a local model
 
@@ -39,6 +51,12 @@ The hosted site talks straight from your browser to the model server on your mac
 
 Some browsers block a public website from reaching `localhost`. If the model doesn't connect, run DataPier locally instead. The hosted site also runs DuckDB single-threaded, because GitHub Pages can't send the headers the multi-threaded engine needs.
 
+## Share a dashboard
+
+Click **Share**, sign in, and **Upload and create link**. This uploads a copy of your data: anyone with the link can open the dashboard and read every row, without an account, until you delete the link. Nothing is uploaded otherwise.
+
+Links are stored in a Supabase project. To use your own, see [supabase/README.md](supabase/README.md).
+
 ## Other commands
 
 | Command | What it does |
@@ -48,7 +66,7 @@ Some browsers block a public website from reaching `localhost`. If the model doe
 | `pnpm build` | Production build in `dist/` |
 | `pnpm sample` | Regenerate `public/sample/loans.csv` (synthetic, deterministic; also runs on install) |
 
-`pnpm install` also generates the sample data, copies DuckDB's engine files into `public/duckdb/` and its `json` extension into `public/duckdb-extensions/`. They are served exactly as shipped, and the app never downloads code while it runs.
+`pnpm install` also generates the sample data, copies DuckDB's engine files into `public/duckdb/` and its `json` and `parquet` extensions into `public/duckdb-extensions/`. They are served exactly as shipped, and the app never downloads code while it runs. SQL that needs another extension fails with a message instead.
 
 ## Layout
 

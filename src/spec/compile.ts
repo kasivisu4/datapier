@@ -5,8 +5,10 @@ import type { Brief } from '../core/types';
 import type { Measure } from '../core/pack';
 import { quoteIdent } from '../core/pack';
 import type { FieldInfo } from '../core/semantic';
-import { hasNumber, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note } from '../core/chartSpec';
-import type { ChartShape, Dim, ShapeNotes } from '../core/chartShape';
+import { drawnSpec, hasNumber, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look } from '../core/chartSpec';
+import { isNumeric, MAX_COLORS } from '../core/chartEdit';
+import { coarser, type Period } from '../core/period';
+import type { ChartShape, Dim, Overall, ShapeNotes } from '../core/chartShape';
 
 export interface CompileContext {
   brief: Brief;
@@ -18,12 +20,11 @@ export interface CompileContext {
 }
 
 /** How the chart is drawn, read off the spec: the category channel's order and limit, and the look. */
-export interface DrawLook {
+export interface DrawLook extends Pick<Look, 'hue' | 'area' | 'curve' | 'grid'> {
   topN?: number;
   sort?: 'value' | 'label';
   scale?: 'linear' | 'log';
   labels?: 'auto' | 'rotate' | 'hide';
-  size?: 'half' | 'full';
 }
 
 export type Compiled =
@@ -32,8 +33,8 @@ export type Compiled =
   | { ok: false; error: string; missing?: string };
 
 type Resolved =
-  | { kind: 'dim'; expr: Dim; column: string; info?: FieldInfo; label: string; uses: string[] }
-  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; overall?: string; relative?: boolean; base?: string };
+  | { kind: 'dim'; expr: Dim; column: string; info?: FieldInfo; label: string; uses: string[]; period?: Period }
+  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; percent?: true; relative?: boolean; overall?: Overall };
 
 class SpecError extends Error {
   constructor(message: string, public missing?: string) { super(message); }
@@ -48,19 +49,49 @@ const AGG_SQL: Record<Aggregate, (col: string) => string> = {
   max: (c) => `max(${c})`,
   distinct: (c) => `count(DISTINCT ${c})`,
 };
+/** Over every row these give a total or an extreme, so every category would sit on one side of it. */
+const PER_CATEGORY = new Set<Aggregate>(['count', 'sum', 'distinct', 'min', 'max']);
 const AGG_LABEL: Record<Aggregate, string> = { count: 'Count of', sum: 'Total', mean: 'Average', median: 'Median', min: 'Lowest', max: 'Highest', distinct: 'Distinct' };
 
-function resolve(ch: Channel, ctx: CompileContext, where: string): Resolved {
+const dimSql = (d: Dim) => (typeof d === 'string' ? quoteIdent(d) : d.sql);
+
+function resolve(ch: Channel, ctx: CompileContext, where: string, spec: ChartSpec): Resolved {
   const r = resolveRef(ch, ctx, where);
   if (r.kind !== 'value') {
     if (ch.relative) throw new SpecError(`${where}: relative works on a value (a measure, or a column with an aggregate), not on a category.`);
     return r;
   }
-  // The same SQL over the whole view is the overall value: a reference line, or the zero of a difference.
-  const overall = ctx.view ? `(SELECT ${r.sql} FROM ${quoteIdent(ctx.view)})` : undefined;
-  if (!ch.relative) return { ...r, overall, base: r.sql };
-  if (!overall) throw new SpecError(`${where}: relative needs the view's name.`);
-  return { ...r, sql: `(${r.sql}) - ${overall}`, label: ch.label ?? `${r.label} vs overall`, count: false, overall, relative: true, base: r.sql };
+  // The same SQL over the whole view is the overall value. A sum or count compares with its average per
+  // category instead. Either way it is one value: the average line, or the zero of a difference.
+  const overall: Overall | undefined = ctx.view ? { sql: r.sql, view: quoteIdent(ctx.view), ...(r.percent ? { percent: r.percent } : {}) } : undefined;
+  if (ch.relative && !overall) throw new SpecError(`${where}: relative needs the view's name.`);
+  const average = overall && r.perCategory ? averagePerCategory(r.sql, overall.view, spec, ctx, !!ch.relative) : undefined;
+  if (!ch.relative) return { ...r, overall: average ?? overall };
+  const zero = (average ?? overall)!;
+  return {
+    ...r, sql: `(${r.sql}) - (SELECT ${zero.sql} FROM ${zero.view})`, label: ch.label ?? `${r.label} vs ${average ? 'average' : 'overall'}`,
+    count: false, overall: { ...zero, relative: true }, relative: true,
+  };
+}
+
+/**
+ * What a sum or count is compared with: its average over the chart's categories (every one, not only those
+ * shown). The total would put every category below zero. Rows with no category aren't drawn, so they don't count.
+ * Colors stack on a bar, so a bar's height is its whole category: its average line leaves color out.
+ */
+function averagePerCategory(sql: string, view: string, spec: ChartSpec, ctx: CompileContext, relative: boolean): Overall | undefined {
+  const stacked = spec.mark === 'bar' && !relative;
+  const dims = (['x', 'y', ...(stacked ? [] : ['color' as const])] as const).flatMap((k) => {
+    const d = spec[k] && resolveRef(spec[k]!, ctx, k);
+    return d?.kind === 'dim' ? [d] : [];
+  });
+  if (!dims.length) return undefined;
+  const by = dims.map((d) => dimSql(d.expr));
+  return {
+    sql: 'avg(v)',
+    view: `(SELECT ${sql} AS v FROM ${view} WHERE ${by.map((d) => `${d} IS NOT NULL`).join(' AND ')} GROUP BY ${by.join(', ')})`,
+    per: dims.map((d) => d.label).join(' and '),
+  };
 }
 
 function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
@@ -69,7 +100,7 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   if (kind === 'measure') {
     const m = ctx.measures.find((x) => x.id === name);
     if (!m) throw new SpecError(`${where} uses the measure "${name}", which isn't available. Measures: ${ctx.measures.map((x) => x.id).join(', ') || 'none'}.`, name);
-    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', uses: m.uses };
+    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', perCategory: m.additive, ...(m.unit === '%' ? { percent: true as const } : {}), uses: m.uses };
   }
   let column: string;
   const uses: string[] = [];
@@ -87,18 +118,18 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   if (known && !info) throw new SpecError(`${where} uses "${column}", which this data doesn't have.`, column);
 
   if (ch.aggregate) {
-    const numeric = !info || info.type === 'number' || info.type === 'flag';
+    const numeric = !info || isNumeric(info);
     if (!numeric && !['count', 'distinct', 'min', 'max'].includes(ch.aggregate)) {
-      throw new SpecError(`${where}: "${column}" is a ${info!.type}, so it can't be ${ch.aggregate === 'mean' ? 'averaged' : 'summed'}. Use count or distinct, or a number column.`);
+      throw new SpecError(`${where}: "${column}" is a ${info!.type === 'flag' ? 'yes/no column' : info!.type}, so it can't be ${ch.aggregate === 'mean' ? 'averaged' : ch.aggregate === 'median' ? 'given a median' : 'summed'}. Use count or distinct, or a number column.`);
     }
-    return { kind: 'value', sql: AGG_SQL[ch.aggregate](quoteIdent(column)), label: ch.label ?? `${AGG_LABEL[ch.aggregate]} ${column}`, count: ch.aggregate === 'count' || ch.aggregate === 'distinct', uses };
+    return { kind: 'value', sql: AGG_SQL[ch.aggregate](quoteIdent(column)), label: ch.label ?? `${AGG_LABEL[ch.aggregate]} ${column}`, count: ch.aggregate === 'count' || ch.aggregate === 'distinct', perCategory: PER_CATEGORY.has(ch.aggregate), uses };
   }
   let expr: Dim = column;
   if (ch.time) {
     if (info && info.type !== 'time') throw new SpecError(`${where}: "${column}" isn't a date, so it can't be grouped by ${ch.time}.`);
     expr = { sql: `date_trunc('${ch.time}', ${quoteIdent(column)})` };
   }
-  return { kind: 'dim', expr, column, info, label: ch.label ?? column, uses };
+  return { kind: 'dim', expr, column, info, label: ch.label ?? column, uses, ...(info?.type === 'time' ? { period: ch.time ? coarser(ch.time, info.grain) : info.grain ?? 'each' } : {}) };
 }
 
 const shapeLook = (spec: ChartSpec, cat?: Channel): DrawLook => ({
@@ -107,7 +138,8 @@ const shapeLook = (spec: ChartSpec, cat?: Channel): DrawLook => ({
   ...spec.look,
 });
 
-export function compile(spec: ChartSpec, ctx: CompileContext): Compiled {
+export function compile(base: ChartSpec, ctx: CompileContext): Compiled {
+  const spec = drawnSpec(base);
   const out = compileBase(spec, ctx);
   if (!out.ok || !spec.notes?.length) return out;
   try {
@@ -137,10 +169,14 @@ function resolveNotes(notes: Note[], shape: ChartShape): ShapeNotes {
       out.callouts.push({ category: n.category, text: n.text });
     } else {
       if (n.value === 'overall' && !value) throw new SpecError('This chart has no value axis with an overall value. Give the line a number.');
+      if (n.value === 'overall') {
+        out.average = n.label;
+        continue;
+      }
       // An aggregate over the view returns one row: one line, however many rows there are. On a chart of
       // differences, a line's value is still in the measure's own units ("a goal of 12"): it sits at its
-      // difference from the overall value, and the overall value itself sits at zero.
-      const at = n.value === 'overall' ? (relative ? 'min(0)' : value!) : relative ? `min(${Number(n.value)}) - (SELECT ${shape.overall!.sql} FROM ${shape.overall!.view})` : `min(${Number(n.value)})`;
+      // difference from the overall value.
+      const at = relative ? `min(${Number(n.value)}) - (SELECT ${shape.overall!.sql} FROM ${shape.overall!.view})` : `min(${Number(n.value)})`;
       out.lines.push({ sql: at, label: n.label });
     }
   }
@@ -149,19 +185,20 @@ function resolveNotes(notes: Note[], shape: ChartShape): ShapeNotes {
 
 function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
   try {
-    const x = spec.x && resolve(spec.x, ctx, 'x');
-    const y = spec.y && resolve(spec.y, ctx, 'y');
-    const c = spec.color && resolve(spec.color, ctx, 'color');
-    const group = c ? colorGroup(c) : {};
-    // The value's plain aggregate over the whole view: the overall value the legend prints.
+    const x = spec.x && resolve(spec.x, ctx, 'x', spec);
+    const y = spec.y && resolve(spec.y, ctx, 'y', spec);
+    const c = spec.color && resolve(spec.color, ctx, 'color', spec);
+    const when = [x, y].find((r) => r?.kind === 'dim' && r.info?.type === 'time') as Extract<Resolved, { kind: 'dim' }> | undefined;
+    const group = { ...(c ? colorGroup(c) : {}), ...(when ? { period: when.period } : {}) };
+    // What the values are compared with: the chart's average line, or its zero line.
     const val = y?.kind === 'value' ? y : x?.kind === 'value' ? x : undefined;
-    const ov = val?.kind === 'value' && val.base && ctx.view ? { overall: { sql: val.base, view: quoteIdent(ctx.view), ...(val.relative ? { relative: true } : {}) } } : {};
+    const ov = val?.kind === 'value' && val.overall ? { overall: val.overall } : {};
     const uses = [...new Set([...(x?.uses ?? []), ...(y?.uses ?? []), ...(c?.uses ?? [])])];
     switch (spec.mark) {
       case 'histogram': {
         if (!x || x.kind !== 'dim' || typeof x.expr !== 'string') throw new SpecError('A histogram needs one column on x, such as a number column, with no aggregate.');
         if (x.info && x.info.type !== 'number') throw new SpecError(`A histogram needs a number on x; "${x.column}" is a ${x.info.type}. Use mark "bar" to count each ${x.info.type}.`);
-        return { ok: true, shape: { ...{ type: 'histogram', x: x.expr, xLabel: x.label }, ...group }, look: shapeLook(spec), uses };
+        return { ok: true, shape: { ...{ type: 'histogram', x: x.expr, xLabel: x.label, ...(typeof spec.x?.bin === 'number' ? { bins: spec.x.bin } : {}) }, ...group }, look: shapeLook(spec), uses };
       }
       case 'line': {
         if (!x || x.kind !== 'dim') throw new SpecError('A line needs a date on x.');
@@ -171,10 +208,10 @@ function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
       }
       case 'bar': {
         if (x?.kind === 'dim' && y?.kind === 'value') {
-          return { ok: true, shape: { ...{ type: 'bar-by-category', x: x.expr, y: y.sql, yLabel: y.label }, ...group, ...ov, ...(y.relative ? { reference: { zero: true as const } } : {}) }, look: shapeLook(spec, spec.x), uses };
+          return { ok: true, shape: { ...{ type: 'bar-by-category', x: x.expr, y: y.sql, yLabel: y.label }, ...group, ...ov }, look: shapeLook(spec, spec.x), uses };
         }
         if (y?.kind === 'dim' && x?.kind === 'value') {
-          return { ok: true, shape: { ...{ type: 'ranked-bars', y: y.expr, x: x.sql, xLabel: x.label, ...(x.count ? { count: true } : {}) }, ...group, ...ov, ...(x.relative ? { reference: { zero: true as const } } : {}) }, look: shapeLook(spec, spec.y), uses };
+          return { ok: true, shape: { ...{ type: 'ranked-bars', y: y.expr, x: x.sql, xLabel: x.label, ...(x.count ? { count: true } : {}) }, ...group, ...ov }, look: shapeLook(spec, spec.y), uses };
         }
         throw new SpecError(barFix(spec, x, y, ctx));
       }
@@ -183,10 +220,8 @@ function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
         const [dim, val] = x?.kind === 'dim' && y?.kind === 'value' ? [x, y] : y?.kind === 'dim' && x?.kind === 'value' ? [y, x] : [null, null];
         if (!dim || !val || dim.kind !== 'dim' || val.kind !== 'value') throw new SpecError(barFix(spec, x, y, ctx).replace('A bar chart', 'A dot plot'));
         if (dim.info?.type === 'time') throw new SpecError(`A dot plot compares categories; "${dim.column}" is a date. Use mark "line".`);
-        // The overall value is the same aggregate over every row: one line, drawn from the view itself.
-        const reference = val.relative ? { zero: true as const } : { sql: val.sql, label: 'Overall' };
         const cat = dim === x ? spec.x : spec.y;
-        return { ok: true, shape: { ...{ type: 'dot-plot', y: dim.expr, x: val.sql, xLabel: val.label }, ...group, ...ov, ...(reference ? { reference } : {}) }, look: shapeLook(spec, cat), uses };
+        return { ok: true, shape: { ...{ type: 'dot-plot', y: dim.expr, x: val.sql, xLabel: val.label }, ...group, ...ov }, look: shapeLook(spec, cat), uses };
       }
       case 'number':
       case 'table':
@@ -217,29 +252,29 @@ function barFix(spec: ChartSpec, x: Resolved | undefined, y: Resolved | undefine
   return base;
 }
 
+const roleName = (brief: Brief, role: string) => { const f = brief.fields[role]; return (f?.anyColumn && f.value) || f?.label || role; };
+
 /** A channel in words: "Average Citations", "Rows", "Publication date (year)". */
 export function channelName(ch: Channel | undefined, ctx: CompileContext): string | undefined {
   if (!ch) return undefined;
   if ('measure' in ch) return ctx.measures.find((m) => m.id === ch.measure)?.label ?? ch.measure;
-  // A field keeps its column name: role labels can be generic ("Main measure") and read worse.
-  const base = 'role' in ch ? ctx.brief.fields[ch.role]?.label ?? ch.role : ch.field;
-  const grain = ch.time ? ` (${ch.time})` : '';
+  // A field keeps its column name, and so does a role whose label says nothing ("Main measure").
+  const cut = 'field' in ch ? ctx.fields[ch.field]?.grain : undefined;
+  // A pack's own month column is just "month" to a reader.
+  const base = 'role' in ch ? roleName(ctx.brief, ch.role) : cut ?? ch.field;
+  const grain = ch.time && ch.time !== cut ? ` (${ch.time})` : '';
   return ch.aggregate ? `${AGG_LABEL[ch.aggregate]} ${base}` : `${base}${grain}`;
 }
 
 /** A title that says what the chart shows, for when a change makes the old title wrong: "Average Citations by Domain". */
 export function autoTitle(spec: ChartSpec, ctx: CompileContext): string | undefined {
   const name = (ch?: Channel) => channelName(ch, ctx);
-  const isValue = (ch?: Channel) => !!ch && ('measure' in ch || !!ch.aggregate);
   const value = isValue(spec.y) ? spec.y : isValue(spec.x) ? spec.x : undefined;
   const dim = value === spec.y ? spec.x : value === spec.x ? spec.y : spec.x;
   const parts = spec.mark === 'histogram' ? [`Distribution of ${name(spec.x)}`] : [name(value) ?? 'Rows', dim && `by ${name(dim)}`];
   const color = spec.color ? ` and ${name(spec.color)}` : '';
   return parts.filter(Boolean).join(' ') + color || undefined;
 }
-
-/** Most groups a color channel may hold: the categorical palette has 8 validated hues, used in order. */
-export const MAX_COLORS = 8;
 
 function colorGroup(c: Resolved): { color: Dim; colorLabel: string } {
   if (c.kind !== 'dim') throw new SpecError('color needs a category (a column with no aggregate), to split the chart into groups.');
@@ -250,19 +285,28 @@ function colorGroup(c: Resolved): { color: Dim; colorLabel: string } {
   return { color: c.expr, colorLabel: c.label };
 }
 
+/** A date in a table, written as its period and still in order as text: 2014, 2014-Q2, 2014-06. */
+function namedPeriod({ expr, period }: Extract<Resolved, { kind: 'dim' }>): string {
+  const d = dimSql(expr);
+  if (period === 'year') return `strftime(${d}, '%Y')`;
+  if (period === 'quarter') return `strftime(${d}, '%Y') || '-Q' || quarter(${d})`;
+  if (period === 'month') return `strftime(${d}, '%Y-%m')`;
+  return d;
+}
+
 /**
  * Number and table charts are drawn from a query rather than a Mosaic plot. Each channel without an
  * aggregate becomes a column to group by, and each value becomes a column. A table is ordered by its
  * first value, largest first, and shows at most `top` rows (50 by default).
  */
-export function compileQuery(spec: ChartSpec, ctx: CompileContext, view: string): { ok: true; sql: string; uses: string[] } | { ok: false; error: string; missing?: string } {
+export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string): { ok: true; sql: string; uses: string[] } | { ok: false; error: string; missing?: string } {
+  const spec = drawnSpec(base);
   try {
-    const parts = (['x', 'y', 'color'] as const).flatMap((k) => (spec[k] ? [{ k, ch: spec[k]!, r: resolve(spec[k]!, ctx, k) }] : []));
+    const parts = (['x', 'y', 'color'] as const).flatMap((k) => (spec[k] ? [{ k, ch: spec[k]!, r: resolve(spec[k]!, ctx, k, spec) }] : []));
     const dims = parts.filter((p) => p.r.kind === 'dim');
     const values = parts.filter((p) => p.r.kind === 'value');
     const uses = [...new Set(parts.flatMap((p) => p.r.uses))];
     const col = (sql: string, label: string) => `${sql} AS ${quoteIdent(label)}`;
-    const dimSql = (d: (typeof parts)[number]) => (d.r.kind === 'dim' ? (typeof d.r.expr === 'string' ? quoteIdent(d.r.expr) : d.r.expr.sql) : '');
     if (spec.mark === 'number') {
       if (dims.length || values.length !== 1) throw new SpecError('A number shows one value: a measure, or a column with an aggregate, and nothing to group by.');
       const v = values[0].r as Extract<Resolved, { kind: 'value' }>;
@@ -270,12 +314,14 @@ export function compileQuery(spec: ChartSpec, ctx: CompileContext, view: string)
     }
     if (spec.mark !== 'table') throw new SpecError(`A "${spec.mark}" is drawn as a chart, not a query.`);
     const cols = [
-      ...dims.map((d) => col(dimSql(d), d.r.label)),
+      ...dims.map((d) => col(namedPeriod(d.r as Extract<Resolved, { kind: 'dim' }>), d.r.label)),
       ...(values.length ? values.map((v) => col((v.r as Extract<Resolved, { kind: 'value' }>).sql, v.r.label)) : [col('count(*)', 'Rows')]),
     ];
     const top = parts.find((p) => p.r.kind === 'dim' && p.ch.top)?.ch.top;
     const group = dims.length ? ' GROUP BY ALL' : '';
-    const order = dims.length ? ` ORDER BY ${dims.length + 1} DESC` : '';
+    // Dates read in order; anything else, largest first.
+    const first = dims.findIndex((d) => (d.r as Extract<Resolved, { kind: 'dim' }>).period && !d.ch.top);
+    const order = !dims.length ? '' : first >= 0 ? ` ORDER BY ${first + 1}` : ` ORDER BY ${dims.length + 1} DESC`;
     return { ok: true, sql: `SELECT ${cols.join(', ')} FROM ${quoteIdent(view)}${group}${order} LIMIT ${top || 50}`, uses };
   } catch (e) {
     if (e instanceof SpecError) return { ok: false, error: e.message, ...(e.missing ? { missing: e.missing } : {}) };

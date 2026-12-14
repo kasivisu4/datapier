@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { connectModel, useApp } from '../app/store';
+import { connectModel, openShared, useApp } from '../app/store';
+import { canShare, fetchShare, signOut, useAccount } from '../app/cloud';
+import { shareIdIn } from '../core/share';
 import { run } from '../tools';
 import { PACKS } from '../domain';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
@@ -10,17 +12,19 @@ import { BriefPanel } from './BriefPanel';
 import { HistoryDrawer } from './Chat';
 import { CommandBar } from './CommandBar';
 import { Dashboard } from './Dashboard';
-import { PrivacyPanel, ProfilePanel, SpecPanel, SummaryPanel, TrustPanel } from './Panels';
+import { PrivacyPanel, ProfilePanel, SummaryPanel } from './Panels';
+import { SpecPanel } from './SpecPanel';
 import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
+import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
+import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 
 const TABS: { id: PanelId; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'summary', label: 'Summary' },
-  { id: 'trust', label: 'Trust' },
   { id: 'sql', label: 'SQL' },
   { id: 'profile', label: 'Profile' },
   { id: 'spec', label: 'Spec' },
@@ -35,12 +39,28 @@ export function App() {
   const built = useApp((s) => s.built);
   const p = PERSONAS[persona];
 
-  // The Brief is open while you answer questions, and folds into a rail once the dashboard is built.
-  const [briefOpen, setBriefOpen] = useState(true);
-  useEffect(() => setBriefOpen(!built && p.showBrief), [built, p.showBrief]);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const progress = useApp((s) => s.progress);
+  const loading = phase === 'loading';
 
   useEffect(() => {
     void connectModel();
+  }, []);
+
+  // A share link: opened on load, and when one is pasted into a tab that already has the app.
+  const openedShare = useApp((s) => s.openedShare);
+  const opening = useRef<string | null>(null);
+  useEffect(() => {
+    const open = () => {
+      const id = shareIdIn(location.hash);
+      // Once at a time: effects run twice in development, and two loads would fight over one table.
+      if (!id || opening.current === id) return;
+      opening.current = id;
+      void openShared(() => fetchShare(id)).finally(() => { opening.current = null; });
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
   }, []);
 
   return (
@@ -50,34 +70,45 @@ export function App() {
           <Logo />
           <span className="font-semibold tracking-tight">DataPier</span>
         </div>
-        {fileName && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
-        {phase === 'ready' && (
+        {fileName && !loading && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
+        {phase !== 'empty' && (
           <nav className="mx-auto flex min-w-0 gap-0.5 overflow-x-auto" aria-label="Panels">
             {TABS.map((t) => (
               <button
-                key={t.id}
+                key={t.id} disabled={loading}
                 onClick={() => void run('layout.openPanel', { panel: t.id })}
-                className={cx('cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[13px]', panel === t.id ? 'bg-[#eeede8] font-medium text-ink' : 'text-ink-2 hover:text-ink')}
+                className={cx('cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] disabled:cursor-default disabled:opacity-50', (loading ? 'dashboard' : panel) === t.id ? 'bg-[#ebeff4] font-medium text-ink' : 'text-ink-2 hover:text-ink')}
               >
                 {t.label}
               </button>
             ))}
           </nav>
         )}
-        <div className={cx('flex shrink-0 items-center gap-2', phase !== 'ready' && 'ml-auto')}>
+        <div className={cx('flex shrink-0 items-center gap-2', phase === 'empty' && 'ml-auto')}>
           {phase === 'ready' && <UndoButton />}
+          {canShare && phase === 'ready' && built && <ShareButton />}
           <SettingsMenu />
         </div>
       </header>
 
-      {phase !== 'ready' ? (
+      {phase === 'empty' ? (
         <Start />
+      ) : loading ? (
+        <div className="flex min-h-0 flex-1">
+          <div aria-hidden className="flex w-11 shrink-0 items-start justify-center border-r border-line bg-panel py-3 text-[11px] font-semibold text-muted"><span className="[writing-mode:vertical-rl]">Brief</span></div>
+          <main className="min-w-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1">
           <BriefRail open={briefOpen} onToggle={() => setBriefOpen(!briefOpen)} />
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {openedShare && (
+              <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
+                <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
+              </div>
+            )}
             {persona !== 'analyst' && (
-              <div className="border-b border-line bg-[#f4f3ef] px-4 py-1.5 text-xs text-ink-2">
+              <div className="border-b border-line bg-[#f1f4f8] px-4 py-1.5 text-xs text-ink-2">
                 {p.label} view: {p.description} Every tab and number is the same for everyone.
               </div>
             )}
@@ -85,7 +116,6 @@ export function App() {
               <ErrorBoundary key={panel} label="This panel">
                 {panel === 'summary' && <SummaryPanel />}
                 {panel === 'dashboard' && <Dashboard />}
-                {panel === 'trust' && <TrustPanel />}
                 {panel === 'sql' && <SqlExplorer />}
                 {panel === 'spec' && <SpecPanel />}
                 {panel === 'profile' && <ProfilePanel />}
@@ -99,6 +129,7 @@ export function App() {
       )}
       <ErrorBoundary label="Logs"><LogsDrawer /></ErrorBoundary>
       <Settings />
+      <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
     </div>
   );
 }
@@ -112,7 +143,7 @@ function BriefRail({ open, onToggle }: { open: boolean; onToggle: () => void }) 
   if (open) {
     return (
       <aside className="relative w-[300px] shrink-0 overflow-y-auto border-r border-line bg-panel">
-        <button onClick={onToggle} className="absolute right-2 top-3 z-10 cursor-pointer rounded px-1.5 text-xs text-muted hover:bg-[#f0efea] hover:text-ink" aria-label="Fold the Brief" title="Fold the Brief">⟨</button>
+        <button onClick={onToggle} className="absolute right-2 top-3 z-10 cursor-pointer rounded px-1.5 text-xs text-muted hover:bg-[#eef2f6] hover:text-ink" aria-label="Fold the Brief" title="Fold the Brief">⟨</button>
         <ErrorBoundary label="Brief"><BriefPanel /></ErrorBoundary>
       </aside>
     );
@@ -120,7 +151,7 @@ function BriefRail({ open, onToggle }: { open: boolean; onToggle: () => void }) 
   return (
     <button
       onClick={onToggle} title="Open the Brief: what the numbers mean"
-      className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-2 border-r border-line bg-panel py-3 text-[11px] text-ink-2 hover:bg-[#f7f6f2]"
+      className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-2 border-r border-line bg-panel py-3 text-[11px] text-ink-2 hover:bg-[#f6f8fb]"
     >
       <span className="font-semibold text-ink [writing-mode:vertical-rl]">Brief</span>
       <span className="tabular-nums text-good" title="Confirmed">{count('confirmed')}✓</span>
@@ -153,7 +184,7 @@ function SettingsMenu() {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen(!open)} aria-expanded={open} title="Settings: model, data pack, view, logs"
-        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-[#f4f3ef]"
+        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-[#f1f4f8]"
       >
         <span className={cx('h-2 w-2 rounded-full', dot)} />
         <span className="max-w-32 truncate">{status === 'ok' ? llm.model : status === 'checking' ? 'Connecting…' : 'No model'}</span>
@@ -162,7 +193,7 @@ function SettingsMenu() {
       {open && (
         <div className="absolute right-0 top-9 z-40 w-80 space-y-3 rounded-xl border border-line bg-panel p-3 text-xs shadow-xl">
           <Row label="Model">
-            <button className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1 text-left hover:bg-[#f4f3ef]" onClick={() => { setOpen(false); useApp.setState({ settingsOpen: true }); }}>
+            <button className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1 text-left hover:bg-[#f1f4f8]" onClick={() => { setOpen(false); useApp.setState({ settingsOpen: true }); }}>
               <span className={cx('h-2 w-2 rounded-full', dot)} />
               <span className="flex-1 truncate">{status === 'ok' ? llm.model : 'Connect a model…'}</span>
               {status === 'ok' && <Tag tone={trustOf(llm) === 'local' ? 'accent' : 'warn'}>{trustOf(llm)}</Tag>}
@@ -180,8 +211,9 @@ function SettingsMenu() {
               </Row>
             </>
           )}
+          {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}
           <Row label="Logs" hint="Every request to the model and DuckDB (⌘/Ctrl + J).">
-            <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f4f3ef]')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
+            <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f1f4f8]')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
               {logsOpen ? 'Hide logs' : 'Show logs'} <span className="tabular-nums text-muted">{logCount}</span>
             </button>
           </Row>
@@ -206,9 +238,31 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 function Logo() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#1d1d1b" />
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="#16202b" />
       <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
+  );
+}
+
+function AccountRow({ onLinks }: { onLinks: () => void }) {
+  const user = useAccount((s) => s.user);
+  return (
+    <Row label="Sharing" hint={user ? `Signed in as ${user.name}.` : 'You only need an account to make links, not to open them.'}>
+      <button className="cursor-pointer rounded-md border border-line px-2 py-1 hover:bg-[#f1f4f8]" onClick={onLinks}>{user ? 'Your links' : 'Sign in'}</button>
+      {user && <button className="cursor-pointer rounded-md px-2 py-1 text-ink-2 hover:text-ink" onClick={() => void signOut()}>Sign out</button>}
+    </Row>
+  );
+}
+
+function ShareButton() {
+  return (
+    <button
+      onClick={() => useApp.setState({ shareOpen: true })}
+      title="Make a link that opens this dashboard"
+      className="h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2.5 text-xs font-medium text-white hover:opacity-85"
+    >
+      Share
+    </button>
   );
 }
 

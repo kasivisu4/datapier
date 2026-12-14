@@ -1,5 +1,6 @@
 // Helpers any Domain pack can use. Domain-neutral.
 import type { Brief, BriefField, ColumnProfile, DatasetProfile } from '../core/types';
+import { readable } from '../core/number';
 import type { ColumnKind, DomainPack, RoleSpec } from '../core/pack';
 
 export function kindOf(type: string): ColumnKind {
@@ -57,7 +58,7 @@ export function fieldsUsedBy(sql: string, brief: Brief, pack: DomainPack): strin
 }
 
 export const n = (x: unknown) => Number(x ?? 0);
-export const fmt = (x: number) => x.toLocaleString('en-US');
+export const fmt = (x: number) => readable(x);
 export const pct = (x: unknown) => `${Number(x).toFixed(2)}%`;
 export const money = (x: unknown) => {
   const v = Number(x);

@@ -22,8 +22,10 @@ for (const f of ENGINE_FILES) {
 }
 console.log(`Copied DuckDB engine files to public/duckdb`);
 
-const EXTENSIONS = ['json'];
-const PLATFORMS = ['wasm_threads', 'wasm_eh'];
+// json parses SQL before it runs and reads JSON files; parquet reads Parquet files. Only the single-threaded
+// engine (wasm_eh) can load them: see startHelper in src/engine/duckdb.ts.
+const EXTENSIONS = ['json', 'parquet'];
+const PLATFORMS = ['wasm_eh'];
 // DuckDB-Wasm reports its engine version as e.g. "v2.0.0"; keep in step with the package.
 const version = process.env.DUCKDB_VERSION ?? 'v2.0.0';
 

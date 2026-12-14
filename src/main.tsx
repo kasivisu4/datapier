@@ -2,9 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { App } from './ui/App';
+import { SignInReturn } from './ui/SignInReturn';
+import { isSignInReturn } from './app/cloud';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {isSignInReturn() ? <SignInReturn /> : <App />}
   </StrictMode>,
 );

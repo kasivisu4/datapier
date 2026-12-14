@@ -1,4 +1,5 @@
 // The conversation: each kind of item, shown compact above the prompt bar or in full in the history drawer.
+import { readable } from '../core/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerTileId, ask, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
 import { run } from '../tools';
@@ -21,7 +22,7 @@ export function ChatItemView({ item: c, compact = false }: { item: ChatItem; com
       </p>
     );
   }
-  if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-[#efeee9] px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
+  if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-[#edf1f5] px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
   if (c.kind === 'run') return <RunCard item={c} />;
   if (c.kind === 'choice') {
     return (
@@ -63,25 +64,20 @@ export function HistoryDrawer() {
   );
 }
 
-/** Before the build: the few questions that change the numbers most, in the main area. */
-export function PreBuildQuestions() {
+/** The few questions that change the numbers most, over the dashboard they change. */
+export function Questions() {
   const brief = useApp((s) => s.history.present.brief);
   const mode = useApp((s) => s.mode);
   const skipped = useApp((s) => s.skipped);
   const qs = useMemo(() => pickQuestions(brief, mode, new Set(skipped)), [brief, mode, skipped]);
   return (
-    <div className="mx-auto max-w-2xl space-y-3">
+    <section aria-label="Questions" className="mx-auto max-w-2xl space-y-3">
       <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold">{qs.length ? `Before I build: ${qs.length} question${qs.length > 1 ? 's' : ''}` : 'Ready to build'}</h2>
-          <p className="mt-0.5 text-xs text-ink-2">Each one changes the numbers. Skipped answers stay marked as assumptions.</p>
-        </div>
-        <Button size="sm" variant={qs.length ? 'ghost' : 'primary'} onClick={() => void run('questions.buildWithAssumptions', {})}>
-          {qs.length ? 'Skip, build with assumptions' : 'Build the dashboard'}
-        </Button>
+        <p className="text-xs text-ink-2">Each one changes the numbers, and the charts follow your answer. Skipped ones stay marked as assumptions.</p>
+        <Button size="sm" variant="ghost" onClick={() => void run('questions.skipAll', {})}>Skip all</Button>
       </div>
       {qs.map((q, i) => <QuestionCard key={q.id} field={q} n={i + 1} />)}
-    </div>
+    </section>
   );
 }
 
@@ -96,7 +92,7 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
       {f.impact && (
         <div className="mt-2">
           <div className="mb-1.5 text-[11px] text-muted">
-            {f.impact.metric}, under each choice. They differ by <b className="text-ink">{f.impact.unit === '%' ? `${f.impact.spread.toFixed(2)} points` : Math.round(f.impact.spread).toLocaleString('en-US')}</b>.
+            {f.impact.metric}, under each choice. They differ by <b className="text-ink">{f.impact.unit === '%' ? `${f.impact.spread.toFixed(2)} points` : readable(Math.round(f.impact.spread))}</b>.
           </div>
           <ImpactBars values={f.impact.values} labels={labels} current={f.value} unit={f.impact.unit} />
         </div>
@@ -242,7 +238,7 @@ function RunCard({ item: c }: { item: RunItem }) {
   );
 }
 
-const fmtHeadline = (v: number, unit: string) => (!Number.isFinite(v) ? '–' : unit === '%' ? `${v.toFixed(2)}%` : Math.round(v).toLocaleString('en-US'));
+const fmtHeadline = (v: number, unit: string) => (!Number.isFinite(v) ? '–' : unit === '%' ? `${v.toFixed(2)}%` : readable(Math.round(v)));
 
 /** The changes a run would make, each with a box to leave it out. Applying them is the person's own action. */
 function Proposal({ item: c }: { item: RunItem }) {
@@ -331,7 +327,7 @@ SentPrompts.List = function List({ run, className }: { run: string; className?: 
               key={x.id}
               onClick={() => setShown(i)}
               title={x.source}
-              className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-[#f4f3ef]', x.status === 'error' && 'text-bad')}
+              className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-[#f1f4f8]', x.status === 'error' && 'text-bad')}
             >
               {i + 1}. {x.source.replace(/:.*$/, '')}
             </button>

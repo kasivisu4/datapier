@@ -2,7 +2,7 @@
 // Everything field-specific (names, Definitions, metrics, charts, prompts, sample data)
 // lives behind this interface. The core, engine and UI never name a domain.
 import type { Brief, BriefField, CheckResult, DatasetProfile } from './types';
-import type { ChartSpec } from './chartSpec';
+import type { ChartSpec, TimeUnit } from './chartSpec';
 
 /** The table every loaded file becomes. Never changed after loading. */
 export const RAW_TABLE = 'raw';
@@ -24,6 +24,8 @@ export interface DerivedColumn {
   /** The Brief fields that decide it. */
   from: string[];
   meaning: string;
+  /** For a date cut to the start of a period: which. */
+  grain?: TimeUnit;
 }
 
 export interface CheckSpec {
@@ -47,6 +49,11 @@ export interface Measure {
   /** An aggregate SQL expression over the view. */
   sql: string;
   unit: '%' | 'count' | 'number';
+  /**
+   * A sum or count: its value over every row is the total of the categories, not something they spread
+   * around. "vs average" compares these with the average per category instead.
+   */
+  additive?: boolean;
   /** Brief fields it rests on, for trust labels. */
   uses: string[];
 }

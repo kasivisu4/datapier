@@ -11,7 +11,7 @@ export function ModelPill() {
   return (
     <button
       onClick={() => useApp.setState({ settingsOpen: true })}
-      className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs hover:bg-[#f4f3ef]"
+      className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs hover:bg-[#f1f4f8]"
       title="Model settings"
     >
       <span className={cx('h-2 w-2 rounded-full', status === 'ok' ? 'bg-good' : status === 'checking' ? 'bg-muted animate-pulse' : 'bg-warn')} />

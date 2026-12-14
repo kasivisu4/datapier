@@ -1,5 +1,24 @@
 {
  "charts": [],
+ "cells": [],
+ "slots": [
+  {
+   "id": "rate_by_month",
+   "gone": true
+  },
+  {
+   "id": "rate_by_grade",
+   "gone": true
+  },
+  {
+   "id": "lent_by_state",
+   "gone": true
+  },
+  {
+   "id": "int_rate_hist",
+   "gone": true
+  }
+ ],
  "spec": {
   "meta": {
    "title": "Lending dashboard",

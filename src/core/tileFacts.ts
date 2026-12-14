@@ -15,8 +15,12 @@ export type TileFacts =
       example: string | null;
       /** Largest plotted value over the median one. */
       skew: number | null;
-      /** The largest plotted value: where the value axis has to reach. */
+      /** The largest plotted value, ignoring its sign: where the value axis has to reach. */
       max: number | null;
+      /** The lowest plotted value: below zero on a chart of differences. */
+      min: number | null;
+      /** The smallest plotted value that isn't zero, ignoring its sign, among the 10, 15 and 25 largest and among all. */
+      low?: { top: number | null; value: number }[];
     }
   | {
       kind: 'distribution';
@@ -26,6 +30,10 @@ export type TileFacts =
       rows: number;
       /** The largest value on the binned axis. */
       max: number | null;
+      /** The lowest one. */
+      min?: number | null;
+      /** Half of the rows are at or below it. */
+      median?: number | null;
     }
   | {
       kind: 'time';
@@ -33,6 +41,10 @@ export type TileFacts =
       to: string | null;
       /** Where the data gets dense, if well after `from`. */
       denseFrom: string | null;
+      /** The largest and lowest plotted values, and the smallest that isn't zero, ignoring its sign. */
+      max?: number | null;
+      min?: number | null;
+      low?: number | null;
     };
 
 export type SuggestionId = 'logScale' | 'splitValues';
@@ -46,6 +58,8 @@ export interface Suggestion {
 }
 
 const SEPARATORS = [',', ';', '|'] as const;
+/** How many categories a chart may show (its menu's choices); null for all. A log axis starts at the smallest one shown. */
+const LOW_TOPS = [10, 15, 25, null] as const;
 const sqlText = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
 /** One query that returns one row of facts, or null for charts with nothing to measure. */
@@ -55,34 +69,41 @@ export function factsQuery(chart: ChartShape, view: string): string | null {
     case 'bar-by-category':
     case 'ranked-bars':
     case 'dot-plot': {
-      // Facts are measured on a plain column; a date grain or other expression has none.
-      const column = dimColumn(chart.type === 'bar-by-category' ? chart.x : chart.y);
-      if (!column) return null;
-      const cat = quoteIdent(column);
+      // Facts are measured on a plain column or on dates grouped into periods.
+      const dim = chart.type === 'bar-by-category' ? chart.x : chart.y;
+      const column = dimColumn(dim);
+      if (!column && !chart.period) return null;
+      const cat = column ? quoteIdent(column) : (dim as { sql: string }).sql;
       const value = chart.type === 'bar-by-category' ? chart.y : chart.x;
       const share = (sep: string) => `coalesce(sum(n) FILTER (WHERE contains(c, ${sqlText(sep)})), 0) / sum(n) AS "sep${sep}"`;
       return [
         `WITH g AS (SELECT CAST(${cat} AS VARCHAR) AS c, ${value} AS v, count(*) AS n FROM ${from} GROUP BY 1)`,
+        `, r AS (SELECT *, row_number() OVER (ORDER BY v DESC NULLS LAST) AS place FROM g)`,
         `SELECT count(*) AS categories, max(length(c)) AS longest,`,
+        `  ${LOW_TOPS.map((t) => `min(abs(v)) FILTER (WHERE v <> 0${t ? ` AND place <= ${t}` : ''}) AS low${t ?? 'all'}`).join(', ')},`,
         `  ${SEPARATORS.map(share).join(', ')},`,
         `  arg_max(c, n) FILTER (WHERE ${SEPARATORS.map((s) => `contains(c, ${sqlText(s)})`).join(' OR ')}) AS example,`,
-        `  max(abs(v)) AS vmax, quantile_cont(abs(v), 0.5) AS vmed`,
-        `FROM g`,
+        `  min(v) AS vmin, max(abs(v)) AS vmax, quantile_cont(abs(v), 0.5) AS vmed`,
+        `FROM r`,
       ].join('\n');
     }
     case 'histogram': {
       const x = `CAST(${quoteIdent(chart.x)} AS DOUBLE)`;
       return [
         `WITH s AS (SELECT min(${x}) AS lo, max(${x}) AS hi FROM ${from})`,
-        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin, count(*) AS n, max(hi) AS hi`,
+        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin, count(*) AS n, max(hi) AS hi, min(lo) AS lo, quantile_cont(${x}, 0.5) AS mid`,
         `FROM ${from}, s WHERE ${x} IS NOT NULL AND hi > lo`,
       ].join('\n');
     }
     case 'line-over-time': {
-      const column = dimColumn(chart.x);
-      if (!column) return null;
-      const x = quoteIdent(column);
-      return `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(quantile_disc(${x}, 0.05) AS VARCHAR) AS p5 FROM ${from} WHERE ${x} IS NOT NULL`;
+      const x = typeof chart.x === 'string' ? quoteIdent(chart.x) : chart.x.sql;
+      const group = chart.color == null ? '' : `, ${typeof chart.color === 'string' ? quoteIdent(chart.color) : chart.color.sql}`;
+      return [
+        `WITH g AS (SELECT ${chart.y} AS v FROM ${from} WHERE ${x} IS NOT NULL GROUP BY ${x}${group})`,
+        `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(quantile_disc(${x}, 0.05) AS VARCHAR) AS p5,`,
+        `  (SELECT max(v) FROM g) AS vmax, (SELECT min(v) FROM g) AS vmin, (SELECT min(abs(v)) FILTER (WHERE v <> 0) FROM g) AS vlow`,
+        `FROM ${from} WHERE ${x} IS NOT NULL`,
+      ].join('\n');
     }
   }
 }
@@ -101,22 +122,25 @@ export function parseFacts(chart: ChartShape, row: Record<string, unknown>): Til
       return {
         kind: 'category',
         categories: num(row.categories) ?? 0,
-        longestLabel: num(row.longest) ?? 0,
+        // Dates are written out short ("Jun 2, 2014"), not as the data holds them.
+        longestLabel: chart.period ? 12 : num(row.longest) ?? 0,
         multiValueShare,
         separator: multiValueShare > 0 ? separator : null,
         example: str(row.example),
         skew: vmax != null && vmed ? vmax / vmed : null,
         max: vmax,
+        min: num(row.vmin),
+        low: LOW_TOPS.flatMap((top) => { const value = num(row[`low${top ?? 'all'}`]); return value == null ? [] : [{ top, value }]; }),
       };
     }
     case 'histogram':
-      return { kind: 'distribution', firstBinShare: num(row.first_bin) ?? 0, rows: num(row.n) ?? 0, max: num(row.hi) };
+      return { kind: 'distribution', firstBinShare: num(row.first_bin) ?? 0, rows: num(row.n) ?? 0, max: num(row.hi), min: num(row.lo), median: num(row.mid) };
     case 'line-over-time': {
       const lo = str(row.lo), hi = str(row.hi), p5 = str(row.p5);
       const t = (s: string | null) => (s ? Date.parse(s) : NaN);
       const span = t(hi) - t(lo);
       const late = span > 0 && (t(p5) - t(lo)) / span > 0.3;
-      return { kind: 'time', from: lo, to: hi, denseFrom: late ? p5 : null };
+      return { kind: 'time', from: lo, to: hi, denseFrom: late ? p5 : null, max: num(row.vmax), min: num(row.vmin), low: num(row.vlow) };
     }
   }
 }

@@ -3,7 +3,7 @@
 // account for goes to the model, so a rule never silently drops part of what you asked.
 
 /** What a Tile can change by hand: the drawing options of its chart, or `chart` for SQL and answer tiles. */
-export type RuleOption = 'scale' | 'topN' | 'sort' | 'labels' | 'chart' | 'dots' | 'relative';
+export type RuleOption = 'scale' | 'topN' | 'sort' | 'labels' | 'chart' | 'dots' | 'relative' | 'highlight';
 
 export interface RuleTile {
   id: string;
@@ -35,6 +35,11 @@ interface Rule {
 }
 
 const RULES: Rule[] = [
+  {
+    re: /\bhighlight (?:the )?(?:(?:top|highest|largest|biggest)(?: (\d))?|(?:bottom|lowest|smallest)(?: (\d))?)\b/i, needs: 'highlight',
+    call: (m) => ({ tool: 'chart.annotate', args: { notes: [{ kind: 'highlight', ...(/top|highest|largest|biggest/i.test(m[0]) ? { top: Number(m[1] ?? 1) } : { bottom: Number(m[2] ?? 1) }) }], clear: true } }),
+    say: (m) => m[0].toLowerCase(),
+  },
   { re: /\b(?:as )?(?:differences?|relative)(?: (?:from|to) (?:the )?(?:overall )?average)?\b|\b(?:vs|versus|compared (?:to|with)|relative to) (?:the )?(?:overall )?average\b/i, needs: 'relative', call: () => ({ tool: 'tile.relative', args: { relative: 'average' } }), say: () => 'show differences from the average' },
   { re: /\b(?:as )?(?:dots|a dot ?plot|dot ?chart)\b/i, needs: 'dots', call: () => ({ tool: 'tile.dots', args: { dots: 'yes' } }), say: () => 'draw it as dots' },
   { re: /\b(?:top|only(?: the)?(?: top)?|first|largest|biggest)\s+(\d{1,3})\b/i, needs: 'topN', call: (m) => ({ tool: 'tile.topN', args: { n: Number(m[1]) } }), say: (m) => `show the top ${m[1]}` },
@@ -46,8 +51,8 @@ const RULES: Rule[] = [
   { re: /\bhide (?:the )?(?:axis )?labels?\b/i, needs: 'labels', call: () => ({ tool: 'tile.labels', args: { labels: 'hide' } }), say: () => 'hide the labels' },
   { re: /\b(?:show|restore) (?:all )?(?:the )?(?:axis )?labels?\b/i, needs: 'labels', call: () => ({ tool: 'tile.labels', args: { labels: 'auto' } }), say: () => 'show the labels' },
   { re: /\b(?:show|all) (?:all|every)?\s*(?:the )?categor(?:y|ies)\b|\bshow all\b/i, needs: 'topN', call: () => ({ tool: 'tile.topN', args: {} }), say: () => 'show every category' },
-  { re: /\bfull[- ]width\b|\b(?:bigger|wider|larger)\b/i, needs: null, call: () => ({ tool: 'tile.size', args: { size: 'full' } }), say: () => 'make it full width' },
-  { re: /\bhalf[- ]width\b|\b(?:smaller|narrower)\b/i, needs: null, call: () => ({ tool: 'tile.size', args: { size: 'half' } }), say: () => 'make it half width' },
+  { re: /\bfull[- ]width\b|\b(?:bigger|wider|larger)\b/i, needs: null, call: () => ({ tool: 'tile.size', args: { width: 100 } }), say: () => 'make it full width' },
+  { re: /\bhalf[- ]width\b|\b(?:smaller|narrower)\b/i, needs: null, call: () => ({ tool: 'tile.size', args: { width: 50 } }), say: () => 'make it half width' },
   { re: /\b(?:as an? |make (?:it |this )?an? )?(line|bar)(?: chart| graph)\b/i, needs: 'chart', call: (m) => ({ tool: 'tile.chart', args: { chart: m[1].toLowerCase() } }), say: (m) => `draw it as a ${m[1].toLowerCase()} chart` },
   { re: /\bas an? (table|number)\b/i, needs: 'chart', call: (m) => ({ tool: 'tile.chart', args: { chart: m[1].toLowerCase() } }), say: (m) => `show it as a ${m[1].toLowerCase()}` },
   { re: /^\s*(?:hide|remove)(?: (?:this|it|the))?(?: chart| tile| graph)?\s*$/i, needs: null, call: () => ({ tool: 'tile.hide', args: { hidden: 'yes' } }), say: () => 'hide it' },

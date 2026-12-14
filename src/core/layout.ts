@@ -1,6 +1,6 @@
 // The Layout: which Tiles the dashboard shows, in what order, and how each is drawn.
 // It never changes what a number means. Pure: no DOM, no I/O.
-import { combinePatches, samePatch, type ChartPatch } from './chartSpec';
+import { combinePatches, samePatch, type ChartPatch, type Look } from './chartSpec';
 import type { Filter } from './filter';
 
 export type TileSource =
@@ -37,8 +37,13 @@ export type LayoutOp =
   | { type: 'add'; tile: Tile }
   | { type: 'remove'; tile: string }
   | { type: 'move'; tile: string; to: number }
+  /** Put the shown Tiles in this order, in these boxes (see Look). Hidden Tiles keep their place in the order and give up their box. */
+  | { type: 'arrange'; tiles: { id: string; at: NonNullable<Look['at']> }[] }
   /** Replace the dashboard Filters. */
   | { type: 'filters'; filters: Filter[] };
+
+/** Whether a Tile differs from what its Domain pack draws, apart from where it sits. */
+export const isChanged = (t: Tile) => !samePatch(combinePatches(t.patch, { look: { at: null } }), {});
 
 export const emptyLayout = (): Layout => ({ tiles: [] });
 
@@ -75,8 +80,10 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
       return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, patch } : t)) };
     }
     case 'reset': {
-      if (at < 0 || Object.keys(tiles[at].patch).length === 0) return layout;
-      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, patch: {} } : t)) };
+      if (at < 0 || !isChanged(tiles[at])) return layout;
+      // Its place is the dashboard's, not the chart's: it stays where it was put.
+      const box = tiles[at].patch.look?.at;
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, patch: box ? { look: { at: box } } : {} } : t)) };
     }
     case 'dismiss': {
       if (at < 0 || tiles[at].dismissed?.includes(op.suggestion)) return layout;
@@ -86,15 +93,23 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
       return tiles.some((t) => t.id === op.tile.id) ? layout : { ...layout, tiles: [...tiles, op.tile] };
     case 'remove':
       // A pack chart can only be hidden: the Brief builds it, so removing it would bring it straight back.
-      return at < 0 || tiles[at].source.kind === 'brief' ? layout : { ...layout, tiles: tiles.filter((_, i) => i !== at) };
+      return at < 0 || tiles[at].source.kind === 'brief' ? layout : { ...layout, tiles: tiles.filter((t) => t !== tiles[at]) };
     case 'move': {
       if (at < 0) return layout;
       const to = Math.max(0, Math.min(current.length - 1, op.to));
       if (to === at) return layout;
-      const next = [...tiles];
-      const [t] = next.splice(at, 1);
-      next.splice(to, 0, t);
+      const next = tiles.filter((t) => t !== tiles[at]);
+      next.splice(to, 0, tiles[at]);
       return { ...layout, tiles: next };
+    }
+    case 'arrange': {
+      const byId = new Map(tiles.map((t) => [t.id, t]));
+      const boxed = (t: Tile, at: Look['at']): Tile => ({ ...t, patch: combinePatches(t.patch, { look: { at, width: 50, height: 0 } }) });
+      const order = op.tiles.filter((x) => byId.has(x.id));
+      const named = new Set(order.map((x) => x.id));
+      const placed = order.map((x) => boxed(byId.get(x.id)!, x.at));
+      const next = tiles.map((t) => (named.has(t.id) ? placed.shift()! : t.patch.look?.at ? boxed(t, null) : t));
+      return next.every((t, i) => t.id === tiles[i].id && samePatch(t.patch, tiles[i].patch)) ? layout : { ...layout, tiles: next };
     }
     case 'filters': {
       if (JSON.stringify(layout.filters ?? []) === JSON.stringify(op.filters)) return layout;

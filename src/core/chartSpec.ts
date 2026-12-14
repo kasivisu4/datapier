@@ -35,11 +35,32 @@ export type Channel = ChannelRef & {
   relative?: 'average';
 };
 
+/** The data colors, in the order color groups take them. Validated together for color-vision deficiency, so never add one by eye. */
+export const HUES = { blue: '#0088fe', orange: '#eb6834', teal: '#1baf7a', yellow: '#eda100', pink: '#e87ba4', green: '#008300', violet: '#6250d6', red: '#e34948' } as const;
+export type Hue = keyof typeof HUES;
+export const HUE_NAMES = Object.keys(HUES) as Hue[];
+
 /** How a chart is drawn, separate from what it shows. */
 export interface Look {
   scale?: 'linear' | 'log';
   labels?: 'auto' | 'rotate' | 'hide';
-  size?: 'half' | 'full';
+  /** The data color of a chart without color groups; blue unless chosen. */
+  hue?: Hue;
+  /** A line with its area shaded down to zero. */
+  area?: boolean;
+  /** How a line gets from one point to the next. A smooth one still goes through every point, and never past it. */
+  curve?: 'straight' | 'smooth';
+  /** Grid lines behind the marks: there unless turned off. */
+  grid?: boolean;
+  /**
+   * Where it sits on the dashboard's grid, 12 columns wide: its left column, its top row, and how many of each it
+   * covers (`h` 0: as tall as it needs). Set for every shown Tile as soon as one is moved or resized.
+   */
+  at?: { x: number; y: number; w: number; h: number } | null;
+  /** Before anything was moved: its share of a dashboard row, in percent. 50 (two side by side) unless changed, 100 for a row of its own. */
+  width?: number;
+  /** Before anything was moved: its plot height, in pixels. Left out or 0: as tall as it needs. */
+  height?: number;
   hidden?: boolean;
 }
 
@@ -60,6 +81,12 @@ export const NOTE_KINDS = ['highlight', 'callout', 'line'] as const;
 /** A number written as text: on a chart, numbers come from the data, never from someone's sentence. */
 export const hasNumber = (text: string) => /\d/.test(text);
 
+/**
+ * Zoomed in on part of a chart: what it is grouped by there, and the part itself, from `min` up to but not
+ * including `max`. Dates are ISO text. The chart's own channels stay as they were, so zooming out brings them back.
+ */
+export interface DrillStep { at: 'x' | 'y'; channel: Channel; min: string | number; max: string | number }
+
 export interface ChartSpec {
   mark: Mark;
   x?: Channel;
@@ -71,6 +98,21 @@ export interface ChartSpec {
   notes?: Note[];
   /** This chart's own Filters, on top of the dashboard's. */
   filter?: Filter[];
+  /** How far it is zoomed in: each step is a part of the one before. */
+  drill?: DrillStep[];
+}
+
+/**
+ * The chart as it is drawn. Zoomed in, its axis is the last step's, in the order chosen for the whole chart.
+ * Notes about one category, and lines at a value, were made for the whole chart: they wait until it is back.
+ */
+export function drawnSpec(spec: ChartSpec): ChartSpec {
+  const last = spec.drill?.at(-1);
+  if (!last) return spec;
+  const { role: _r, field: _f, measure: _m, time: _t, aggregate: _a, ...kept } = (spec[last.at] ?? {}) as Record<string, unknown>;
+  const notes = spec.notes?.filter((n) => (n.kind === 'line' ? n.value === 'overall' : n.kind === 'highlight' && !n.categories?.length));
+  const { notes: _n, ...rest } = spec;
+  return { ...rest, ...(notes?.length ? { notes } : {}), [last.at]: { ...last.channel, ...kept } };
 }
 
 /**
@@ -88,6 +130,8 @@ export interface ChartPatch {
   notes?: Note[] | null;
   /** Replaces the chart's Filters; null removes them. */
   filter?: Filter[] | null;
+  /** Replaces how far it is zoomed in; null zooms all the way out. */
+  drill?: DrillStep[] | null;
 }
 
 const CHANNELS = ['x', 'y', 'color'] as const;
@@ -115,6 +159,10 @@ export function applyPatch(base: ChartSpec, patch: ChartPatch | undefined): Char
     if (patch.filter && patch.filter.length) out.filter = patch.filter;
     else delete out.filter;
   }
+  if ('drill' in patch) {
+    if (patch.drill && patch.drill.length) out.drill = patch.drill;
+    else delete out.drill;
+  }
   return tidyLook(out);
 }
 
@@ -132,6 +180,7 @@ export function cleanPatch(p: ChartPatch): ChartPatch {
   for (const ch of CHANNELS) if (ch in p) out[ch] = p[ch];
   if ('notes' in p) out.notes = p.notes;
   if ('filter' in p) out.filter = p.filter;
+  if (p.drill?.length) out.drill = p.drill;
   const look = cleanLook(p.look ?? {});
   if (Object.keys(look).length) out.look = look;
   return out;
@@ -141,7 +190,14 @@ function cleanLook(l: Look): Look {
   const out: Look = {};
   if (l.scale && l.scale !== 'linear') out.scale = l.scale;
   if (l.labels && l.labels !== 'auto') out.labels = l.labels;
-  if (l.size && l.size !== 'half') out.size = l.size;
+  if (l.hue && l.hue !== 'blue') out.hue = l.hue;
+  // Kept when false too: a chart can come shaded, and then unshaded is a change.
+  if (l.area !== undefined) out.area = l.area;
+  if (l.curve && l.curve !== 'straight') out.curve = l.curve;
+  if (l.grid === false) out.grid = false;
+  if (l.width && l.width !== 50) out.width = l.width;
+  if (l.height) out.height = l.height;
+  if (l.at) out.at = l.at;
   if (l.hidden) out.hidden = true;
   return out;
 }
@@ -163,6 +219,9 @@ export const refKind = (c: ChannelRef): 'role' | 'field' | 'measure' => ('role' 
 /** A channel that groups (no measure, no aggregate): the categories or dates a chart is drawn over. */
 export const isDimension = (c?: Channel): boolean => !!c && !('measure' in c) && !c.aggregate;
 
+/** A channel that measures: a measure, or a column with an aggregate. */
+export const isValue = (c?: Channel): boolean => !!c && ('measure' in c || !!c.aggregate);
+
 /** The category channel of a bar chart, which holds its order and limit. */
 export function categoryChannel(spec: ChartSpec): ChannelName | null {
   if (spec.mark !== 'bar' && spec.mark !== 'point') return null;
@@ -177,9 +236,16 @@ export function settingsOf(spec: ChartSpec) {
     mark: spec.mark,
     title: spec.title,
     hidden: !!spec.look?.hidden,
-    size: spec.look?.size ?? 'half',
+    // Where it was put by hand counts: twelfths of the page, and rows of 24 px with gaps of 16.
+    width: spec.look?.at ? Math.round((spec.look.at.w / 12) * 100) : spec.look?.width ?? 50,
+    height: spec.look?.at ? Math.max(0, spec.look.at.h * 40 - 16) : spec.look?.height ?? 0,
+    at: spec.look?.at ?? undefined,
     scale: spec.look?.scale ?? 'linear',
     labels: spec.look?.labels ?? 'auto',
+    hue: spec.look?.hue ?? 'blue',
+    area: !!spec.look?.area,
+    curve: spec.look?.curve ?? 'straight',
+    grid: spec.look?.grid !== false,
     top: c?.top,
     sort: c?.sort,
   };
@@ -197,7 +263,6 @@ export function categoryPatch(spec: ChartSpec, change: Pick<Channel, 'top' | 'so
 /** The value channel (a measure, or a field with an aggregate) of a bar or dot chart. */
 export function valueChannel(spec: ChartSpec): ChannelName | null {
   if (spec.mark !== 'bar' && spec.mark !== 'point') return null;
-  const isValue = (c?: Channel) => !!c && ('measure' in c || !!c.aggregate);
   return isValue(spec.y) ? 'y' : isValue(spec.x) ? 'x' : null;
 }
 

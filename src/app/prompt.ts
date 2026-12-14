@@ -66,9 +66,15 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'tile.sort': return `${tile}: sort by ${a.by}`;
     case 'tile.labels': return `${tile}: labels ${a.labels === 'auto' ? 'back to normal' : a.labels === 'rotate' ? 'rotated' : 'hidden'}`;
     case 'tile.title': return `${tile}: ${a.title ? `rename to "${a.title}"` : 'original title'}`;
-    case 'tile.size': return `${tile}: ${a.size} width`;
+    case 'tile.size': return `${tile}: ${[a.width && (a.width === 100 ? 'the full width' : `${a.width}% of the width`), a.height !== undefined && (a.height ? `${a.height}px tall` : 'automatic height')].filter(Boolean).join(', ')}`;
+    case 'layout.arrange': return `Arrange the dashboard: ${((a.rows ?? []) as { tiles: { tile: string; under?: { tile: string }[] }[] }[]).map((r) => r.tiles.map((t) => [t, ...(t.under ?? [])].map((x) => titleOf(x.tile)).join(' over ')).join(' + ')).join(' / ')}`;
+    case 'layout.grid': return 'Moved or resized charts by hand';
     case 'tile.hide': return `${tile}: ${a.hidden === 'yes' ? 'hide' : 'show again'}`;
     case 'tile.move': return `${tile}: move to position ${Number(a.to) + 1}`;
+    case 'tile.place': {
+      const on = titleOf(String(a.on));
+      return `${tile}: ${a.side === 'swap' ? `swap with ${on}` : a.side === 'above' || a.side === 'below' ? `${a.side} ${on}` : `${a.side} of ${on}`}`;
+    }
     case 'tile.chart': return `${tile}: draw as ${a.chart}`;
     case 'tile.applySuggestions': return `${tile || 'Every chart'}: apply suggested readability fixes`;
     case 'tile.dismissSuggestion': return `${tile}: stop suggesting ${String(a.suggestion)}`;
@@ -85,7 +91,7 @@ function describeCall(c: CallEdits, before: Doc): string {
         if (k === 'look') return Object.entries(v as Record<string, unknown>).map(([lk, lv]) => `${lk} ${lv}`).join(', ');
         const c = v as Record<string, unknown>;
         const name = c.role ?? c.field ?? c.measure;
-        return `${k}: ${c.aggregate ? `${c.aggregate} of ` : ''}${String(name)}${c.time ? ` by ${c.time}` : ''}${c.relative ? ' vs overall' : ''}${c.top !== undefined ? ` (top ${c.top || 'all'})` : ''}`;
+        return `${k}: ${c.aggregate ? `${c.aggregate} of ` : ''}${String(name)}${c.time ? ` by ${c.time}` : ''}${c.relative ? ' vs average' : ''}${c.top !== undefined ? ` (top ${c.top || 'all'})` : ''}`;
       });
       return `${tile}: ${what.join('; ') || 'no change'}`;
     }
