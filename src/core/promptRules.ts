@@ -2,6 +2,18 @@
 // and work offline. A rule only fires when it accounts for the whole prompt; anything it can't
 // account for goes to the model, so a rule never silently drops part of what you asked.
 
+/** @guide prompts 0
+ * Type in the bar at the bottom. These work at once, without any AI:
+ *
+ * {{phrases}}
+ *
+ * If several charts fit, DataPier asks which you mean.
+ */
+
+import { HUE_NAMES } from './chartSpec';
+
+const HUE = HUE_NAMES.join('|');
+
 /** What a Tile can change by hand: the drawing options of its chart, or `chart` for SQL and answer tiles. */
 export type RuleOption = 'scale' | 'topN' | 'sort' | 'labels' | 'chart' | 'dots' | 'relative' | 'highlight';
 
@@ -44,6 +56,7 @@ const RULES: Rule[] = [
   { re: /\b(?:as )?(?:dots|a dot ?plot|dot ?chart)\b/i, needs: 'dots', call: () => ({ tool: 'tile.dots', args: { dots: 'yes' } }), say: () => 'draw it as dots' },
   { re: /\b(?:top|only(?: the)?(?: top)?|first|largest|biggest)\s+(\d{1,3})\b/i, needs: 'topN', call: (m) => ({ tool: 'tile.topN', args: { n: Number(m[1]) } }), say: (m) => `show the top ${m[1]}` },
   { re: /\blog(?:arithmic)?(?:[- ]scale)?\b/i, needs: 'scale', call: () => ({ tool: 'tile.scale', args: { scale: 'log' } }), say: () => 'use a log scale' },
+  { re: /\b(?:square[- ]root|sqrt)(?:[- ]scale)?\b/i, needs: 'scale', call: () => ({ tool: 'tile.scale', args: { scale: 'sqrt' } }), say: () => 'use a square root scale' },
   { re: /\blinear(?:[- ]scale)?\b/i, needs: 'scale', call: () => ({ tool: 'tile.scale', args: { scale: 'linear' } }), say: () => 'use a linear scale' },
   { re: /\bsort(?:ed)? by (?:value|size|count)\b|\blargest first\b|\bdescending\b/i, needs: 'sort', call: () => ({ tool: 'tile.sort', args: { by: 'value' } }), say: () => 'sort by value' },
   { re: /\bsort(?:ed)? (?:by (?:name|label)|alphabetically)\b|\balphabetical(?:ly)?\b/i, needs: 'sort', call: () => ({ tool: 'tile.sort', args: { by: 'label' } }), say: () => 'sort by label' },
@@ -55,8 +68,24 @@ const RULES: Rule[] = [
   { re: /\bhalf[- ]width\b|\b(?:smaller|narrower)\b/i, needs: null, call: () => ({ tool: 'tile.size', args: { width: 50 } }), say: () => 'make it half width' },
   { re: /\b(?:as an? |make (?:it |this )?an? )?(line|bar)(?: chart| graph)\b/i, needs: 'chart', call: (m) => ({ tool: 'tile.chart', args: { chart: m[1].toLowerCase() } }), say: (m) => `draw it as a ${m[1].toLowerCase()} chart` },
   { re: /\bas an? (table|number)\b/i, needs: 'chart', call: (m) => ({ tool: 'tile.chart', args: { chart: m[1].toLowerCase() } }), say: (m) => `show it as a ${m[1].toLowerCase()}` },
+  { re: new RegExp(`\\b(?:in|color(?:ed)?|make (?:it|them|the (?:bars|line|dots|chart)))(?: (?:it|them|the (?:bars|line|dots|chart)))? (${HUE})\\b`, 'i'), needs: 'scale', call: (m) => ({ tool: 'chart.update', args: { spec: { look: { hue: m[1].toLowerCase() } } } }), say: (m) => `color it ${m[1].toLowerCase()}` },
+  { re: /\b(?:no|hide|without|remove) (?:the )?grid(?: ?lines)?\b/i, needs: 'scale', call: () => ({ tool: 'chart.update', args: { spec: { look: { grid: false } } } }), say: () => 'leave out the grid lines' },
   { re: /^\s*(?:hide|remove)(?: (?:this|it|the))?(?: chart| tile| graph)?\s*$/i, needs: null, call: () => ({ tool: 'tile.hide', args: { hidden: 'yes' } }), say: () => 'hide it' },
   { re: /\b(?:fix (?:it|this|the (?:chart|dashboard))|make (?:it|this|the (?:chart|dashboard)) readable|clean (?:it|this) up|clean up)\b/i, needs: null, call: () => ({ tool: 'tile.applySuggestions', args: {} }), say: () => 'apply the suggested fixes' },
+];
+
+/** Prompts to try, each with what it does. promptRules.test.ts runs them all. */
+export const RULE_EXAMPLES: { say: string; does: string }[] = [
+  { say: 'top 10', does: 'Shows the ten largest categories' },
+  { say: 'log scale', does: 'Changes the value axis' },
+  { say: 'rotate labels', does: 'Turns the axis labels' },
+  { say: 'make it readable', does: 'Applies the suggested fixes' },
+  { say: 'sort by value', does: 'Puts the largest first' },
+  { say: 'compared to the average', does: 'Shows each difference from the average' },
+  { say: 'highlight the highest', does: 'Marks the largest category' },
+  { say: 'make it green', does: 'Changes the color of the chart' },
+  { say: 'no grid lines', does: 'Leaves out the lines behind the chart' },
+  { say: 'as dots', does: 'Draws dots on an axis zoomed to the data' },
 ];
 
 /** Words that carry no meaning of their own in these requests. */

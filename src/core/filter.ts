@@ -6,6 +6,22 @@ import type { FieldInfo } from './semantic';
 import { quoteIdent } from './pack';
 import { hasNumber } from './chartSpec';
 
+/** @guide filters 0
+ * Three ways to look at part of your data:
+ *
+ * | | What it narrows | How long it lasts |
+ * | --- | --- | --- |
+ * | **Select** | The other charts | Until you clear it |
+ * | **Filter** | The whole dashboard or one chart | Until you remove it |
+ * | **Zoom** | The whole dashboard | Until you zoom out |
+ */
+
+/** @guide filters 20 Filter
+ * In a chart's editor, open [[Filter]]. With a [model](models) connected you can also say it: "only 2024". Filters on the whole dashboard are listed above it.
+ *
+ * [Checks](checks) ignore filters and always look at all the data.
+ */
+
 export type FilterValue = string | number | boolean;
 
 export type Filter = ({ role: string } | { field: string }) & {
@@ -80,6 +96,9 @@ export function filterCondition(f: Filter, ctx: FilterContext): string {
   const parts = [f.min !== undefined && `${c} >= ${v(f.min)}`, f.max !== undefined && `${c} <= ${v(f.max)}`].filter(Boolean);
   return parts.join(' AND ');
 }
+
+/** A WHERE clause that also asks for this. Either may be ''. */
+export const andWhere = (where: string, also: string) => (also ? `${where ? `${where} AND` : 'WHERE'} (${also})` : where);
 
 /** A WHERE clause for a list of filters (all must hold), or '' for none. */
 export function filterWhere(filters: readonly Filter[] | undefined, ctx: FilterContext): string {

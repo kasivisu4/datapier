@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PACKS, packById } from '../domain';
 import { emptyBrief, reduceBrief } from './brief';
-import { briefFrom, readShare, shareIdIn, shareLink, toShare } from './share';
+import { briefFrom, withNewScales, readShare, shareIdIn, shareLink, toShare } from './share';
 import type { DatasetProfile } from './types';
 
 const ids = PACKS.map((p) => p.id);
@@ -30,7 +30,7 @@ describe('share links', () => {
   it('brings back the Layout as it was', () => {
     const layout = {
       tiles: [
-        tile({ mark: 'bar', x: { field: 'region', sort: 'value', top: 10 }, y: { field: 'price', aggregate: 'mean', relative: 'average' }, color: null, title: 'Price', look: { width: 62.5, scale: 'log', hue: 'teal', area: false, curve: 'smooth', grid: false, at: { x: 0, y: 9, w: 6, h: 12 } },
+        tile({ mark: 'bar', x: { field: 'region', sort: 'value', top: 10 }, y: { field: 'price', aggregate: 'mean', relative: 'average' }, color: null, title: 'Price', scales: { value: { type: 'sqrt', max: 40 }, color: { scheme: 'viridis' } }, look: { width: 62.5, hue: 'teal', area: false, curve: 'smooth', grid: false, at: { x: 0, y: 9, w: 6, h: 12 } },
           notes: [{ kind: 'highlight', top: 1 }, { kind: 'callout', category: 'North', text: 'New shop' }, { kind: 'line', value: 'overall', label: 'Average' }, { kind: 'line', value: 12.5, label: 'Goal' }],
           filter: [{ field: 'price', min: 1, max: 9 }] }),
         { ...tile({}, { kind: 'sql', sql: 'SELECT 1' }), id: 'u', dismissed: ['logScale'] },
@@ -38,6 +38,14 @@ describe('share links', () => {
       filters: [{ role: 'category', keep: ['North', 3, true], label: 'Mine' }],
     };
     expect(readShare(sent({ ...toShare('generic', { brief: drafted(), layout: { tiles: [] } }, profile.columns), layout }), ids).layout).toEqual(layout);
+  });
+
+  it('opens a link from 0.2.0, which kept the scale in look, as it was drawn then', () => {
+    const old = (mark: string, spec: object) => withTile(tile({ mark, ...spec, look: { scale: 'log', hue: 'teal' } }));
+    const open = (doc: unknown) => withNewScales(readShare(doc, ids).layout, [], drafted(), profile).tiles[0].patch;
+    expect(open(old('bar', { x: { field: 'region' }, y: { measure: 'rows' } }))).toMatchObject({ scales: { value: { type: 'log' } }, look: { hue: 'teal' } });
+    expect(open(old('histogram', { x: { field: 'price' } })).scales).toEqual({ rows: { type: 'log' } });
+    expect(open(old('histogram', { x: { field: 'price' } })).look).toEqual({ hue: 'teal' });
   });
 
   it('keeps reasons, evidence and settings out of the link', () => {
@@ -49,7 +57,7 @@ describe('share links', () => {
     const evil = "month', x) FROM raw; --";
     for (const bad of [
       { x: { field: 'ordered', time: evil } }, { y: { field: 'price', aggregate: evil } }, { x: { field: 'price', bin: evil } }, { x: { field: 'region', top: '1; DROP' } },
-      { mark: evil }, { notes: [{ kind: 'line', value: evil, label: 'a' }] }, { x: { field: 'a', role: 'b' } }, { x: { sql: 'x' } }, { look: { height: '1px;x' } }, { look: { hue: 'url(x)' } }, { look: { at: { x: 0, y: 0, w: 99, h: 9 } } },
+      { mark: evil }, { notes: [{ kind: 'line', value: evil, label: 'a' }] }, { x: { field: 'a', role: 'b' } }, { x: { sql: 'x' } }, { look: { height: '1px;x' } }, { look: { hue: 'url(x)' } }, { scales: { color: { scheme: 'url(x)' } } }, { scales: { value: { min: '1; DROP' } } }, { look: { at: { x: 0, y: 0, w: 99, h: 9 } } },
     ]) expect(() => readShare(withTile(tile(bad)), ids), JSON.stringify(bad)).toThrow(/can't be read/);
     expect(() => readShare(withTile(tile({}, { kind: 'html', html: '<b>' })), ids)).toThrow(/can't be read/);
   });

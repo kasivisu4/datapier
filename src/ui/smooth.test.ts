@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('./Charts', () => ({ dashboardFilter: { clauses: [] } }));
-import { between, rangeOf, steadyRange } from './smooth';
+import { between, numberMarks, rangeOf, steadyRange } from './smooth';
 
 describe('an axis while a selection filters a chart', () => {
   it('stays put while the values fit and fill enough of it', () => {

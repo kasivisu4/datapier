@@ -179,6 +179,26 @@ function charts(brief: Brief): PackChart[] {
   return out;
 }
 
+/** @guide start 10 1. Open the sample
+ * <AppLink>Open the app</AppLink> and click [[Use sample lending data]]. It is a file of made-up loans. The dashboard appears at once: headline numbers on top, charts below.
+ *
+ * ![The sample's dashboard](/dashboard.webp)
+ */
+
+/** @guide brief 10 For example
+ * In the sample, these are up to you. Each one changes the default rate:
+ *
+ * {{definitions}}
+ *
+ * Its last month is incomplete, so the Brief starts by leaving that out. That is why the dashboard shows fewer loans than the file has.
+ */
+
+/** @guide checks 10 On the sample
+ * {{checks}}
+ *
+ * The sample has a few problems on purpose, so one of these fails.
+ */
+
 export const lendingPack: DomainPack = {
   id: 'lending',
   label: 'Lending',

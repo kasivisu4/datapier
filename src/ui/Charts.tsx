@@ -180,8 +180,8 @@ function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string;
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${kind} chart of ${yLabel}`}>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="#e8ecf1" />
-          <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="#76808d">{fmtY(t)}</text>
+          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+          <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="var(--color-muted)">{fmtY(t)}</text>
         </g>
       ))}
       {kind === 'bar'
@@ -192,7 +192,7 @@ function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string;
           ))
         : (
           <>
-            <path d={data.map((d, i) => `${i ? 'L' : 'M'}${x(i)},${y(d.y)}`).join('')} fill="none" stroke={BLUE} strokeWidth={2} />
+            <path d={data.map((d, i) => `${i ? 'L' : 'M'}${x(i)},${y(d.y)}`).join('')} fill="none" stroke="var(--hue-blue)" strokeWidth={2} />
             {data.map((d, i) => (
               <circle key={i} cx={x(i)} cy={y(d.y)} r={6} fill="transparent">
                 <title>{`${d.x}: ${fmtY(d.y)}`}</title>
@@ -200,7 +200,7 @@ function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string;
             ))}
           </>
         )}
-      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 18} textAnchor="middle" fontSize="10" fill="#76808d">{d.x.length > 10 ? d.x.slice(0, 7) : d.x}</text> : null))}
+      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 18} textAnchor="middle" fontSize="10" fill="var(--color-muted)">{d.x.length > 10 ? d.x.slice(0, 7) : d.x}</text> : null))}
     </svg>
   );
 }
@@ -216,7 +216,7 @@ export function ResultTable({ rows, columns, max = 200 }: { rows: Row[]; columns
   return (
     <div className="overflow-auto max-h-[420px] rounded border border-line">
       <table className="w-full text-xs tabular-nums">
-        <thead className="sticky top-0 bg-[#f5f7fa]">
+        <thead className="sticky top-0 bg-faint">
           <tr>{columns.map((c) => <th key={c} className={cx('px-2.5 py-1.5 font-medium text-ink-2 whitespace-nowrap', isNum(rows[0]?.[c]) ? 'text-right' : 'text-left')}>{c}</th>)}</tr>
         </thead>
         <tbody>
@@ -242,8 +242,8 @@ export function ImpactBars({ values, labels, current, unit = '%' }: { values: Re
         <div key={id} className="grid grid-cols-[1fr_auto] items-center gap-2">
           <div>
             <div className="text-[11px] text-ink-2 truncate">{labels[id] ?? id}{id === current && <span className="text-muted"> · drafted</span>}</div>
-            <div className="h-2 rounded-r-sm bg-[#edf1f5]">
-              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? BLUE : '#d0d7e0' }} />
+            <div className="h-2 rounded-r-sm bg-wash">
+              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? 'var(--hue-blue)' : 'var(--color-edge)' }} />
             </div>
           </div>
           <div className="text-xs font-semibold tabular-nums w-14 text-right">{unit === '%' ? pct(v) : readable(Math.round(v))}</div>

@@ -1,6 +1,10 @@
 // Chart mentions in a prompt: @"Average price by region", or @word when one word names one chart.
 // The prompt stays plain text; mentions resolve to Tile ids. Pure: no DOM.
 
+/** @guide prompts 10 Name a chart
+ * Click a chart first, or type `@` and pick it from the list.
+ */
+
 export interface Mentionable {
   id: string;
   title: string;

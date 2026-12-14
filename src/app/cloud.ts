@@ -3,7 +3,7 @@
 // Who may read and write what is decided by the database's own rules: supabase/migrations.
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { create } from 'zustand';
-import { ShareError, shareLink, toShare } from '../core/share';
+import { MAX_LINKS, MAX_MB, ShareError, shareLink, toShare } from '../core/share';
 import { appUrl, exportData } from '../engine/duckdb';
 import { logStart } from './log';
 import { useApp } from './store';
@@ -16,9 +16,6 @@ export const canShare = !!PROJECT_URL && !!PUBLISHABLE_KEY;
 
 const BUCKET = 'shares';
 const ACCOUNT_KEY = 'datapier.account';
-/** The limits the database enforces (supabase/migrations), for saying them up front. */
-export const MAX_MB = 10;
-export const MAX_LINKS = 10;
 
 export const PROVIDERS = [{ id: 'github', label: 'GitHub' }, { id: 'google', label: 'Google' }] as const;
 export type ProviderId = (typeof PROVIDERS)[number]['id'];

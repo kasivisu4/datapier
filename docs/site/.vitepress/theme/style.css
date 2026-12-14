@@ -1,0 +1,131 @@
+/* The app's own look: its ink, hairlines and white cards on a pale surface. Colors match src/index.css. */
+:root {
+  --ink: #16202b;
+  --card: #ffffff;
+  --vp-c-bg: #f7f8fa;
+  --vp-c-bg-alt: #f7f8fa;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #edf1f5;
+  --vp-c-text-1: #16202b;
+  --vp-c-text-2: #475260;
+  --vp-c-text-3: #66707d;
+  --vp-c-divider: #e2e7ed;
+  --vp-c-gutter: #e2e7ed;
+  --vp-c-border: #c3cbd5;
+  --vp-c-brand-1: #2f55b8;
+  --vp-c-brand-2: #4269d0;
+  --vp-c-brand-3: #4269d0;
+  --vp-c-brand-soft: #e9eefb;
+  --vp-code-block-bg: #f1f4f8;
+  --vp-code-bg: #edf1f5;
+  --vp-code-color: #16202b;
+  --vp-sidebar-bg-color: #f7f8fa;
+  --vp-nav-bg-color: #ffffff;
+  --vp-local-nav-bg-color: #ffffff;
+  --vp-sidebar-width: 248px;
+  --button: #16202b;
+  --button-text: #ffffff;
+  --shadow-card: 0 1px 2px rgb(22 32 43 / 0.04), 0 2px 8px rgb(22 32 43 / 0.04);
+}
+.dark {
+  --ink: #e8eaed;
+  --card: #1e2022;
+  --vp-c-bg: #141517;
+  --vp-c-bg-alt: #141517;
+  --vp-c-bg-elv: #1e2022;
+  --vp-c-bg-soft: #2a2d30;
+  --vp-c-text-1: #e8eaed;
+  --vp-c-text-2: #b5bac0;
+  --vp-c-text-3: #8f959c;
+  --vp-c-divider: #303336;
+  --vp-c-gutter: #303336;
+  --vp-c-border: #4b5056;
+  --vp-c-brand-1: #8ea9f0;
+  --vp-c-brand-2: #a9bdf4;
+  --vp-c-brand-3: #6088ea;
+  --vp-c-brand-soft: #252d45;
+  --vp-code-block-bg: #1a1c1e;
+  --vp-code-bg: #2a2d30;
+  --vp-code-color: #e8eaed;
+  --vp-sidebar-bg-color: #141517;
+  --vp-nav-bg-color: #1e2022;
+  --vp-local-nav-bg-color: #1e2022;
+  --button: #e8eaed;
+  --button-text: #16181a;
+  --shadow-card: none;
+}
+
+/* The bar at the top is one white strip, as in the app, also over the sidebar. */
+.VPNavBar, .VPNavBar .content-body, .VPNavBar .title { background: var(--vp-nav-bg-color) !important; }
+.VPNavBar { border: 0 !important; box-shadow: 0 1px 0 var(--vp-c-divider); }
+.VPNavBar .title { border: 0 !important; }
+.VPNavBar .divider { display: none; }
+.open-app { margin-left: 16px; border-radius: 6px; background: var(--button); padding: 0 12px; line-height: 30px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--button-text); }
+.open-app:hover { opacity: 0.85; }
+.VPNavScreen .open-app { display: block; margin: 24px 0 0; text-align: center; line-height: 40px; }
+@media (max-width: 767px) { .VPNavBar .open-app { display: none; } }
+
+/* Sidebar: small headings, and the page you are on as a tab, as the app marks its own. */
+.VPSidebar { border-right: 1px solid var(--vp-c-divider); }
+.VPSidebar .group + .group { border-top: 0; padding-top: 0; }
+.VPSidebarItem.level-0 { padding-bottom: 18px !important; }
+.VPSidebarItem.level-0 > .item .text { font-size: 12px; font-weight: 500; color: var(--vp-c-text-3); }
+.VPSidebarItem.level-1 > .item { margin: 0 -10px; border-radius: 6px; padding: 0 10px; }
+.VPSidebarItem .text { font-size: 13.5px !important; line-height: 22px !important; padding: 4px 0 !important; }
+.VPSidebarItem.level-1.is-active > .item { background: var(--vp-c-bg-soft); }
+.VPSidebarItem.is-active > .item .text { color: var(--vp-c-text-1) !important; font-weight: 500; }
+
+/* Words. */
+.vp-doc { font-size: 15px; }
+.vp-doc h1 { font-size: 28px; line-height: 36px; letter-spacing: -0.02em; }
+.vp-doc h2 { margin: 40px 0 12px; border-top: 0; padding-top: 0; font-size: 19px; line-height: 28px; }
+.vp-doc p, .vp-doc li { line-height: 1.65; }
+.vp-doc a { font-weight: 500; text-decoration: none; }
+.vp-doc a:hover { text-decoration: underline; }
+.vp-doc .ui { border: 1px solid var(--vp-c-divider); border-radius: 5px; background: var(--card); padding: 1px 6px; font-size: 0.92em; font-weight: 500; color: var(--vp-c-text-1); }
+.vp-doc img { border: 1px solid var(--vp-c-divider); border-radius: 12px; box-shadow: var(--shadow-card); }
+.vp-doc .sources { margin-top: 48px; border-top: 1px solid var(--vp-c-divider); padding-top: 12px; font-size: 12px; color: var(--vp-c-text-3); overflow-wrap: anywhere; }
+.vp-doc .sources a { font-weight: 400; color: inherit; text-decoration: underline; text-decoration-style: dotted; }
+
+/* Tables are cards with lines between the rows, and scroll by themselves when they must. */
+.vp-doc table { width: fit-content; max-width: 100%; border: 1px solid var(--vp-c-divider); border-radius: 10px; border-collapse: separate; border-spacing: 0; background: var(--card); font-size: 13.5px; }
+.vp-doc tr, .vp-doc tr:nth-child(2n) { border: 0; background: transparent; }
+.vp-doc th { border: 0; background: transparent; padding: 8px 14px; font-size: 12px; font-weight: 500; color: var(--vp-c-text-3); }
+.vp-doc td { border: 0; border-top: 1px solid var(--vp-c-divider); padding: 9px 14px; vertical-align: top; line-height: 1.5; }
+.vp-doc td strong { font-weight: 500; }
+.vp-doc td code { overflow-wrap: anywhere; }
+.vp-doc td:first-child code { white-space: nowrap; }
+.vp-doc .optional { font-size: 12px; color: var(--vp-c-text-3); }
+
+/* A tool: a card with what it does, how people ask for it, and the arguments folded away. */
+.vp-doc .tool { margin: 16px 0; border: 1px solid var(--vp-c-divider); border-radius: 12px; background: var(--card); padding: 18px 20px; box-shadow: var(--shadow-card); }
+.vp-doc .tool h2 { margin: 0; font-family: var(--vp-font-family-mono); font-size: 16px; line-height: 24px; letter-spacing: 0; }
+.vp-doc .tool p { margin: 8px 0; }
+.vp-doc .tool .tags { font-size: 12.5px; color: var(--vp-c-text-3); }
+.vp-doc .tool .tags .VPBadge { margin-left: 0; transform: none; }
+.vp-doc .tool .tags > span:last-child { margin-left: 6px; }
+.vp-doc .tool details { margin: 0; border-top: 1px solid var(--vp-c-divider); padding: 8px 0; }
+.vp-doc .tool details:first-of-type { margin-top: 14px; }
+.vp-doc .tool summary { margin: 0; cursor: pointer; font-size: 14px; color: var(--vp-c-text-1); }
+.vp-doc .tool .example summary::before { content: 'Ask: '; color: var(--vp-c-text-3); }
+.vp-doc .tool .arguments summary::before { content: 'Takes: '; color: var(--vp-c-text-3); }
+.vp-doc .tool .none { border-top: 1px solid var(--vp-c-divider); margin: 14px 0 0; padding-top: 8px; font-size: 14px; color: var(--vp-c-text-3); }
+
+/* The front page: what you do, in order, each step with its picture. */
+.home { max-width: 1040px; margin: 0 auto; padding: 56px 24px 96px; }
+.home h1 { max-width: 16ch; margin: 0; font-size: 44px; line-height: 1.1; font-weight: 650; letter-spacing: -0.03em; }
+.home header p { max-width: 60ch; margin: 18px 0 0; font-size: 17px; color: var(--vp-c-text-2); }
+.home header p:last-of-type { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; font-size: 14px; }
+.home header p:last-of-type a { border: 1px solid var(--vp-c-border); border-radius: 8px; background: var(--card); padding: 8px 16px; color: var(--vp-c-text-1); }
+.home header p:last-of-type a:first-child { border-color: var(--button); background: var(--button); color: var(--button-text); }
+.home header p:last-of-type a:hover { text-decoration: none; opacity: 0.85; }
+.home .step { display: grid; gap: 20px; margin-top: 72px; }
+.home .step h2 { margin: 10px 0 0; font-size: 24px; line-height: 30px; letter-spacing: -0.02em; }
+.home .step p { margin: 10px 0 0; }
+.home .count { display: inline-grid; width: 26px; height: 26px; place-items: center; border-radius: 7px; background: var(--vp-c-brand-soft); font-size: 13px; font-weight: 600; color: var(--vp-c-brand-1); }
+.home .step > p { margin: 0; }
+.home .step img { width: 100%; }
+@media (min-width: 860px) {
+  .home .step { grid-template-columns: 300px minmax(0, 1fr); gap: 48px; align-items: center; }
+}
+@media (max-width: 559px) { .home { padding-top: 32px; } .home h1 { font-size: 34px; } .home .step { margin-top: 48px; } }

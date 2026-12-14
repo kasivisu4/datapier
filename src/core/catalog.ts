@@ -1,4 +1,4 @@
-// The catalog: every Tool as data, the same for every file that is open. The docs page and the MCP server both
+// The catalog: every Tool as data, the same for every file that is open. The docs and the MCP server both
 // read it, so neither keeps a list of its own. It is generated (see src/docs/catalog.test.ts), never edited.
 import type { JsonSchema } from './schema';
 import type { Effect } from './tool';
@@ -22,6 +22,18 @@ export const READ_DASHBOARD_TOOL: CatalogTool = {
   id: READ_DASHBOARD, group: 'dashboard', effect: 'read', who: 'agent', examples: [], args: { type: 'object', additionalProperties: false, required: [], properties: {} },
   summary: 'Start here. Read what is on the dashboard now: its tiles with their ids, the filters, the Brief (what the numbers mean), the columns and the measures.',
 };
+
+/** Opens the file behind a link. Only agents have it: a connected model works on what is open. */
+export const OPEN_LINK = 'data.open';
+export const OPEN_LINK_TOOL: CatalogTool = {
+  id: OPEN_LINK, group: 'data', effect: 'data', who: 'agent',
+  summary: 'Open a data file from a link (CSV, TSV, JSON or Parquet) and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file\'s page on GitHub, Hugging Face, Kaggle and the like works too. If a dashboard is already open, the person is asked first, because the new file replaces it. A large file can take a minute.',
+  examples: [{ prompt: 'open https://example.com/orders.csv in DataPier', args: { link: 'https://example.com/orders.csv' } }],
+  args: { type: 'object', additionalProperties: false, required: ['link'], properties: { link: { type: 'string', description: 'The address of one file. Not a path on this computer.' } } },
+};
+
+/** What only agents have. The app's own Tools are in src/tools. */
+export const AGENT_TOOLS = [READ_DASHBOARD_TOOL, OPEN_LINK_TOOL];
 
 /**
  * An argument schema that doesn't depend on the open file. It takes the Tool's schema with no file open and with one:

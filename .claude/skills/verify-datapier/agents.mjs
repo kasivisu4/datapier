@@ -1,14 +1,22 @@
 // AI agents over MCP: the real server file, started the way an agent starts it, working on the app in real Chrome.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const PORTS = [4517, 4518, 4519, 4520, 4521];
 
+/** An agent the person really uses may be running: this tab must not take it over. */
+export async function leaveOthersAlone(page, blocked) {
+  const taken = (await Promise.all(PORTS.map((p) => fetch(`http://localhost:${p}/`).then(() => p, () => 0)))).filter(Boolean);
+  await page.send('Network.setBlockedURLs', { urls: [...blocked, ...taken.map((p) => `*://localhost:${p}/*`)] });
+}
+
 /** An agent of our own: starts the server and speaks MCP to it. */
-async function agent(repo, name) {
-  const server = spawn(process.execPath, [join(repo, 'mcp/datapier-mcp.mjs')], { stdio: ['pipe', 'pipe', 'pipe'] });
+export async function startAgent(repo, name) {
+  // A tab the person has open on the published site looks for agents too, and would turn itself off when ours moves to another tab.
+  const server = spawn(process.execPath, [join(repo, 'mcp/datapier-mcp.mjs')], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, DATAPIER_ORIGINS: 'none' } });
   const waiting = new Map();
   let n = 0;
   createInterface({ input: server.stdout }).on('line', (l) => { const r = JSON.parse(l); waiting.get(r.id)?.(r); });
@@ -21,8 +29,25 @@ async function agent(repo, name) {
   };
 }
 
+/** A website with files to link to. */
+async function fileSite() {
+  const day = (i) => `2025-0${1 + (i % 6)}-1${i % 9}`;
+  const files = {
+    '/orders.csv': ['order_id,day,region,price', ...Array.from({ length: 300 }, (_, i) => `${i},${day(i)},${['North', 'South', 'East'][i % 3]},${10 + (i % 40)}`)].join('\n'),
+    '/visits.csv': ['visit_id,seen_on,page,seconds', ...Array.from({ length: 120 }, (_, i) => `${i},${day(i)},${['Home', 'Docs'][i % 2]},${i % 70}`)].join('\n'),
+  };
+  const asked = [];
+  const site = createServer((req, res) => {
+    asked.push(req.url);
+    if (req.url === '/slow.csv') return void setTimeout(() => res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }).end(files['/orders.csv']), 2500);
+    res.writeHead(files[req.url] ? 200 : 404, { 'Access-Control-Allow-Origin': '*' }).end(files[req.url]);
+  });
+  await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
+  return { asked, at: (name) => `http://localhost:${site.address().port}/${name}`, stop: () => site.close() };
+}
+
 export async function checkAgents({ page, out, url, repo }, drive) {
-  const { until, sleep, clickOn, loadSample, blocked, IN_PAGE } = drive;
+  const { until, sleep, clickOn, loadSample, helpers, blocked } = drive;
   const ev = page.eval;
   const must = (what, ok, saw) => { if (!ok) throw new Error(`Not true: ${what}${saw === undefined ? '' : `. Saw ${JSON.stringify(saw)}`}`); console.log(`ok  ${what}`); };
   const shot = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -32,11 +57,8 @@ export async function checkAgents({ page, out, url, repo }, drive) {
   const menu = () => clickOn(page, 'the settings menu', `document.querySelector('button[title^="Settings:"]')`);
   const rows = async () => (await body()).match(/([\d,]+)\s*loans/i)?.[1];
 
-  // An agent the person really uses may be running: this tab must not take it over.
-  const taken = (await Promise.all(PORTS.map((p) => fetch(`http://localhost:${p}/`).then(() => p, () => 0)))).filter(Boolean);
-  await page.send('Network.setBlockedURLs', { urls: [...blocked, ...taken.map((p) => `*://localhost:${p}/*`)] });
-
-  const one = await agent(repo, 'Agent One'), two = await agent(repo, 'Agent Two');
+  await leaveOthersAlone(page, blocked);
+  const one = await startAgent(repo, 'Agent One'), two = await startAgent(repo, 'Agent Two'), site = await fileSite();
   try {
     await loadSample(page);
     must('nothing connects until it is turned on', (await one.call('dashboard_read')).text.includes('not connected'));
@@ -73,6 +95,34 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     await until('every loan again', async () => (await rows()) === before, 8000);
     console.log('ok  Undo takes back what an agent did');
 
+    // A zoom narrows everything, from one part straight to another too, and only while its chart is in sight.
+    const loans = readFileSync(join(process.cwd(), 'public/sample/loans.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(',')[1]);
+    const inMonth = (m) => loans.filter((d) => d.startsWith(m)).length.toLocaleString('en-US');
+    const kpi = async () => (await body()).match(/\nLoans\s+([\d,]+)/)?.[1];
+    const all = await kpi();
+    const at = async (n, what) => { await until(`${n} loans: ${what}`, async () => (await kpi()) === n, 8000).catch(async (e) => { await shot('failed'); throw new Error(`${e.message} Saw ${await kpi()}`); }); console.log(`ok  ${what}: ${n} loans`); };
+    const month = /- (\S*month\S*) \|/.exec(seen.text)[1];
+    const zoomTo = (min, max) => one.call('chart_zoom', { tile: month, min, max, keep: 0 });
+    await zoomTo('2024-03-01', '2024-04-01');
+    await at(inMonth('2024-03'), 'an agent zooms in on March');
+    const asked = await one.call('data_query', { sql: sql.replace('loans_view', view) });
+    must('what it is told does not name the part', asked.text.includes('filtered') && !/Mar 2024/.test(asked.text + (await one.call('dashboard_read')).text), asked.text);
+    await one.call('chart_create', { title: 'One point', spec: { mark: 'line', x: { field: 'cohort_month' }, y: { measure: 'default_rate' } } });
+    const point = `[...document.querySelectorAll('[data-tile]')].find((c) => c.querySelector('h3')?.textContent.includes('One point'))?.querySelector('g[aria-label="line"] path')`;
+    await until('the new line', () => ev(`!!${point}`), 8000);
+    await ev(`${point}.closest('[data-tile]').scrollIntoView({ block: 'start' })`); await sleep(600);
+    must('a line left with one month shows it as a dot', (await ev(`parseFloat(getComputedStyle(${point}).strokeWidth)`)) >= 8, await ev(`${point}.getAttribute('d')`));
+    await shot('one-point');
+    const jump = await zoomTo('2024-05-01', '2024-06-01');
+    must('it can go straight to another month', jump.ok, jump.text);
+    await at(inMonth('2024-05'), 'from March straight to May');
+    await one.call('tile_hide', { tile: month, hidden: 'yes' });
+    await at(all, 'hiding the zoomed chart');
+    await one.call('tile_hide', { tile: month, hidden: 'no' });
+    await at(inMonth('2024-05'), 'showing it again');
+    await one.call('filter_clear', { on: 'all' });
+    await at(all, 'clearing everything');
+
     const brief = /(\w+)=([^\[;]+)\[(?:assumed|confirmed|open)\] \(options: (\w+)="([^"]+)", (\w+)="([^"]+)"/.exec(seen.text);
     const [, field, now, a, aLabel, b] = brief;
     const meaning = await two.call('brief_set', { field, value: now.trim() === aLabel ? b : a });
@@ -102,30 +152,53 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     await page.send('Page.navigate', { url });
     await until('the start page', async () => (await body()).includes('Use sample lending data'));
     must('a reload turns it off', (await one.call('dashboard_read')).text.includes('not connected'));
-  } finally {
-    one.stop(); two.stop();
-  }
 
-  // The docs page, from the link in the app.
-  const docs = await ev(`[...document.querySelectorAll('a')].find((a) => a.textContent === 'Docs').href`);
-  await page.send('Page.navigate', { url: docs });
-  await until('the docs', async () => (await body()).includes('DataPier docs'));
-  await ev(IN_PAGE);
-  for (const [name, width] of [['docs', 1280], ['docs-phone', 390]]) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await sleep(300);
-    must(`the docs fit a window ${width} wide`, await ev('document.documentElement.scrollWidth <= innerWidth'), await ev('document.documentElement.scrollWidth'));
-    for (const at of ['', 'tools', 'mcp', 'versions']) { await ev(`document.documentElement.style.scrollBehavior = 'auto'; ${at ? `document.getElementById('${at}').scrollIntoView()` : 'scrollTo(0, 0)'}; true`); await sleep(150); await shot(`${name}-${at || 'top'}`); }
+    // Opening a file from a link: at once when nothing is open, after the person agrees when something is.
+    await ev(helpers);
+    await menu();
+    await clickOn(page, 'the switch', box('Let AI agents use this tab'));
+    await until('both agents', async () => { const t = await body(); return t.includes('Agent One') && t.includes('Agent Two'); }, 10_000);
+    await menu();
+    must('with no file open it is told how to open one', (await one.call('dashboard_read')).text.includes('data_open'));
+    must('a link that is none is refused', !(await one.call('data_open', { link: 'my data' })).ok && !(await one.call('data_open')).ok && site.asked.length === 0);
+    const missing = await one.call('data_open', { link: site.at('nothing.csv') });
+    must('a missing file is reported to the agent', !missing.ok && missing.text.includes('no file at this link'), missing.text);
+    await until('the start page again', async () => (await body()).includes('Use sample lending data'));
+    const opening = one.call('data_open', { link: site.at('slow.csv') });
+    await sleep(900);
+    must('meanwhile others are told it is loading', (await two.call('dashboard_read')).text.includes('still opening'));
+    const opened = await opening;
+    must('with no file open it opens the link, and gets the dashboard back', opened.ok && opened.text.includes('slow.csv') && opened.text.includes('region'), opened.text.slice(0, 200));
+    must('without values from the data', !/North|South/.test(opened.text));
+    await until('the file on screen', async () => (await body()).includes('slow.csv'));
+    await sleep(800);
+    await shot('opened-link');
+
+    const asks = await two.call('data_open', { link: site.at('visits.csv') });
+    must('with a file open it waits for the person', asks.ok && asks.text.startsWith('Not opened yet') && !site.asked.includes('/visits.csv'), asks.text);
+    await until('the question', async () => (await body()).includes('asks to open'));
+    await shot('asks-to-open');
+    await clickOn(page, 'Keep this one', button('Keep this one'));
+    await until('the answer', async () => (await body()).includes('You kept this file open'));
+    must('saying no changes nothing', (await two.call('dashboard_read')).text.includes('File: slow.csv') && !site.asked.includes('/visits.csv'));
+
+    await two.call('data_open', { link: site.at('gone.csv') });
+    await clickOn(page, 'Replace and open', button('Replace and open'));
+    await until('the problem', async () => (await body()).includes('no file at this link'));
+    must('a link that fails leaves the dashboard as it was', (await two.call('dashboard_read')).text.includes('File: slow.csv'));
+
+    await two.call('data_open', { link: site.at('gone.csv') });
+    await two.call('data_open', { link: site.at('visits.csv') });
+    must('asking again replaces the question', (await ev(`[...document.querySelectorAll('button')].filter((b) => b.textContent === 'Replace and open').length`)) === 1);
+    await clickOn(page, 'Replace and open', button('Replace and open'));
+    await until('the new file', async () => { const t = (await two.call('dashboard_read')).text; return t.includes('File: visits.csv') && t.includes('seconds') && !t.includes('region'); }, 15_000);
+    must('it can go on with the new file', (await two.call('filter_set', { on: 'dashboard', column: 'page', keep: ['Home'] })).ok);
+    await sleep(800);
+    await shot('replaced');
+    console.log('ok  after the person agrees, the new file replaces the old one');
+  } finally {
+    one.stop(); two.stop(); site.stop();
   }
-  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await ev(`document.querySelector('#chart_update').open = true; document.querySelector('#chart_update').scrollIntoView(); true`);
-  await shot('docs-tool');
-  await clickOn(page, 'the search box', `document.querySelector('input[type=search]')`);
-  await page.send('Input.insertText', { text: 'target line' });
-  await until('the tool for a target line', async () => (await ev(`document.querySelector('#tools [aria-live] code')?.textContent`)) === 'chart.annotate', 3000);
-  console.log('ok  searching the docs for "target line" finds chart.annotate');
-  const file = await ev(`fetch(document.querySelector('a[download]').href).then((r) => r.text())`);
-  must('the server file to download has the tools in it', file.includes('const BUILT_IN = {') && !file.includes('BUILT_IN = null'));
   // Mosaic says "Cleared" when a chart is replaced while its query runs: agents work faster than charts draw.
   const errors = page.errors.filter((e) => !/^(QueryError: |Uncaught \(in promise\) )Cleared/.test(e));
   if (errors.length) throw new Error(`console error: ${errors[0].slice(0, 300)}`);

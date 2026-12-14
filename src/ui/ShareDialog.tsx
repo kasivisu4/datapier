@@ -1,9 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../app/store';
-import { createShare, deleteShare, linkTo, listShares, MAX_LINKS, MAX_MB, PROVIDERS, signIn, signInOptions, useAccount, type ProviderId, type SavedShare } from '../app/cloud';
+import { createShare, deleteShare, linkTo, listShares, PROVIDERS, signIn, signInOptions, useAccount, type ProviderId, type SavedShare } from '../app/cloud';
+import { MAX_LINKS, MAX_MB } from '../core/share';
 import { Button } from './primitives';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** @guide share 10 Make a link
+ * 1. Click [[Share]] and sign in. Your data stays open meanwhile.
+ * 2. Click [[Upload and create link]].
+ *
+ * Whoever opens it needs no account and gets a copy: their changes don't reach you, and your later ones don't reach them. You can have {{shareLinks}} links of up to {{shareMb}} each, after compression.
+ */
+
+/** @guide share 20 Delete a link
+ * [[Your links]], in the same place, lists them all. Deleting one also removes the uploaded copy.
+ */
 
 /** Make a link to this dashboard, and manage the links made before. Opening a link never needs this. */
 export function ShareDialog() {

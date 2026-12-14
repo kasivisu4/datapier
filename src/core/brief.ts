@@ -1,5 +1,15 @@
 import type { Brief, BriefField, Impact, Source } from './types';
 
+/** @guide brief 0
+ * Two people can read the same file and get different numbers, because they define them differently. The **Brief** writes those definitions down, and every chart is built from it. Open it from the strip at the left of the dashboard.
+ *
+ * Each definition is:
+ *
+ * - **open**: nothing chosen yet;
+ * - **assumed**: DataPier or an AI chose it, and you haven't agreed;
+ * - **confirmed**: you agreed. Only you can do this, never an AI.
+ */
+
 export type BriefAction =
   | { type: 'draft'; fields: BriefField[] }
   /** A better draft that came later: it replaces what is assumed, never what a person chose or confirmed. */

@@ -17,6 +17,19 @@ import { withoutValues } from '../core/privacy';
 
 /** Token budget per part of a step, for an 8k-context model. Measured as characters / 4. */
 export const BUDGET = { fixed: 450, tools: 1500, names: 400, state: 1300, results: 800 } as const;
+
+/** @guide prompts 20 Ask for anything else
+ * With a [model](models) connected, ask in your own words: "which state is highest?", "add a target line at 5". An answer comes with a chart you can [[Pin to dashboard]] and the query behind it.
+ *
+ * The model works with the same [tools](tools) as you and as Claude. It can't reach anything else.
+ */
+
+/** @guide agents 30 3. Ask
+ * - "What's on my DataPier dashboard?"
+ * - "Show only the top 5, and highlight the highest"
+ * - "Put these two charts side by side"
+ */
+
 export const LIMITS = { steps: 6, loaded: 8, firstRetrieval: 6, searchRetrieval: 4, callsPerStep: 4, rows: 20, resultChars: 600 } as const;
 
 const approxTokens = (s: string) => Math.ceil(s.length / 4);
@@ -50,6 +63,9 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
     const { rows, ...rest } = r as { rows: unknown[] };
     r = share ? { ...rest, rows: rows.slice(0, LIMITS.rows), rowCount: rows.length } : { ...rest, rowCount: rows.length };
   }
+  // What an answer was filtered by names values too: the person's filters, or the part they zoomed in on.
+  const by = r && typeof r === 'object' ? (r as { filtered?: { applied: boolean; filters: string[] } }).filtered : undefined;
+  if (!share && by) r = { ...(r as object), filtered: { applied: by.applied, filters: `${by.filters.length} (you may not see the values)` } };
   // A PIVOT names columns after values, so only names that are the file's own get through.
   if (!share && r && typeof r === 'object' && Array.isArray((r as { columns?: unknown }).columns)) {
     const own = fieldTypes();
@@ -91,10 +107,10 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
     const channels = (['x', 'y', 'color'] as const).flatMap((k) => (spec[k] ? [`${k}=${refKind(spec[k]!)}:${refName(spec[k]!)}${spec[k]!.aggregate ? `(${spec[k]!.aggregate})` : ''}`] : []));
     const shows = t.source.kind === 'brief' ? [spec.mark, ...channels].join(' ') : `${t.source.kind} tile, drawn as ${spec.mark}`;
     // Width is always shown: "make it bigger" needs to know it is half a row now.
-    const view = [`width=${set.width}%`, set.height && `height=${set.height}px`, set.scale !== 'linear' && `scale=${set.scale}`, set.labels !== 'auto' && `labels=${set.labels}`,
+    const view = [`width=${set.width}%`, set.height && `height=${set.height}px`, set.scale !== 'linear' && `scale=${set.scale}`, spec.scales?.value?.min != null && `min=${spec.scales.value.min}`, spec.scales?.value?.max != null && `max=${spec.scales.value.max}`, spec.scales?.color?.scheme && `scheme=${spec.scales.color.scheme}`, set.labels !== 'auto' && `labels=${set.labels}`,
       set.top !== undefined && `top=${set.top === 0 ? 'all' : set.top}`, set.sort && `sort=${set.sort}`, set.hidden && 'hidden'].filter(Boolean).join(' ');
     const own = (spec.filter ?? []).map((f) => filterText(f, share)).join('; ');
-    const zoom = spec.drill?.length ? (share ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : ' | zoomed in') : '';
+    const zoom = spec.drill?.length ? (share ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : ' | zoomed in') + (set.hidden ? '' : ' (so is the whole dashboard)') : '';
     return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}`;
   });
   const b = currentBrief();

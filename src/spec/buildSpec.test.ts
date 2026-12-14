@@ -95,6 +95,13 @@ describe('The dashboard is drawn as arranged', () => {
     expect(label('rate_by_grade', { y: { measure: 'default_rate', relative: 'average' } })).toBeUndefined();
   });
 
+  it('stacks every bar in the order of the legend', async () => {
+    const { tile, build } = await setup();
+    const bar = (patch: object) => marks(build([tile('lent_by_state', patch)]).charts[0])[0] as { orderby?: unknown };
+    expect(bar({ color: { field: 'loan_status' } }).orderby).toBe('loan_status');
+    expect(bar({}).orderby).toBeUndefined();
+  });
+
   it('leaves the average off stacked bars unless asked', async () => {
     const { tile, build } = await setup();
     const color = { color: { field: 'loan_status' } };
@@ -105,13 +112,13 @@ describe('The dashboard is drawn as arranged', () => {
 });
 
 describe('A histogram on a log scale', () => {
-  const draw = async (min: number, max: number) => {
+  const draw = async (min: number, max: number, on: 'value' | 'rows' = 'value') => {
     const { buildSpec } = await import('./buildSpec');
     const { genericPack } = await import('../domain/generic');
     const { emptyBrief, reduceBrief } = await import('../core/brief');
     const profile = { rowCount: 100, columns: [{ name: 'Compute', type: 'DOUBLE', nullPct: 0, distinct: 90 }] } as never;
     const brief = reduceBrief(emptyBrief(), { type: 'draft', fields: genericPack.draftFields(profile) });
-    const tile = { id: 'h', source: { kind: 'brief' as const, chartId: 'measure_hist' }, patch: { look: { scale: 'log' as const } } };
+    const tile = { id: 'h', source: { kind: 'brief' as const, chartId: 'measure_hist' }, patch: { scales: { [on]: { type: 'log' as const } } } };
     return buildSpec(genericPack, brief, [tile], 1000, { h: { min, max, rows: 100 } }).charts[0].spec as Record<string, unknown> & { plot: { x: { step?: number }; y: unknown }[] };
   };
 
@@ -122,10 +129,34 @@ describe('A histogram on a log scale', () => {
     expect(spec.yScale).toBeUndefined();
   });
 
-  it('puts Rows on the log axis instead when values are close together or reach zero', async () => {
-    for (const spec of [await draw(5, 30), await draw(0, 5e26)]) {
-      expect(spec.xScale).toBeUndefined();
-      expect(spec.yScale).toBe('symlog');
-    }
+  it('keeps to the data when values are close together, and has a place for zero', async () => {
+    const close = await draw(5, 30);
+    expect(close.xScale).toBe('log');
+    const [lo, hi] = close.xDomain as number[];
+    expect(lo).toBeLessThanOrEqual(5); expect(lo).toBeGreaterThan(4);
+    expect(hi).toBeGreaterThanOrEqual(30); expect(hi).toBeLessThan(35);
+    expect(await draw(0, 5e6)).toMatchObject({ xScale: 'symlog', xDomain: [0, 1e7] });
+  });
+
+  it('puts its rows on one when that is asked', async () => {
+    const spec = await draw(5, 30, 'rows');
+    expect(spec.xScale).toBeUndefined();
+    expect(spec.yScale).toBe('symlog');
+  });
+});
+
+describe('A range that leaves values out', () => {
+  it('says so, and only then', async () => {
+    const { buildSpec } = await import('./buildSpec');
+    const { genericPack } = await import('../domain/generic');
+    const { emptyBrief, reduceBrief } = await import('../core/brief');
+    const profile = { rowCount: 100, columns: [{ name: 'Compute', type: 'DOUBLE', nullPct: 0, distinct: 90 }, { name: 'Kind', type: 'VARCHAR', nullPct: 0, distinct: 4 }] } as never;
+    const brief = reduceBrief(emptyBrief(), { type: 'draft', fields: genericPack.draftFields(profile) });
+    const cut = (spec: object) => buildSpec(genericPack, brief, [{ id: 'a', source: { kind: 'chart' }, patch: spec }] as never, 1000, { a: { min: 2, max: 40, rows: 100 } }).charts[0].cutOff;
+    const dots = { mark: 'point', y: { field: 'Kind' }, x: { field: 'Compute', aggregate: 'mean' } };
+    expect(cut(dots)).toBeUndefined();
+    expect(cut({ ...dots, scales: { value: { min: 5, max: 1000 } } })).toBe('Values below 5 are cut off.');
+    expect(cut({ ...dots, scales: { value: { min: 5, max: 30 } } })).toBe('Values below 5 and above 30 are cut off.');
+    expect(cut({ mark: 'histogram', x: { field: 'Compute' }, scales: { rows: { max: 1500 } } })).toBe('Bars with more than 1,500 rows are cut off there.');
   });
 });

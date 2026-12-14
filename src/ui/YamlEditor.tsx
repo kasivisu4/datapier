@@ -5,16 +5,8 @@ import { Decoration, MatchDecorator, ViewPlugin, keymap, type DecorationSet, typ
 import { indentWithTab } from '@codemirror/commands';
 import { yaml } from '@codemirror/lang-yaml';
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { tags } from '@lezer/highlight';
+import { CODE_COLORS } from './codeColors';
 
-const COLORS = HighlightStyle.define([
-  { tag: [tags.propertyName, tags.definition(tags.propertyName)], color: '#2f6a9e', fontWeight: '500' },
-  { tag: tags.string, color: '#7a5a1f' },
-  { tag: tags.content, color: '#16202b' },
-  { tag: tags.comment, color: '#3f7d4e', fontWeight: '600' },
-  { tag: [tags.punctuation, tags.separator, tags.squareBracket, tags.brace], color: '#76808d' },
-]);
 
 // The YAML grammar doesn't tell numbers and true/false from text, so they are marked here.
 const values = new MatchDecorator({ regexp: /(?<=(?::|-) )(?:-?\d+(?:\.\d+)?|true|false|null)(?=$|, | \})/g, decoration: Decoration.mark({ class: 'yaml-value' }) });
@@ -34,7 +26,7 @@ export function YamlEditor({ text, onChange, problem, label }: { text: string; o
       parent: host.current!,
       doc: text,
       extensions: [
-        syntaxHighlighting(COLORS), keymap.of([indentWithTab]), basicSetup, yaml(), VALUES, lintGutter(), EditorView.lineWrapping,
+        CODE_COLORS, keymap.of([indentWithTab]), basicSetup, yaml(), VALUES, lintGutter(), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': label }),
         EditorView.updateListener.of((u) => { if (u.docChanged) changed.current(u.state.doc.toString()); }),
       ],

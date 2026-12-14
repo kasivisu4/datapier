@@ -4,6 +4,10 @@
 import type { Brief, BriefField, CheckResult, DatasetProfile } from './types';
 import type { ChartSpec, TimeUnit } from './chartSpec';
 
+/** @guide sql 10 What to query
+ * `raw` is the file as it was opened. Beside it is a view that follows the [Brief](brief): its definitions are applied, and rows the Brief leaves out are gone. Use the view to get the same numbers as the charts.
+ */
+
 /** The table every loaded file becomes. Never changed after loading. */
 export const RAW_TABLE = 'raw';
 
@@ -27,6 +31,12 @@ export interface DerivedColumn {
   /** For a date cut to the start of a period: which. */
   grain?: TimeUnit;
 }
+
+/** @guide checks 0
+ * Checks look for problems in the data each time the dashboard is built. They are fixed queries, not an AI's opinion. The result is at the top of the dashboard, and [[Summary]] has the details.
+ *
+ * A check that passes is no proof that a number is right: it only means that this problem wasn't found.
+ */
 
 export interface CheckSpec {
   id: string;

@@ -52,7 +52,8 @@ export function profileText(view: string, profile: DatasetProfile, types: Record
   const byName = new Map(profile.columns.map((c) => [c.name, c]));
   const fields = Object.values(types).slice(0, 70);
   const lines = fields.map((f) => detailLine(f, byName.get(f.name), o.share, o.derived?.get(f.name)));
-  const head = `View "${view}": ${profile.rows.toLocaleString('en-US')} rows. Columns:`;
+  // The view can hold fewer: the Brief may leave rows out, such as a month that isn't complete.
+  const head = `View "${view}", from a file with ${profile.rows.toLocaleString('en-US')} rows. Columns:`;
   const text = () => [head, ...lines.map((l) => `- ${l}`)].join('\n');
   const budget = o.budget ?? 700;
   for (let i = fields.length - 1; i >= 0 && approxTokens(text()) > budget; i--) {

@@ -35,14 +35,82 @@ export type Channel = ChannelRef & {
   relative?: 'average';
 };
 
-/** The data colors, in the order color groups take them. Validated together for color-vision deficiency, so never add one by eye. */
-export const HUES = { blue: '#0088fe', orange: '#eb6834', teal: '#1baf7a', yellow: '#eda100', pink: '#e87ba4', green: '#008300', violet: '#6250d6', red: '#e34948' } as const;
+/** @guide charts 20 Highlights, notes and target lines
+ * On the [[Marks]] tab, mark the highest or lowest, put a few words beside one category, or draw a line at a target.
+ *
+ * You can't type a number into a note: numbers on a chart are printed from the data, so a note can't contradict it. A target line takes the value you give it.
+ */
+
+/** @guide specs 0
+ * A chart spec says what a chart shows. A model and Claude write these when they make or change a chart, and DataPier works out the axes, labels and layout.
+ *
+ * ```json
+ * { "mark": "bar", "x": { "measure": "total" }, "y": { "role": "category", "top": 10 } }
+ * ```
+ *
+ * `x`, `y` and `color` each name one thing: a `measure`, which is a number with a fixed definition; a `role`, which is whatever column plays that part in the [Brief](brief); or a `field`, which is one column by name.
+ *
+ * {{chartSpec}}
+ */
+
+/**
+ * The data colors, in the order color groups take them. Validated together for color-vision deficiency, so never add
+ * one by eye. The dark theme draws each a step lighter: see `--hue-…` in index.css.
+ */
+export const HUES = { blue: '#4269d0', orange: '#e8703a', teal: '#1ba98c', yellow: '#e0a11b', pink: '#e57ba8', green: '#2b8a3e', violet: '#7f56d9', red: '#d9484b' } as const;
 export type Hue = keyof typeof HUES;
 export const HUE_NAMES = Object.keys(HUES) as Hue[];
 
+/** @guide charts 5 Scales
+ * A scale turns a value into a place on an axis, or into a color. It sits with its axis on the [[Axes & color]] tab. The scales are [Observable Plot's](https://observablehq.com/plot/features/scales).
+ *
+ * | Scale | Good for |
+ * | --- | --- |
+ * | Linear | Most numbers |
+ * | Square root | Some values much larger than others, with zeros |
+ * | Log | Values that differ by tens or thousands of times. Zero still has a place |
+ *
+ * [[Range]] fixes where an axis starts and ends, so it stays put while you filter. Bars always start at zero, because their length is the value: use dots or a line to start higher.
+ *
+ * Color can be one color, a color for each group, or a ramp from a low number to a high one.
+ */
+
+/** How values are spread along an axis. `log` also has a place for zero, as Plot's symlog has, wherever zero can be drawn. */
+export const SCALE_TYPES = ['linear', 'sqrt', 'log'] as const;
+export type ScaleType = (typeof SCALE_TYPES)[number];
+
+/** Observable Plot's color schemes for groups. Each has room for every group a chart may have. */
+export const GROUP_SCHEMES = ['observable10', 'tableau10', 'category10', 'dark2', 'set2'] as const;
+/** Its schemes from low to high, for coloring by a number. */
+export const RAMP_SCHEMES = ['blues', 'greens', 'oranges', 'purples', 'ylgnbu', 'ylorrd', 'viridis', 'cividis'] as const;
+export type Scheme = (typeof GROUP_SCHEMES)[number] | (typeof RAMP_SCHEMES)[number];
+export const isRamp = (s: Scheme) => (RAMP_SCHEMES as readonly string[]).includes(s);
+/** The part of a ramp that is used: its palest and darkest steps would be lost on light or dark paper. */
+export const rampRange = (s: Scheme): [number, number] => (/^(blue|green|orange|purple)s$/.test(s) ? [0.25, 0.9] : [0.1, 0.95]);
+
+/** One axis. What is left out is worked out from the data; in a patch, null goes back to that. */
+export interface AxisScale {
+  type?: ScaleType;
+  min?: number | null;
+  max?: number | null;
+  /** For lines and dots: whether the axis reaches down to zero. Lines do and dots don't, unless said. */
+  zero?: boolean | null;
+}
+
+/**
+ * How values become places and colors. Named by what they measure, not by x or y, so turning a chart on its
+ * side leaves them alone.
+ */
+export interface Scales {
+  /** The axis of the chart's value; on a histogram, of the number it spreads out. */
+  value?: AxisScale;
+  /** On a histogram: the axis that counts rows. */
+  rows?: Pick<AxisScale, 'type' | 'max'>;
+  color?: { scheme?: Scheme | null };
+}
+
 /** How a chart is drawn, separate from what it shows. */
 export interface Look {
-  scale?: 'linear' | 'log';
   labels?: 'auto' | 'rotate' | 'hide';
   /** The data color of a chart without color groups; blue unless chosen. */
   hue?: Hue;
@@ -94,6 +162,7 @@ export interface ChartSpec {
   /** Groups within a chart, up to 8 categories (more fold into "Other"). */
   color?: Channel;
   title?: string;
+  scales?: Scales;
   look?: Look;
   notes?: Note[];
   /** This chart's own Filters, on top of the dashboard's. */
@@ -117,7 +186,7 @@ export function drawnSpec(spec: ChartSpec): ChartSpec {
 
 /**
  * A change to a Chart spec. A channel in a patch replaces that whole channel (it is one thought:
- * "what goes on y"); null removes it. `look` merges key by key. Other keys replace.
+ * "what goes on y"); null removes it. `look` and each scale merge key by key. Other keys replace.
  */
 export interface ChartPatch {
   mark?: Mark;
@@ -125,6 +194,7 @@ export interface ChartPatch {
   y?: Channel | null;
   color?: Channel | null;
   title?: string | null;
+  scales?: Scales;
   look?: Look;
   /** Replaces the whole list; null removes every note. */
   notes?: Note[] | null;
@@ -139,7 +209,7 @@ export type ChannelName = (typeof CHANNELS)[number];
 
 export function applyPatch(base: ChartSpec, patch: ChartPatch | undefined): ChartSpec {
   if (!patch) return base;
-  const out: ChartSpec = { ...base, look: { ...base.look, ...patch.look } };
+  const out: ChartSpec = { ...base, look: { ...base.look, ...patch.look }, scales: mergeScales(base.scales, patch.scales) };
   if (patch.mark) out.mark = patch.mark;
   if (patch.title !== undefined) {
     if (patch.title === null || patch.title === '') delete out.title;
@@ -168,7 +238,7 @@ export function applyPatch(base: ChartSpec, patch: ChartPatch | undefined): Char
 
 /** Two patches as one: the later one wins channel by channel, and its look keys win one by one. */
 export function combinePatches(a: ChartPatch, b: ChartPatch): ChartPatch {
-  const out: ChartPatch = { ...a, ...b, look: { ...a.look, ...b.look } };
+  const out: ChartPatch = { ...a, ...b, look: { ...a.look, ...b.look }, scales: mergeScales(a.scales, b.scales) };
   return cleanPatch(out);
 }
 
@@ -181,14 +251,59 @@ export function cleanPatch(p: ChartPatch): ChartPatch {
   if ('notes' in p) out.notes = p.notes;
   if ('filter' in p) out.filter = p.filter;
   if (p.drill?.length) out.drill = p.drill;
-  const look = cleanLook(p.look ?? {});
+  const look = cleanLook(p.look ?? {}), scales = mergeScales(p.scales);
   if (Object.keys(look).length) out.look = look;
+  if (scales) out.scales = scales;
   return out;
 }
 
+/** Two sets of scales as one, the later winning setting by setting. What is back to its default is left out. */
+function mergeScales(a?: Scales, b?: Scales): Scales | undefined {
+  const out: Record<string, unknown> = {};
+  for (const k of ['value', 'rows', 'color'] as const) {
+    const set = Object.entries({ ...a?.[k], ...b?.[k] }).filter(([name, v]) => v != null && !(name === 'type' && v === 'linear'));
+    if (set.length) out[k] = Object.fromEntries(set);
+  }
+  return Object.keys(out).length ? (out as Scales) : undefined;
+}
+
+/** What the value axis measures: a range chosen for it means nothing on another. */
+const measured = (s: ChartSpec) => key([s.mark === 'histogram' ? s.x : isValue(s.y) ? s.y : isValue(s.x) ? s.x : null].map((c) => c && { ...c, label: 0, bin: 0 }));
+
+/** A patch that also drops the scale settings its change leaves without a meaning, unless it gives new ones. */
+export function fitScales(spec: ChartSpec, patch: ChartPatch): ChartPatch {
+  const had = spec.scales;
+  if (!had) return patch;
+  const next = applyPatch(spec, patch), bars = next.mark === 'bar', hist = next.mark === 'histogram';
+  const moved = measured(next) !== measured(spec);
+  const value: AxisScale = {
+    ...(had.value?.min != null && (moved || (bars && had.value.min > 0)) ? { min: null } : {}),
+    ...(had.value?.max != null && (moved || (bars && had.value.max <= 0)) ? { max: null } : {}),
+    ...(had.value?.zero != null && (bars || hist) ? { zero: null } : {}),
+  };
+  const scheme = had.color?.scheme;
+  const out: Scales = {
+    ...(Object.keys(value).length ? { value: { ...value, ...patch.scales?.value } } : {}),
+    ...(had.rows && !hist ? { rows: { type: 'linear', max: null, ...patch.scales?.rows } } : {}),
+    ...(scheme && (!next.color || isValue(next.color) !== isRamp(scheme)) ? { color: { scheme: null, ...patch.scales?.color } } : {}),
+  };
+  return Object.keys(out).length ? { ...patch, scales: { ...patch.scales, ...out } } : patch;
+}
+
+/**
+ * Version 0.2.0 kept one scale, in `look.scale`. Links and agents may still say it that way. `log` is what it
+ * meant on this chart (see `logScales` in tileFacts).
+ */
+export function fromOldLook(patch: ChartPatch & { look?: Look & { scale?: 'linear' | 'log' } }, log: () => Scales): ChartPatch {
+  if (!patch.look || !('scale' in patch.look)) return patch;
+  const { scale, ...look } = patch.look;
+  const meant: Scales = scale === 'log' ? log() : scale === 'linear' ? LINEAR : {};
+  return { ...patch, look, scales: { ...meant, ...patch.scales } };
+}
+export const LINEAR: Scales = { value: { type: 'linear' }, rows: { type: 'linear' } };
+
 function cleanLook(l: Look): Look {
   const out: Look = {};
-  if (l.scale && l.scale !== 'linear') out.scale = l.scale;
   if (l.labels && l.labels !== 'auto') out.labels = l.labels;
   if (l.hue && l.hue !== 'blue') out.hue = l.hue;
   // Kept when false too: a chart can come shaded, and then unshaded is a change.
@@ -207,6 +322,7 @@ function tidyLook(s: ChartSpec): ChartSpec {
   const out = { ...s };
   if (Object.keys(look).length) out.look = look;
   else delete out.look;
+  if (!out.scales) delete out.scales;
   return out;
 }
 
@@ -240,7 +356,8 @@ export function settingsOf(spec: ChartSpec) {
     width: spec.look?.at ? Math.round((spec.look.at.w / 12) * 100) : spec.look?.width ?? 50,
     height: spec.look?.at ? Math.max(0, spec.look.at.h * 40 - 16) : spec.look?.height ?? 0,
     at: spec.look?.at ?? undefined,
-    scale: spec.look?.scale ?? 'linear',
+    /** Of the value axis, or of the rows on a histogram where only they have one. */
+    scale: spec.scales?.value?.type ?? spec.scales?.rows?.type ?? 'linear',
     labels: spec.look?.labels ?? 'auto',
     hue: spec.look?.hue ?? 'blue',
     area: !!spec.look?.area,

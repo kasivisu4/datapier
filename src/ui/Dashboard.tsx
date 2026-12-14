@@ -18,7 +18,7 @@ import type { EditContext } from '../core/chartEdit';
 import { query } from '../engine/duckdb';
 import { ChartEditor, EditButton } from './ChartEditor';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
-import { partName, zoomable, zoomStep, type Part } from '../core/drill';
+import { partName, zoomable, zoomsOf, zoomStep, type Part, type Zoom } from '../core/drill';
 import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
 import { int, money, pct } from './format';
@@ -81,6 +81,10 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
 
 const placeOf = (b: Box) => ({ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}` });
 
+/** @guide arrange 30 Hide and bring back
+ * [[Hide tile]] is in the chart's editor. Hidden charts are listed under the dashboard; click one to show it again.
+ */
+
 export function Dashboard() {
   const brief = useApp((s) => s.history.present.brief);
   const built = useApp((s) => s.built);
@@ -99,6 +103,7 @@ export function Dashboard() {
   const suggestions = useMemo(() => new Map(tiles.map((t) => [t.id, suggestionsFor(t)])), [tiles, tileFacts]);
   const fixable = [...suggestions.entries()].filter(([id, list]) => list.some((x) => x.patch) && !specs.get(id)?.look?.hidden).length;
   const filterActive = useApp((s) => s.filterActive);
+  const zooms = useMemo(() => zoomsOf([...specs].map(([id, spec]) => ({ id, spec })), { brief, fields: fieldTypes() }), [specs, brief]);
   const pack = usePack();
   const [ref, width] = useWidth<HTMLDivElement>();
   // Round the width so small resizes don't redraw every chart.
@@ -109,7 +114,7 @@ export function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const editContext = useMemo<EditContext>(() => ({ brief, measures: pack.measures(brief), fields, derived: pack.derivedColumns }), [brief, pack, fields]);
   /** The chart whose editor is open. */
-  const [editing, setEditing] = useState<{ id: string; tab: 'prompt' | 'data' } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; tab: 'prompt' | 'axes' } | null>(null);
   /** `at`: the empty space it goes in. Left out, it goes to the first one, or the end. */
   const addChart = async (at?: Box) => {
     const ctx = editContext;
@@ -124,7 +129,7 @@ export function Dashboard() {
       return made;
     });
     if (!id) return;
-    setEditing({ id, tab: 'data' });
+    setEditing({ id, tab: 'axes' });
     requestAnimationFrame(() => document.querySelector(`[data-tile="${id}"]`)?.scrollIntoView({ block: 'center' }));
   };
   const overalls = useApp((s) => s.overalls) ?? NO_OVERALLS;
@@ -163,6 +168,7 @@ export function Dashboard() {
         {unchecked > 0 ? <CheckBadge status="unchecked" /> : failed > 0 ? <CheckBadge status="failed" /> : <CheckBadge status="passed" />}
         <span className="text-muted">{checks.length - failed - unchecked} passed · {failed} failed · {unchecked} unchecked</span>
         <span className="ml-auto" />
+        {zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}
         <SelectionChip />
         {fixable > 0 && (
           <Button size="sm" variant="ghost" onClick={() => void run('tile.applySuggestions', {})} title="Apply every suggested readability fix. One Undo reverts them all.">
@@ -206,7 +212,7 @@ export function Dashboard() {
             <Card
               key={t.id} className={ring} tile={tile}
               title={<SelectTitle id={t.id} selected={isSelected}>{c.title}</SelectTitle>}
-              right={<>{unsettled.length ? <span role="img" aria-label={`${unsettled.length} assumed`} title={`Rests on ${unsettled.length} thing${unsettled.length > 1 ? 's' : ''} you haven't confirmed: ${unsettled.map((u) => brief.fields[u].label.toLowerCase()).join('; ')}`} className="h-1.5 w-1.5 rounded-full bg-[#d9a24a]" /> : null}{badge}{menu}</>}
+              right={<>{unsettled.length ? <span role="img" aria-label={`${unsettled.length} assumed`} title={`Rests on ${unsettled.length} thing${unsettled.length > 1 ? 's' : ''} you haven't confirmed: ${unsettled.map((u) => brief.fields[u].label.toLowerCase()).join('; ')}`} className="h-1.5 w-1.5 rounded-full bg-mark" /> : null}{badge}{menu}</>}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
               {c.query ? (
@@ -224,6 +230,7 @@ export function Dashboard() {
                   {specs.get(t.id)!.filter!.map((f, i) => <FilterChip key={i} on={t.id} filter={f} />)}
                 </div>
               )}
+              {c.cutOff && <p className="mt-1.5 text-[11px] text-muted">{c.cutOff}</p>}
               {c.shown != null && c.total != null && c.shown < c.total && (
                 <p className="mt-1.5 text-[11px] text-muted">
                   The {c.shown} largest of {c.total.toLocaleString('en-US')} categories.{' '}
@@ -235,7 +242,7 @@ export function Dashboard() {
         })}
         {/* An empty space shows itself while a chart is being moved, and takes a new one otherwise. */}
         {arranging.holes.map((h) => (
-          <div key={`${h.x}-${h.y}`} data-hole style={placeOf(h)} className={cx('group/hole flex items-center justify-center rounded-xl border border-dashed text-xs transition-colors', arranging.moving ? 'border-[#c3cbd5] bg-[#f6f8fb]' : 'border-transparent hover:border-line')}>
+          <div key={`${h.x}-${h.y}`} data-hole style={placeOf(h)} className={cx('group/hole flex items-center justify-center rounded-xl border border-dashed text-xs transition-colors', arranging.moving ? 'border-edge bg-faint' : 'border-transparent hover:border-line')}>
             {!arranging.busy && <Button size="sm" variant="ghost" className="opacity-0 focus-visible:opacity-100 group-hover/hole:opacity-100" title="Add a chart in this space, or drag one here" onClick={() => void addChart(h)}>+ Add a chart here</Button>}
           </div>
         ))}
@@ -260,7 +267,7 @@ export function Dashboard() {
           ))}
         </div>
       )}
-      <p className="text-[11px] text-muted">Drag across a line or a histogram, or click bars, to filter the other charts. Double-click a date or a histogram bar to zoom in on it. All of it runs as SQL in DuckDB.</p>
+      <p className="text-[11px] text-muted">Drag across a line or a histogram, or click bars, to filter the other charts. Double-click a date or a histogram bar to zoom the dashboard in on it. All of it runs as SQL in DuckDB.</p>
     </div>
   );
 }
@@ -349,7 +356,7 @@ function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen(!open)} aria-expanded={open}
-        className={cx('cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium', fixes ? 'bg-[#edf1f5] text-ink-2 hover:bg-[#e0e6ed]' : 'bg-warn-soft text-warn')}
+        className={cx('cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-medium', fixes ? 'bg-wash text-ink-2 hover:bg-wash' : 'bg-warn-soft text-warn')}
         title="Ways to make this chart easier to read"
       >
         {fixes ? `${fixes} fix${fixes > 1 ? 'es' : ''}` : 'Note'}
@@ -357,7 +364,7 @@ function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
       {open && (
         <div className="absolute right-0 top-6 z-20 w-72 space-y-1.5 rounded-lg border border-line bg-panel p-2 text-[11px] shadow-lg">
           {list.map((x) => (
-            <div key={x.id} className={cx('flex items-start gap-2 rounded px-2 py-1.5', x.patch ? 'bg-[#f5f7fa]' : 'bg-warn-soft text-warn')}>
+            <div key={x.id} className={cx('flex items-start gap-2 rounded px-2 py-1.5', x.patch ? 'bg-faint' : 'bg-warn-soft text-warn')}>
               <span className="flex-1">{x.text}</span>
               {x.patch && <button className="cursor-pointer font-medium text-accent hover:underline" onClick={() => void run('tile.applySuggestions', { tile, suggestion: x.id })}>Apply</button>}
               <button className="cursor-pointer opacity-60 hover:opacity-100" aria-label="Dismiss suggestion" title="Don't suggest this again" onClick={() => void run('tile.dismissSuggestion', { tile, suggestion: x.id })}>✕</button>
@@ -372,7 +379,7 @@ function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
 
 function DataTile({ tile, card, data, cell, filterActive, menu, className, selected }: { tile: Tile; card: CardTile; data?: TileData; cell: Cell; filterActive: boolean; menu: ReactNode; className?: string; selected: boolean }) {
   const sqlTile = tile.source.kind === 'sql';
-  const dashboardFiltered = useApp((s) => !!s.history.present.layout.filters?.length);
+  const dashboardFiltered = useApp((s) => !!s.views?.shown);
   const unfiltered = dashboardFiltered && (sqlTile || !data?.where);
   return (
     <Card
@@ -407,7 +414,7 @@ function ZoomChart({ tile, of, ctx, words, ...chart }: { tile: string; of: Chart
     const r = await run('chart.zoom', { tile, ...('keep' in args ? args : { min: String(args.min), max: String(args.max) }) });
     setError(r.ok ? '' : r.error);
     if (!r.ok) return;
-    // What was selected isn't what is drawn now.
+    // What was selected is what every chart shows now, so the selection has nothing left to do.
     letGo?.();
     setPicked(null);
   };
@@ -469,8 +476,8 @@ function LineLegend({ spec, overall, per }: { spec?: ChartSpec; overall?: number
   const at = overall == null ? '' : ` · ${num(overall)}`;
   const items: { key: string; text: string; stroke: string; dash?: string }[] = [];
   const named = lines.find((l) => l.value === 'overall')?.label;
-  if (relative) items.push({ key: 'zero', text: `${named ?? `Zero is the ${per ? `average per ${per}` : 'overall value'}`}${at}`, stroke: '#475260' });
-  lines.forEach((l, i) => l.value !== 'overall' && items.push({ key: `l${i}`, text: `${l.label} · ${num(l.value)}`, stroke: '#16202b', dash: '6,3' }));
+  if (relative) items.push({ key: 'zero', text: `${named ?? `Zero is the ${per ? `average per ${per}` : 'overall value'}`}${at}`, stroke: 'var(--color-ink-2)' });
+  lines.forEach((l, i) => l.value !== 'overall' && items.push({ key: `l${i}`, text: `${l.label} · ${num(l.value)}`, stroke: 'var(--color-ink)', dash: '6,3' }));
   if (!items.length) return null;
   return (
     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-ink-2">
@@ -521,7 +528,7 @@ function FilterChip({ on, filter }: { on: string; filter: Filter }) {
   const how = filter.keep?.length ? 'Only' : filter.drop?.length ? 'Everything except' : '';
   const hover = problem ? `Not applied: ${problem}` : `${col}${how ? ` · ${how}: ${values.join(', ')}` : ''}`;
   return (
-    <span title={hover} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]', problem ? 'border-warn text-warn line-through' : 'border-line bg-white text-ink')}>
+    <span title={hover} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]', problem ? 'border-warn text-warn line-through' : 'border-line bg-panel text-ink')}>
       {describeFilter(filter, filterLabel(filter))}
       <button
         aria-label="Remove this filter" title="Remove this filter"
@@ -545,7 +552,7 @@ function FilterBar({ tiles }: { tiles: { id: string; title: string; filters: Fil
     dashboardFilter.reset();
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-[#f6f8fb] px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-faint px-3 py-2 text-xs">
       <span className="font-medium text-ink">Filtered</span>
       {dashboard.length > 0 && (
         <span className="flex flex-wrap items-center gap-1">
@@ -564,6 +571,14 @@ function FilterBar({ tiles }: { tiles: { id: string; title: string; filters: Fil
   );
 }
 
+/** Says that the dashboard shows only the part one chart is zoomed in on, and goes back out. In the row that is always there, so nothing moves between two double-clicks. */
+const ZoomChip = ({ zoom, title }: { zoom: Zoom; title: string }) => (
+  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-ink" title={`Zoomed in on "${title}". Every chart shows only this part.`}>
+    Zoomed to {zoom.name}
+    <button aria-label="Zoom out" title="Zoom out" className="cursor-pointer text-muted hover:text-ink" onClick={() => void run('chart.zoom', { tile: zoom.tile, keep: 0 })}>✕</button>
+  </span>
+);
+
 /** Says that a click or a drag on a chart filters the others, and lets go of it. */
 function SelectionChip() {
   const [where, setWhere] = useState('');
@@ -575,7 +590,7 @@ function SelectionChip() {
   }, []);
   if (!where) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line bg-white px-2 py-0.5 text-[11px]" title={`Selected on a chart, not saved: ${where}`}>
+    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line bg-panel px-2 py-0.5 text-[11px]" title={`Selected on a chart, not saved: ${where}`}>
       Filtered by a selection on a chart
       <button aria-label="Clear the selection" title="Clear the selection" className="cursor-pointer text-muted hover:text-ink" onClick={() => dashboardFilter.reset()}>✕</button>
     </span>

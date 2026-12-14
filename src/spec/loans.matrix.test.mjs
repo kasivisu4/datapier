@@ -56,7 +56,7 @@ function patchFor(spec, o) {
     const merged = applyPatch(spec, p);
     p = { ...p, ...categoryPatch(merged, { sort: o.sort }) };
   }
-  return { ...p, look: { scale: o.scale, labels: o.labels, width: o.width } };
+  return { ...p, scales: { value: { type: o.scale } }, look: { labels: o.labels, width: o.width } };
 }
 
 function draw(id, patch) {
@@ -75,7 +75,7 @@ const cross = (axes) => Object.entries(axes).reduce((all, [k, vs]) => all.flatMa
 const name = (o) => Object.entries(o).map(([k, v]) => `${k}=${v ?? 'default'}`).join(' ');
 
 const LOOK = { labels: ['auto', 'rotate', 'hide'], width: [50, 100] };
-const CATEGORY = { draw: ['bar', 'point'], values: ['plain', 'relative'], scale: ['linear', 'log'], show: [0, 10, 15, 25], sort: [undefined, 'label', 'value'], ...LOOK };
+const CATEGORY = { draw: ['bar', 'point'], values: ['plain', 'relative'], scale: ['linear', 'sqrt', 'log'], show: [0, 10, 15, 25], sort: [undefined, 'label', 'value'], ...LOOK };
 
 /** Each value sits inside the axis the chart fixes; an axis with no fixed range fits its data by itself. */
 function expectInsideAxis(plot, ch, values) {
@@ -119,14 +119,14 @@ describe.each(['rate_by_grade', 'lent_by_state'])('loans · %s', (id) => {
       const spec = pack.charts(brief).find((c) => c.id === id).spec;
       const plain = draw(id, patchFor(spec, { draw: d, values, scale: 'linear' }));
       if (!DRAW_OPTIONS[plain.shape.type].includes('scale')) continue;
-      expect(draw(id, patchFor(spec, { draw: d, values, scale: 'log' })).chart.spec, `${d} ${values}`).not.toEqual(plain.chart.spec);
+      for (const scale of ['sqrt', 'log']) expect(draw(id, patchFor(spec, { draw: d, values, scale })).chart.spec, `${d} ${values} ${scale}`).not.toEqual(plain.chart.spec);
     }
   });
 });
 
 describe('loans · rate_by_month', () => {
-  it.each(cross({ scale: ['linear', 'log'], ...LOOK }).map((o) => [name(o), o]))('%s', (_, look) => {
-    const { chart } = draw('rate_by_month', { look });
+  it.each(cross({ scale: ['linear', 'sqrt', 'log'], ...LOOK }).map((o) => [name(o), o]))('%s', (_, { scale, ...look }) => {
+    const { chart } = draw('rate_by_month', { scales: { value: { type: scale } }, look });
     const mark = chart.spec.plot[0];
     const got = Object.fromEntries(query(`SELECT strftime("${mark.x}", '%Y-%m') AS c, ${mark.y.sql} AS v FROM "${pack.viewName}" GROUP BY 1 ORDER BY 1`).map((r) => [r.c, num(r.v)]));
     expect(Object.keys(got)).toEqual(Object.keys(truth.rate_by_month.values));
@@ -136,8 +136,8 @@ describe('loans · rate_by_month', () => {
 });
 
 describe('loans · int_rate_hist', () => {
-  it.each(cross({ scale: ['linear', 'log'], ...LOOK }).map((o) => [name(o), o]))('%s', (_, look) => {
-    const { chart } = draw('int_rate_hist', { look });
+  it.each(cross({ scale: ['linear', 'sqrt', 'log'], ...LOOK }).map((o) => [name(o), o]))('%s', (_, { scale, ...look }) => {
+    const { chart } = draw('int_rate_hist', { scales: { rows: { type: scale } }, look });
     const mark = chart.spec.plot[0];
     const got = Object.fromEntries(query(`SELECT floor("${mark.x.bin}") AS c, count(*) AS v FROM "${pack.viewName}" GROUP BY 1`).map((r) => [`from ${String(num(r.c)).padStart(2, '0')}`, num(r.v)]));
     expect(got).toEqual(truth.int_rate_hist.values);

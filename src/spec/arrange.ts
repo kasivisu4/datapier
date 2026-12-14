@@ -7,6 +7,10 @@
 // spaces are ones a chart can be put in. A gesture or a Tool call makes a new Grid (`put`, `fillHole`, `pullSide`,
 // `pullBottom`, `remove`); `arrange` turns it into pixels.
 
+/** @guide arrange 0
+ * Each chart has its own place and size. Changing one never stretches the chart beside it.
+ */
+
 /** A place on the Grid: its left column (from 0), its top row, and how many of each it covers. */
 export interface Box { x: number; y: number; w: number; h: number }
 /** `auto`: nobody chose its height, so it is stored as 0 and follows what the chart needs. */
@@ -82,6 +86,8 @@ const PER_BAR = { normal: 18, large: 22, least: 11 };
 export const CHROME = 62;
 /** The line of words under a chart. Every chart leaves room for one, so a chart looks the same whatever is beside it. */
 export const WORDS = 22;
+/** What a legend from low to high needs on top of that: it has a name above and numbers below. */
+export const RAMP = 24;
 
 /** Below this, charts side by side can't be read: one column, whatever the Grid says. */
 export const oneColumn = (width: number) => width < 600;

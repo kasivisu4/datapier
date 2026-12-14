@@ -1,11 +1,39 @@
 # Changelog
 
-What changed in each version of DataPier. The newest is first, and the docs page shows this file.
+What changed in each version of DataPier. The newest is first, and the docs show this file.
 
 Versions are `major.minor.patch`. Until 1.0:
 
 - a new **minor** version can change or remove a Tool, an argument or a shared link's format, and says so under **Changed** or **Removed**;
-- a new **patch** version only fixes things.
+- a new **patch** version adds or fixes things, and what worked before still works.
+
+## 0.2.1 — 2026-12-14
+
+### Added
+
+- `data.open`: an agent can open a data file from a link. If a dashboard is already open, you are asked first.
+- A dark theme. It follows your computer unless you choose Light or Dark in the menu, and the docs follow along.
+
+- Scales, as in Observable Plot: linear, square root or log for each axis, a range you set, and color schemes such as Tableau 10, Viridis and Blues.
+- Bars and dots can be colored by a number, from low to high.
+- The chart editor's Spec tab shows the chart's own short spec. Change the text and choose Apply. The longer Mosaic spec is beside it.
+- "make it green" and "no grid lines" work without a model.
+
+### Changed
+
+- The chart editor's tabs are Prompt, Axes & color, Filter, Marks and Spec. Each axis has its column, scale, range and name in one box, and so does color.
+- A chart spec keeps its scales under `scales`. `look.scale` still works.
+- Zooming in on one chart now shows the same part on every chart, in the numbers on top and in answers. A "Zoomed to" label says so, and its ✕ goes back out. A shared link saved while zoomed in opens this way too.
+- Charts have calmer colors, square bars that are no longer so thick, and plain grid lines.
+- The docs are a full site with search and a dark mode, made from the code: explanations sit beside what they explain, and lists are the app's own.
+
+### Fixed
+
+- Line charts and histograms no longer offer a Labels setting that did nothing.
+- A model or an agent that may not see values from your data is no longer told what an answer was filtered by.
+- A line chart left with a single point, such as one month, shows it as a dot instead of looking empty.
+- Stacked bars show their groups in the same order in every bar, the legend's.
+- A model or an agent is no longer told that the Brief's view has as many rows as the file. The view can leave some out, such as a month that isn't complete.
 
 ## 0.2.0 — 2026-12-14
 

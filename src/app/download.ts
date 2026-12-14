@@ -1,9 +1,7 @@
 // Downloads the file behind a link, straight from the website that holds it to this tab.
-import { formatOf } from '../core/dataFormat';
+import { formatOf, MAX_FILE as MAX_DOWNLOAD } from '../core/dataFormat';
 import { isLfsPointer, type LinkedFile } from '../core/dataLink';
 import { logStart } from './log';
-
-const MAX_DOWNLOAD = 1024 ** 3;
 
 export async function download(link: LinkedFile, onProgress: (text: string) => void): Promise<File> {
   // A link's query can hold a key to the file, so the log keeps only the address before it.

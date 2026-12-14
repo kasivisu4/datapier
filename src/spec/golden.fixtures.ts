@@ -21,7 +21,7 @@ function patchFor(spec: ChartSpec, setting: GoldenSetting): ChartPatch {
     case 'default': return {};
     case 'top10': return onCategory({ top: 10 });
     case 'all': return onCategory({ top: 0 });
-    case 'log': return { look: { scale: 'log' } };
+    case 'log': return { scales: { [spec.mark === 'histogram' ? 'rows' : 'value']: { type: 'log' } } };
     case 'rotate': return { look: { labels: 'rotate' } };
     case 'hideLabels': return { look: { labels: 'hide' } };
     case 'full': return { look: { width: 100 } };

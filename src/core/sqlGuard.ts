@@ -1,6 +1,12 @@
 // Decides whether parsed SQL may run. Input is DuckDB's `json_serialize_sql` output,
 // which only exists for SELECT statements, so writes never reach this point.
 
+/** @guide sql 0
+ * The [[SQL]] tab runs your own queries on the open file. They can only read: a query that would change data, or reach another file or website, is refused with the reason.
+ *
+ * Press ⌘ or Ctrl + Enter to run one.
+ */
+
 export type GuardResult = { ok: true } | { ok: false; reason: string };
 
 const FAST_REFUSE: [RegExp, string][] = [

@@ -21,6 +21,12 @@ function Way({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** @guide home 1 Open a file
+ * Drop in a file or paste a link. The charts are there at once: no account, no model, and nothing uploaded. [What you can open](data)
+ *
+ * ![A dashboard, seconds after opening a file](/dashboard.webp)
+ */
+
 export function Start() {
   const error = useApp((s) => s.error);
   const llmStatus = useApp((s) => s.llmStatus);
@@ -47,7 +53,7 @@ export function Start() {
                 onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
                 onDragLeave={() => setDrag(false)}
                 onDrop={(e) => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
-                className={cx('flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus-within:border-accent', drag ? 'border-accent bg-accent-soft' : 'border-[#d0d7e0] bg-panel hover:border-accent')}
+                className={cx('flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus-within:border-accent', drag ? 'border-accent bg-accent-soft' : 'border-edge bg-panel hover:border-accent')}
               >
                 <span className="font-medium">Drop a file here, or click to choose</span>
                 <span className="text-xs text-muted">CSV, TSV, JSON, JSON Lines or Parquet, up to about 1 GB</span>
@@ -103,7 +109,7 @@ export function Start() {
             <p>Looking for a local model…</p>
           ) : (
             <p>
-              <span className="font-medium text-warn">◐ No model connected.</span> You can still load data and explore the dashboard; the Brief will come from column names. For Q&A, start LM Studio with <code className="rounded bg-[#eef2f6] px-1">lms server start --cors</code> or run Ollama, then open Model settings.
+              <span className="font-medium text-warn">◐ No model connected.</span> You can still load data and explore the dashboard; the Brief will come from column names. For Q&A, start LM Studio with <code className="rounded bg-wash px-1">lms server start --cors</code> or run Ollama, then open Model settings.
             </p>
           )}
         </div>

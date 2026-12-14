@@ -8,7 +8,7 @@ const ROWS = Array.from({ length: 546 }, (_, i) => ({ d: new Date(Date.UTC(2013,
 const inMonth = (m) => ROWS.filter((r) => r.d.toISOString().startsWith(m));
 
 export async function checkZoom({ page, out }, drive) {
-  const pickFrom = async (p, label, words) => { await openTab(p, 'Data'); await choose(p, label, words); };
+  const pickFrom = async (p, label, words) => { await openTab(p, 'Axes & color'); await choose(p, label, words); };
   const { until, clickOn, button, sleep, pickFrom: choose, openMenu, openTab, loadFile } = drive;
   const must = (what, ok, saw) => { if (!ok) throw new Error(`Not true: ${what}${saw === undefined ? '' : `. Saw ${JSON.stringify(saw)}`}`); console.log(`ok  ${what}`); };
   const shot = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -54,10 +54,25 @@ export async function checkZoom({ page, out }, drive) {
   await count(time, BARS, inMonth('2014-06').length, 'bars, one per day of June in the file');
   await sleep(500);
   await tidy(time, 'days');
-  must('zooming filters no other chart', (await other()) === ROWS.length, await other());
+  const JUNE = inMonth('2014-06').length;
+  const shows = (n, what) => until(what, async () => (await other()) === n, 8000).then(() => console.log(`ok  ${what}: ${n} rows`), async () => { await shot('failed'); throw new Error(`${what}: expected ${n} rows, saw ${await other()}`); });
+  await shows(JUNE, 'zooming narrows the rest of the dashboard');
+  must('it says what it is zoomed to', (await ev(`document.body.innerText`)).includes('Zoomed to Jun 2014'));
+  const range = async () => (await labels(hist)).map((l) => Number(l.t)).filter(Number.isFinite);
+  const june14 = inMonth('2014-06').map((r) => r.price);
+  await until('the histogram to show June only', async () => { const r = await range(); return r.length > 1 && Math.min(...r) >= Math.min(...june14) - 5 && Math.max(...r) <= Math.max(...june14) + 5; }, 8000).catch(async () => { await shot('failed'); throw new Error(`The histogram still runs over ${await range()}`); });
+  console.log('ok  the other chart shows only June');
   await shot('days');
+  // A bar inside the zoomed chart narrows the others further, and letting go leaves them at June.
+  await center(time);
+  const oneDay = (await boxes(time, BARS))[4];
+  await click(oneDay);
+  await shows(1, 'a day picked inside the zoom');
+  await clickOn(page, 'Clear the selection', `document.querySelector('[aria-label="Clear the selection"]')`);
+  await shows(JUNE, 'letting go of it');
   await clickOn(page, 'All dates', button('All dates'));
   await count(time, BARS, 18, 'months again');
+  await shows(ROWS.length, 'zooming out');
 
   // One click filters the other charts, and offers the same zoom as a button.
   await center(time);
@@ -65,10 +80,11 @@ export async function checkZoom({ page, out }, drive) {
   await until('the other charts to filter', async () => (await other()) === inMonth('2014-06').length, 8000);
   await clickOn(page, 'Zoom in to Jun 2014', button('Zoom in to Jun 2014'));
   await says(time, 'All dates › Jun 2014');
-  await until('the selection to clear', async () => (await other()) === ROWS.length, 8000);
-  console.log('ok  the button zooms in too, and lets go of the selection');
+  await until('the selection to clear', () => ev(`!document.querySelector('[aria-label="Clear the selection"]')`), 8000);
+  await shows(JUNE, 'the button zooms in too');
   await clickOn(page, 'Undo', button('Undo'));
   await count(time, BARS, 18, 'months after Undo');
+  await shows(ROWS.length, 'Undo');
 
   // Two levels: years, months, days.
   await openMenu(page, 'Total Price by month').catch(() => openMenu(page, 'Total Price by Day (month)'));
@@ -84,8 +100,10 @@ export async function checkZoom({ page, out }, drive) {
   await click((await boxes(time, BARS))[2], 2);
   await says(time, 'All dates › 2014 › Mar 2014 by day');
   await count(time, BARS, inMonth('2014-03').length, 'days of March');
+  await shows(inMonth('2014-03').length, 'two levels in');
   await clickOn(page, '2014', button('2014'));
   await count(time, BARS, 12, 'months of 2014 again');
+  await shows(inMonth('2014').length, 'one level back out');
 
   // A line: drag over part of it.
   await openMenu(page, await ev(`${card(time)}.querySelector('h3').textContent.trim()`));
@@ -126,6 +144,12 @@ export async function checkZoom({ page, out }, drive) {
   await says(hist, 'Half are at');
   await until('finer bars', async () => (await boxes(hist, BINS)).length > 3, 8000);
   await shot('numbers');
+  await shows(inside.length, 'zooming a histogram');
+  await clickOn(page, 'the ✕ on Zoomed to', `document.querySelector('[aria-label="Zoom out"]')`);
+  await shows(ROWS.length, 'the ✕ beside it');
+  await center(hist);
+  await click((await boxes(hist, BINS)).reduce((a, b) => (b.h > a.h ? b : a)), 2);
+  await until('the histogram zoomed again', async () => (await text(hist)).includes('All values ›'), 8000);
   await sleep(500);
   const now = await boxes(hist, BINS);
   await drag({ x: now[0].x, y: tall.y }, { x: now.at(-1).x - 20, y: tall.y });
@@ -148,7 +172,7 @@ export async function checkZoom({ page, out }, drive) {
   console.log('ok  2026-q1, 2027Q2 and the like are read as dates');
   must('it offers nothing finer than the file has', !(await text(sales)).includes('Double-click'), await text(sales));
   await openMenu(page, 'Total Sales by quarter');
-  await openTab(page, 'Data');
+  await openTab(page, 'Axes & color');
   const offered = await ev(`[...document.querySelector('[role=dialog] [aria-label="X axis: group dates by"]').options].map((o) => o.textContent).join()`);
   must('grouping stops at quarters', /quarter/.test(offered) && !/month|week|day/.test(offered), offered);
   await clickOn(page, 'Bars', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Bars')`);

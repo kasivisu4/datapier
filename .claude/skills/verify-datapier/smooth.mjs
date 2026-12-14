@@ -77,6 +77,24 @@ export async function checkSmooth({ page, out, csv }, drive) {
   await clickOn(page, 'Clear the selection', `document.querySelector('[aria-label="Clear the selection"]')`);
   await until('every chart as it was', async () => (await Promise.all(others.map(picture))).every((p, i) => p === before[i]), 5000);
   console.log('ok  clearing the selection brings back exactly the same charts');
+
+  // An axis with a set end cuts its bars off there. The card says so, and a click on a bar still selects it.
+  await openMenu(page, 'Default rate by grade');
+  const end = `document.querySelector('[role=dialog] [aria-label="Axis ends at"]')`;
+  await clickOn(page, 'the end of the axis', end);
+  await page.send('Input.insertText', { text: '8' });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+  await sleep(800);
+  await clickOn(page, 'Done', button('Done'));
+  await sleep(800);
+  const grade = `document.querySelector('[data-tile="rate_by_grade"]')`;
+  must('a card says when values are cut off', await ev(`${grade}.innerText.includes('Values above 8 are cut off.')`));
+  await ev(`${grade}.scrollIntoView({ block: 'center' })`);
+  const b = await ev(`(() => { const r = ${grade}.querySelectorAll('g[aria-label="bar"] rect')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.click(b.x, b.y);
+  await until('the selection', () => ev(`document.body.innerText.includes('Filtered by a selection')`), 5000);
+  await shot('cut-off');
+  console.log('ok  a click on a bar of such a chart still filters the others');
   const bad = page.errors.filter((e) => !/favicon/.test(e));
   must('the console has no errors', !bad.length, bad.join(' | ').slice(0, 600));
 }

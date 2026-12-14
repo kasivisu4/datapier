@@ -4,9 +4,12 @@ import { Coordinator } from '@uwdata/mosaic-core';
 import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { dressAxes } from '../spec/dress';
 import { createAPIContext } from '@uwdata/vgplot';
-import { readableTables, useApp, usePack, useTiles, viewFor } from '../app/store';
+import { readableTables, tiles as currentTiles, tileSpec, useApp, usePack, useTiles, viewFor } from '../app/store';
 import { errorText, guardedConnector } from '../engine/duckdb';
 import { buildSpec } from '../spec/buildSpec';
+import { chartYaml, problemIn, readChartYaml } from '../spec/chartYaml';
+import type { ChartSpec } from '../core/chartSpec';
+import { run } from '../tools';
 import { lineNaming, readSpec, type SpecProblem } from '../spec/readSpec';
 import { specYaml } from '../spec/specYaml';
 import { useChartInputs } from './Dashboard';
@@ -18,6 +21,49 @@ import { YamlEditor } from './YamlEditor';
 const ALL = 'all';
 /** Edits last while the app is open, per file and chart, so looking at another tab doesn't lose them. */
 const drafts = new Map<string, string>();
+
+/**
+ * A chart's own spec as text, for the chart editor: change it and apply, and the chart is what it says. The Mosaic
+ * spec DataPier makes from it is one click away, to copy, export or try things in.
+ */
+export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }) {
+  const own = chartYaml(spec);
+  const [text, setText] = useState(own);
+  const [problem, setProblem] = useState<SpecProblem | null>(null);
+  const [mosaic, setMosaic] = useState(false);
+  // The chart was changed on another tab, or undone: the text follows.
+  useEffect(() => { setText(own); setProblem(null); }, [own]);
+  const apply = async () => {
+    const read = readChartYaml(text, spec);
+    if (!read.ok) return setProblem(read.problem);
+    const r = await run('chart.update', { tile, spec: read.patch });
+    setProblem(r.ok ? null : problemIn(text, r.error));
+    // Written the usual way, unless it was changed again in the meantime.
+    if (r.ok) setText((now) => (now === text ? chartYaml(tileSpec(currentTiles().find((t) => t.id === tile)!)) : now));
+  };
+  const drawn = spec.mark !== 'table' && spec.mark !== 'number';
+  const edited = text !== own;
+  return (
+    <div className="space-y-3">
+      {drawn && (
+        <div role="radiogroup" aria-label="Which spec" className="inline-flex rounded-lg border border-line p-0.5">
+          {[false, true].map((m) => <button key={String(m)} role="radio" aria-checked={mosaic === m} onClick={() => setMosaic(m)} className={cx('cursor-pointer rounded-md px-2.5 py-1 font-medium', mosaic === m ? 'bg-ink text-on-ink' : 'text-ink-2 hover:text-ink')}>{m ? 'Mosaic' : 'Chart'}</button>)}
+        </div>
+      )}
+      {mosaic && drawn ? <SpecPanel tile={tile} /> : (
+        <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); void apply(); } }} className="space-y-3">
+          <div className="h-80 overflow-hidden rounded-lg border border-line bg-panel"><YamlEditor label="Chart spec" text={text} onChange={setText} problem={problem} /></div>
+          {problem && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-bad">{problem.line ? <b>Line {problem.line}: </b> : null}{problem.message}</p>}
+          <div className="flex items-center gap-2">
+            <Button variant="primary" disabled={!edited} onClick={() => void apply()}>Apply</Button>
+            {edited && <Button variant="ghost" onClick={() => { setText(own); setProblem(null); }}>Reset text</Button>}
+            <a className="ml-auto text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" href={`${import.meta.env.BASE_URL}docs/guide/specs`} target="_blank" rel="noreferrer">What can go here</a>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** `tile`: only that chart's spec, for the chart editor. */
 export function SpecPanel({ tile }: { tile?: string }) {
@@ -102,7 +148,7 @@ export function SpecPanel({ tile }: { tile?: string }) {
   );
 }
 
-const PaneTitle = ({ children }: { children: string }) => <h3 className="shrink-0 border-b border-line bg-[#f8fafc] px-3 py-1.5 text-[11px] font-medium text-muted">{children}</h3>;
+const PaneTitle = ({ children }: { children: string }) => <h3 className="shrink-0 border-b border-line bg-faint px-3 py-1.5 text-[11px] font-medium text-muted">{children}</h3>;
 
 /** Draws the text a moment after it stops changing. While there is a mistake, the last good chart stays. */
 function SpecChart({ text, tables, problem, onProblem }: { text: string; tables: string[]; problem: SpecProblem | null; onProblem: (p: SpecProblem | null) => void }) {

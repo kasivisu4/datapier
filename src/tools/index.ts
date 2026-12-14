@@ -10,19 +10,19 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { isChanged, type Tile } from '../core/layout';
-import { AGGREGATES, applyPatch, categoryPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, HUE_NAMES } from '../core/chartSpec';
+import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_NAMES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
 import { quoteIdent } from '../core/pack';
-import { checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
+import { andWhere, checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
 import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
-import { suggest, type Suggestion } from '../core/tileFacts';
+import { logScales, suggest, type Suggestion } from '../core/tileFacts';
 import type { RuleCall, RuleTile } from '../core/promptRules';
 import { columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addChat, answerScope, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, takeDraft, keepBrief, viewFor, type State,
 } from '../app/store';
 
@@ -302,6 +302,12 @@ const withSuggestions = (applicable: boolean) =>
   tiles().filter((t) => !isHidden(t) && suggestionsFor(t).some((x) => !applicable || x.patch)).map((t) => t.id);
 const SUGGESTION_IDS = ['logScale', 'splitValues'] as const;
 
+/** What "log scale" means for a Tile: a histogram can spread out its numbers or its rows. */
+function logOf(t: Tile): Scales {
+  const facts = useApp.getState().tileFacts[t.id];
+  return logScales(facts?.kind === 'distribution' ? facts : undefined);
+}
+
 /** Change the category channel's order or limit; only bar charts have one. */
 function onCategory(spec: ChartSpec, change: { top?: number; sort?: 'value' | 'label' }): ChartPatch {
   const p = categoryPatch(spec, change);
@@ -312,7 +318,7 @@ function onCategory(spec: ChartSpec, change: { top?: number; sort?: 'value' | 'l
 function viewTool<A extends { tile: string }>(o: {
   id: string; summary: string; keywords: string[]; value: (c: ToolContext) => ReturnType<typeof s.object>;
   /** The change, as a Chart spec patch, given the Tile's current spec. */
-  patch: (a: A, spec: ChartSpec) => ChartPatch;
+  patch: (a: A, spec: ChartSpec, tile: Tile) => ChartPatch;
 }) {
   return defineTool<A, ToolContext>({
     id: o.id, group: 'tile', effect: 'view', model: true, keywords: o.keywords, summary: o.summary,
@@ -320,17 +326,17 @@ function viewTool<A extends { tile: string }>(o: {
     run: (a) => {
       const t = tiles().find((x) => x.id === a.tile);
       if (!t) throw new Error(`There is no tile "${a.tile}".`);
-      return setTilePatch(a.tile, o.patch(a, tileSpec(t)));
+      return setTilePatch(a.tile, o.patch(a, tileSpec(t), t));
     },
   });
 }
 
 const tile = {
-  'tile.scale': viewTool<{ tile: string; scale: 'linear' | 'log' }>({
-    id: 'tile.scale', keywords: ['log scale', 'linear', 'scale', 'skewed', 'huge values', 'outliers'],
-    summary: "Use a log or linear scale for a chart's values.",
-    value: () => s.object({ tile: s.oneOf(tilesWith('scale')), scale: s.oneOf(['linear', 'log'] as const) }),
-    patch: (a) => ({ look: { scale: a.scale } }),
+  'tile.scale': viewTool<{ tile: string; scale: (typeof SCALE_TYPES)[number] }>({
+    id: 'tile.scale', keywords: ['log scale', 'linear', 'square root', 'scale', 'skewed', 'huge values', 'outliers'],
+    summary: "Use a linear, square root or log scale for a chart's values.",
+    value: () => s.object({ tile: s.oneOf(tilesWith('scale')), scale: s.oneOf(SCALE_TYPES) }),
+    patch: (a, _spec, t) => ({ scales: a.scale === 'log' ? { ...LINEAR, ...logOf(t) } : { ...LINEAR, value: { type: a.scale } } }),
   }),
   'tile.topN': viewTool<{ tile: string; n?: number }>({
     id: 'tile.topN', keywords: ['top', 'top 10', 'only the largest', 'too many categories', 'limit', 'show all'],
@@ -463,9 +469,23 @@ function channelSchema() {
   }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative']);
 }
 
+const end = (which: string) => s.nullable(s.number({ description: `${which}, in the measure's own units; null for automatic` }));
+
+function scalesSchema() {
+  return s.object({
+    value: s.object({
+      type: s.oneOf(SCALE_TYPES, 'log for values that differ by tens or thousands of times'),
+      min: end('Where the axis starts'), max: end('Where the axis ends'),
+      zero: s.nullable(s.bool('For a line or dots: reach down to zero (true) or fit the data (false)')),
+    }, ['type', 'min', 'max', 'zero']),
+    rows: s.object({ type: s.oneOf(SCALE_TYPES), max: end('Where the axis ends') }, ['type', 'max']),
+    color: s.object({ scheme: s.nullable(s.oneOf([...GROUP_SCHEMES, ...RAMP_SCHEMES], `For groups: ${GROUP_SCHEMES.join(', ')}. For a number: ${RAMP_SCHEMES.join(', ')}`)) }, ['scheme']),
+  }, ['value', 'rows', 'color']);
+}
+
 function lookSchema() {
   return s.object({
-    scale: s.oneOf(['linear', 'log'] as const),
+    scale: s.oneOf(['linear', 'log'] as const, 'Older way to write scales.value.type'),
     labels: s.oneOf(['auto', 'rotate', 'hide'] as const),
     hue: s.oneOf(HUE_NAMES),
     area: s.bool(),
@@ -504,15 +524,16 @@ const chart = {
     id: 'chart.update', group: 'chart', effect: 'view', model: true,
     // Everything the one-setting Tools answered to, since this one replaces them for the model.
     keywords: ['change chart', 'instead of', 'by', 'w.r.t', 'per', 'group by', 'average', 'total', 'count', 'plot', 'show', 'switch to', 'line chart', 'bar chart', 'color by', 'split by',
-      'top', 'only the largest', 'too many categories', 'limit', 'show all', 'log scale', 'linear', 'skewed', 'huge values', 'outliers',
+      'top', 'only the largest', 'too many categories', 'limit', 'show all', 'log scale', 'linear', 'square root', 'axis range', 'start at zero', 'color scheme', 'palette', 'heat', 'skewed', 'huge values', 'outliers',
       'sort', 'order by', 'largest first', 'alphabetical', 'labels', 'axis labels', 'rotate', 'unreadable', 'overlapping',
       'title', 'rename', 'call it', 'size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'separate rows', 'smaller', 'side by side',
       'orange', 'green', 'red', 'area chart', 'shade', 'smooth', 'curved', 'grid lines', 'all similar', 'all the same', 'close together', 'hard to see', 'difficult to understand', 'differences', 'above average', 'below average', 'compare to average', 'dot plot'],
-    summary: 'Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; look merges. Checked before it applies. Not for narrowing rows ("only A and B", "without X"): that is filter.set.',
+    summary: 'Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. Checked before it applies. Not for narrowing rows ("only A and B", "without X"): that is filter.set.',
     examples: [
       // Examples stay domain-neutral: they teach the shape of a change, not a field.
       { prompt: 'change orders by price to average price by region', args: { tile: 'price_hist', spec: { mark: 'bar', y: { field: 'region', sort: 'value' }, x: { field: 'price', aggregate: 'mean' }, title: 'Average price by region' } } },
-      { prompt: 'show only the top 10 and use a log scale', args: { tile: 'by_category', spec: { y: { role: 'category', top: 10 }, look: { scale: 'log' } } } },
+      { prompt: 'show only the top 10 and use a log scale', args: { tile: 'by_category', spec: { y: { role: 'category', top: 10 }, scales: { value: { type: 'log' } } } } },
+      { prompt: 'start the axis at 20 and color the dots by average price', args: { tile: 'score_by_category', spec: { scales: { value: { min: 20 } }, color: { field: 'price', aggregate: 'mean' } } } },
       { prompt: 'the values are all about the same, make the differences visible', args: { tile: 'avg_by_category', spec: { mark: 'point' } } },
       { prompt: 'which are above or below average? show differences', args: { tile: 'avg_by_category', spec: { y: { field: 'price', aggregate: 'mean', relative: 'average' } } } },
       { prompt: 'by year instead of month, colored by channel', args: { tile: 'rows_by_month', spec: { x: { field: 'order_date', time: 'year' }, color: { field: 'channel' } } } },
@@ -524,12 +545,13 @@ const chart = {
         mark: s.oneOf(MARKS),
         x: s.nullable(channelSchema()), y: s.nullable(channelSchema()), color: s.nullable(channelSchema()),
         title: s.nullable(s.string({ maxLength: 80 })),
-        look: lookSchema(),
-      }, ['mark', 'x', 'y', 'color', 'title', 'look']),
+        scales: scalesSchema(), look: lookSchema(),
+      }, ['mark', 'x', 'y', 'color', 'title', 'scales', 'look']),
     })) as never,
-    run: async ({ tile, spec }) => {
-      checkRefs(spec);
+    run: async ({ tile, spec: given }) => {
+      checkRefs(given);
       const t = tiles().find((x) => x.id === tile)!;
+      const spec = fitScales(tileSpec(t), fromOldLook(given, () => logOf(t)));
       // Changing what a chart shows makes its old title wrong: unless a title is given, write one from the spec.
       const ctx = { brief: currentBrief(), measures: pack().measures(currentBrief()), fields: fieldTypes(), view: pack().viewName };
       const current = tileSpec(t);
@@ -539,8 +561,11 @@ const chart = {
       const sameKind = (m?: string) => (m === 'point' || m === 'line' ? 'bar' : m);
       const replots = (spec.mark !== undefined && sameKind(spec.mark) !== sameKind(current.mark)) || (['x', 'y'] as const).some((k) => k in spec && what(spec[k]) !== what(current[k]));
       const draft = applyPatch(current, spec);
+      const hue = spec.look?.hue;
+      if (hue && draft.color && hue !== current.look?.hue) throw new Error(`This chart is colored by ${channelName(draft.color, ctx)}, so it can't be all ${hue}. Choose other colors with scales.color.scheme, or set color to null for one color.`);
       // Only adding color keeps the title and says so; any other re-plot gets a title from the spec.
-      const colorOnly = !replots && spec.color && current.title ? `${current.title}, colored by ${channelName(spec.color, ctx)}` : undefined;
+      const plain = current.title?.replace(/, colored by .*$/, '');
+      const colorOnly = !replots && 'color' in spec && plain ? `${plain}${spec.color ? `, colored by ${channelName(spec.color, ctx)}` : ''}` : undefined;
       const titled: ChartPatch = 'title' in spec ? spec : replots ? { ...spec, title: autoTitle(draft, ctx) ?? null } : colorOnly ? { ...spec, title: colorOnly } : spec;
       // Notes the new kind of chart can't draw go with the old one.
       const notes = notesThatFit(draft);
@@ -573,7 +598,7 @@ const chart = {
   'chart.zoom': defineTool<{ tile: string; min?: string; max?: string; keep?: number }, ToolContext>({
     id: 'chart.zoom', group: 'chart', effect: 'view', model: true,
     keywords: ['zoom', 'zoom in', 'zoom out', 'drill', 'drill down', 'drilldown', 'look inside', 'days of', 'closer look'],
-    summary: 'Zoom one chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).',
+    summary: 'Zoom a chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. The rest of the dashboard shows the same part. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).',
     examples: [
       { prompt: 'zoom in on June 2014', args: { tile: 'rows_by_month', min: '2014-06-01', max: '2014-07-01' } },
       { prompt: 'zoom back out', args: { tile: 'rows_by_month', keep: 0 } },
@@ -602,7 +627,7 @@ const chart = {
       if (!step) throw new Error('There is nothing finer to see there.');
       const next: ChartSpec = { ...spec, drill: [...stay, step] };
       const column = columnOf(step.channel, c.brief)!;
-      const [row] = await query(`SELECT count(DISTINCT ${quoteIdent(column)}) AS n FROM ${quoteIdent(useApp.getState().views?.shown || pack().viewName)} WHERE ${drillWhere(next, c)}`, `Zoom: ${tile}`);
+      const [row] = await query(`SELECT count(DISTINCT ${quoteIdent(column)}) AS n FROM ${quoteIdent(pack().viewName)} ${andWhere(narrowing(tile).where, drillWhere(next, c))}`, `Zoom: ${tile}`);
       const n = Number(row?.n ?? 0);
       if (n === 0) throw new Error(`There are no rows in ${partName(step)}.`);
       if (n === 1 && numbers) throw new Error(`Every row in ${partName(step)} has the same value, so there is nothing more to see.`);
@@ -623,14 +648,15 @@ const chart = {
       spec: s.object({
         mark: s.oneOf(MARKS),
         x: channelSchema(), y: channelSchema(), color: channelSchema(),
-        look: lookSchema(),
-      }, ['x', 'y', 'color', 'look']),
+        scales: scalesSchema(), look: lookSchema(),
+      }, ['x', 'y', 'color', 'scales', 'look']),
     })) as never,
-    run: async ({ title, spec }) => {
-      checkRefs(spec);
+    run: async ({ title, spec: given }) => {
+      checkRefs(given);
+      const spec = { ...fromOldLook(given, () => logScales()), mark: given.mark };
       const full = applyPatch({ mark: spec.mark }, { ...spec, title });
       checkDrawable(full);
-      const id = await addChart({ ...spec, title });
+      const id = await addChart(cleanPatch({ ...spec, title }));
       return { tile: id, shows: shows(full) };
     },
   }),
@@ -808,7 +834,7 @@ const filters = {
   'filter.clear': defineTool<{ on: string; column?: string }, ToolContext>({
     id: 'filter.clear', group: 'filter', effect: 'view', model: true,
     keywords: ['clear filter', 'remove filter', 'reset filter', 'unfilter', 'show everything', 'all data', 'no filter'],
-    summary: 'Remove filters: on "dashboard", one chart, or "all" (every filter everywhere). With column, only that column\'s filter.',
+    summary: 'Remove filters: on "dashboard", one chart, or "all" (every filter everywhere, and every zoom). With column, only that column\'s filter.',
     examples: [{ prompt: 'remove the filters', args: { on: 'all' } }],
     args: () => s.object({ on: s.oneOf(['all', ...filterScopes()]), column: s.string({ maxLength: 80 }) }, ['column']),
     run: async ({ on, column }) => {
@@ -816,6 +842,7 @@ const filters = {
       const key = column ? filterKey(filterTarget(column)) : null;
       await inOneStep(async () => {
         for (const x of scopes) await writeFilters(x, key ? filtersOn(x).filter((f) => filterKey(f) !== key) : []);
+        if (on === 'all' && !key) for (const t of tiles()) if (tileSpec(t).drill?.length) await setTilePatch(t.id, { drill: null });
       });
       return { cleared: scopes };
     },

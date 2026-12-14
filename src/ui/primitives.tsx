@@ -10,9 +10,9 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bu
       className={cx(
         'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap',
         size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
-        variant === 'primary' && 'bg-accent text-white hover:bg-[#2c3947]',
-        variant === 'default' && 'border border-line bg-panel hover:bg-[#f1f4f8] text-ink',
-        variant === 'ghost' && 'text-ink-2 hover:bg-[#eef2f6]',
+        variant === 'primary' && 'bg-accent text-on-ink hover:opacity-85',
+        variant === 'default' && 'border border-line bg-panel hover:bg-wash text-ink',
+        variant === 'ghost' && 'text-ink-2 hover:bg-wash',
         variant === 'danger' && 'border border-bad/30 text-bad hover:bg-bad-soft',
         className,
       )}
@@ -25,12 +25,12 @@ export interface CardTile { id: string; place?: CSSProperties; grab: (e: Pointer
 
 export function Card({ title, right, children, className, tone, tile }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; tone?: 'dashed'; tile?: CardTile }) {
   return (
-    <section data-tile={tile?.id} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-[#c3cbd5]!', className)}>
+    <section data-tile={tile?.id} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-edge!', className)}>
       {(title || right) && (
         <header className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
           {tile ? (
             <div className="group flex min-w-0 flex-1 cursor-grab items-center gap-1" onPointerDown={tile.grab} title="Drag to move this chart">
-              <span data-grip aria-hidden className="-ml-2.5 flex h-6 w-3 shrink-0 touch-none items-center justify-center text-[#c3cbd5] group-hover:text-ink-2">
+              <span data-grip aria-hidden className="-ml-2.5 flex h-6 w-3 shrink-0 touch-none items-center justify-center text-edge group-hover:text-ink-2">
                 <svg width="6" height="12" fill="currentColor">{[1, 5, 9].flatMap((y) => [0, 4].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="2" height="2" rx="1" />))}</svg>
               </span>
               <h3 className="line-clamp-2 min-w-0 text-[13px] font-semibold text-ink">{title}</h3>
@@ -46,7 +46,7 @@ export function Card({ title, right, children, className, tone, tile }: { title?
 }
 
 const STATUS: Record<FieldStatus, { label: string; cls: string; icon: string }> = {
-  open: { label: 'Open', cls: 'bg-[#eef2f6] text-ink-2', icon: '○' },
+  open: { label: 'Open', cls: 'bg-wash text-ink-2', icon: '○' },
   assumed: { label: 'Assumed', cls: 'bg-warn-soft text-warn', icon: '◐' },
   confirmed: { label: 'Confirmed', cls: 'bg-good-soft text-good', icon: '●' },
 };
@@ -57,10 +57,10 @@ export function StatusBadge({ status }: { status: FieldStatus }) {
 }
 
 const CHECK: Record<CheckStatus | 'nobrief', { label: string; cls: string; icon: string }> = {
-  unchecked: { label: 'Unchecked', cls: 'bg-[#eef2f6] text-ink-2', icon: '…' },
+  unchecked: { label: 'Unchecked', cls: 'bg-wash text-ink-2', icon: '…' },
   passed: { label: 'Passed', cls: 'bg-good-soft text-good', icon: '✓' },
   failed: { label: 'Failed', cls: 'bg-bad-soft text-bad', icon: '✕' },
-  nobrief: { label: 'Outside the Brief', cls: 'bg-[#efeaf8] text-[#6a4fb0]', icon: '◇' },
+  nobrief: { label: 'Outside the Brief', cls: 'bg-aside-soft text-aside', icon: '◇' },
 };
 
 export function CheckBadge({ status }: { status: CheckStatus | 'nobrief' }) {
@@ -70,7 +70,7 @@ export function CheckBadge({ status }: { status: CheckStatus | 'nobrief' }) {
 
 export function Tag({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warn' | 'accent' }) {
   return (
-    <span className={cx('inline-flex items-center rounded px-1.5 py-0.5 text-[11px]', tone === 'muted' && 'bg-[#eef2f6] text-ink-2', tone === 'warn' && 'bg-warn-soft text-warn', tone === 'accent' && 'bg-accent-soft text-accent')}>
+    <span className={cx('inline-flex items-center rounded px-1.5 py-0.5 text-[11px]', tone === 'muted' && 'bg-wash text-ink-2', tone === 'warn' && 'bg-warn-soft text-warn', tone === 'accent' && 'bg-accent-soft text-accent')}>
       {children}
     </span>
   );
@@ -78,7 +78,7 @@ export function Tag({ children, tone = 'muted' }: { children: ReactNode; tone?: 
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; title?: string }[]; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line bg-[#f1f4f8] p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line bg-wash p-0.5">
       {options.map((o) => (
         <button
           key={o.id}

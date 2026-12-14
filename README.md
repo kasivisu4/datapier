@@ -22,39 +22,11 @@ pnpm dev
 
 Then open http://localhost:5178 and click **Use sample lending data**, or load your own. DataPier picks the Domain pack that fits your data; any table works with the generic pack.
 
-## Load your data
-
-| From | What works |
-| --- | --- |
-| Your computer | Drop in or choose a CSV, TSV, JSON, JSON Lines or Parquet file |
-| A link | GitHub, Gist, Google Sheets, Google Drive, Dropbox, OneDrive, SharePoint, Box, GitLab, Bitbucket, Hugging Face, S3, Google Cloud Storage, R2, Azure, or a direct link. **Which links work?** on the start screen says how to copy each one |
-| A sample | The bundled data, or three public files on GitHub |
-
-A linked file goes straight from its website to your browser tab, so anyone with the link must be able to open it, and the website must let other sites read it (CORS). Some, such as SharePoint, usually don't: download the file and load it from your computer.
-
-Files can be up to about 1 GB. A Parquet or JSON file can also hold at most 2.5 GB of data once unpacked, because a browser tab can't work with more; DataPier stops and says so. Times with a time zone are stored in UTC.
-
-## Connect a local model
-
-DataPier looks for a model server on the usual local ports when it starts. Any OpenAI-compatible server works.
-
-- **LM Studio:** load a model, then run `lms server start --cors`.
-- **Ollama:** run `ollama serve`.
-
-Without a model you can still load data, settle the Brief, build the dashboard and use the SQL explorer. Only Q&A needs a model. Instruct models of 7–14B work; 27B+ models write better SQL. Reasoning models take 20–60 s per answer.
-
-### Using a local model from the hosted site
-
-The hosted site talks straight from your browser to the model server on your machine. Nothing goes through GitHub.
-
-- LM Studio: start the server with `lms server start --cors`.
-- Ollama: allow the site with `OLLAMA_ORIGINS=https://kasivisu4.github.io ollama serve`.
-
-Some browsers block a public website from reaching `localhost`. If the model doesn't connect, run DataPier locally instead. The hosted site also runs DuckDB single-threaded, because GitHub Pages can't send the headers the multi-threaded engine needs.
+The [docs](https://kasivisu4.github.io/datapier/docs/) explain the rest: [what you can open](https://kasivisu4.github.io/datapier/docs/guide/data.html), [connecting a model](https://kasivisu4.github.io/datapier/docs/guide/models.html) and [sharing](https://kasivisu4.github.io/datapier/docs/guide/share.html).
 
 ## Let AI agents use it (MCP)
 
-Claude and other MCP clients can read and change the dashboard you have open, with the same Tools and approvals as a connected model. The [docs page](https://kasivisu4.github.io/datapier/docs/#mcp) has the steps. To use the server from this repository instead of the published file:
+Claude and other MCP clients can read and change the dashboard you have open, with the same Tools and approvals as a connected model. The [docs](https://kasivisu4.github.io/datapier/docs/guide/agents.html) have the steps. To use the server from this repository instead of the published file:
 
 ```bash
 claude mcp add --scope user datapier -- node "$PWD/mcp/datapier-mcp.mjs"
@@ -73,9 +45,10 @@ Links are stored in a Supabase project. To use your own, see [supabase/README.md
 | Command | What it does |
 | --- | --- |
 | `pnpm test` | Unit tests for the core, the SQL guard and the packs, plus a check that the core stays domain-neutral |
-| `pnpm catalog` | Rewrite `src/docs/tools.json`, the list of Tools that the docs page and the MCP server read. Run it after changing a Tool |
+| `pnpm catalog` | Rewrite `src/docs/tools.json`, the list of Tools that the docs and the MCP server read. Run it after changing a Tool |
+| `pnpm docs:dev` | The docs site with live reload, for writing `@guide` comments |
 | `pnpm typecheck` | TypeScript check |
-| `pnpm build` | Production build in `dist/` |
+| `pnpm build` | Production build in `dist/`, with the docs in `dist/docs/` |
 | `pnpm sample` | Regenerate `public/sample/loans.csv` (synthetic, deterministic; also runs on install) |
 
 `pnpm install` also generates the sample data, copies DuckDB's engine files into `public/duckdb/` and its `json` and `parquet` extensions into `public/duckdb-extensions/`. They are served exactly as shipped, and the app never downloads code while it runs. SQL that needs another extension fails with a message instead.
@@ -90,16 +63,31 @@ src/spec/      Brief → Mosaic spec
 src/llm/       OpenAI-compatible client and Skills
 src/app/       App state and flow
 src/ui/        React Panels
-src/docs/      The docs page, and the generated list of Tools
+src/docs/      Makes the docs from the code: @guide comments, facts and the list of Tools
+docs/site/     The docs' theme and pictures (VitePress). Its pages are generated
 mcp/           The MCP server: one file, no packages
 prototypes/    Earlier single-file prototypes
 ```
+
+## Change the docs
+
+Don't write pages. Each section is a comment above the code it explains, and the syntax is at the top of `src/docs/guide.ts`:
+
+```ts
+/** @guide charts 10 Kinds of chart
+ * {{kinds}}
+ *
+ * [[+ Add chart]] on the dashboard makes a new one.
+ */
+```
+
+`{{kinds}}` is filled in from the app's own list, and `pnpm test` fails if the app has no `+ Add chart` any more.
 
 ## Release a version
 
 1. Add the version and today's date at the top of `CHANGELOG.md`, and say what changed. The rules for choosing the number are at the top of that file.
 2. Set the same number in `package.json`, then run `pnpm catalog`. `pnpm test` fails if the three disagree.
-3. Push to `main`, then tag the commit: `git tag v0.2.0 && git push origin v0.2.0`.
+3. Push to `main`, then tag the commit: `git tag v0.2.1 && git push origin v0.2.1`.
 
 ## Add a Domain pack
 

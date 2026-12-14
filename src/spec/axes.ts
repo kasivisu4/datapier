@@ -10,6 +10,7 @@
 
 import { HUGE, tick } from '../core/number';
 import { PERIOD_FORMAT, type Period } from '../core/period';
+import type { AxisScale } from '../core/chartSpec';
 
 type Spec = Record<string, unknown>;
 
@@ -25,8 +26,10 @@ export type AxisKind =
 
 export interface Axis {
   kind: AxisKind;
-  /** Log-like (symlog) scale, which also draws zeros. */
-  log?: boolean;
+  /** How its values are spread, and any end chosen by hand. */
+  scale?: AxisScale;
+  /** The axis fits the data instead of reaching down to zero, so a log scale can be a true one. */
+  fits?: boolean;
   /** The largest value the axis must show, if known (from Tile facts). */
   max?: number | null;
   /** The lowest value, if known. Below zero, a log axis reaches down to it as well. */
@@ -92,6 +95,20 @@ export function powerTicks(low: number, max: number, length: number): { domain: 
   return { domain: [Number(`1e${from}`), Number(`1e${to}`)], ticks };
 }
 
+/** The range of an axis with an end chosen by hand: the other end comes from the data. Undefined while that isn't known. */
+export function rangeOf(a: Pick<Axis, 'scale' | 'min' | 'max' | 'fits'>): [number, number] | undefined {
+  const { min, max } = a.scale ?? {};
+  if (min == null && max == null) return undefined;
+  const low = min ?? (a.fits ? a.min : Math.min(0, a.min ?? 0)), high = max ?? a.max;
+  if (low == null || high == null) return undefined;
+  if (low >= high) return min != null ? [min, min + (Math.abs(min) || 1)] : [high - (Math.abs(high) || 1), high];
+  if (min != null && max != null) return [min, max];
+  // The end from the data is rounded outwards, as Plot does.
+  const step = 10 ** Math.floor(Math.log10(high - low)), nice = step * ((high - low) / step > 5 ? 1 : 0.5);
+  const round = (v: number) => Number(v.toPrecision(12));
+  return min == null ? [round(Math.floor(low / nice) * nice), high] : [low, round(Math.ceil(high / nice) * nice)];
+}
+
 /** Plot options for one axis, prefixed with its channel: `yScale`, `yTicks`, `yTickFormat`… */
 export function axis(ch: 'x' | 'y', a: Axis): Spec {
   const o: Spec = {};
@@ -119,7 +136,18 @@ export function axis(ch: 'x' | 'y', a: Axis): Spec {
   }
 
   const big = a.max != null && Math.abs(a.max) >= COMPACT_FROM;
-  if (a.log) {
+  const range = rangeOf(a), within = (ticks: number[]) => (range ? ticks.filter((t) => t >= range[0] && t <= range[1]) : ticks);
+  if (range) set('Domain', range);
+  const from = range?.[0] ?? a.min, to = range?.[1] ?? a.max;
+  if (a.scale?.type === 'log' && (a.fits || range) && from != null && to != null && from > 0) {
+    // No zero to show, so a true log scale. Under a factor of ten there are no powers to mark: Plot picks the ticks.
+    set('Scale', 'log');
+    const powers = powerTicks(from, to, a.length).ticks.filter((t) => t >= from && t <= to);
+    set('Ticks', powers.length > 1 ? powers : 4);
+    if (to >= HUGE) set('TickFormat', '~e');
+    return o;
+  }
+  if (a.scale?.type === 'log') {
     set('Scale', 'symlog');
     if (a.max != null && a.max > 0) {
       const unit = logUnit(a.max, a.low);
@@ -128,14 +156,15 @@ export function axis(ch: 'x' | 'y', a: Axis): Spec {
       const { domain, ticks } = logTicks(a.max, a.length, a.min ?? 0, unit, gap);
       if (unit !== 1) set('Constant', unit);
       if (domain[1] >= HUGE) set('TickFormat', '~e');
-      set('Domain', domain);
-      set('Ticks', ticks);
+      set('Domain', range ?? domain);
+      set('Ticks', within(ticks));
     } else {
       set('Ticks', 3);
     }
     // Plain numbers: log ticks are few, and a shared prefix would print 1 as "0k".
     return o;
   }
+  if (a.scale?.type === 'sqrt') set('Scale', 'sqrt');
   // Past a thousand trillion, SI prefixes are ones nobody knows ("500Y").
   if (big) set('TickFormat', Math.abs(a.max!) >= HUGE ? '~e' : '~s');
   if (a.kind === 'count' && a.max != null && a.max < 10) set('Ticks', Math.max(1, Math.ceil(a.max)));

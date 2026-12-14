@@ -95,7 +95,7 @@ export function SummaryPanel() {
         <Card title="Outside the Brief" right={<span className="text-[11px] text-muted">SQL tiles: the definitions above don't cover them</span>}>
           <ul className="space-y-2 text-xs">
             {sqlTiles.map((t) => (
-              <li key={t.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {t.patch.title ?? 'SQL tile'}</div><pre className="mt-1 overflow-x-auto rounded bg-[#f5f7fa] p-2 font-mono text-[11px]">{t.source.kind === 'sql' ? t.source.sql : ''}</pre></li>
+              <li key={t.id}><div className="flex items-center gap-2 font-medium"><CheckBadge status="nobrief" /> {t.patch.title ?? 'SQL tile'}</div><pre className="mt-1 overflow-x-auto rounded bg-faint p-2 font-mono text-[11px]">{t.source.kind === 'sql' ? t.source.sql : ''}</pre></li>
             ))}
           </ul>
         </Card>
@@ -154,7 +154,7 @@ export function PrivacyPanel() {
         <ul className="space-y-1.5 text-xs text-ink-2">
           <li>The file is read by DuckDB inside this tab. It is uploaded only if you make a share link: that stores a copy with Supabase, an online database service. Anyone with the link can open it until you delete the link, and the owner of this site can see it too.</li>
           <li>
-            Model: <b className="text-ink">{llm.model || 'none'}</b> at <code className="rounded bg-[#eef2f6] px-1">{llm.baseUrl}</code>{' '}
+            Model: <b className="text-ink">{llm.model || 'none'}</b> at <code className="rounded bg-wash px-1">{llm.baseUrl}</code>{' '}
             <Tag tone={trust === 'local' ? 'accent' : 'warn'}>{trust === 'local' ? 'Local' : 'Cloud'}</Tag>
           </li>
           <li>
@@ -173,7 +173,7 @@ export function PrivacyPanel() {
           <div className="space-y-2">
             <p className="text-[11px] text-muted">{new Date(sent.at).toLocaleTimeString()} · {sent.model} · {sent.trust}</p>
             {sent.messages.map((m, i) => (
-              <div key={i}><div className="text-[11px] font-medium uppercase text-muted">{m.role}</div><pre className="overflow-x-auto whitespace-pre-wrap rounded bg-[#f5f7fa] p-2 font-mono text-[11px]">{m.content}</pre></div>
+              <div key={i}><div className="text-[11px] font-medium uppercase text-muted">{m.role}</div><pre className="overflow-x-auto whitespace-pre-wrap rounded bg-faint p-2 font-mono text-[11px]">{m.content}</pre></div>
             ))}
           </div>
         ) : <p className="text-xs text-muted">Nothing sent yet.</p>}

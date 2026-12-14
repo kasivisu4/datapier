@@ -6,6 +6,7 @@ import { useApp, usePack } from '../app/store';
 import { run as runTool } from '../tools';
 import { RAW_TABLE } from '../core/pack';
 import { ResultTable } from './Charts';
+import { CODE_COLORS } from './codeColors';
 import { Button, Card, CheckBadge } from './primitives';
 
 // Domain-neutral examples that show what the guard blocks.
@@ -13,6 +14,10 @@ const GUARD_EXAMPLES = [
   { label: 'Try: delete rows', sql: `DELETE FROM ${RAW_TABLE}` },
   { label: 'Try: read another file', sql: "SELECT * FROM read_csv('/etc/passwd')" },
 ];
+
+/** @guide sql 20 Put a result on the dashboard
+ * [[Pin as SQL tile]] adds it. SQL tiles are marked, because your query, not the Brief, says what they mean.
+ */
 
 export function SqlExplorer() {
   const sqlText = useApp((s) => s.sqlText);
@@ -41,6 +46,7 @@ export function SqlExplorer() {
       doc: useApp.getState().sqlText,
       extensions: [
         keymap.of([{ key: 'Mod-Enter', run: () => (void execute(), true) }]),
+        CODE_COLORS,
         basicSetup,
         sql({ dialect: PostgreSQL, schema, upperCaseKeywords: true }),
         EditorView.updateListener.of((u) => u.docChanged && useApp.setState({ sqlText: u.state.doc.toString() })),

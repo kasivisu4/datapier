@@ -32,7 +32,7 @@
       "filter": {
        "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
       },
-      "stroke": "#0088fe",
+      "stroke": "#4269d0",
       "strokeWidth": 2,
       "tip": true
      },
@@ -54,7 +54,7 @@
       "filter": {
        "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
       },
-      "fill": "#0088fe",
+      "fill": "#4269d0",
       "fillOpacity": 0.12
      },
      {
@@ -127,9 +127,10 @@
       "y": {
        "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
       },
-      "fill": "#0088fe",
-      "inset": 1,
-      "tip": true
+      "fill": "#4269d0",
+      "tip": true,
+      "insetLeft": 1,
+      "insetRight": 1
      },
      {
       "select": "toggleX",
@@ -172,7 +173,7 @@
     },
     "grid": false,
     "yGrid": true,
-    "xPadding": 0.21,
+    "xPadding": 0.43,
     "xLabel": null,
     "xTickSize": 0,
     "xTickPadding": 6,
@@ -208,9 +209,10 @@
        "sql": "sum(\"loan_amount\") / 1e6"
       },
       "y": "addr_state",
-      "fill": "#0088fe",
-      "inset": 1,
+      "fill": "#4269d0",
       "tip": true,
+      "insetTop": 1,
+      "insetBottom": 1,
       "sort": {
        "y": "-x",
        "limit": 25
@@ -291,8 +293,9 @@
       "y": {
        "count": "int_rate"
       },
-      "fill": "#0088fe",
-      "inset": 0.5,
+      "fill": "#4269d0",
+      "insetLeft": 0.5,
+      "insetRight": 0.5,
       "tip": true
      },
      {
@@ -486,7 +489,7 @@
         "filter": {
          "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
         },
-        "stroke": "#0088fe",
+        "stroke": "#4269d0",
         "strokeWidth": 2,
         "tip": true
        },
@@ -508,7 +511,7 @@
         "filter": {
          "sql": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) IS NOT NULL"
         },
-        "fill": "#0088fe",
+        "fill": "#4269d0",
         "fillOpacity": 0.12
        },
        {
@@ -569,9 +572,10 @@
         "y": {
          "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100"
         },
-        "fill": "#0088fe",
-        "inset": 1,
-        "tip": true
+        "fill": "#4269d0",
+        "tip": true,
+        "insetLeft": 1,
+        "insetRight": 1
        },
        {
         "select": "toggleX",
@@ -614,7 +618,7 @@
       },
       "grid": false,
       "yGrid": true,
-      "xPadding": 0.21,
+      "xPadding": 0.43,
       "xLabel": null,
       "xTickSize": 0,
       "xTickPadding": 6,
@@ -637,9 +641,10 @@
          "sql": "sum(\"loan_amount\") / 1e6"
         },
         "y": "addr_state",
-        "fill": "#0088fe",
-        "inset": 1,
+        "fill": "#4269d0",
         "tip": true,
+        "insetTop": 1,
+        "insetBottom": 1,
         "sort": {
          "y": "-x",
          "limit": 25
@@ -712,8 +717,9 @@
         "y": {
          "count": "int_rate"
         },
-        "fill": "#0088fe",
-        "inset": 0.5,
+        "fill": "#4269d0",
+        "insetLeft": 0.5,
+        "insetRight": 0.5,
         "tip": true
        },
        {

@@ -6,15 +6,15 @@ import type { Tile } from '../core/layout';
 import type { FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
 import type { TileFacts } from '../core/tileFacts';
-import { applyPatch, drawnSpec, refKind, refName, type Channel, type ChartSpec, type Look, HUES } from '../core/chartSpec';
+import { applyPatch, drawnSpec, refKind, refName, type Channel, type ChartSpec, type Look, type Scales, HUES, rampRange } from '../core/chartSpec';
 import { autoTitle, compile, compileQuery, type DrawLook } from './compile';
-import { axis, powerTicks } from './axes';
-import { arrange, CHROME, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
+import { axis, powerTicks, rangeOf } from './axes';
+import { arrange, CHROME, RAMP, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
 import { quoteIdent } from '../core/pack';
 import { PERIOD_FORMAT } from '../core/period';
 import { HUGE, readableSql } from '../core/number';
 
-/** The one data color, as in index.css (--color-data). Validated: lightness band, chroma floor, contrast. */
+/** The one data color, as in index.css (--hue-blue). Validated: lightness band, chroma floor, contrast. */
 export const BLUE = HUES.blue;
 
 type Spec = Record<string, unknown>;
@@ -28,6 +28,8 @@ export interface ChartInfo {
   /** For category charts: how many categories are drawn, out of how many. Shown on the card when fewer. */
   shown?: number;
   total?: number;
+  /** What a range chosen by hand leaves out, in words. Shown on the card: a bar cut short looks like a smaller one. */
+  cutOff?: string;
   /** Its categories run down the left, whichever channel holds them. */
   sideways?: boolean;
   /** The width its labels were laid out for (see DrawFacts). */
@@ -88,12 +90,17 @@ export const drawFactsOf = (f: TileFacts): DrawFacts =>
   f.kind === 'category' ? { categories: f.categories, longestLabel: f.longestLabel, max: f.max, min: f.min, low: f.low }
     : f.kind === 'distribution' ? { max: f.max, min: f.min, rows: f.rows } : { max: f.max, min: f.min, low: f.low, ...(f.from && f.to ? { quarters: quartersIn(f.from, f.to) } : {}) };
 
+const cutOff = ({ value, rows }: Scales = {}, histogram: boolean, { min, max }: DrawFacts): string | undefined => {
+  const n = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 6 });
+  // How tall the tallest bar of a histogram is depends on its bars, so it isn't known here.
+  if (histogram) return rows?.max != null ? `Bars with more than ${n(rows.max)} rows are cut off there.` : undefined;
+  const ends = [value?.min != null && min != null && min < value.min ? `below ${n(value.min)}` : '', value?.max != null && max != null && max > value.max ? `above ${n(value.max)}` : ''].filter(Boolean);
+  return ends.length ? `Values ${ends.join(' and ')} are cut off.` : undefined;
+};
+
 /** The smallest value among the categories drawn. */
 const lowOf = ({ low }: DrawFacts, shown?: number): number | null | undefined =>
   Array.isArray(low) ? ((shown && low.find((l) => l.top != null && l.top >= shown)) || low.at(-1))?.value : low;
-
-/** On a log scale, a histogram's bars get equal room per power of ten, when its values span at least this much. */
-const LOG_BIN_SPAN = 1000;
 
 /** Past this many categories, a chart shows the largest ones by default, and says so on its card. */
 export const DEFAULT_TOP = 25;
@@ -148,7 +155,7 @@ const shown = (sql: string) => readableSql(sql, `CAST(round(${sql}, 2) AS VARCHA
  * print "note · value" beside their category; lines are a dashed rule across the value axis (labelled under the chart).
  * Category notes read the same filtered data as the chart; lines are overall, so they ignore filters.
  */
-function noteMarks(c: ChartShape, from: string, data: Spec, ranked: string[]) {
+function noteMarks(c: ChartShape, from: string, data: Spec, ranked: string[], cut: Spec) {
   const n = c.notes;
   const empty = { emphasis: {}, marks: (_: 'sideways' | 'upright' | 'time') => [] as Spec[] };
   if (!n) return empty;
@@ -174,7 +181,7 @@ function noteMarks(c: ChartShape, from: string, data: Spec, ranked: string[]) {
     // Lines at a given value are drawn here; their labels sit in a legend under the chart (the card draws it).
     for (const l of n.lines) {
       const across = orient === 'sideways' ? 'x' : 'y';
-      out.push({ mark: across === 'x' ? 'ruleX' : 'ruleY', data: { from }, [across]: { sql: l.sql }, stroke: '#16202b', strokeWidth: 1, strokeDasharray: '6,3' });
+      out.push({ mark: across === 'x' ? 'ruleX' : 'ruleY', data: { from }, [across]: { sql: l.sql }, stroke: '#16202b', strokeWidth: 1, strokeDasharray: '6,3', ...cut });
     }
     return out;
   };
@@ -189,8 +196,11 @@ function noteMarks(c: ChartShape, from: string, data: Spec, ranked: string[]) {
 /** Words on a chart, readable over whatever is behind them. */
 const WRITTEN = { fill: '#16202b', stroke: '#ffffff', strokeWidth: 3, fontSize: 10 };
 
-/** Marks share one look: the data color, a 2px gap between neighbours, a tooltip on hover. The app rounds their ends (see dress.ts). */
-const BAR = { fill: BLUE, inset: 1, tip: true };
+/** Marks share one look: the data color, a 2px gap between neighbours, a tooltip on hover. Ends are square, so a bar stops exactly at its value. */
+const BAR = { fill: BLUE, tip: true };
+/** The gap between neighbours only: a bar starts on its baseline and ends at its value. Stacked pieces also get one where they meet. */
+const gap = (way: 'up' | 'across', px: number, stacked: boolean) =>
+  way === 'up' ? { insetLeft: px, insetRight: px, ...(stacked ? { insetTop: 1 } : {}) } : { insetTop: px, insetBottom: px, ...(stacked ? { insetRight: 1 } : {}) };
 
 /**
  * The colors of color groups: 8 hues in a fixed order, never cycled. Group colors always come with a legend,
@@ -199,7 +209,7 @@ const BAR = { fill: BLUE, inset: 1, tip: true };
 export const PALETTE: string[] = Object.values(HUES);
 
 /** The thickest a bar is drawn. With few of them the rest of the row is air, not more bar. */
-const THICKEST = 56;
+const THICKEST = 40;
 /** Space between bars, as a part of each one's place, so that few bars don't turn into walls. */
 const airOf = (n: number | undefined, length: number) => (n && Number.isFinite(n) ? Math.round(Math.min(0.7, Math.max(0.12, 1 - THICKEST / (length / n))) * 100) / 100 : undefined);
 
@@ -215,11 +225,11 @@ const AVERAGE = '#475569';
  * view, not a click or a drag on another chart, so it stays put as a yardstick.
  * Stacked bars have no one bar to compare with it, so they only get it when asked.
  */
-function comparisonLine(c: ChartShape, from: string, across: 'x' | 'y'): Spec[] {
+function comparisonLine(c: ChartShape, from: string, cut: Spec, across: 'x' | 'y'): Spec[] {
   const o = c.overall;
   if (!o) return [];
   const rule = across === 'x' ? 'ruleX' : 'ruleY';
-  if (o.relative) return [{ mark: rule, data: { from }, [across]: { sql: 'min(0)' }, stroke: '#475260' }];
+  if (o.relative) return [{ mark: rule, data: { from }, [across]: { sql: 'min(0)' }, stroke: '#475260', ...cut }];
   const stacked = !!c.color && (c.type === 'bar-by-category' || c.type === 'ranked-bars');
   if (stacked && !c.notes?.average) return [];
   const value = `(SELECT CAST(${o.sql} AS DOUBLE) FROM ${o.view})`;
@@ -230,7 +240,7 @@ function comparisonLine(c: ChartShape, from: string, across: 'x' | 'y'): Spec[] 
   const text = { sql: `min(${lit(`┄ ${name} `)}) || (${number})${o.percent ? " || '%'" : ''}` };
   // Its label is above the plot, at the right: over the marks there is always one it would cover.
   return [
-    { mark: rule, data: { from }, [across]: at, stroke: AVERAGE, strokeWidth: 1.5, strokeDasharray: '4,4' },
+    { mark: rule, data: { from }, [across]: at, stroke: AVERAGE, strokeWidth: 1.5, strokeDasharray: '4,4', ...cut },
     { mark: 'text', data: { from }, text, frameAnchor: 'top-right', dy: -20, fill: AVERAGE, fontSize: 11, fontWeight: 500 },
   ];
 }
@@ -238,13 +248,20 @@ function comparisonLine(c: ChartShape, from: string, across: 'x' | 'y'): Spec[] 
 function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame: Frame, facts: DrawFacts = {}): Spec {
   const data = { from, filterBy: '$filter' };
   // Color groups: the mark's color comes from the group column, with the palette and a legend.
-  const fill = c.color ?? HUES[v.hue ?? 'blue'];
+  const fill = c.shade ? { sql: c.shade } : c.color ?? HUES[v.hue ?? 'blue'];
   // Every chart's grid follows one switch.
   const grid = v.grid !== false;
-  const legend = c.color ? [{ legend: 'color', label: c.colorLabel }] : [];
-  const palette = c.color ? { colorRange: PALETTE } : {};
-  const notes = noteMarks(c, from, data, facts.ranked ?? []);
-  const log = v.scale === 'log';
+  const legend = c.color || c.shade ? [{ legend: 'color', label: c.colorLabel }] : [];
+  const scheme = v.scales?.color?.scheme;
+  const palette = c.shade ? { colorScale: 'linear', colorScheme: scheme ?? 'blues', colorRange: rampRange(scheme ?? 'blues'), colorLabel: c.colorLabel }
+    : c.color ? (scheme ? { colorScheme: scheme } : { colorRange: PALETTE }) : {};
+  // Every stack in the legend's order. Without it, each bar stacks its groups as the query happened to return them.
+  const stack = c.color ? { orderby: c.color } : {};
+  const scale = v.scales?.value, rows = v.scales?.rows;
+  const log = scale?.type === 'log';
+  // Marks past an end chosen by hand stop at the edge of the plot.
+  const cut = rangeOf({ scale, min: facts.min, max: facts.max }) ? { clip: true } : {};
+  const notes = noteMarks(c, from, data, facts.ranked ?? [], cut);
   const height = frame.height;
   // Numbers past HUGE are written 1.5×10²⁶: an upright axis needs a little more room, a tooltip fewer digits.
   const huge = facts.max != null && Math.abs(facts.max) >= HUGE;
@@ -257,24 +274,25 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
   const plotH = frame.height - frame.marginTop - frame.marginBottom;
   switch (c.type) {
     case 'line-over-time': {
+      const fits = scale?.zero === false && !v.area;
       const curve = v.curve === 'smooth' ? { curve: 'monotone-x' } : {};
       return {
         plot: [
           // Mosaic thins lines by the number of rows, not points. There is one point per period here, so nothing to thin,
           // and with a selection on another chart the thinning undoes the grouping: a zigzag from 0 to 100%.
           // A period whose rows have no value is left out, so the line runs on instead of breaking into specks.
-          { mark: 'lineY', data: { ...data, optimize: false }, x: c.x, y: { sql: c.y }, filter: { sql: `(${c.y}) IS NOT NULL` }, stroke: fill, strokeWidth: 2, ...curve, tip: true, ...tip('y') },
+          { mark: 'lineY', data: { ...data, optimize: false }, x: c.x, y: { sql: c.y }, filter: { sql: `(${c.y}) IS NOT NULL` }, stroke: fill, strokeWidth: 2, ...curve, tip: true, ...tip('y'), ...cut },
           { select: 'intervalX', as: '$filter' },
           // Shaded down to zero, so only where zero is on the axis, and not for groups, whose areas would hide each other.
-          ...(v.area && !log && !c.color ? [{ mark: 'areaY', data: { ...data, optimize: false }, x: c.x, y: { sql: c.y }, filter: { sql: `(${c.y}) IS NOT NULL` }, fill, fillOpacity: 0.12, ...curve }] : []),
-          ...comparisonLine(c, from, 'y'),
+          ...(v.area && !log && !c.color ? [{ mark: 'areaY', data: { ...data, optimize: false }, x: c.x, y: { sql: c.y }, filter: { sql: `(${c.y}) IS NOT NULL` }, fill, fillOpacity: 0.12, ...curve, ...cut }] : []),
+          ...comparisonLine(c, from, cut, 'y'),
           ...notes.marks('time'),
           ...legend,
         ],
         ...palette,
-        ...base, yGrid: grid, yZero: !log,
+        ...base, yGrid: grid, yZero: !log && !fits,
         ...axis('x', { kind: 'time', length: plotWidth(side), label: null, period: c.period, quarters: facts.quarters }),
-        ...axis('y', { kind: 'quantity', log, max: facts.max, min: facts.min, low: lowOf(facts), length: height, label: c.yLabel }),
+        ...axis('y', { kind: 'quantity', scale, fits, max: facts.max, min: facts.min, low: lowOf(facts), length: height, label: c.yLabel }),
       };
     }
     case 'bar-by-category': {
@@ -283,15 +301,15 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
         const left = leftFor(facts, width);
         return {
           plot: [
-            { mark: 'barX', data, x: { sql: c.y }, y: c.x, ...BAR, fill, ...notes.emphasis, ...tip('x'), sort: { y: v.sort === 'label' ? 'y' : '-x', limit } },
+            { mark: 'barX', data, x: { sql: c.y }, y: c.x, ...BAR, ...gap('across', 1, !!c.color), fill, ...stack, ...notes.emphasis, ...tip('x'), ...cut, sort: { y: v.sort === 'label' ? 'y' : '-x', limit } },
             { select: 'toggleY', as: '$filter' },
-            ...comparisonLine(c, from, 'x'),
+            ...comparisonLine(c, from, cut, 'x'),
             ...notes.marks('sideways'),
             ...legend,
           ],
           ...palette,
           ...base, marginLeft: left, xGrid: grid, yPadding: airOf(drawnOf(limit, facts), plotH),
-          ...axis('x', { kind: 'quantity', log, max: facts.max, min: facts.min, low: lowOf(facts, limit), length: plotWidth(left), label: c.yLabel }),
+          ...axis('x', { kind: 'quantity', scale, max: facts.max, min: facts.min, low: lowOf(facts, limit), length: plotWidth(left), label: c.yLabel }),
           ...axis('y', { kind: 'category', length: height, label: null }),
         };
       }
@@ -299,9 +317,9 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
       const turned = v.labels === 'rotate';
       return {
         plot: [
-          { mark: 'barY', data, x: c.x, y: { sql: c.y }, ...BAR, fill, ...notes.emphasis, ...tip('y'), sort },
+          { mark: 'barY', data, x: c.x, y: { sql: c.y }, ...BAR, ...gap('up', 1, !!c.color), fill, ...stack, ...notes.emphasis, ...tip('y'), ...cut, sort },
           { select: 'toggleX', as: '$filter' },
-          ...comparisonLine(c, from, 'y'),
+          ...comparisonLine(c, from, cut, 'y'),
           ...notes.marks('upright'),
           ...legend,
         ],
@@ -309,7 +327,7 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
         ...base, yGrid: grid, xPadding: airOf(drawnOf(limit, facts), plotWidth(side)),
         ...(turned ? { xTickRotate: -40, marginLeft: 60 } : {}),
         ...axis('x', { kind: 'category', length: plotWidth(side), label: null, hide: v.labels === 'hide', period: c.period }),
-        ...axis('y', { kind: 'quantity', log, max: facts.max, min: facts.min, low: lowOf(facts, limit), length: height, label: c.yLabel }),
+        ...axis('y', { kind: 'quantity', scale, max: facts.max, min: facts.min, low: lowOf(facts, limit), length: height, label: c.yLabel }),
       };
     }
     case 'ranked-bars': {
@@ -317,15 +335,15 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
       const left = v.labels === 'hide' ? 20 : leftFor(facts, width);
       return {
         plot: [
-          { mark: 'barX', data, x: { sql: c.x }, y: c.y, ...BAR, fill, ...notes.emphasis, ...tip('x'), sort: c.period && !shown && v.sort !== 'value' ? undefined : { y: '-x', limit: shown } },
+          { mark: 'barX', data, x: { sql: c.x }, y: c.y, ...BAR, ...gap('across', 1, !!c.color), fill, ...stack, ...notes.emphasis, ...tip('x'), ...cut, sort: c.period && !shown && v.sort !== 'value' ? undefined : { y: '-x', limit: shown } },
           { select: 'toggleY', as: '$filter' },
-          ...comparisonLine(c, from, 'x'),
+          ...comparisonLine(c, from, cut, 'x'),
           ...notes.marks('sideways'),
           ...legend,
         ],
         ...palette,
         ...base, marginLeft: left, xGrid: grid, yPadding: airOf(drawnOf(shown, facts), plotH),
-        ...axis('x', { kind: c.count ? 'count' : 'quantity', log, max: facts.max, min: facts.min, low: lowOf(facts, shown), length: plotWidth(left), label: c.xLabel }),
+        ...axis('x', { kind: c.count ? 'count' : 'quantity', scale, max: facts.max, min: facts.min, low: lowOf(facts, shown), length: plotWidth(left), label: c.xLabel }),
         ...axis('y', { kind: 'category', length: height, label: null, hide: v.labels === 'hide', period: c.period }),
       };
     }
@@ -335,42 +353,43 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
       const left = v.labels === 'hide' ? 20 : leftFor(facts, width);
       return {
         plot: [
-          { mark: 'dot', data, x: { sql: c.x }, y: c.y, fill, tip: true, ...notes.emphasis, ...tip('x'), r: 4.5, sort: { y: '-x', limit: shown } },
+          { mark: 'dot', data, x: { sql: c.x }, y: c.y, fill, tip: true, ...notes.emphasis, ...tip('x'), r: 4.5, ...cut, sort: { y: '-x', limit: shown } },
           { select: 'toggleY', as: '$filter' },
-          ...comparisonLine(c, from, 'x'),
+          ...comparisonLine(c, from, cut, 'x'),
           ...notes.marks('sideways'),
           ...legend,
         ],
         ...palette,
         // A little room at both ends, so the first and last dots aren't cut in half.
-        ...base, marginLeft: left, xGrid: grid, yGrid: grid, xInset: 8,
-        ...axis('x', { kind: 'quantity', max: facts.max, length: plotWidth(left), label: c.xLabel }),
+        ...base, marginLeft: left, xGrid: grid, yGrid: grid, xInset: 8, ...(scale?.zero && !log ? { xZero: true } : {}),
+        ...axis('x', { kind: 'quantity', scale, fits: !scale?.zero, max: facts.max, min: facts.min, low: lowOf(facts, shown), length: plotWidth(left), label: c.xLabel }),
         ...axis('y', { kind: 'category', length: height, label: null, hide: v.labels === 'hide' }),
       };
     }
     case 'histogram': {
-      // Values that span many powers of ten land in one bar unless the bars themselves are log-spaced.
+      // The bars are cut on the axis's own scale: a log one gives each power of ten equal room. From zero or below
+      // there is no first power, so Mosaic cuts them on the symlog scale.
       const lo = facts.min ?? 0, hi = facts.max ?? 0;
-      const logBins = log && lo > 0 && hi / lo >= LOG_BIN_SPAN;
-      const powers = powerTicks(lo || 1, hi || 10, plotWidth(52));
+      const spread = log && lo > 0 && hi > lo ? Math.log10(hi / lo) : 0;
       // Whole fractions of a power of ten, so the first and last bars end exactly where the axis does.
-      const span = Math.log10(powers.domain[1] / powers.domain[0]);
-      const step = span <= 5 ? 0.25 : span <= 12 ? 0.5 : 1;
+      const step = spread <= 1 ? 0.05 : spread <= 2 ? 0.1 : spread <= 5 ? 0.25 : spread <= 12 ? 0.5 : 1;
+      const snap = (v: number, to: (x: number) => number) => Number((10 ** (to(Math.log10(v) / step) * step)).toPrecision(12));
+      const powers = !spread ? null : spread >= 1 ? powerTicks(lo, hi, plotWidth(52)) : { domain: [snap(lo, Math.floor), snap(hi, Math.ceil)], ticks: 5 };
       return {
         plot: [
           // Rows with no value are in no bar, so they are not counted: they would stretch the Rows axis unseen.
-          { mark: 'rectY', data, x: { bin: c.x, ...(logBins ? { step } : c.bins ? { steps: c.bins } : {}) }, y: { count: c.x }, fill, inset: 0.5, tip: true, ...tip('x') },
+          { mark: 'rectY', data, x: { bin: c.x, ...(powers ? { step } : c.bins ? { steps: c.bins } : {}) }, y: { count: c.x }, fill, ...stack, ...gap('up', 0.5, !!c.color), tip: true, ...tip('x'), ...(rows?.max ? { clip: true } : {}) },
           { select: 'intervalX', as: '$filter' },
           ...notes.marks('time'),
           ...legend,
         ],
         ...palette,
         ...base, marginLeft: 52, yGrid: grid,
-        ...(logBins
+        ...(powers
           ? { xLabel: c.xLabel, xScale: 'log', xDomain: powers.domain, xTicks: powers.ticks, ...(hi >= HUGE ? { xTickFormat: '~e' } : {}) }
-          : axis('x', { kind: 'quantity', max: facts.max, length: plotWidth(52), label: c.xLabel })),
+          : axis('x', { kind: 'quantity', scale, max: facts.max, min: facts.min, low: 1, length: plotWidth(52), label: c.xLabel })),
         // No bar can hold more than every row, so the row count bounds a log axis safely.
-        ...axis('y', { kind: 'count', log: log && !logBins, max: logBins ? undefined : facts.rows, length: height, label: 'Rows' }),
+        ...axis('y', { kind: 'count', scale: rows, max: facts.rows, length: height, label: 'Rows' }),
       };
     }
   }
@@ -378,6 +397,10 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
 
 /** Drop undefined options, so the spec stays clean and comparable. */
 const tidy = (spec: Spec): Spec => JSON.parse(JSON.stringify(spec));
+
+/** @guide filters 10 Select
+ * Click a bar, or drag across a line or a histogram. The other charts and the headline numbers follow.
+ */
 
 /**
  * The charts for the Brief and Layout, drawn as each Tile's view says. Hidden Tiles are left out. Every other
@@ -434,14 +457,14 @@ export function buildSpec(
       continue;
     }
     const f = { ...facts[t.id], across: facts[t.id]?.across ?? cardWidth(slot, width) };
-    Object.assign(slot, needs(out.shape, out.look, f), { chrome: Math.max(slot.chrome ?? 0, CHROME + WORDS) });
+    Object.assign(slot, needs(out.shape, out.look, f), { chrome: Math.max(slot.chrome ?? 0, CHROME + WORDS) + ('shade' in out.shape && out.shape.shade ? RAMP : 0) });
     draw.set(t.id, (w, frame) => tidy(toMosaic(out.shape, out.look, view, w, frame, f)));
     const categorical = out.shape.type === 'bar-by-category' || out.shape.type === 'ranked-bars' || out.shape.type === 'dot-plot';
     const shown = categorical ? limitOf(out.shape, out.look, f) : undefined;
     // A pack chart's trust label lists what the pack says it rests on; a changed channel adds what it uses.
     const changed = !c || (['x', 'y', 'color'] as const).some((k) => k in t.patch && drawsDifferently(t.patch[k] ?? undefined, c.spec[k]));
     const uses = !c ? out.uses : changed ? [...new Set([...c.uses, ...out.uses])] : c.uses;
-    charts.push({ id: t.id, title, uses, type: out.shape.type, ...(sideways(out.shape, out.look, f) ? { sideways: true } : {}), across: f.across, shown, total: categorical ? f.categories : undefined, spec: {} });
+    charts.push({ id: t.id, title, uses, type: out.shape.type, ...(sideways(out.shape, out.look, f) ? { sideways: true } : {}), across: f.across, cutOff: cutOff(spec.scales, out.shape.type === 'histogram', f), shown, total: categorical ? f.categories : undefined, spec: {} });
   }
   const cells = alone ? slots.map((s): Cell => ({ id: s.id, box: { x: 0, y: 0, w: 12, h: 0 }, width: alone.width, frame: frameOf(alone.plot, s.below) })) : arrange(slots, width);
   const cellOf = new Map(cells.map((c) => [c.id, c]));

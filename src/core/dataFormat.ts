@@ -1,7 +1,20 @@
 // Which kind of data file this is, and the column types DataPier stores it with. Pure: no DOM, no I/O.
 
+/** @guide data 0
+ * DataPier opens {{files}} files of up to {{maxFile}}. Drop one on the start page, or click to choose it. It is read inside the browser tab.
+ */
+
+/** @guide data 20 Limits
+ * - Small Parquet and JSON files can hold a lot. Once unpacked, the data can be at most {{maxTable}}; DataPier stops and says so.
+ * - Times with a time zone are stored in UTC.
+ * - One file is open at a time.
+ */
+
 export type DataFormat = 'csv' | 'json' | 'parquet';
 
+/** The largest file, and the most data one may hold once unpacked: a tab has 4 GB for the engine, which stops answering as it fills up. In bytes. */
+export const MAX_FILE = 1024 ** 3;
+export const MAX_TABLE = 2.5 * 1024 ** 3;
 /** What the file picker offers. */
 export const ACCEPTED_FILES = '.csv,.tsv,.json,.jsonl,.ndjson,.parquet';
 

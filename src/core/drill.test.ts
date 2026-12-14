@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatch, drawnSpec, type ChartSpec } from './chartSpec';
-import { drillWhere, endsZoom, partName, zoomable, zoomStep } from './drill';
+import { drillWhere, endsZoom, partName, zoomable, zoomsOf, zoomStep } from './drill';
+import { andWhere } from './filter';
 import { nextOf, periodLabels, periodName, startOf } from './period';
 import type { EditContext } from './chartEdit';
 
@@ -53,6 +54,27 @@ describe('zooming in', () => {
     expect(endsZoom(spec, { x: { ...spec.x!, time: 'year' } })).toBe(true);
     expect(endsZoom(spec, { mark: 'table' })).toBe(true);
     expect(endsZoom(spec, { x: { field: 'Shop' } })).toBe(true);
+  });
+});
+
+describe('what a zoom narrows the dashboard to', () => {
+  const june = applyPatch(bars('month'), { drill: [zoomStep(bars('month'), { min: '2014-06-01', max: '2014-07-01' }, ctx)!] });
+  const h: ChartSpec = { mark: 'histogram', x: { field: 'Price', bin: 50 } };
+  const seventies = applyPatch(h, { drill: [zoomStep(h, { min: 70, max: 80 }, ctx)!] });
+  it('is the part of every zoomed chart, in words that stand alone', () => {
+    expect(zoomsOf([{ id: 'a', spec: june }, { id: 'b', spec: bars('month') }, { id: 'c', spec: seventies }], ctx)).toEqual([
+      { tile: 'a', name: 'Jun 2014', where: drillWhere(june, ctx) },
+      { tile: 'c', name: 'Price 70 to 80', where: '"Price" >= 70 AND "Price" < 80' },
+    ]);
+  });
+  it('leaves out a chart no one can see, and one whose column is gone', () => {
+    expect(zoomsOf([{ id: 'a', spec: applyPatch(june, { look: { hidden: true } }) }], ctx)).toEqual([]);
+    expect(zoomsOf([{ id: 'a', spec: june }], { ...ctx, fields: {} })).toEqual([]);
+  });
+  it('adds to a WHERE clause without changing what either part means', () => {
+    expect(andWhere('', 'a OR b')).toBe('WHERE (a OR b)');
+    expect(andWhere('WHERE (c)', 'a OR b')).toBe('WHERE (c) AND (a OR b)');
+    expect(andWhere('WHERE (c)', '')).toBe('WHERE (c)');
   });
 });
 

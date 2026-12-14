@@ -17,6 +17,7 @@ import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
 import { checkSmooth } from './smooth.mjs';
 import { checkAgents } from './agents.mjs';
+import { checkDocs, takePictures } from './docs.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CSV = join(REPO, 'public/sample/loans.csv');
@@ -35,7 +36,7 @@ const CHARTS = {
 };
 /** Menu rows and their buttons, by the words on screen. The first is where each case starts from. */
 const ROWS = {
-  Chart: ['Bars', 'Dots'], Values: ['As is', 'vs average'], Scale: ['Linear', 'Log'],
+  Chart: ['Bars', 'Dots'], Values: ['As is', 'vs average'], Scale: ['Linear', 'Square root', 'Log'],
   Show: ['All', 'Top 10', '15', '25'], Sort: ['Label', 'Value'], Labels: ['Auto', 'Rotate', 'Hide'],
 };
 
@@ -103,6 +104,8 @@ async function launch() {
   const target = await until('a Chrome tab', async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json()).find((t) => t.type === 'page'));
   const page = await connect(target.webSocketDebuggerUrl);
   await page.send('Page.enable');
+  // Colors and pictures don't depend on the theme of the computer this runs on.
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await page.send('Runtime.enable');
   await page.send('Network.enable');
   // No model: the Brief is drafted by fixed rules, so every run starts from the same numbers.
@@ -165,7 +168,8 @@ const IN_PAGE = `
     return { x, y, covered: !(el === top || el.contains(top)) };
   };
   window.__editor = (title) => [...document.querySelectorAll('[role=dialog][data-for]')].find((d) => !title || d.dataset.for === window.__card(title)?.dataset.tile);
-  window.__row = (title, row) => [...(window.__editor(title)?.querySelectorAll('span') ?? [])].find((s) => s.textContent === row)?.parentElement;
+  // A histogram has a Scale for its numbers and one for its rows; the last is the one its bars are drawn on.
+  window.__row = (title, row) => [...(window.__editor(title)?.querySelectorAll('span') ?? [])].findLast((s) => s.textContent === row)?.parentElement;
   window.__menu = (title) => Object.fromEntries(${JSON.stringify(Object.keys(ROWS))}.flatMap((row) => {
     const picked = [...(window.__row(title, row)?.querySelectorAll('button') ?? [])].find((b) => b.getAttribute('aria-pressed') === 'true');
     return window.__row(title, row) ? [[row, picked?.textContent ?? null]] : [];
@@ -216,7 +220,7 @@ async function loadSample(page) {
 }
 
 /** Open a chart's editor on one tab, or close it. It covers the dashboard, so another chart's is closed first. */
-async function openMenu(page, title, open = true, tab = 'Style') {
+async function openMenu(page, title, open = true, tab = 'Axes & color') {
   const mine = `!!window.__editor(${JSON.stringify(title)})`, any = '!!window.__editor()';
   if ((await page.eval(any)) && !(open && (await page.eval(mine)))) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -230,7 +234,7 @@ async function openMenu(page, title, open = true, tab = 'Style') {
   await openTab(page, tab);
 }
 
-const TAB = (name) => `[...document.querySelectorAll('[role=dialog][data-for] [role=tab]')].find((t) => t.textContent === ${JSON.stringify(name)})`;
+const TAB = (name) => `[...document.querySelectorAll('[role=dialog][data-for] [role=tab]')].find((t) => t.textContent.startsWith(${JSON.stringify(name)}))`;
 async function openTab(page, name) {
   if (!(await page.eval(`!!${TAB(name)}`)) || (await page.eval(`${TAB(name)}.getAttribute('aria-selected') === 'true'`))) return;
   await clickOn(page, `the ${name} tab`, TAB(name));
@@ -238,7 +242,7 @@ async function openTab(page, name) {
 }
 /** Turn to the tab of the open editor that has this control. */
 async function reveal(page, expr) {
-  for (const name of ['', 'Data', 'Style']) {
+  for (const name of ['', 'Axes & color', 'Columns', 'Filter', 'Marks']) {
     if (name) await openTab(page, name);
     if (await page.eval(`!!(${expr})`)) return;
   }
@@ -340,7 +344,8 @@ function problems(title, want, seen, menu, truth) {
   const category = id === 'rate_by_grade' || id === 'lent_by_state';
   const relative = category && want.Values === 'vs average';
   const dots = category && want.Chart === 'Dots';
-  const log = want.Scale === 'Log' && !dots;
+  // Dots don't need a zero, so theirs is a true log, unless they are differences.
+  const spread = want.Scale === 'Log' ? (dots && !relative ? Math.log10 : symlog) : want.Scale === 'Square root' ? (x) => Math.sign(x) * Math.sqrt(Math.abs(x)) : (x) => x;
   if (category && seen.kind !== (dots ? 'dot' : 'bar')) out.push(`drawn as ${seen.kind}, not ${dots ? 'dots' : 'bars'}`);
 
   // Nothing may leave the drawing: a bar that does runs over the legend and the next card.
@@ -377,7 +382,7 @@ function problems(title, want, seen, menu, truth) {
     const [a, b] = sideways ? [m.x0, m.x1] : [m.y0, m.y1];
     return Math.abs(a - base) > Math.abs(b - base) ? a : b;
   };
-  const px = marks.map(end), v = inOrder.map(([, x]) => (log ? symlog(x) : x));
+  const px = marks.map(end), v = inOrder.map(([, x]) => spread(x));
   const fit = misfit(px, v);
   if (fit.off > 2.5) out.push(`marks are up to ${fit.off.toFixed(1)}px from their values`);
   if (sideways ? fit.k < 0 : fit.k > 0) out.push('larger values point the wrong way');
@@ -395,7 +400,7 @@ function problems(title, want, seen, menu, truth) {
       if (!line) out.push(`no line labelled "${at}" on the chart (found: ${seen.labels.map((l) => l.text).join(', ') || 'none'})`);
       else if (line.x0 < -1 || line.x1 > seen.width + 1 || line.y0 < -1) out.push('the average label runs outside the chart');
       // The line must sit where its value belongs on the marks' own scale.
-      const rl = seen.rules[0], x = log ? symlog(t.zero) : t.zero;
+      const rl = seen.rules[0], x = spread(t.zero);
       const mv = v.reduce((a, b) => a + b, 0) / v.length, mp = px.reduce((a, b) => a + b, 0) / px.length;
       const where = mp + fit.k * (x - mv);
       if (rl && Math.abs((sideways ? rl.x0 : rl.y0) - where) > 2.5) out.push(`the average line is ${Math.abs((sideways ? rl.x0 : rl.y0) - where).toFixed(1)}px from its value`);
@@ -416,13 +421,13 @@ function problems(title, want, seen, menu, truth) {
 function cases(title) {
   const base = Object.fromEntries(Object.entries(ROWS).map(([k, v]) => [k, v[0]]));
   const category = title === 'Default rate by grade' || title === 'Amount lent by state';
-  const rows = category ? Object.keys(ROWS).filter((r) => r !== 'Sort' || title === 'Default rate by grade') : ['Scale', 'Labels'];
+  const rows = category ? Object.keys(ROWS).filter((r) => r !== 'Sort' || title === 'Default rate by grade') : ['Scale'];
   const start = Object.fromEntries(rows.map((r) => [r, base[r]]));
   const out = [];
-  for (const Chart of category ? ROWS.Chart : [null]) for (const Values of category ? ROWS.Values : [null]) for (const Scale of Chart === 'Dots' ? ['Linear'] : ROWS.Scale) {
+  for (const Chart of category ? ROWS.Chart : [null]) for (const Values of category ? ROWS.Values : [null]) for (const Scale of ROWS.Scale) {
     const core = { ...start, ...(category ? { Chart, Values } : {}), Scale };
     out.push(core);
-    // Dots are always ranked, so their menu has no Scale or Sort.
+    // Dots are always ranked, so their menu has no Sort.
     for (const r of rows.filter((x) => !['Chart', 'Values', 'Scale'].includes(x) && !(Chart === 'Dots' && x === 'Sort'))) for (const o of ROWS[r].slice(1)) out.push({ ...core, [r]: o });
   }
   return out;
@@ -665,7 +670,20 @@ const commands = {
   async agents() {
     await withApp(async ({ page, out, url }) => {
       try {
-        await checkAgents({ page, out, url, repo: REPO }, { until, clickOn, sleep, loadSample, blocked: MODELS, IN_PAGE });
+        await checkAgents({ page, out, url, repo: REPO }, { until, clickOn, sleep, loadSample, helpers: IN_PAGE, blocked: MODELS });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** The docs site; with --pictures, takes the pictures in it again first. Both are in docs.mjs. */
+  async docs() {
+    await withApp(async ({ page, out, url }) => {
+      try {
+        if (rest.includes('--pictures')) { await takePictures({ page, repo: REPO }, { until, sleep, clickOn, loadSample, openMenu, blocked: MODELS }); await page.send('Page.navigate', { url }); await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`)); await page.eval(IN_PAGE); }
+        await checkDocs({ page, out, url }, { until, sleep, clickOn, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -729,6 +747,16 @@ const commands = {
           if (verb === 'click') await clickOn(page, `the button "${arg}"`, button(arg));
           else if (verb === 'menu') { await until(`the chart "${arg}"`, () => page.eval(`!!${card(arg)}`), 5000); await openMenu(page, arg); }
           else if (verb === 'tab') await openTab(page, arg);
+          else if (verb === 'wait') await sleep(Number(arg));
+          else if (verb === 'set') {
+            // "set Axis ends at | 5": types into a box of the open editor.
+            const [label, value] = arg.split('|').map((x) => x.trim()), box = `document.querySelector('[role=dialog] [aria-label="${label}"]')`;
+            await clickOn(page, label, box);
+            await page.eval(`${box}.select()`);
+            await page.send('Input.insertText', { text: value });
+            await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+            await sleep(600);
+          } else if (verb === 'theme') await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: arg }] });
           else if (verb === 'prompt') {
             await clickOn(page, 'the prompt box', `document.querySelector('[aria-label="Prompt"]')`);
             await page.send('Input.insertText', { text: arg });
@@ -839,7 +867,7 @@ const commands = {
           } else if (verb === 'see') await until(`"${arg}" on the page`, () => says(arg), 8000);
           else if (verb === 'gone') await until(`"${arg}" to go`, async () => !(await says(arg)), 8000);
           else if (verb === 'shot') { await sleep(400); writeFileSync(join(out, `${slug(arg)}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
-          else throw new Error(`Unknown step "${step}". Steps: click, menu, tab, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, pick, retype, key, rows, widths, see, gone, shot.`);
+          else throw new Error(`Unknown step "${step}". Steps: click, menu, tab, set, theme, wait, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, pick, retype, key, rows, widths, see, gone, shot.`);
           log.push({ step, ok: true });
           console.log(`ok    ${step}`);
         }
@@ -863,7 +891,8 @@ const commands = {
   layout                                   grow, fill, drag and pull charts by hand, and check where every card ends up
   zoom                                     dates on bars, and zooming in and out of dates and numbers
   loading                                  from choosing a file to the last chart, and the model's late draft
-  agents                                   two AI agents over MCP: what they see, change and may not; and the docs page
+  agents                                   two AI agents over MCP: what they see, change and may not
+  docs [--pictures]                        every page of the docs site; --pictures takes its pictures again
   smooth                                   drag across one chart and watch how the others move, frame by frame
   files                                    load Parquet, JSON, CSV and links, in both engines
   steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"

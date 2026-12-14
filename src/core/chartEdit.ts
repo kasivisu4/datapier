@@ -6,12 +6,45 @@ import type { DerivedColumn, Measure } from './pack';
 import type { FieldInfo } from './semantic';
 import { AGGREGATES, isDimension, isValue, refName, TIME_UNITS, type Aggregate, type Channel, type ChannelName, type ChannelRef, type ChartPatch, type ChartSpec, type Mark, type Note, type TimeUnit } from './chartSpec';
 
+/** @guide charts 0
+ * Click the pencil on a chart. Every change shows on the picture as you make it. [[Discard]] puts the dashboard back as it was when you opened the editor.
+ *
+ * ![The chart editor: the picture on the left, the options on the right](/editor.webp)
+ *
+ * {{editorTabs}}
+ */
+
+/** @guide charts 10 Kinds of chart
+ * {{kinds}}
+ *
+ * [[+ Add chart]] on the dashboard makes a new one.
+ */
+
 export interface EditContext {
   brief: Brief;
   measures: Measure[];
   fields: Record<string, FieldInfo>;
   derived?: DerivedColumn[];
 }
+
+/** The ways to draw a chart, with a small picture of each. Area is a line with the space under it shaded. */
+export const CHART_KINDS: { id: Mark | 'area'; label: string; goodFor: string; icon: string }[] = [
+  { id: 'bar', label: 'Bars', goodFor: 'Comparing categories', icon: 'M3 13V8M8 13V3M13 13V6' },
+  { id: 'line', label: 'Line', goodFor: 'Change over time', icon: 'M2 11l4-5 3 3 5-6' },
+  { id: 'area', label: 'Area', goodFor: 'Change over time, from zero', icon: 'M2 11l4-5 3 3 5-6v10H2z' },
+  { id: 'point', label: 'Dots', goodFor: 'Categories with values close together: the axis zooms to the data', icon: 'M4 11h.01M7 6h.01M12 9h.01M13 4h.01' },
+  { id: 'histogram', label: 'Histogram', goodFor: 'How a number is spread', icon: 'M2 13v-3h4v3M6 13V4h4v9M10 13V8h4v5M1 13h14' },
+  { id: 'table', label: 'Table', goodFor: 'Exact values', icon: 'M2 3h12v10H2zM2 7h12M7 3v10' },
+  { id: 'number', label: 'Number', goodFor: 'One headline figure', icon: 'M6 3L4 13M12 3l-2 10M3 6h11M2 10h11' },
+];
+
+export const EDITOR_TABS = [
+  { id: 'prompt', label: 'Prompt', about: 'Say what to change, in words' },
+  { id: 'axes', label: 'Axes & color', about: 'For each axis and the color: its column, how values are combined, its scale and range, sorting and labels' },
+  { id: 'filter', label: 'Filter', about: 'Which rows this chart, or the whole dashboard, shows' },
+  { id: 'marks', label: 'Marks', about: 'The shape of a line, highlights, target lines and notes' },
+  { id: 'spec', label: 'Spec', about: 'The chart spec as text: change it and apply. Its Mosaic spec is there to copy or export' },
+] as const;
 
 /** Most groups a color channel may hold: the categorical palette has 8 validated hues, used in order. */
 export const MAX_COLORS = 8;
@@ -35,11 +68,14 @@ export function slotsOf(spec: ChartSpec): { dim: ChannelName | null; value: Chan
   return { dim: pick(isDimension), value: pick(isValue) };
 }
 
+/** Whether a kind of chart can be colored by a number: it has one mark for each value. */
+export const canShade = (mark: Mark) => mark === 'bar' || mark === 'point';
+
 /** The columns one control may offer. */
 export function columnsFor(slot: 'dim' | 'value' | 'color', mark: Mark, ctx: EditContext): FieldInfo[] {
   const all = Object.values(ctx.fields);
   if (slot === 'value') return all;
-  if (slot === 'color') return all.filter((f) => (f.type === 'category' || f.type === 'flag') && (f.distinct ?? 0) <= MAX_COLORS);
+  if (slot === 'color') return all.filter((f) => ((f.type === 'category' || f.type === 'flag') && (f.distinct ?? 0) <= MAX_COLORS) || (f.type === 'number' && canShade(mark)));
   if (mark === 'line') return all.filter(isTime);
   if (mark === 'histogram') return all.filter((f) => f.type === 'number');
   if (mark === 'point') return all.filter((f) => !isTime(f));
@@ -103,6 +139,8 @@ export function withMark(spec: ChartSpec, mark: Mark, ctx: EditContext): ChartPa
   // A difference from the average, an order and a limit belong to charts of categories.
   const plain = (c: Channel | null): Channel | undefined => { if (!c) return undefined; const { relative: _r, ...rest } = c as Channel & { relative?: string }; return rest as Channel; };
   const ungrouped = (c: Channel): Channel => ({ ...refOf(c), ...(c.time ? { time: c.time } : {}), ...(c.label ? { label: c.label } : {}) });
+  // Only bars and dots can be colored by a number.
+  const unshaded = isValue(spec.color) ? { color: undefined } : {};
   switch (mark) {
     case 'bar':
     case 'point': {
@@ -114,11 +152,11 @@ export function withMark(spec: ChartSpec, mark: Mark, ctx: EditContext): ChartPa
     }
     case 'line': {
       const d = now && isTime(infoOf(now, ctx)) ? ungrouped(now) : someDate(ctx);
-      return d && v ? { mark, ...channels(spec, { x: d, y: plain(v) }) } : null;
+      return d && v ? { mark, ...channels(spec, { x: d, y: plain(v), ...unshaded }) } : null;
     }
     case 'histogram': {
       const n = spec.mark === 'histogram' && spec.x ? spec.x : someNumber(spec, ctx);
-      return n && { mark, ...channels(spec, { x: n, y: undefined }) };
+      return n && { mark, ...channels(spec, { x: n, y: undefined, ...unshaded }) };
     }
     case 'number':
       return v && { mark, ...channels(spec, { x: undefined, y: plain(v), color: undefined }) };
@@ -140,6 +178,7 @@ export function notesThatFit(spec: ChartSpec): Note[] {
 export function withColumn(spec: ChartSpec, at: ChannelName, column: string, ctx: EditContext): ChartPatch {
   const was = spec[at];
   const f = ctx.fields[column];
+  if (at === 'color' && f?.type === 'number') return withValue({ ...spec, color: isValue(was) ? was : undefined }, 'color', { column }, ctx);
   const monthly = isTime(f) && !ctx.derived?.some((d) => d.name === column);
   const { sort, top, bin } = was ?? {};
   return { [at]: {

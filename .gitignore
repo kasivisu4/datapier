@@ -5,4 +5,8 @@ dist
 public/duckdb
 public/duckdb-extensions
 public/sample
+# Made from the code by docs/site/.vitepress/config.ts
+docs/site/**/*.md
+docs/site/.vitepress/cache
+docs/site/.vitepress/.temp
 .DS_Store

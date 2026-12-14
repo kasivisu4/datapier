@@ -96,7 +96,7 @@ A repeatable operation that uses no model, such as profiling the data, running a
 _Avoid_: Function, action
 
 **Catalog**:
-Every Tool as data, the same for any file that is open. It is generated from the Tools; the docs page and the MCP server read it.
+Every Tool as data, the same for any file that is open. It is generated from the Tools; the docs and the MCP server read it.
 _Avoid_: Tool list, manifest
 
 **Agent**:

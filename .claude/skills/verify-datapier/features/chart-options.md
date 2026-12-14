@@ -9,22 +9,22 @@ Each chart has a menu that changes how it is drawn, never what the data says. Ev
 
 ## How to get to it (user POV)
 
-- Choose `Edit` at the top right of a chart, then the `Style` tab.
+- Choose `Edit` at the top right of a chart, then the `Axes & color` tab.
 - Type the change in the prompt box: see [Prompts without a model](./prompts.md).
 
 ## Driving it with drive.mjs
 
 Preconditions: the baseline.
 
-- **Every chart, every option.** Run `drive.mjs matrix`. It ends with `88 passed, 0 failed`.
-- **One chart.** Run `drive.mjs matrix --chart state`. It ends with `42 passed, 0 failed`.
+- **Every chart, every option.** Run `drive.mjs matrix`. It ends with `156 passed, 0 failed`.
+- **One chart.** Run `drive.mjs matrix --chart state`. It ends with `72 passed, 0 failed`.
 - **A rate against the average.** Run `drive.mjs show --chart grade --set "Values=vs average"`. A and B are below the zero line, C, D and E above, and the legend reads `Zero is the overall value · 5.58`.
 - **A total against the average.** Run `drive.mjs show --chart state --set "Chart=Dots,Values=vs average"`. Six states are right of zero, and the legend reads `Zero is the average per addr_state · 47.59`.
 - **Differences on a log scale.** Run `drive.mjs show --chart grade --set "Values=vs average,Scale=Log"`. The axis runs from −10 to 10 and every bar stays inside the chart.
 
 ## Gotchas
 
-- Not every chart has every row. Dots have no Scale or Sort, because they are always ranked. Sort is only on Default rate by grade. Month and interest rate have only Scale and Labels.
+- Not every chart has every row. Dots have no Sort, because they are always ranked. Sort is only on Default rate by grade. Month and interest rate have only Scale.
 - On upright bars, Rotate turns the labels, not the bars.
 - "vs average" compares a rate with the rate over all loans, but a total with the average state. The total itself would put every state below zero.
 - A dashboard filter doesn't move the average. This is how the app works today, and nothing here checks it.

@@ -6,7 +6,7 @@ interface Scale { type?: string; domain?: unknown[] }
 interface Channel { channel: string; as?: string; value?: unknown; field?: unknown }
 interface PlotMark { type?: string; channels?: Channel[]; data?: { columns?: Record<string, ArrayLike<unknown>> } }
 export interface SmoothPlot {
-  element: Element; marks: PlotMark[]; render(): Promise<void>;
+  element: Element; marks: PlotMark[]; interactors: { init(svg: SVGSVGElement): unknown }[]; render(): Promise<void>;
   getAttribute(name: string): unknown; setAttribute(name: string, value: unknown, options?: { silent: boolean }): boolean;
 }
 type Axis = 'x' | 'y';
@@ -59,9 +59,24 @@ const MOVES: Record<string, string[]> = { rect: ['x', 'y', 'width', 'height'], c
 const movesOf = (el: SVGElement) => (el.localName === 'path' && el.hasAttribute('transform') ? ['transform'] : MOVES[el.localName]);
 const isSvg = (el: Element | null | undefined): el is SVGSVGElement => !!el && el.matches('svg');
 
+/**
+ * Where an axis has a set range, Plot cuts its marks off at the edge: it adds a <clipPath> and wraps each mark in a
+ * group. Mosaic numbers everything it finds, the <clipPath> too, so the marks after it get the number of the one
+ * before, and a click on a bar finds nothing. This gives each mark its own number, on the group that holds its parts.
+ */
+export function numberMarks(svg: Element) {
+  const counted = [...svg.children].filter((c) => c.hasAttribute('data-index'));
+  if (!counted.some((c) => c.localName === 'clipPath')) return;
+  const numbers = counted.map((c) => c.getAttribute('data-index')!);
+  for (const c of counted) c.removeAttribute('data-index');
+  counted.filter((c) => c.localName !== 'clipPath').forEach((c, i) => markGroup(c).setAttribute('data-index', numbers[i]));
+}
+const markGroup = (g: Element) => (g.hasAttribute('clip-path') && !g.hasAttribute('aria-label') && g.firstElementChild) || g;
+
 /** The moving parts of a picture, each under a name it keeps from one picture to the next. */
 function* parts(svg: SVGSVGElement, along: Axis): Generator<[string, SVGElement]> {
-  for (const g of svg.children) {
+  for (const child of svg.children) {
+    const g = markGroup(child);
     const label = g.getAttribute('aria-label') ?? '';
     const ticks = /-axis tick$|-axis tick label$|-grid$/.test(label);
     if ((!ticks && !g.hasAttribute('data-index')) || label === 'tip') continue;
@@ -151,7 +166,7 @@ function moveFrom(before: Shot, svg: SVGSVGElement, along: Axis, floor: number |
   }
   if (floor !== undefined) for (const key of left) {
     const was = before.get(key)!, [label, index, , color] = key.split('|');
-    const g = groups.get(`${label}|${index}`) ?? [...svg.children].find((c) => c.getAttribute('data-index') === index && c.getAttribute('aria-label') === label);
+    const g = groups.get(`${label}|${index}`) ?? [...svg.children].map(markGroup).find((c) => c.getAttribute('data-index') === index && c.getAttribute('aria-label') === label);
     if (!('width' in was) || !g) continue;
     const ghost = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     for (const [k, v] of Object.entries(was)) ghost.setAttribute(k, v);
@@ -176,17 +191,8 @@ function moveFrom(before: Shot, svg: SVGSVGElement, along: Axis, floor: number |
 const svgEl = (name: string, attributes: Record<string, string>) => { const e = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v); return e; };
 let shades = 0;
 
-/**
- * What a Mosaic spec can't say about a finished picture: bars are round at the end that measures and square where
- * they start (the corners are cut in CSS, so a bar keeps its true size), and an area fades out toward zero.
- * Pieces of a stacked bar stay square, since only one of them is the end.
- */
-function finish(svg: SVGSVGElement, along: Axis, floor: number | undefined, stacked: boolean) {
-  if (!stacked) for (const bar of svg.querySelectorAll('g[data-index][aria-label="bar"] > rect, g[data-index][aria-label="rect"] > rect')) {
-    const start = Number(bar.getAttribute(along));
-    const below = floor !== undefined && (along === 'y' ? Math.abs(start - floor) < 2 : start + Number(bar.getAttribute('width')) <= floor + 2);
-    bar.setAttribute('data-end', along === 'y' ? (below ? 'down' : 'up') : below ? 'left' : 'right');
-  }
+/** What a Mosaic spec can't say about a finished picture: no words cover each other, an area fades out toward zero, and a line of one point can be seen. */
+function finish(svg: SVGSVGElement, along: Axis) {
   // A label centred on a line at the very end of the axis would stick out of the chart.
   const edge = svg.getBoundingClientRect();
   if (edge.width) for (const text of svg.querySelectorAll('g[data-index][aria-label="text"] text')) {
@@ -210,13 +216,14 @@ function finish(svg: SVGSVGElement, along: Axis, floor: number | undefined, stac
       if (text.getAttribute('visibility') !== 'hidden') placed.push(text.getBoundingClientRect());
     }
   }
+  for (const path of svg.querySelectorAll('g[aria-label="line"] path')) path.toggleAttribute('data-lone', !/[LC]/i.test(path.getAttribute('d') ?? ''));
   for (const g of svg.querySelectorAll('g[data-index][aria-label="area"]')) {
     const holder = g.hasAttribute('fill') ? g : g.querySelector('path[fill]');
     const color = holder?.getAttribute('fill');
     if (!holder || !color || color.startsWith('url')) continue;
     const id = `shade-${++shades}`;
     const fade = svgEl('linearGradient', { id, x1: '0', y1: '0', x2: '0', y2: '1' });
-    fade.append(svgEl('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.26' }), svgEl('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
+    fade.append(svgEl('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '0.2' }), svgEl('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0.02' }));
     svg.prepend(fade);
     holder.setAttribute('fill', `url(#${id})`);
     g.setAttribute('fill-opacity', '1');
@@ -234,9 +241,8 @@ const floorOf = (svg: SVGSVGElement, along: Axis) => {
 export function finishPlot(plot: SmoothPlot) {
   const svg = plot.element.firstElementChild;
   const along = valueAxis(plot.marks[0]?.type);
-  if (isSvg(svg)) finish(svg, along, floorOf(svg, along), isStacked(plot));
+  if (isSvg(svg)) finish(svg, along);
 }
-const isStacked = (plot: SmoothPlot) => !!plot.marks[0]?.channels?.some((c) => c.channel === 'fill' && c.field);
 
 /** Follow on from the picture a chart showed before it was built again, when both are the same size. */
 export function followOn(old: Element | null | undefined, plot: SmoothPlot) {
@@ -251,12 +257,13 @@ export function smooth(plot: SmoothPlot) {
   const type = plot.marks[0]?.type;
   const along = valueAxis(type);
   const bars = /^(bar|rect)/.test(type ?? '');
-  const stacked = isStacked(plot);
   // A chart told where its axis ends keeps to that (log axes are).
   const free = (['x', 'y'] as const).filter((k) => plot.getAttribute(`${k}Domain`) === undefined);
   let rest: Partial<Record<Axis, unknown[]>> | null = null;
   let held: Range | null = null;
   const filtered = () => dashboardFilter.clauses.some((c) => c.predicate != null && (c.source as { mark?: { plot?: unknown } } | undefined)?.mark?.plot !== plot);
+  // Before any other: they look for their mark by its number.
+  plot.interactors.unshift({ init: numberMarks });
   const render = plot.render.bind(plot);
   plot.render = async () => {
     const active = filtered();
@@ -281,7 +288,7 @@ export function smooth(plot: SmoothPlot) {
       const r = rest?.[along];
       held = r && r.length === 2 && r.every((v) => typeof v === 'number') ? (r as Range) : null;
     }
-    finish(now, along, floorOf(now, along), stacked);
+    finish(now, along);
     if (before && isSvg(was) && sameSize(was, now)) {
       cancelAnimationFrame(running.get(was) ?? 0);
       moveFrom(before, now, along, floorOf(now, along));

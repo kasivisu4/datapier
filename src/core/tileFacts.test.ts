@@ -36,7 +36,7 @@ describe('Suggestions', () => {
   it('suggests a log scale and flags multi-value categories; crowding is left to the drawing defaults', () => {
     const s = suggest('ranked-bars', cat({ categories: 312, skew: 500, multiValueShare: 0.71, separator: ',', example: 'a,b' }), {});
     expect(s.map((x) => x.id)).toEqual(['splitValues', 'logScale']);
-    expect(s.find((x) => x.id === 'logScale')?.patch).toEqual({ look: { scale: 'log' } });
+    expect(s.find((x) => x.id === 'logScale')?.patch).toEqual({ scales: { value: { type: 'log' } } });
     // Splitting changes counts and is not built: no patch to apply.
     expect(s.find((x) => x.id === 'splitValues')).toMatchObject({ effect: 'meaning' });
     expect(s.find((x) => x.id === 'splitValues')?.patch).toBeUndefined();

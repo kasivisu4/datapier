@@ -3,7 +3,7 @@ import { emptyBrief, reduceBrief } from '../core/brief';
 import type { DatasetProfile } from '../core/types';
 import type { Measure } from '../core/pack';
 import { semanticTypes } from '../core/semantic';
-import { applyPatch, categoryPatch, type ChartSpec } from '../core/chartSpec';
+import { applyPatch, categoryPatch, fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { genericPack } from '../domain/generic';
 import { autoTitle, compile, compileQuery } from './compile';
 
@@ -80,10 +80,45 @@ describe('The compiler', () => {
 
 describe('Patches', () => {
   it('replace a whole channel, remove one with null, and merge look key by key', () => {
-    const base: ChartSpec = { mark: 'bar', x: { role: 'category' }, y: { measure: 'rows' }, look: { scale: 'log' } };
-    const out = applyPatch(base, { y: { field: 'Citations', aggregate: 'mean' }, look: { width: 100 }, title: 'Mine' });
-    expect(out).toEqual({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' }, look: { scale: 'log', width: 100 }, title: 'Mine' });
+    const base: ChartSpec = { mark: 'bar', x: { role: 'category' }, y: { measure: 'rows' }, look: { labels: 'hide' }, scales: { value: { type: 'log', max: 9 } } };
+    const out = applyPatch(base, { y: { field: 'Citations', aggregate: 'mean' }, look: { width: 100 }, scales: { value: { max: null, min: 2 } }, title: 'Mine' });
+    expect(out).toEqual({ mark: 'bar', x: { role: 'category' }, y: { field: 'Citations', aggregate: 'mean' }, look: { labels: 'hide', width: 100 }, scales: { value: { type: 'log', min: 2 } }, title: 'Mine' });
     expect(applyPatch(base, { x: null }).x).toBeUndefined();
+  });
+});
+
+describe('Scales', () => {
+  const bars: ChartSpec = { mark: 'bar', x: { role: 'category' }, y: { measure: 'rows' } };
+  const error = (s: ChartSpec) => { const r = compile(s, ctx); return r.ok ? '' : r.error; };
+  it('refuse what would mislead or means nothing, and say what to do instead', () => {
+    expect(error({ ...bars, scales: { value: { min: 5 } } })).toMatch(/Bars always start at zero.*point/);
+    expect(error({ ...bars, scales: { value: { zero: false } } })).toMatch(/Bars always start at zero/);
+    expect(error({ ...bars, mark: 'point', scales: { value: { min: 5, max: 5 } } })).toMatch(/min must be below max/);
+    expect(error({ ...bars, scales: { rows: { type: 'log' } } })).toMatch(/Only a histogram/);
+    expect(error({ ...bars, scales: { color: { scheme: 'blues' } } })).toMatch(/needs something on color/);
+    expect(error({ ...bars, color: { field: 'Open weights' }, scales: { color: { scheme: 'blues' } } })).toMatch(/for coloring by a number/);
+    expect(error({ ...bars, color: { field: 'Citations', aggregate: 'mean' }, scales: { color: { scheme: 'set2' } } })).toMatch(/is for groups/);
+    expect(error({ ...bars, mark: 'point', scales: { value: { min: 5, type: 'sqrt' } } })).toBe('');
+  });
+  it('lose only the settings a change leaves without a meaning', () => {
+    const dots: ChartSpec = { ...bars, mark: 'point', color: { field: 'Open weights' }, scales: { value: { type: 'log', min: 5, max: 9 }, color: { scheme: 'set2' } } };
+    const after = (p: ChartPatch) => applyPatch(dots, fitScales(dots, p)).scales;
+    expect(after({ title: 'Same' })).toEqual(dots.scales);
+    expect(after({ y: { measure: 'rows', label: 'Papers' } })).toEqual(dots.scales);
+    expect(after({ y: { field: 'Citations', aggregate: 'mean' } })).toEqual({ value: { type: 'log' }, color: { scheme: 'set2' } });
+    expect(after({ y: { field: 'Citations', aggregate: 'mean' }, scales: { value: { min: 2 } } })).toEqual({ value: { type: 'log', min: 2 }, color: { scheme: 'set2' } });
+    expect(after({ mark: 'bar' })).toEqual({ value: { type: 'log', max: 9 }, color: { scheme: 'set2' } });
+    expect(after({ color: null })).toEqual({ value: { type: 'log', min: 5, max: 9 } });
+    expect(after({ color: { field: 'Citations', aggregate: 'mean' } })).toEqual({ value: { type: 'log', min: 5, max: 9 } });
+    // Turned on its side, it measures the same thing.
+    expect(after({ x: { measure: 'rows' }, y: { role: 'category' } })).toEqual(dots.scales);
+  });
+  it('color bars and dots by a number, one value for each, and nothing else', () => {
+    const color = { field: 'Citations', aggregate: 'mean' as const };
+    expect(ok({ ...bars, color }).shape).toMatchObject({ shade: 'avg("Citations")', colorLabel: 'Average Citations' });
+    expect(ok({ ...bars, color }).shape.color).toBeUndefined();
+    expect(error({ mark: 'histogram', x: { field: 'Citations' }, color })).toMatch(/Only bars and dots/);
+    expect(autoTitle({ ...bars, color }, ctx)).toMatch(/, colored by Average Citations$/);
   });
 });
 

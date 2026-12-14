@@ -6,16 +6,17 @@ import { prompt } from '../app/prompt';
 import { run } from '../tools';
 import type { QuestionMode } from '../core/types';
 import { ChatItemView } from './Chat';
+import { MODES } from '../core/questions';
+import { RULE_EXAMPLES } from '../core/promptRules';
 import { completeMention, mentionAt } from '../core/mentions';
 import { cx } from './primitives';
 
-const MODES: { id: QuestionMode; label: string; title: string }[] = [
-  { id: 'hybrid', label: 'Hybrid', title: 'Changes to charts apply now; changes to what numbers mean wait for your OK' },
-  { id: 'auto', label: 'Auto', title: 'Everything applies now; changes to meaning stay marked as assumptions' },
-  { id: 'grill', label: 'Grill', title: 'Every change waits for your OK' },
-];
 
-const EXAMPLES = ['top 10', 'log scale', 'rotate labels', 'make it readable'];
+/** @guide start 30 3. Change something
+ * - Click the pencil on a chart, and pick another kind or color.
+ * - Click a chart, then type `top 10` in the bar at the bottom.
+ * - Press [[Undo]] to take back anything.
+ */
 
 export function CommandBar() {
   const chat = useApp((s) => s.chat);
@@ -42,11 +43,11 @@ export function CommandBar() {
 
   // The current exchange: everything after the last thing you typed, or what AI agents did if you typed nothing.
   const lastUser = chat.findLastIndex((c) => c.kind === 'user');
-  const byAgents = chat.findIndex((c) => c.kind === 'run' && c.by);
+  const byAgents = chat.findIndex((c) => (c.kind === 'run' && c.by) || c.kind === 'open');
   const current = lastUser >= 0 ? chat.slice(lastUser + 1) : byAgents >= 0 ? chat.slice(byAgents) : [];
   const lastId = current.at(-1)?.id;
   const busy = current.some((c) => c.kind === 'run' && c.status === 'running');
-  const waiting = current.some((c) => (c.kind === 'run' && c.status === 'proposed') || (c.kind === 'choice' && !c.chosen));
+  const waiting = current.some((c) => (c.kind === 'run' && c.status === 'proposed') || (c.kind === 'choice' && !c.chosen) || (c.kind === 'open' && c.status === 'waiting'));
   // With the conversation open, replies show there instead of over the canvas.
   const showReplies = current.length > 0 && (hiddenFor !== lastId || busy || waiting) && !historyOpen;
   // @ mentions: the chart being typed at the caret, and the charts it could mean.
@@ -92,7 +93,7 @@ export function CommandBar() {
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4">
       <div className="pointer-events-auto w-full max-w-3xl">
         {showReplies && !showIdeas && (
-          <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#f8fafc]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
+          <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-faint/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
             {!busy && !waiting && (
               <button className="absolute right-2 top-1.5 z-10 cursor-pointer px-1 text-xs text-muted hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(lastId ?? null)}>✕</button>
             )}
@@ -106,7 +107,7 @@ export function CommandBar() {
               <button
                 key={c.id} role="option" aria-selected={i === pick % matches.length}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => complete(c.title)}
-                className={cx('block w-full cursor-pointer rounded-md px-2 py-1 text-left text-[12px]', i === pick % matches.length ? 'bg-[#edf1f5] text-ink' : 'text-ink-2 hover:bg-[#f5f7fa]')}
+                className={cx('block w-full cursor-pointer rounded-md px-2 py-1 text-left text-[12px]', i === pick % matches.length ? 'bg-wash text-ink' : 'text-ink-2 hover:bg-faint')}
               >
                 {c.title}
               </button>
@@ -117,25 +118,25 @@ export function CommandBar() {
           <div className="mb-2 rounded-xl border border-line bg-panel p-2 shadow-lg">
             <p className="px-1 pb-1 text-[11px] text-muted">{targetTitle ? `Try on "${targetTitle}"` : 'Ask a question'}</p>
             <div className="flex flex-wrap gap-1.5">
-              {(targetTitle ? EXAMPLES : questions).map((q) => (
-                <button key={q} onMouseDown={(e) => e.preventDefault()} onClick={() => send(q)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-[#c3cbd5] hover:text-ink">{q}</button>
+              {(targetTitle ? RULE_EXAMPLES.slice(0, 4).map((x) => x.say) : questions).map((q) => (
+                <button key={q} onMouseDown={(e) => e.preventDefault()} onClick={() => send(q)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-edge hover:text-ink">{q}</button>
               ))}
             </div>
           </div>
         )}
         <form
           onSubmit={(e) => { e.preventDefault(); send(text); }}
-          className="flex items-center gap-1.5 rounded-xl border border-line bg-panel px-2 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-[#c3cbd5]"
+          className="flex items-center gap-1.5 rounded-xl border border-line bg-panel px-2 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-edge"
         >
           <select
             value={mode} aria-label="Question mode" title={MODES.find((m) => m.id === mode)?.title}
             onChange={(e) => void run('questions.setMode', { mode: e.target.value as QuestionMode })}
-            className="h-7 cursor-pointer rounded-md bg-[#f1f4f8] px-1.5 text-[11px] text-ink-2 outline-none"
+            className="h-7 cursor-pointer rounded-md bg-wash px-1.5 text-[11px] text-ink-2 outline-none"
           >
             {MODES.map((m) => <option key={m.id} value={m.id} title={m.title}>{m.label}</option>)}
           </select>
           {targetTitle && (
-            <span className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-line bg-[#f5f7fa] px-2 py-1 text-[11px] text-ink">
+            <span className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-line bg-faint px-2 py-1 text-[11px] text-ink">
               <span className="truncate">{targetTitle}</span>
               <button type="button" className="cursor-pointer opacity-70 hover:opacity-100" aria-label="Stop aiming at this chart" onClick={() => useApp.setState({ selectedTile: null })}>✕</button>
             </span>
@@ -155,13 +156,13 @@ export function CommandBar() {
             aria-label="Prompt"
             className="h-8 min-w-0 flex-1 bg-transparent px-1.5 text-[13px] outline-none"
           />
-          <button type="submit" disabled={!text.trim() || busy} className="h-7 cursor-pointer rounded-md bg-ink px-3 text-xs font-medium text-white disabled:cursor-default disabled:opacity-30">
+          <button type="submit" disabled={!text.trim() || busy} className="h-7 cursor-pointer rounded-md bg-ink px-3 text-xs font-medium text-on-ink disabled:cursor-default disabled:opacity-30">
             Send
           </button>
           <button
             type="button" title="The whole conversation"
             onClick={() => useApp.setState({ historyOpen: !historyOpen })}
-            className={cx('h-7 cursor-pointer rounded-md px-2 text-[11px]', historyOpen ? 'bg-[#edf1f5] text-ink' : 'text-ink-2 hover:bg-[#f1f4f8]')}
+            className={cx('h-7 cursor-pointer rounded-md px-2 text-[11px]', historyOpen ? 'bg-wash text-ink' : 'text-ink-2 hover:bg-wash')}
           >
             History {chat.length > 0 && <span className="tabular-nums text-muted">{chat.filter((c) => c.kind === 'user' || (c.kind === 'run' && c.by)).length}</span>}
           </button>

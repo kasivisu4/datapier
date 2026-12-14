@@ -10,6 +10,8 @@ export type Dim = string | { sql: string };
 export interface ColorGroup {
   color?: Dim;
   colorLabel?: string;
+  /** Colored by a number instead: one value for each mark, as SQL. */
+  shade?: string;
 }
 
 export type ChartShape = (

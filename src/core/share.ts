@@ -2,13 +2,25 @@
 // Anyone can write a share, so opening one trusts nothing in it. The Brief is drafted again from the data
 // and only choices it offers are taken over; the Layout must match the schema below exactly. Pure: no DOM, no I/O.
 import { emptyBrief, reduceBrief } from './brief';
-import { AGGREGATES, MARKS, TIME_UNITS, type Channel, type ChartPatch, type Note, HUE_NAMES } from './chartSpec';
+import { AGGREGATES, MARKS, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, HUE_NAMES, GROUP_SCHEMES, RAMP_SCHEMES, SCALE_TYPES, applyPatch, fromOldLook } from './chartSpec';
 import type { Doc } from './edit';
 import type { Filter, FilterValue } from './filter';
 import type { Layout, Tile, TileSource } from './layout';
 import { quoteIdent, type DomainPack } from './pack';
 import { s, type Schema } from './schema';
+import { columnOf } from './chartEdit';
+import { logScales } from './tileFacts';
 import type { Brief, BriefField, DatasetProfile, Source } from './types';
+
+/** The limits the database enforces (supabase/migrations), for saying them up front. */
+export const MAX_MB = 10;
+export const MAX_LINKS = 10;
+
+/** @guide share 0
+ * ::: warning A link shares the whole file
+ * It uploads a copy of your data. Anyone with the link can read every row until you delete it, and the owner of the DataPier site can see it too.
+ * :::
+ */
 
 export interface SharedField {
   id: string;
@@ -116,9 +128,14 @@ const note = either<Note>(
 const patch = s.object({
   mark: s.oneOf(MARKS), x: s.nullable(channel), y: s.nullable(channel), color: s.nullable(channel), title: s.nullable(text()),
   look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_NAMES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool() }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden']),
+  scales: s.object({
+    value: s.object({ type: s.oneOf(SCALE_TYPES), min: s.number(), max: s.number(), zero: s.bool() }, ['type', 'min', 'max', 'zero']),
+    rows: s.object({ type: s.oneOf(SCALE_TYPES), max: s.number() }, ['type', 'max']),
+    color: s.object({ scheme: s.oneOf([...GROUP_SCHEMES, ...RAMP_SCHEMES]) }, ['scheme']),
+  }, ['value', 'rows', 'color']),
   notes: s.nullable(s.array(note, { maxItems: 50 })), filter: s.nullable(s.array(filter, { maxItems: 50 })),
   drill: s.nullable(s.array(s.object({ at: s.oneOf(['x', 'y'] as const), channel, min: either<string | number>(text(), s.number()), max: either<string | number>(text(), s.number()) }), { maxItems: 20 })),
-}, ['mark', 'x', 'y', 'color', 'title', 'look', 'notes', 'filter', 'drill']) as Schema<ChartPatch>;
+}, ['mark', 'x', 'y', 'color', 'title', 'scales', 'look', 'notes', 'filter', 'drill']) as Schema<ChartPatch>;
 
 // SQL is only text here. It runs where every other pinned SQL does: read-only, on the loaded data alone.
 const sql = s.string({ maxLength: 20_000 });
@@ -177,6 +194,19 @@ export function briefFrom(share: SharedDoc, pack: DomainPack, profile: DatasetPr
     if (c.confirmed && brief.fields[f.id].value === c.value) brief = reduceBrief(brief, { type: 'confirm', id: f.id, by: 'user', fingerprint: profile.fingerprint });
   }
   return brief;
+}
+
+/** A dashboard shared by 0.2.0 kept its scales in `look`: read them as what they meant on each chart. */
+export function withNewScales(layout: Layout, charts: readonly { id: string; spec: ChartSpec }[], brief: Brief, profile: DatasetProfile): Layout {
+  return {
+    ...layout,
+    tiles: layout.tiles.map((t) => ({ ...t, patch: fromOldLook(t.patch, () => {
+      const base = t.source.kind === 'brief' ? charts.find((c) => c.id === (t.source as { chartId: string }).chartId)?.spec : undefined;
+      const spec = applyPatch(base ?? { mark: 'table' }, t.patch);
+      const column = spec.mark === 'histogram' ? profile.columns.find((c) => c.name === columnOf(spec.x, brief)) : undefined;
+      return logScales(spec.mark === 'histogram' ? { min: Number(column?.min), max: Number(column?.max) } : undefined);
+    }) })),
+  };
 }
 
 // ---------- The link ----------

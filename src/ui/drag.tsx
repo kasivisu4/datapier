@@ -71,6 +71,14 @@ const WORDS: Record<Side, string> = { above: 'Put above', below: 'Put below', le
 
 const inside = (b: Box, x: number, y: number) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
+/** @guide arrange 10 Resize
+ * Pull the right edge, the bottom edge or the corner. With the keyboard, move to an edge and use the arrow keys.
+ */
+
+/** @guide arrange 20 Move
+ * Drag a chart by its header. An outline shows where it will land: beside, above or below another chart, or in an empty space. Drop it on the middle of another chart and the two trade places.
+ */
+
 /**
  * Moving and resizing Tiles by hand. A gesture makes a new Grid on every move, and the dashboard draws it
  * (`setPreview`), so what is on screen while dragging is the result. Letting go is one Tool call, so one Undo;
@@ -231,7 +239,7 @@ export function useArranging(o: { slots: Slot[]; cells: Cell[]; width: number; s
     const by = (make: (g: Grid) => Grid) => { const g = shown(); commit(g, make(g), id); };
     const keys = (steps: Record<string, () => void>) => (e: ReactKeyboardEvent) => { const go = steps[e.key]; if (go) { e.preventDefault(); go(); } };
     const active = (kind: Gesture['kind']) => gesture?.id === id && (gesture.kind === kind || gesture.kind === 'both');
-    const bar = 'rounded-full bg-[#c3cbd5] opacity-0 transition-opacity group-hover/card:opacity-100 group-hover/edge:bg-ink group-hover/edge:opacity-100 group-focus-visible/edge:bg-ink group-focus-visible/edge:opacity-100 pointer-coarse:opacity-100';
+    const bar = 'rounded-full bg-edge opacity-0 transition-opacity group-hover/card:opacity-100 group-hover/edge:bg-ink group-hover/edge:opacity-100 group-focus-visible/edge:bg-ink group-focus-visible/edge:opacity-100 pointer-coarse:opacity-100';
     const shared = !single && sharesEdge(o.cells.map((c) => ({ id: c.id, ...c.box })), id);
     return (
       <>
@@ -257,10 +265,10 @@ export function useArranging(o: { slots: Slot[]; cells: Cell[]; width: number; s
         </div>
         {!single && (
           <div data-corner aria-hidden title="Drag to change the width and the height" className="group/corner absolute -bottom-1 -right-1 z-20 flex h-5 w-5 cursor-nwse-resize touch-none items-center justify-center" onPointerDown={stretch(id, 'both')}>
-            <svg width="9" height="9" viewBox="0 0 9 9" className="text-[#a5b0bd] opacity-0 transition-opacity group-hover/card:opacity-100 group-hover/corner:text-ink pointer-coarse:opacity-100"><path d="M8 1v5a2 2 0 0 1-2 2H1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+            <svg width="9" height="9" viewBox="0 0 9 9" className="text-edge opacity-0 transition-opacity group-hover/card:opacity-100 group-hover/corner:text-ink pointer-coarse:opacity-100"><path d="M8 1v5a2 2 0 0 1-2 2H1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           </div>
         )}
-        {gesture?.id === id && gesture.label && <span role="status" className="absolute bottom-3 right-4 z-20 rounded bg-ink px-2 py-1 text-[11px] tabular-nums text-white">{gesture.label}</span>}
+        {gesture?.id === id && gesture.label && <span role="status" className="absolute bottom-3 right-4 z-20 rounded bg-ink px-2 py-1 text-[11px] tabular-nums text-on-ink">{gesture.label}</span>}
       </>
     );
   };

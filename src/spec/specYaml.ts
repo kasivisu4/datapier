@@ -6,6 +6,10 @@ const ONE_LINE = 60;
 /** Older YAML readers take these for true or false. Quoted as values; keys stay plain, as Mosaic writes `y:`. */
 const YES_NO = /^(y|n|yes|no|on|off)$/i;
 
+/** @guide sql 30 Take a chart elsewhere
+ * The [[Spec]] tab shows each chart as a [Mosaic](https://idl.uw.edu/mosaic/) spec. Edit it and see the result beside it, or use [[Export YAML]] and [[Export JSON]].
+ */
+
 /** `titles`: the charts' names, in the order they are drawn. */
 export function specYaml(spec: Record<string, unknown>, titles: string[] = []): string {
   const doc = new Document(spec, { aliasDuplicateObjects: false });

@@ -2,6 +2,28 @@
 import { classifyEndpoint, type Trust } from '../core/privacy';
 import { logStart } from '../app/log';
 
+/** @guide models 0
+ * DataPier works without a model. With one, you can [ask questions](prompts). Any server that speaks OpenAI's protocol works, and one running on your computer is found by itself.
+ *
+ * For **LM Studio**, load a model and run:
+ *
+ * ```bash
+ * lms server start --cors
+ * ```
+ *
+ * For **Ollama** with the hosted site:
+ *
+ * ```bash
+ * OLLAMA_ORIGINS=https://kasivisu4.github.io ollama serve
+ * ```
+ *
+ * For any other, open the menu at the top right, click [[Connect a model…]], and enter its address.
+ */
+
+/** @guide models 10 If it doesn't connect
+ * The server must allow other websites to call it, as the commands above do. Some browsers don't let a website reach your own computer at all: try Chrome, or [run DataPier yourself](start#run-it-on-your-own-computer).
+ */
+
 export interface LlmSettings {
   baseUrl: string;
   model: string;

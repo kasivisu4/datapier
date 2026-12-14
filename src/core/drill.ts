@@ -6,6 +6,12 @@ import { quoteIdent } from './pack';
 import { isoDay, nextOf, periodName, startOf, type Period } from './period';
 import { readable } from './number';
 
+/** @guide filters 30 Zoom
+ * Double-click a year to see its months, a month to see its days, or a bar of a histogram to split it into narrower ones. The other charts and the numbers on top then show the same part.
+ *
+ * The path under the chart goes back out one step at a time. The ✕ beside "Zoomed to" above the dashboard goes all the way out.
+ */
+
 /** From `min` up to but not including `max`. Dates are ISO days. */
 export type Part = Pick<DrillStep, 'min' | 'max'>;
 
@@ -58,7 +64,7 @@ export function zoomStep(base: ChartSpec, part: Part, ctx: EditContext): DrillSt
   return days / DAYS[unit === 'each' ? 'day' : unit] >= 1.5 ? step(channel) : null;
 }
 
-/** The rows a zoomed chart keeps, as a SQL condition. '' when it isn't zoomed, or its column is gone. */
+/** The rows a zoom keeps, as a SQL condition. '' when it isn't zoomed, or its column is gone. */
 export function drillWhere(spec: ChartSpec, ctx: Pick<EditContext, 'brief' | 'fields'>): string {
   const last = spec.drill?.at(-1);
   const column = last && columnOf(last.channel, ctx.brief);
@@ -77,6 +83,19 @@ export function partName({ min, max }: Part): string {
   if (whole) return `${whole === 'week' ? 'Week of ' : ''}${periodName(from, whole)}`;
   const unit = (['year', 'quarter', 'month'] as const).find((u) => starts(from, u) && starts(to, u)) ?? 'day';
   return `${periodName(from, unit)} to ${periodName(new Date(to.getTime() - 1), unit)}`;
+}
+
+/** A zoom that narrows the dashboard: whose it is, its part in words ("Jun 2014", "Price 70 to 80"), and the rows it keeps. */
+export interface Zoom { tile: string; name: string; where: string }
+
+/** Every zoom in force. A hidden chart's isn't: nobody could see why the others changed. */
+export function zoomsOf(charts: readonly { id: string; spec: ChartSpec }[], ctx: Pick<EditContext, 'brief' | 'fields'>): Zoom[] {
+  return charts.flatMap(({ id, spec }) => {
+    const where = spec.look?.hidden ? '' : drillWhere(spec, ctx);
+    if (!where) return [];
+    const last = spec.drill!.at(-1)!;
+    return [{ tile: id, name: typeof last.min === 'number' ? `${columnOf(last.channel, ctx.brief)} ${partName(last)}` : partName(last), where }];
+  });
 }
 
 /** Whether a change takes away what the chart was zoomed in on, so the zoom has to go too. */

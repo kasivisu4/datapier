@@ -22,7 +22,7 @@ function highlight(line: string) {
   };
   line.replace(TOKEN, (m, str, ident, num, i: number) => {
     push(line.slice(last, i));
-    out.push(<span key={`${out.length}t`} className={str ? 'text-[#7a5a1f]' : ident ? 'text-ink' : 'text-[#0088fe]'}>{m}</span>);
+    out.push(<span key={`${out.length}t`} className={str ? 'text-code-text' : ident ? 'text-ink' : 'text-code-word'}>{m}</span>);
     last = i + m.length;
     return m;
   });
@@ -43,7 +43,7 @@ export function SqlBlock({ sql, className }: { sql: string; className?: string }
     await run('layout.openPanel', { panel: 'sql' });
   };
   return (
-    <div className={cx('rounded-md border border-line bg-[#f8fafc]', className)}>
+    <div className={cx('rounded-md border border-line bg-faint', className)}>
       <div className="flex items-center gap-2 border-b border-line px-2 py-1 text-[10px] text-muted">
         <span className="font-medium uppercase tracking-wide">SQL</span>
         <span className="flex-1" />

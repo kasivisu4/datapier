@@ -1,8 +1,8 @@
-// An argument schema in words, for the docs page. Pure.
+// An argument schema in words, for the docs. Pure.
 import type { JsonSchema } from '../core/schema';
 
 type Node = JsonSchema & { type?: string; enum?: unknown[]; anyOf?: Node[]; items?: Node; properties?: Record<string, Node>; required?: string[]; description?: string; minimum?: number; maximum?: number; maxItems?: number };
-export interface Arg { name: string; type: string; required: boolean; about: string; depth: number }
+export interface Arg { path: string; type: string; required: boolean; about: string }
 
 /** "text", "whole number, 1 to 20", "bar, line or point", "list of text". */
 export function typeText(n: Node): string {
@@ -16,11 +16,19 @@ export function typeText(n: Node): string {
   return `${({ string: 'text', integer: 'whole number', number: 'number', boolean: 'true or false', object: 'object' } as Record<string, string>)[n.type ?? ''] ?? 'value'}${range}`;
 }
 
-/** Every argument, those inside objects indented under them. */
-export function argsOf(schema: JsonSchema, depth = 0): Arg[] {
+/** Every argument, those inside objects by their path: `spec.x.field`, `rows[].tiles`. One shaped like its neighbour points to it. */
+export function argsOf(schema: JsonSchema, at = ''): Arg[] {
   const { properties = {}, required = [] } = schema as Node;
+  const shapes = new Map<string, string>();
   return Object.entries(properties).flatMap(([name, node]) => {
-    const inner = node.anyOf?.find((x) => x.type === 'object') ?? (node.type === 'array' ? node.items : node);
-    return [{ name, type: typeText(node), required: required.includes(name), about: node.description ?? '', depth }, ...(inner?.type === 'object' ? argsOf(inner, depth + 1) : [])];
+    const path = at + name;
+    const arg = { path, type: typeText(node), required: required.includes(name), about: node.description ?? '' };
+    const list = node.type === 'array';
+    const inner = node.anyOf?.find((x) => x.type === 'object') ?? (list ? node.items : node);
+    if (inner?.type !== 'object') return [arg];
+    const shape = JSON.stringify(inner), same = shapes.get(shape);
+    if (same) return [{ ...arg, about: [arg.about, `Takes the same as \`${same}\`.`].filter(Boolean).join(' ') }];
+    shapes.set(shape, path);
+    return [arg, ...argsOf(inner, `${path}${list ? '[]' : ''}.`)];
   });
 }

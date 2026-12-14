@@ -17,7 +17,7 @@ const types = semanticTypes(profile);
 describe('The data as the model sees it', () => {
   it('shows values when they may be shared: top values, ranges, missing share', () => {
     const text = profileText('loans', profile, types, { share: true });
-    expect(text).toContain('View "loans": 56,371 rows.');
+    expect(text).toContain('View "loans", from a file with 56,371 rows.');
     expect(text).toContain('addr_state (category · 20 · CA, TX, NY, FL, IL, NJ …)');
     expect(text).toContain('int_rate (number · 900 · 5.31 to 26.06, avg 13.64)');
     expect(text).toContain('issue_date (time · 900 · 2023-01-01 to 2025-07-31)');

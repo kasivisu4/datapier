@@ -13,10 +13,10 @@ describe('Layout', () => {
 
   it('stores what you change and keeps the rest in place', () => {
     const tiles = resolveTiles(emptyLayout(), ['a', 'b', 'c']);
-    const l = reduceLayout(emptyLayout(), { type: 'spec', tile: 'b', patch: { look: { scale: 'log' } } }, tiles);
+    const l = reduceLayout(emptyLayout(), { type: 'spec', tile: 'b', patch: { scales: { value: { type: 'log' } } } }, tiles);
     const next = resolveTiles(l, ['a', 'b', 'c']);
     expect(ids(next)).toEqual(['a', 'b', 'c']);
-    expect(next[1].patch).toEqual({ look: { scale: 'log' } });
+    expect(next[1].patch).toEqual({ scales: { value: { type: 'log' } } });
   });
 
   it('arranges the shown tiles in one step, leaving hidden ones where they are', () => {
@@ -63,8 +63,8 @@ describe('Layout', () => {
   it('treats a setting back at its default as no change', () => {
     const tiles = resolveTiles(emptyLayout(), ['a']);
     const l = emptyLayout();
-    expect(reduceLayout(l, { type: 'spec', tile: 'a', patch: { look: { scale: 'linear', labels: 'auto' } } }, tiles)).toBe(l);
-    expect(reduceLayout(l, { type: 'spec', tile: 'missing', patch: { look: { scale: 'log' } } }, tiles)).toBe(l);
+    expect(reduceLayout(l, { type: 'spec', tile: 'a', patch: { scales: { value: { type: 'linear', min: null } }, look: { labels: 'auto' } } }, tiles)).toBe(l);
+    expect(reduceLayout(l, { type: 'spec', tile: 'missing', patch: { scales: { value: { type: 'log' } } } }, tiles)).toBe(l);
   });
 
   it('hides a pack chart instead of removing it', () => {
@@ -79,7 +79,7 @@ describe('One history for the Brief and the Layout', () => {
     let h: DocHistory = { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] };
     const resolve = (d: DocHistory['present']) => resolveTiles(d.layout, charts);
     const tiles = () => resolve(h.present);
-    h = withHistory(h, [{ on: 'layout', op: { type: 'spec', tile: 'a', patch: { look: { scale: 'log' } } } }], resolve);
+    h = withHistory(h, [{ on: 'layout', op: { type: 'spec', tile: 'a', patch: { scales: { value: { type: 'log' } } } } }], resolve);
     h = withHistory(h, [
       { on: 'layout', op: { type: 'spec', tile: 'b', patch: { title: 'Five' } } },
       { on: 'layout', op: { type: 'move', tile: 'b', to: 0 } },
@@ -88,7 +88,7 @@ describe('One history for the Brief and the Layout', () => {
     expect(tiles()[0].patch).toEqual({ title: 'Five' });
     h = withHistory(h, 'undo', resolve);
     expect(ids(tiles())).toEqual(['a', 'b']);
-    expect(tiles()[0].patch).toEqual({ look: { scale: 'log' } });
+    expect(tiles()[0].patch).toEqual({ scales: { value: { type: 'log' } } });
     h = withHistory(h, 'undo', resolve);
     expect(tiles()[0].patch).toEqual({});
   });
@@ -102,7 +102,7 @@ describe('One history for the Brief and the Layout', () => {
 describe('Resetting a chart', () => {
   it('drops every change to its spec, and is no change when there was none', () => {
     const ids = ['a'];
-    let l = reduceLayout(emptyLayout(), { type: 'spec', tile: 'a', patch: { title: 'Mine', look: { scale: 'log' } } }, resolveTiles(emptyLayout(), ids));
+    let l = reduceLayout(emptyLayout(), { type: 'spec', tile: 'a', patch: { title: 'Mine', scales: { value: { type: 'log' } } } }, resolveTiles(emptyLayout(), ids));
     l = reduceLayout(l, { type: 'reset', tile: 'a' }, resolveTiles(l, ids));
     expect(resolveTiles(l, ids)[0].patch).toEqual({});
     expect(reduceLayout(l, { type: 'reset', tile: 'a' }, resolveTiles(l, ids))).toBe(l);

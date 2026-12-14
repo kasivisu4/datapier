@@ -1,15 +1,17 @@
 // The prompt box. Fixed rules first; anything they can't fully explain goes to the model's run.
 // Question mode then decides whether the run's changes stay, or become a Proposal you approve.
+import { partName } from '../core/drill';
 import { matchRules } from '../core/promptRules';
 import { parseMentions } from '../core/mentions';
+import { resolveLink } from '../core/dataLink';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
 import { TOOLS, ruleTiles, runById, runRuleCalls, titleOf } from '../tools';
 import type { Doc, DocHistory, Edit } from '../core/edit';
 import { needsApproval, type Effect, type ToolResult } from '../core/tool';
 import {
-  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, newId, note, recordEdits, resetHistory, updateChat, useApp,
-  type ProposalItem,
+  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, loadLink, newId, note, recordEdits, resetHistory, updateChat, useApp,
+  type ChatItem, type ProposalItem,
 } from './store';
 
 interface CallEdits {
@@ -24,6 +26,18 @@ const proposals = new Map<string, { before: Doc; file?: string; calls: CallEdits
 
 /** What an Edit changes: the Brief means a change of meaning; the Layout only how things are shown. */
 const effectOf = (edits: Edit[]): Extract<Effect, 'view' | 'meaning'> => (edits.some((e) => e.on === 'brief') ? 'meaning' : 'view');
+
+/** @guide home 3 Decide what the numbers mean
+ * When a change would alter what a number stands for, you see the number before and after, and nothing happens until you agree. [What the numbers mean](brief)
+ *
+ * ![A change of meaning waiting for approval](/approval.webp)
+ */
+
+/** @guide agent-access 10 What waits for you
+ * Changes to how things look are made at once and listed above the prompt bar. Changes to what a number means wait there for [[Apply]]. Your [question mode](brief#how-much-datapier-asks) decides where the line is.
+ *
+ * ![A change by Claude that was made, and one that waits](/approval.webp)
+ */
 
 /** `target` is the Tile the prompt was typed on. */
 export async function prompt(text: string, target?: string) {
@@ -62,7 +76,7 @@ function describeCall(c: CallEdits, before: Doc): string {
       return `${f.label}: ${optionLabel(f)} → ${to}`;
     }
     case 'tile.topN': return `${tile}: ${a.n ? `show the top ${a.n}` : 'show every category'}`;
-    case 'tile.scale': return `${tile}: ${a.scale} scale`;
+    case 'tile.scale': return `${tile}: ${a.scale === 'sqrt' ? 'square root' : a.scale} scale`;
     case 'tile.sort': return `${tile}: sort by ${a.by}`;
     case 'tile.labels': return `${tile}: labels ${a.labels === 'auto' ? 'back to normal' : a.labels === 'rotate' ? 'rotated' : 'hidden'}`;
     case 'tile.title': return `${tile}: ${a.title ? `rename to "${a.title}"` : 'original title'}`;
@@ -83,11 +97,12 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'sql.pin': return `Pin the SQL result${a.title ? ` as "${a.title}"` : ''}`;
     case 'chart.update': {
       const spec = (a.spec ?? {}) as Record<string, unknown>;
-      const what = (['mark', 'x', 'y', 'color', 'title', 'look'] as const).filter((k) => k in spec).map((k) => {
+      const what = (['mark', 'x', 'y', 'color', 'title', 'scales', 'look'] as const).filter((k) => k in spec).map((k) => {
         const v = spec[k] as Record<string, unknown> | string | null;
         if (v === null) return `no ${k}`;
         if (k === 'mark') return v === 'point' ? 'as a dot plot' : `as a ${v} chart`;
         if (k === 'title') return `titled "${v}"`;
+        if (k === 'scales') return Object.entries(v as Record<string, Record<string, unknown>>).map(([axis, set]) => `${axis} ${Object.entries(set ?? {}).map(([sk, sv]) => (sk === 'type' ? `on a ${sv === 'sqrt' ? 'square root' : sv} scale` : `${sk} ${sv ?? 'automatic'}`)).join(', ')}`).join('; ');
         if (k === 'look') return Object.entries(v as Record<string, unknown>).map(([lk, lv]) => `${lk} ${lv}`).join(', ');
         const c = v as Record<string, unknown>;
         const name = c.role ?? c.field ?? c.measure;
@@ -96,6 +111,11 @@ function describeCall(c: CallEdits, before: Doc): string {
       return `${tile}: ${what.join('; ') || 'no change'}`;
     }
     case 'chart.create': return `New chart "${String(a.title)}"`;
+    case 'chart.zoom': {
+      if (a.min == null || a.max == null) return `Zoomed ${tile} back out`;
+      const numbers = [a.min, a.max].every((v) => Number.isFinite(Number(v)));
+      return `Zoomed ${tile} in on ${partName(numbers ? { min: Number(a.min), max: Number(a.max) } : { min: String(a.min), max: String(a.max) })}`;
+    }
     case 'filter.set': {
       const where = a.on === 'dashboard' ? 'the whole dashboard' : `"${titleOf(String(a.on))}"`;
       const vals = (a.keep ?? a.drop) as string[] | undefined;
@@ -103,7 +123,7 @@ function describeCall(c: CallEdits, before: Doc): string {
       return `Filtered ${where} to ${what} (${String(a.column)})`;
     }
     case 'filter.clear':
-      return a.on === 'all' ? 'Cleared every filter' : `Cleared ${a.column ? `the ${String(a.column)} filter` : 'the filters'} on ${a.on === 'dashboard' ? 'the whole dashboard' : `"${titleOf(String(a.on))}"`}`;
+      return a.on === 'all' ? 'Cleared every filter and zoom' : `Cleared ${a.column ? `the ${String(a.column)} filter` : 'the filters'} on ${a.on === 'dashboard' ? 'the whole dashboard' : `"${titleOf(String(a.on))}"`}`;
     case 'chart.annotate': {
       const notes = (a.notes ?? []) as { kind: string; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; label?: string; value?: number; overall?: boolean }[];
       const what = notes.map((n) => n.kind === 'highlight' ? `highlight ${[n.top && `top ${n.top}`, n.bottom && `bottom ${n.bottom}`, n.categories?.join(', ')].filter(Boolean).join(', ')}`
@@ -135,7 +155,8 @@ function earlierTurns(limit = 6): { prompt: string; reply: string }[] {
   chat.slice(0, lastUser).forEach((c) => {
     if (c.kind === 'user') return void turns.push({ prompt: c.text, reply: '' });
     const t = turns[turns.length - 1];
-    if (!t) return;
+    // What agents open is between them and the person; a failure can quote the file.
+    if (!t || c.kind === 'open') return;
     const said = c.kind === 'run'
       ? [(c.message ?? '').replace(/\s*Undo reverts it\.\s*/g, ' ').trim(), c.status === 'proposed' ? '(proposed, waiting for approval)' : c.status === 'discarded' ? '(the person discarded it)' : '',
         c.calls.length ? `[${[...new Set(c.calls.map((x) => x.tool + (x.ok ? '' : ' failed')))].join(', ')}]` : ''].filter(Boolean).join(' ')
@@ -254,6 +275,39 @@ export const agentCall = (agent: string, tool: string, args: Record<string, unkn
     mine.file = file;
   }
   return waits ? { ok: true, result: 'Not applied yet: the person has to approve it in DataPier. Tell them it is waiting there, and do not call this again.' } : result;
+});
+
+type Opening = Extract<ChatItem, { kind: 'open' }>;
+
+/** Opens the file an agent asked for, and leaves a card saying so. Loading empties the chat, so the card is put back if it went. */
+async function openNow(card: Opening): Promise<ToolResult> {
+  await loadLink(card.link);
+  const { error, phase, chat } = useApp.getState();
+  const done: Opening = { ...card, status: error ? 'failed' : 'opened', problem: error ?? undefined };
+  // With nothing open, the start page shows the problem and the link.
+  if (phase === 'ready') chat.some((c) => c.id === card.id) ? updateChat(card.id, done) : addChat(done);
+  return error ? { ok: false, error } : { ok: true };
+}
+
+/**
+ * An MCP agent opens a link. With nothing open it just does. Otherwise the person is asked in every Question mode,
+ * since the dashboard it replaces can't be brought back with Undo. Throws when the link can't lead to a file.
+ */
+export const agentOpen = (agent: string, link: string): Promise<ToolResult & { waits?: boolean }> => inTurn(async () => {
+  const { name, service } = resolveLink(link);
+  const card: Opening = { kind: 'open', id: newId(), by: agent, link, name, from: service, status: 'waiting' };
+  if (useApp.getState().phase === 'empty') return openNow(card);
+  // Asking again replaces what the same agent asked before.
+  useApp.setState((s) => ({ chat: [...s.chat.filter((c) => !(c.kind === 'open' && c.by === agent && c.status === 'waiting')), card] }));
+  return { ok: true, waits: true };
+});
+
+/** The person's answer to an agent that asked to open a file. */
+export const answerOpen = (card: Opening, yes: boolean) => inTurn(async () => {
+  const now = useApp.getState().chat.find((c) => c.id === card.id);
+  if (now?.kind !== 'open' || now.status !== 'waiting') return;
+  if (yes) await openNow(now);
+  else updateChat(card.id, { status: 'declined' });
 });
 
 /** Apply the chosen changes of a run's Proposal as one undo step, if the dashboard hasn't changed since. */

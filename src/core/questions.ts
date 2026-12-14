@@ -1,6 +1,19 @@
 import type { Brief, BriefField, QuestionMode } from './types';
 
+/** @guide brief 20 How much DataPier asks
+ * Choose it at the left of the prompt bar:
+ *
+ * {{modes}}
+ */
+
 export const HYBRID_LIMIT = 3;
+
+/** The Question modes as people see them. `asks` and `title` must say what `pickQuestions` and `needsApproval` do. */
+export const MODES: { id: QuestionMode; label: string; asks: string; title: string }[] = [
+  { id: 'hybrid', label: 'Hybrid', asks: `Up to ${HYBRID_LIMIT} questions, about what changes your numbers`, title: 'Changes to charts apply now; changes to what numbers mean wait for your OK' },
+  { id: 'auto', label: 'Auto', asks: 'None', title: 'Everything applies now; changes to meaning stay marked as assumptions' },
+  { id: 'grill', label: 'Grill', asks: 'About everything not settled', title: 'Every change waits for your OK' },
+];
 
 /** Differences smaller than this are not worth a question in Hybrid mode. */
 export const MIN_SPREAD: Record<string, number> = { '%': 0.1, count: 1, $: 1 };

@@ -2,7 +2,11 @@
 // Fixed rules, no model. The same facts feed the suggestions on each Tile, the chart axes, and the model.
 import { quoteIdent } from './pack';
 import { dimColumn, type ChartShape } from './chartShape';
-import type { ChartPatch } from './chartSpec';
+import type { ChartPatch, Scales } from './chartSpec';
+
+/** @guide charts 30 When a chart is hard to read
+ * DataPier looks for crowded labels, too many categories and values that hide each other, and offers a fix on the chart. Apply it, or dismiss it and it won't come back.
+ */
 
 export type TileFacts =
   | {
@@ -148,6 +152,12 @@ export function parseFacts(chart: ChartShape, row: Record<string, unknown>): Til
 /** Thresholds, named so tests and the docs can point at them. */
 export const LIMITS = { skew: 50, firstBinShare: 0.8, multiValueShare: 0.3 };
 
+/** On a log scale, a histogram's bars get equal room per power of ten, when its values span at least this much. */
+const LOG_BIN_SPAN = 1000;
+/** What "use a log scale" means for a chart: its value axis, but the rows of a histogram whose numbers are all about as large. */
+export const logScales = (numbers?: { min?: number | null; max?: number | null }): Scales =>
+  numbers && !((numbers.min ?? 0) > 0 && (numbers.max ?? 0) / numbers.min! >= LOG_BIN_SPAN) ? { rows: { type: 'log' } } : { value: { type: 'log' } };
+
 /** Readability fixes for one Tile, given its facts and how it is drawn now. Dismissed ones are left out. */
 /** `view`: how the Tile is drawn now, and what was turned down. */
 export function suggest(type: ChartShape['type'], facts: TileFacts, view: { scale?: string; dismissed?: string[] }): Suggestion[] {
@@ -163,11 +173,11 @@ export function suggest(type: ChartShape['type'], facts: TileFacts, view: { scal
     // Crowded charts and long labels have readable defaults when drawn (top 25, turned labels),
     // so they need no suggestion. Suggestions are for judgment calls.
     if (facts.skew != null && facts.skew >= LIMITS.skew && view.scale !== 'log') {
-      out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { look: { scale: 'log' } } });
+      out.push({ id: 'logScale', effect: 'view', text: 'A few values are far larger than the rest. Use a log scale so the small ones show.', patch: { scales: logScales() } });
     }
   }
   if (facts.kind === 'distribution' && facts.firstBinShare >= LIMITS.firstBinShare && view.scale !== 'log') {
-    out.push({ id: 'logScale', effect: 'view', text: `${Math.round(facts.firstBinShare * 100)}% of rows fall in the lowest bar. Use a log scale so the other bars show.`, patch: { look: { scale: 'log' } } });
+    out.push({ id: 'logScale', effect: 'view', text: `${Math.round(facts.firstBinShare * 100)}% of rows fall in the lowest bar. Use a log scale so the other bars show.`, patch: { scales: logScales(facts) } });
   }
   const dismissed = new Set(view.dismissed ?? []);
   return out.filter((s) => !dismissed.has(s.id));

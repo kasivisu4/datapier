@@ -1,28 +1,73 @@
 @import "tailwindcss";
 
-@theme {
+@theme static {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --color-surface: #f7f9fb;
-  --color-panel: #ffffff;
-  --color-line: #e2e7ed;
-  --color-ink: #16202b;
-  --color-ink-2: #475260;
-  --color-muted: #76808d;
-  /* The interface is ink on cool paper; color is kept for data and status. */
-  --color-accent: #16202b;
-  --color-accent-soft: #edf1f5;
-  /* The first data color, validated (lightness, chroma >= 0.10, contrast). */
-  --color-data: #0088fe;
-  --color-good: #0a8a0a;
-  --color-good-soft: #e6f5e6;
-  --color-warn: #a86400;
-  --color-warn-soft: #fdf1dd;
-  --color-bad: #d03b3b;
-  --color-bad-soft: #fbe9e9;
-  --color-series-2: #eb6834;
-  --shadow-card: 0 1px 2px rgb(22 32 43 / 0.04), 0 2px 8px rgb(22 32 43 / 0.04);
+  /* Every color once: light, then dark. Which one shows follows color-scheme, set below. */
+  --color-surface: light-dark(#f7f8fa, #141517);
+  --color-panel: light-dark(#ffffff, #1e2022);
+  --color-line: light-dark(#e2e6eb, #303336);
+  --color-edge: light-dark(#c3cbd5, #4b5056);
+  --color-wash: light-dark(#eef1f5, #2a2d30);
+  --color-faint: light-dark(#f6f8fa, #242628);
+  --color-ink: light-dark(#16202b, #e8eaed);
+  --color-ink-2: light-dark(#475260, #b5bac0);
+  --color-muted: light-dark(#6d7784, #8f959c);
+  /* The interface is ink on paper; color is kept for data and status. */
+  --color-on-ink: light-dark(#ffffff, #16181a);
+  --color-accent: var(--color-ink);
+  --color-accent-soft: light-dark(#edf1f5, #2d3134);
+  --color-data: var(--hue-blue);
+  --color-good: light-dark(#0a7d0a, #55c36d);
+  --color-good-soft: light-dark(#e6f5e6, #1b3021);
+  --color-warn: light-dark(#a05f00, #e0a94e);
+  --color-warn-soft: light-dark(#fdf1dd, #372b17);
+  --color-mark: light-dark(#d9a24a, #c08a35);
+  --color-bad: light-dark(#cb3535, #f08380);
+  --color-bad-soft: light-dark(#fbe9e9, #3b2223);
+  --color-aside: light-dark(#6a4fb0, #b7a2f0);
+  --color-aside-soft: light-dark(#efeaf8, #2d273b);
+  --color-teal: light-dark(#1f7a6c, #6cc5b0);
+  --color-teal-soft: light-dark(#e9f4f2, #1d302c);
+  --color-rust: light-dark(#a4502a, #eb9a74);
+  --color-rust-soft: light-dark(#fbeee8, #36261e);
+  --color-code-name: light-dark(#2f6a9e, #8ab8e6);
+  --color-code-text: light-dark(#7a5a1f, #d9b878);
+  --color-code-note: light-dark(#3f7d4e, #84c193);
+  --color-code-value: light-dark(#b4481a, #eb9a74);
+  --color-code-word: light-dark(#2f55b8, #8ea9f0);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
 }
+
+/* System unless the person chose one (see app/theme.ts). */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* The data colors (HUES in core/chartSpec.ts) and their steps for dark. Both sets are validated, each on its own card. */
+:root {
+  --hue-blue: light-dark(#4269d0, #6088ea);
+  --hue-orange: light-dark(#e8703a, #e0703f);
+  --hue-teal: light-dark(#1ba98c, #22a98d);
+  --hue-yellow: light-dark(#e0a11b, #c98f1e);
+  --hue-pink: light-dark(#e57ba8, #dd6a9a);
+  --hue-green: light-dark(#2b8a3e, #35a24b);
+  --hue-violet: light-dark(#7f56d9, #9a7cf0);
+  --hue-red: light-dark(#d9484b, #e36366);
+}
+/* A spec names plain colors, so that it works outside DataPier. Here each shows as its step for the theme, without a redraw. */
+.mosaic-chart [fill="#4269d0"] { fill: var(--hue-blue); } .mosaic-chart [stroke="#4269d0"] { stroke: var(--hue-blue); } .mosaic-chart [stop-color="#4269d0"] { stop-color: var(--hue-blue); }
+.mosaic-chart [fill="#e8703a"] { fill: var(--hue-orange); } .mosaic-chart [stroke="#e8703a"] { stroke: var(--hue-orange); } .mosaic-chart [stop-color="#e8703a"] { stop-color: var(--hue-orange); }
+.mosaic-chart [fill="#1ba98c"] { fill: var(--hue-teal); } .mosaic-chart [stroke="#1ba98c"] { stroke: var(--hue-teal); } .mosaic-chart [stop-color="#1ba98c"] { stop-color: var(--hue-teal); }
+.mosaic-chart [fill="#e0a11b"] { fill: var(--hue-yellow); } .mosaic-chart [stroke="#e0a11b"] { stroke: var(--hue-yellow); } .mosaic-chart [stop-color="#e0a11b"] { stop-color: var(--hue-yellow); }
+.mosaic-chart [fill="#e57ba8"] { fill: var(--hue-pink); } .mosaic-chart [stroke="#e57ba8"] { stroke: var(--hue-pink); } .mosaic-chart [stop-color="#e57ba8"] { stop-color: var(--hue-pink); }
+.mosaic-chart [fill="#2b8a3e"] { fill: var(--hue-green); } .mosaic-chart [stroke="#2b8a3e"] { stroke: var(--hue-green); } .mosaic-chart [stop-color="#2b8a3e"] { stop-color: var(--hue-green); }
+.mosaic-chart [fill="#7f56d9"] { fill: var(--hue-violet); } .mosaic-chart [stroke="#7f56d9"] { stroke: var(--hue-violet); } .mosaic-chart [stop-color="#7f56d9"] { stop-color: var(--hue-violet); }
+.mosaic-chart [fill="#d9484b"] { fill: var(--hue-red); } .mosaic-chart [stroke="#d9484b"] { stroke: var(--hue-red); } .mosaic-chart [stop-color="#d9484b"] { stop-color: var(--hue-red); }
+.mosaic-chart [fill="#16202b"] { fill: var(--color-ink); } .mosaic-chart [stroke="#16202b"] { stroke: var(--color-ink); }
+.mosaic-chart [fill="#475260"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475260"] { stroke: var(--color-ink-2); }
+.mosaic-chart [fill="#475569"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475569"] { stroke: var(--color-ink-2); }
+.mosaic-chart [fill="#ffffff"] { fill: var(--color-panel); } .mosaic-chart [stroke="#ffffff"] { stroke: var(--color-panel); }
 
 html, body, #root { height: 100%; }
 body {
@@ -32,26 +77,26 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: #cfe3fb; }
+::selection { background: light-dark(#d3ddf7, #34477a); }
 
 /* Cards: a hairline and a soft shadow, a little more of it under the pointer. */
 .card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: var(--shadow-card); }
 .kpi { padding: 12px 16px; }
 
 /* The chart editor sits over the dashboard, which stays visible behind it. */
-.editor::backdrop { background: rgb(22 32 43 / 0.28); backdrop-filter: blur(2px); }
+.editor::backdrop { background: light-dark(rgb(22 32 43 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }
 
 /* A chart being sketched by hand until the real one is ready. Strokes draw themselves, rest, and start over. */
-.sketch { display: block; fill: none; stroke: #c4c8cf; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sketch { display: block; fill: none; stroke: var(--color-edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sketch path { stroke-dasharray: 1; }
-.sketch-axis { stroke: #d9dfe7; stroke-width: 1.5; }
+.sketch-axis { stroke: var(--color-line); stroke-width: 1.5; }
 .sketch-mark { animation: sketch 2.6s ease-in-out infinite alternate both; }
 @keyframes sketch { 0% { stroke-dashoffset: 1; } 45%, 100% { stroke-dashoffset: 0; } }
 .fading { animation: fade-out 0.25s ease-out both; }
 .arriving { animation: fade-in 0.3s ease-out both; }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
-.shimmer { background: linear-gradient(90deg, #edf1f5 25%, #f7f9fb 50%, #edf1f5 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+.shimmer { background: linear-gradient(90deg, var(--color-wash) 25%, var(--color-faint) 50%, var(--color-wash) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
   .sketch-mark, .shimmer { animation: none; }
@@ -61,33 +106,35 @@ body {
 /* Mosaic / Observable Plot charts */
 /* Dragging: one cursor everywhere, and the place a lifted chart will land. */
 .dragging, .dragging * { cursor: var(--drag-cursor) !important; }
-.landing { border-style: dashed; border-color: var(--color-ink); background: #f1f4f8; }
+.landing { border-style: dashed; border-color: var(--color-ink); background: var(--color-wash); }
 .landing > * { opacity: 0.25; }
 .landing > [role="separator"], .landing > [data-corner], [data-lifted] [role="separator"], [data-lifted] [data-corner] { display: none; }
-.drag-says { position: fixed; left: 0; top: 0; z-index: 61; pointer-events: none; border-radius: 6px; background: var(--color-ink); color: #fff; padding: 4px 8px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.drag-says { position: fixed; left: 0; top: 0; z-index: 61; pointer-events: none; border-radius: 6px; background: var(--color-ink); color: var(--color-on-ink); padding: 4px 8px; font-size: 11px; font-weight: 500; white-space: nowrap; }
 .drag-says:empty { display: none; }
 /* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
 .mosaic-chart .plot { flex-direction: column; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
-.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: #dde3ea; stroke-opacity: 1; stroke-dasharray: 3 3; }
-/* Bars: round where they end, square where they start. Cut, not drawn: their size stays their value. */
-.mosaic-chart rect[data-end="up"] { clip-path: inset(0 round 4px 4px 0 0); }
-.mosaic-chart rect[data-end="down"] { clip-path: inset(0 round 0 0 4px 4px); }
-.mosaic-chart rect[data-end="right"] { clip-path: inset(0 round 0 4px 4px 0); }
-.mosaic-chart rect[data-end="left"] { clip-path: inset(0 round 4px 0 0 4px); }
-.mosaic-chart rect[data-end]:hover { filter: brightness(0.9); }
+.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: light-dark(#e9ecf0, #2c2f32); stroke-opacity: 1; }
+.mosaic-chart g[data-index] > rect:hover { fill-opacity: 0.82; }
 .mosaic-chart g[aria-label="line"] path { stroke-linejoin: round; stroke-linecap: round; }
-.mosaic-chart g[aria-label="dot"] circle { stroke: #fff; stroke-width: 1.5; }
+/* One point makes no line: its round ends, drawn wide, are a dot. */
+.mosaic-chart g[aria-label="line"] path[data-lone] { stroke-width: 9px; }
+.mosaic-chart g[aria-label="dot"] circle { stroke: var(--color-panel); stroke-width: 1.5; }
 .mosaic-chart [aria-label^="x-axis"] text, .mosaic-chart [aria-label^="y-axis"] text { fill: var(--color-muted); }
 /* Numbers line up; tick marks recede; axis titles read one step darker than tick labels. */
-.mosaic-chart svg { font-variant-numeric: tabular-nums; --plot-background: #fff; }
-.mosaic-chart [aria-label$="-axis tick"] { stroke: #d9dfe7; }
+.mosaic-chart svg { font-variant-numeric: tabular-nums; --plot-background: var(--color-panel); }
+.mosaic-chart [aria-label$="-axis tick"] { stroke: var(--color-edge); }
 .mosaic-chart [aria-label="y-axis tick"] { stroke: none; }
 .mosaic-chart [aria-label$="-axis label"] text { fill: var(--color-ink-2); }
-/* Hover tooltips: white card, hairline border, ink text. */
-.mosaic-chart [aria-label="tip"] path { stroke: #e2e7ed; filter: drop-shadow(0 4px 10px rgb(22 32 43 / 0.12)); }
+/* Hover tooltips: a card, hairline border, ink text. */
+.mosaic-chart [aria-label="tip"] path { stroke: var(--color-line); filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.14)); }
 .mosaic-chart [aria-label="tip"] text { fill: var(--color-ink); }
 .cm-editor { font-size: 12.5px; height: 100%; }
 .cm-editor.cm-focused { outline: none; }
 .cm-scroller { font-family: var(--font-mono); }
-.yaml-value, .yaml-value * { color: #b4481a; }
+.yaml-value, .yaml-value * { color: var(--color-code-value); }
+.cm-editor .cm-gutters { background: var(--color-faint); color: var(--color-muted); border-color: var(--color-line); }
+.cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: color-mix(in srgb, var(--color-wash) 60%, transparent); }
+.cm-editor .cm-cursor { border-left-color: var(--color-ink); }
+.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: light-dark(#d3ddf7, #34477a) !important; }
+.cm-editor .cm-panels, .cm-editor .cm-tooltip { background: var(--color-panel); color: var(--color-ink); border-color: var(--color-line); }

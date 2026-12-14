@@ -1,6 +1,6 @@
 ---
 name: verify-datapier
-description: Drive the real DataPier web app (charts, tile menus, prompts, Undo, AI agents over MCP, the docs page) in its own headless Chrome on the sample loans, and check what is drawn against the CSV. Use after changing chart drawing, chart specs, measures, Tile facts, the tile menu, prompt rules or the dashboard, or when a chart "doesn't work" with some option.
+description: Drive the real DataPier web app (charts, tile menus, prompts, Undo, AI agents over MCP, the docs site) in its own headless Chrome on the sample loans, and check what is drawn against the CSV. Use after changing chart drawing, chart specs, measures, Tile facts, the tile menu, prompt rules or the dashboard, or when a chart "doesn't work" with some option.
 ---
 
 # Verify DataPier
@@ -12,7 +12,7 @@ There are two layers. Run both after a chart change:
 | Layer | Command | Covers | Time |
 | --- | --- | --- | --- |
 | SQL and chart specs | `pnpm test` | Every combination of menu options for all four charts, on the real CSV in DuckDB (`src/spec/loans.matrix.test.mjs`) | 1 s |
-| The app on screen | `node .claude/skills/verify-datapier/drive.mjs matrix` | 88 combinations, clicked in the real menus and measured from the drawn marks | 1 min |
+| The app on screen | `node .claude/skills/verify-datapier/drive.mjs matrix` | 156 combinations, clicked in the real menus and measured from the drawn marks | 1 min |
 
 Expected numbers come from `scripts/loans-truth.mjs`, which reads the CSV with no app code. Never copy an expected number from the app.
 
@@ -39,6 +39,7 @@ node .claude/skills/verify-datapier/drive.mjs files
 node .claude/skills/verify-datapier/drive.mjs loading
 node .claude/skills/verify-datapier/drive.mjs share
 node .claude/skills/verify-datapier/drive.mjs agents
+node .claude/skills/verify-datapier/drive.mjs docs
 node .claude/skills/verify-datapier/drive.mjs show --chart grade --set "Values=vs average,Scale=Log"
 node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"
 ```
@@ -51,10 +52,11 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `layout` grows, fills, drags and pulls charts by hand. Use it after changing `spec/arrange.ts`, `ui/drag.tsx` or the `layout.*` Tools.
 - `files` loads Parquet, JSON, CSV and links in both engines, and checks what is refused. Use it after changing how data is loaded.
 - `share` signs in, makes a link, opens it as a guest, compares the charts and deletes it, against `fake-cloud.mjs`.
-- `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do, then the docs page. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts`, `core/catalog.ts` or `src/docs/`.
+- `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts` or `core/catalog.ts`.
+- `docs` opens every page of the docs site at two widths, and checks its pictures, search and links to the app. With `--pictures` it first takes the pictures again, into `docs/site/public/`: look at each before committing it. Use it after changing `docs/site/`, `src/docs/` or a part of the app the pictures show.
 - `show` runs one combination, with before and after pictures. Use it to reproduce a report.
 - `steps --file <your.csv>` opens that file instead of the sample, and `--brief "Main measure=Price|Main category=Region"` picks its Brief columns first. Use it when a problem shows only on someone's own data.
-- `steps` runs any user journey: `click <button words>`, `menu <chart title>` (its editor, on the Style tab), `tab <Prompt, Data, Style, Spec>`, `prompt <text>`, `drag <chart> | <left, right, above, below, middle> | <chart>` (or `| space | <which>`), `hold` (a drag that doesn't let go), `pull <chart> | <right, bottom, corner> | <pixels>`, `alone` (a pull that must change no other chart's size), `spaces <n>` (empty spaces), `arranged` (cards sit properly), `tug` (a pull that doesn't let go), `focus <chart> | <right, bottom>` (an edge, for `key ArrowRight`), `widths <A 60 / B 40>`, `brush <chart>` (select its middle), `bar <chart> | <number>`, `pick <drop-down> | <choice>`, `retype <old> => <new>` (in the Spec editor), `key <name>`, `rows <A + B / C>` (full rows), `see <text>`, `gone <text>`, `shot <name>`.
+- `steps` runs any user journey: `click <button words>`, `menu <chart title>` (its editor, on the Axes & color tab), `tab <Prompt, Axes & color, Filter, Marks, Spec>` (`Columns` for a table or number), `set <box> | <value>` (in the editor, e.g. `set Axis ends at | 5`), `theme <dark, light>`, `prompt <text>`, `drag <chart> | <left, right, above, below, middle> | <chart>` (or `| space | <which>`), `hold` (a drag that doesn't let go), `pull <chart> | <right, bottom, corner> | <pixels>`, `alone` (a pull that must change no other chart's size), `spaces <n>` (empty spaces), `arranged` (cards sit properly), `tug` (a pull that doesn't let go), `focus <chart> | <right, bottom>` (an edge, for `key ArrowRight`), `widths <A 60 / B 40>`, `brush <chart>` (select its middle), `bar <chart> | <number>`, `pick <drop-down> | <choice>`, `retype <old> => <new>` (in the Spec editor), `key <name>`, `rows <A + B / C>` (full rows), `see <text>`, `gone <text>`, `shot <name>`.
 
 Add `--single-thread` to use the engine the published site uses. Add `--height 1900` to picture the whole dashboard at once, or `--width 700` for one column.
 

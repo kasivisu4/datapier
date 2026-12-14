@@ -30,7 +30,7 @@
       "filter": {
        "sql": "(sum(\"Citations\")) IS NOT NULL"
       },
-      "stroke": "#0088fe",
+      "stroke": "#4269d0",
       "strokeWidth": 2,
       "tip": true
      },
@@ -52,7 +52,7 @@
       "filter": {
        "sql": "(sum(\"Citations\")) IS NOT NULL"
       },
-      "fill": "#0088fe",
+      "fill": "#4269d0",
       "fillOpacity": 0.12
      },
      {
@@ -125,8 +125,9 @@
       "y": {
        "count": "Citations"
       },
-      "fill": "#0088fe",
-      "inset": 0.5,
+      "fill": "#4269d0",
+      "insetLeft": 0.5,
+      "insetRight": 0.5,
       "tip": true
      },
      {
@@ -236,7 +237,7 @@
         "filter": {
          "sql": "(sum(\"Citations\")) IS NOT NULL"
         },
-        "stroke": "#0088fe",
+        "stroke": "#4269d0",
         "strokeWidth": 2,
         "tip": true
        },
@@ -258,7 +259,7 @@
         "filter": {
          "sql": "(sum(\"Citations\")) IS NOT NULL"
         },
-        "fill": "#0088fe",
+        "fill": "#4269d0",
         "fillOpacity": 0.12
        },
        {
@@ -317,8 +318,9 @@
         "y": {
          "count": "Citations"
         },
-        "fill": "#0088fe",
-        "inset": 0.5,
+        "fill": "#4269d0",
+        "insetLeft": 0.5,
+        "insetRight": 0.5,
         "tip": true
        },
        {

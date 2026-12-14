@@ -5,12 +5,12 @@ import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } fr
 import { emptyBrief, redraftChanges, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, resolveTiles, type LayoutOp, type Tile } from '../core/layout';
-import type { ChartPatch, ChartSpec } from '../core/chartSpec';
+import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
-import { checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
+import { andWhere, checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
-import { drillWhere, endsZoom } from '../core/drill';
+import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
 import { compile, compileQuery } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
@@ -23,7 +23,7 @@ import { download } from './download';
 import { addFilteredView, applyView, guardedQuery, loadFile, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
-import { briefFrom, readShare } from '../core/share';
+import { briefFrom, readShare, withNewScales } from '../core/share';
 import { logEvent } from './log';
 
 export type ChartKind = AnswerPlan['chart'];
@@ -64,7 +64,9 @@ export type ChatItem =
   /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. `by` names the MCP agent that made the change instead. */
   | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
-  | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
+  | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string }
+  /** A file an MCP agent opened from a link, or asks to open in place of this one. */
+  | { kind: 'open'; id: string; by: string; link: string; name: string; from: string; status: 'waiting' | 'opened' | 'declined' | 'failed'; problem?: string };
 
 /** One change in a Proposal: a Tool call the model made, and what it would change. */
 export interface ProposalItem {
@@ -287,10 +289,10 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     drafts++; // A draft still being written is about the file that was open before.
     await loadShared(data, share.columns);
     const profile = await runProfile(fileName);
-    const shared = briefFrom(share, p, profile);
+    const shared = briefFrom(share, p, profile), layout = withNewScales(share.layout, p.charts(shared), shared, profile);
     set({
       profile, fileName, packId: p.id, openedShare: title,
-      history: { present: { brief: shared, layout: share.layout }, past: [] },
+      history: { present: { brief: shared, layout }, past: [] },
       built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null,
       sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
@@ -322,7 +324,7 @@ let drafts = 0;
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null });
+  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null, highlights: {}, overalls: {} });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
   const fields = chosen.draftFields(profile);
   set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
@@ -612,14 +614,14 @@ async function syncViews() {
     await addFilteredView(name, `SELECT * FROM ${quoteIdent(from)} ${where}`);
     return name;
   };
-  const dashWhere = dashboardWhere();
+  const dashWhere = narrowing().where;
   const shown = dashWhere ? await make(`${p.viewName}_f${filterHash(dashWhere)}`, p.viewName, dashWhere) : '';
   const own: Record<string, string> = {};
   for (const t of tiles()) {
     if (t.source.kind !== 'brief' && t.source.kind !== 'chart') continue;
     const spec = tileSpec(t);
-    const filtered = usableFilters(spec.filter, ctx).where, zoomed = drillWhere(spec, ctx);
-    const where = zoomed ? `${filtered ? `${filtered} AND` : 'WHERE'} (${zoomed})` : filtered;
+    // Every zoom in sight is in the dashboard's view already; a hidden chart keeps its own to itself.
+    const where = andWhere(usableFilters(spec.filter, ctx).where, spec.look?.hidden ? drillWhere(spec, ctx) : '');
     if (!where) continue;
     const from = shown || p.viewName;
     own[t.id] = await make(`${from}_t${filterHash(where)}`, from, where);
@@ -636,22 +638,26 @@ function usableFilters(filters: readonly Filter[] | undefined, ctx = { brief: br
   return { fit, where: filterWhere(fit, ctx) };
 }
 
-const dashboardWhere = () => usableFilters(get().history.present.layout.filters).where;
+/**
+ * What narrows the whole dashboard: its filters, and every part a chart is zoomed in on. The one answer to
+ * "which rows are we looking at", for the charts, the numbers on top and answers alike. `except`: leave out this chart's zoom.
+ */
+export function narrowing(except?: string): { where: string; says: string[] } {
+  const b = brief();
+  const { fit, where } = usableFilters(get().history.present.layout.filters);
+  const zooms = zoomsOf(tiles().filter((t) => t.id !== except).map((t) => ({ id: t.id, spec: tileSpec(t) })), { brief: b, fields: fieldTypes() });
+  const says = fit.map((f) => describeFilter(f, ('role' in f ? b.fields[f.role]?.label : undefined) ?? filterColumn(f, b)));
+  return { where: zooms.reduce((w, z) => andWhere(w, z.where), where), says: [...says, ...zooms.map((z) => z.name)] };
+}
 
 /**
  * How a question's SQL runs next to a filtered dashboard: it names the Brief's view and reads only the
  * rows the dashboard shows, so the answer matches it. `filtered` is what the answer says about that.
  */
 export function answerScope(sql: string): { wrap: (body: string) => string; where: string; filtered?: Answer['filtered'] } {
-  const { fit, where } = usableFilters(get().history.present.layout.filters);
+  const { where, says: filters } = narrowing();
   const unwrapped = { wrap: (body: string) => body, where: '' };
   if (!where) return unwrapped;
-  const b = brief();
-  const filters = fit.map((f) => {
-    const col = filterColumn(f, b);
-    const role = 'role' in f ? b.fields[f.role]?.label : undefined;
-    return describeFilter(f, role ?? col);
-  });
   if (readsAround(sql, RAW_TABLE)) return { ...unwrapped, filtered: { applied: false, filters } };
   return { wrap: (body) => scopeSql(body, pack().viewName, where), where, filtered: { applied: true, filters } };
 }
@@ -884,7 +890,9 @@ export async function pinSql(title: string) {
 export const removeTile = (id: string) => editLayout({ type: 'remove', tile: id });
 export const setTilePatch = (id: string, patch: ChartPatch) => {
   const t = tiles().find((x) => x.id === id);
-  return editLayout({ type: 'spec', tile: id, patch: t && endsZoom(tileSpec(t), patch) ? { ...patch, drill: null } : patch });
+  if (!t) return editLayout({ type: 'spec', tile: id, patch });
+  const fits = fitScales(tileSpec(t), patch);
+  return editLayout({ type: 'spec', tile: id, patch: endsZoom(tileSpec(t), patch) ? { ...fits, drill: null } : fits });
 };
 /** Add a chart made from a Chart spec, after the last Tile. Returns its id. */
 export async function addChart(spec: ChartPatch): Promise<string> {

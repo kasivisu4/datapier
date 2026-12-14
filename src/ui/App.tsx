@@ -4,7 +4,7 @@ import { canShare, fetchShare, signOut, useAccount } from '../app/cloud';
 import { shareIdIn } from '../core/share';
 import { run } from '../tools';
 import { PACKS } from '../domain';
-import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
+import { PANELS, PERSONAS, type PersonaId } from '../core/personas';
 import { trustOf } from '../llm/client';
 import { useLog } from '../app/log';
 import { cx, Segmented, Tag } from './primitives';
@@ -21,17 +21,25 @@ import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
+import { setTheme, THEMES, useTheme, type Theme } from '../app/theme';
 import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
 import { version } from '../../package.json';
 
-const TABS: { id: PanelId; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'summary', label: 'Summary' },
-  { id: 'sql', label: 'SQL' },
-  { id: 'profile', label: 'Profile' },
-  { id: 'spec', label: 'Spec' },
-  { id: 'privacy', label: 'Privacy' },
-];
+/** @guide home 0 Your data, with the working shown
+ * DataPier turns a file into a dashboard in your browser. You can see what every number means, and change anything by hand, in words, or with Claude.
+ *
+ * [Make your first dashboard](start) [Connect Claude](agents)
+ */
+
+/** @guide start 40 Find your way around
+ * The tabs at the top:
+ *
+ * {{panels}}
+ *
+ * The menu at the top right has the model, the settings and [[View as]], which only changes what opens first:
+ *
+ * {{personas}}
+ */
 
 export function App() {
   const phase = useApp((s) => s.phase);
@@ -75,11 +83,11 @@ export function App() {
         {fileName && !loading && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
         {phase !== 'empty' && (
           <nav className="mx-auto flex min-w-0 gap-0.5 overflow-x-auto" aria-label="Panels">
-            {TABS.map((t) => (
+            {PANELS.map((t) => (
               <button
-                key={t.id} disabled={loading}
+                key={t.id} disabled={loading} title={t.about}
                 onClick={() => void run('layout.openPanel', { panel: t.id })}
-                className={cx('cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] disabled:cursor-default disabled:opacity-50', (loading ? 'dashboard' : panel) === t.id ? 'bg-[#ebeff4] font-medium text-ink' : 'text-ink-2 hover:text-ink')}
+                className={cx('cursor-pointer whitespace-nowrap rounded-md px-2.5 py-1 text-[13px] disabled:cursor-default disabled:opacity-50', (loading ? 'dashboard' : panel) === t.id ? 'bg-wash font-medium text-ink' : 'text-ink-2 hover:text-ink')}
               >
                 {t.label}
               </button>
@@ -111,7 +119,7 @@ export function App() {
               </div>
             )}
             {persona !== 'analyst' && (
-              <div className="border-b border-line bg-[#f1f4f8] px-4 py-1.5 text-xs text-ink-2">
+              <div className="border-b border-line bg-wash px-4 py-1.5 text-xs text-ink-2">
                 {p.label} view: {p.description} Every tab and number is the same for everyone.
               </div>
             )}
@@ -146,7 +154,7 @@ function BriefRail({ open, onToggle }: { open: boolean; onToggle: () => void }) 
   if (open) {
     return (
       <aside className="relative w-[300px] shrink-0 overflow-y-auto border-r border-line bg-panel">
-        <button onClick={onToggle} className="absolute right-2 top-3 z-10 cursor-pointer rounded px-1.5 text-xs text-muted hover:bg-[#eef2f6] hover:text-ink" aria-label="Fold the Brief" title="Fold the Brief">⟨</button>
+        <button onClick={onToggle} className="absolute right-2 top-3 z-10 cursor-pointer rounded px-1.5 text-xs text-muted hover:bg-wash hover:text-ink" aria-label="Fold the Brief" title="Fold the Brief">⟨</button>
         <ErrorBoundary label="Brief"><BriefPanel /></ErrorBoundary>
       </aside>
     );
@@ -154,7 +162,7 @@ function BriefRail({ open, onToggle }: { open: boolean; onToggle: () => void }) 
   return (
     <button
       onClick={onToggle} title="Open the Brief: what the numbers mean"
-      className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-2 border-r border-line bg-panel py-3 text-[11px] text-ink-2 hover:bg-[#f6f8fb]"
+      className="flex w-11 shrink-0 cursor-pointer flex-col items-center gap-2 border-r border-line bg-panel py-3 text-[11px] text-ink-2 hover:bg-faint"
     >
       <span className="font-semibold text-ink [writing-mode:vertical-rl]">Brief</span>
       <span className="tabular-nums text-good" title="Confirmed">{count('confirmed')}✓</span>
@@ -174,6 +182,7 @@ function SettingsMenu() {
   const persona = useApp((s) => s.persona);
   const status = useApp((s) => s.llmStatus);
   const llm = useApp((s) => s.llm);
+  const theme = useTheme((s) => s.theme);
   const logsOpen = useLog((s) => s.open);
   const logCount = useLog((s) => s.entries.length);
   useEffect(() => {
@@ -186,8 +195,8 @@ function SettingsMenu() {
   return (
     <div ref={box} className="relative">
       <button
-        onClick={() => setOpen(!open)} aria-expanded={open} title="Settings: model, data pack, view, logs"
-        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-[#f1f4f8]"
+        onClick={() => setOpen(!open)} aria-expanded={open} title="Settings: model, data pack, view, theme, logs"
+        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-wash"
       >
         <span className={cx('h-2 w-2 rounded-full', dot)} />
         <span className="max-w-32 truncate">{status === 'ok' ? llm.model : status === 'checking' ? 'Connecting…' : 'No model'}</span>
@@ -196,7 +205,7 @@ function SettingsMenu() {
       {open && (
         <div className="absolute right-0 top-9 z-40 w-80 space-y-3 rounded-xl border border-line bg-panel p-3 text-xs shadow-xl">
           <Row label="Model">
-            <button className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1 text-left hover:bg-[#f1f4f8]" onClick={() => { setOpen(false); useApp.setState({ settingsOpen: true }); }}>
+            <button className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1 text-left hover:bg-wash" onClick={() => { setOpen(false); useApp.setState({ settingsOpen: true }); }}>
               <span className={cx('h-2 w-2 rounded-full', dot)} />
               <span className="flex-1 truncate">{status === 'ok' ? llm.model : 'Connect a model…'}</span>
               {status === 'ok' && <Tag tone={trustOf(llm) === 'local' ? 'accent' : 'warn'}>{trustOf(llm)}</Tag>}
@@ -214,14 +223,15 @@ function SettingsMenu() {
               </Row>
             </>
           )}
+          <Row label="Theme"><Segmented<Theme> label="Theme" value={theme} onChange={setTheme} options={THEMES} /></Row>
           <AgentsRow />
           {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}
           <Row label="Logs" hint="Every request to the model and DuckDB (⌘/Ctrl + J).">
-            <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f1f4f8]')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
+            <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-wash')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
               {logsOpen ? 'Hide logs' : 'Show logs'} <span className="tabular-nums text-muted">{logCount}</span>
             </button>
           </Row>
-          <p className="border-t border-line pt-2 text-muted"><DocsLink>Docs</DocsLink> · <DocsLink at="versions">Version {version}</DocsLink></p>
+          <p className="border-t border-line pt-2 text-muted"><DocsLink>Docs</DocsLink> · <DocsLink at="versions.html">Version {version}</DocsLink></p>
         </div>
       )}
     </div>
@@ -243,13 +253,13 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 function Logo() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="#16202b" />
-      <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--color-ink)" />
+      <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="var(--color-on-ink)" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
 
-const DocsLink = ({ at, children }: { at?: string; children: ReactNode }) => <a className="text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" href={`${import.meta.env.BASE_URL}docs/${at ? `#${at}` : ''}`} target="_blank" rel="noreferrer">{children}</a>;
+const DocsLink = ({ at = '', children }: { at?: string; children: ReactNode }) => <a className="text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" href={`${import.meta.env.BASE_URL}docs/${at}`} target="_blank" rel="noreferrer">{children}</a>;
 
 /** MCP: whether agents on this computer may use this tab, what they may see, and who is connected. */
 function AgentsRow() {
@@ -262,7 +272,7 @@ function AgentsRow() {
         {on && <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={share} onChange={(e) => useAgents.setState({ share: e.target.checked })} />Show them values from my data</label>}
         <p className="text-[10px] text-muted" role="status">
           {!on ? 'Claude and others can read and change the dashboard. ' : names.length ? <><span className="text-good">● Connected:</span> {names.join(', ')}. </> : 'Waiting for an agent. '}
-          <DocsLink at="mcp">How to connect one</DocsLink>
+          <DocsLink at="guide/agents.html">How to connect one</DocsLink>
         </p>
       </div>
     </Row>
@@ -273,7 +283,7 @@ function AccountRow({ onLinks }: { onLinks: () => void }) {
   const user = useAccount((s) => s.user);
   return (
     <Row label="Sharing" hint={user ? `Signed in as ${user.name}.` : 'You only need an account to make links, not to open them.'}>
-      <button className="cursor-pointer rounded-md border border-line px-2 py-1 hover:bg-[#f1f4f8]" onClick={onLinks}>{user ? 'Your links' : 'Sign in'}</button>
+      <button className="cursor-pointer rounded-md border border-line px-2 py-1 hover:bg-wash" onClick={onLinks}>{user ? 'Your links' : 'Sign in'}</button>
       {user && <button className="cursor-pointer rounded-md px-2 py-1 text-ink-2 hover:text-ink" onClick={() => void signOut()}>Sign out</button>}
     </Row>
   );
@@ -284,7 +294,7 @@ function ShareButton() {
     <button
       onClick={() => useApp.setState({ shareOpen: true })}
       title="Make a link that opens this dashboard"
-      className="h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2.5 text-xs font-medium text-white hover:opacity-85"
+      className="h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2.5 text-xs font-medium text-on-ink hover:opacity-85"
     >
       Share
     </button>

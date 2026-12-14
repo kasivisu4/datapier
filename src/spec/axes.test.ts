@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axis, logTicks, powerTicks } from './axes';
+import { rangeOf, axis, logTicks, powerTicks } from './axes';
 
 describe('Axes', () => {
   it('puts log ticks at powers of ten, from zero to the first power at or above the maximum', () => {
@@ -22,7 +22,7 @@ describe('Axes', () => {
   });
 
   it('never gives a log axis ticks it cannot place', () => {
-    const o = axis('y', { kind: 'count', log: true, max: 1100, length: 300 });
+    const o = axis('y', { kind: 'count', scale: { type: 'log' }, max: 1100, length: 300 });
     const [, top] = o.yDomain as number[];
     expect((o.yTicks as number[]).every((t) => t <= top)).toBe(true);
     expect(o).toMatchObject({ yScale: 'symlog' });
@@ -38,11 +38,11 @@ describe('Axes', () => {
 
   it('names no SI prefix nobody knows, and starts a log axis near huge values', () => {
     expect(axis('x', { kind: 'quantity', max: 5e26, length: 340 })).toEqual({ xTickFormat: '~e', xTicks: 4 });
-    const o = axis('x', { kind: 'quantity', log: true, max: 5e26, low: 6e23, length: 340 });
+    const o = axis('x', { kind: 'quantity', scale: { type: 'log' }, max: 5e26, low: 6e23, length: 340 });
     expect(o).toMatchObject({ xScale: 'symlog', xConstant: 1e23, xDomain: [0, 1e27], xTickFormat: '~e' });
     expect(o.xTicks).toEqual([0, 1e23, 1e24, 1e25, 1e26, 1e27]);
     // A value near 1 keeps the axis counting from 1.
-    expect(axis('y', { kind: 'quantity', log: true, max: 5e26, low: 40, length: 340 }).yConstant).toBeUndefined();
+    expect(axis('y', { kind: 'quantity', scale: { type: 'log' }, max: 5e26, low: 40, length: 340 }).yConstant).toBeUndefined();
   });
 
   it('gives a true log axis whole powers around its values', () => {
@@ -56,5 +56,22 @@ describe('Axes', () => {
   it('draws category axes with names only', () => {
     expect(axis('y', { kind: 'category', length: 400, label: null })).toEqual({ yLabel: null, yTickSize: 0, yTickPadding: 6 });
     expect(axis('x', { kind: 'category', length: 400, hide: true })).toEqual({ xAxis: null });
+  });
+});
+
+describe('A range chosen by hand', () => {
+  it('keeps the end you chose and rounds the one from the data outwards', () => {
+    expect(rangeOf({ scale: { max: 20 }, min: 3, max: 13 })).toEqual([0, 20]);
+    expect(rangeOf({ scale: { min: 2 }, fits: true, min: 3, max: 13.4 })).toEqual([2, 15]);
+    expect(rangeOf({ scale: { max: 20 }, fits: true, min: 3.2, max: 13 })).toEqual([0, 20]);
+    expect(rangeOf({ scale: { min: -3, max: 7 } })).toEqual([-3, 7]);
+    expect(rangeOf({ scale: { type: 'log' }, min: 1, max: 2 })).toBeUndefined();
+  });
+  it('is still a range when the data lies past it', () => {
+    for (const scale of [{ min: 50 }, { max: -50 }]) { const [a, b] = rangeOf({ scale, min: 3, max: 13 })!; expect(a).toBeLessThan(b); }
+  });
+  it('makes a true log axis where zero is not on it, marked at powers of ten inside it', () => {
+    expect(axis('y', { kind: 'quantity', scale: { type: 'log', min: 5, max: 5000 }, max: 900, length: 300 })).toMatchObject({ yScale: 'log', yDomain: [5, 5000], yTicks: [10, 100, 1000] });
+    expect(axis('x', { kind: 'quantity', scale: { type: 'sqrt' }, max: 900, length: 300 })).toMatchObject({ xScale: 'sqrt' });
   });
 });

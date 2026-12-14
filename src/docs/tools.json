@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "tools": [
     {
       "id": "dashboard.read",
@@ -14,6 +14,34 @@
         "properties": {}
       },
       "summary": "Start here. Read what is on the dashboard now: its tiles with their ids, the filters, the Brief (what the numbers mean), the columns and the measures."
+    },
+    {
+      "id": "data.open",
+      "group": "data",
+      "effect": "data",
+      "who": "agent",
+      "summary": "Open a data file from a link (CSV, TSV, JSON or Parquet) and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file's page on GitHub, Hugging Face, Kaggle and the like works too. If a dashboard is already open, the person is asked first, because the new file replaces it. A large file can take a minute.",
+      "examples": [
+        {
+          "prompt": "open https://example.com/orders.csv in DataPier",
+          "args": {
+            "link": "https://example.com/orders.csv"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The address of one file. Not a path on this computer."
+          }
+        }
+      }
     },
     {
       "id": "data.query",
@@ -533,7 +561,7 @@
     {
       "id": "chart.update",
       "group": "chart",
-      "summary": "Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; look merges. Checked before it applies. Not for narrowing rows (\"only A and B\", \"without X\"): that is filter.set.",
+      "summary": "Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. Checked before it applies. Not for narrowing rows (\"only A and B\", \"without X\"): that is filter.set.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -564,8 +592,27 @@
                 "role": "category",
                 "top": 10
               },
-              "look": {
-                "scale": "log"
+              "scales": {
+                "value": {
+                  "type": "log"
+                }
+              }
+            }
+          }
+        },
+        {
+          "prompt": "start the axis at 20 and color the dots by average price",
+          "args": {
+            "tile": "score_by_category",
+            "spec": {
+              "scales": {
+                "value": {
+                  "min": 20
+                }
+              },
+              "color": {
+                "field": "price",
+                "aggregate": "mean"
               }
             }
           }
@@ -890,6 +937,121 @@
                   }
                 ]
               },
+              "scales": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "linear",
+                          "sqrt",
+                          "log"
+                        ],
+                        "description": "log for values that differ by tens or thousands of times"
+                      },
+                      "min": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis starts, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis ends, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "zero": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "description": "For a line or dots: reach down to zero (true) or fit the data (false)"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "rows": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "linear",
+                          "sqrt",
+                          "log"
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis ends, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "color": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "scheme": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "observable10",
+                              "tableau10",
+                              "category10",
+                              "dark2",
+                              "set2",
+                              "blues",
+                              "greens",
+                              "oranges",
+                              "purples",
+                              "ylgnbu",
+                              "ylorrd",
+                              "viridis",
+                              "cividis"
+                            ],
+                            "description": "For groups: observable10, tableau10, category10, dark2, set2. For a number: blues, greens, oranges, purples, ylgnbu, ylorrd, viridis, cividis"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
               "look": {
                 "type": "object",
                 "additionalProperties": false,
@@ -900,7 +1062,8 @@
                     "enum": [
                       "linear",
                       "log"
-                    ]
+                    ],
+                    "description": "Older way to write scales.value.type"
                   },
                   "labels": {
                     "type": "string",
@@ -961,7 +1124,7 @@
     {
       "id": "chart.zoom",
       "group": "chart",
-      "summary": "Zoom one chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).",
+      "summary": "Zoom a chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. The rest of the dashboard shows the same part. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -1300,6 +1463,121 @@
                   }
                 }
               },
+              "scales": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "linear",
+                          "sqrt",
+                          "log"
+                        ],
+                        "description": "log for values that differ by tens or thousands of times"
+                      },
+                      "min": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis starts, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis ends, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "zero": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "description": "For a line or dots: reach down to zero (true) or fit the data (false)"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "rows": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "linear",
+                          "sqrt",
+                          "log"
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "description": "Where the axis ends, in the measure's own units; null for automatic"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "color": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "scheme": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "observable10",
+                              "tableau10",
+                              "category10",
+                              "dark2",
+                              "set2",
+                              "blues",
+                              "greens",
+                              "oranges",
+                              "purples",
+                              "ylgnbu",
+                              "ylorrd",
+                              "viridis",
+                              "cividis"
+                            ],
+                            "description": "For groups: observable10, tableau10, category10, dark2, set2. For a number: blues, greens, oranges, purples, ylgnbu, ylorrd, viridis, cividis"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
               "look": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1310,7 +1588,8 @@
                     "enum": [
                       "linear",
                       "log"
-                    ]
+                    ],
+                    "description": "Older way to write scales.value.type"
                   },
                   "labels": {
                     "type": "string",
@@ -1582,7 +1861,7 @@
     {
       "id": "filter.clear",
       "group": "filter",
-      "summary": "Remove filters: on \"dashboard\", one chart, or \"all\" (every filter everywhere). With column, only that column's filter.",
+      "summary": "Remove filters: on \"dashboard\", one chart, or \"all\" (every filter everywhere, and every zoom). With column, only that column's filter.",
       "effect": "view",
       "who": "model",
       "examples": [

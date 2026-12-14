@@ -3,7 +3,7 @@ import { readable } from '../core/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerTileId, ask, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
 import { run } from '../tools';
-import { approve, choose, discard } from '../app/prompt';
+import { answerOpen, approve, choose, discard } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
@@ -11,6 +11,10 @@ import { SqlBlock } from './SqlBlock';
 import { ModelDetail } from './Logs';
 import { useLog } from '../app/log';
 import { Button, cx, StatusBadge, Tag } from './primitives';
+
+/** @guide start 20 2. Answer a question or two
+ * The yellow bar says which definitions are only assumed. Open its questions and choose: each choice shows what it does to the number first. You can skip them all; they stay marked as [assumed](brief).
+ */
 
 /** One conversation item. `compact` is the version shown above the prompt bar. */
 export function ChatItemView({ item: c, compact = false }: { item: ChatItem; compact?: boolean }) {
@@ -22,8 +26,9 @@ export function ChatItemView({ item: c, compact = false }: { item: ChatItem; com
       </p>
     );
   }
-  if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-[#edf1f5] px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
+  if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-wash px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
   if (c.kind === 'run') return <RunCard item={c} />;
+  if (c.kind === 'open') return <OpenCard item={c} />;
   if (c.kind === 'choice') {
     return (
       <div className="rounded-lg border border-line bg-panel p-3">
@@ -240,6 +245,26 @@ function RunCard({ item: c }: { item: RunItem }) {
 
 const fmtHeadline = (v: number, unit: string) => (!Number.isFinite(v) ? '–' : unit === '%' ? `${v.toFixed(2)}%` : readable(Math.round(v)));
 
+/** A file an agent opened from a link, or wants to. The whole link shows, since opening it contacts that website. */
+function OpenCard({ item: c }: { item: Extract<ChatItem, { kind: 'open' }> }) {
+  const file = <><b className="font-medium">{c.name}</b> from {c.from}</>;
+  return (
+    <div className={cx('text-xs leading-relaxed', c.status === 'waiting' ? 'rounded-lg border border-line bg-panel px-3 py-2' : c.status === 'failed' ? 'rounded-lg bg-bad-soft px-3 py-2' : 'px-1')}>
+      <p>
+        {c.status === 'waiting' ? <>{c.by} asks to open {file}.</> : c.status === 'opened' ? <>{c.by} opened {file}.</> : c.status === 'declined' ? <span className="text-muted">You kept this file open. {c.by} had asked for {file}.</span> : <>{c.by} couldn't open {file}. <span className="text-bad">{c.problem}</span></>}
+      </p>
+      <p className="mt-0.5 break-all font-mono text-[10px] text-muted">{c.link}</p>
+      {c.status === 'waiting' && (
+        <div className="mt-2 flex items-center gap-1.5">
+          <span className="flex-1 text-[11px] text-warn">It replaces this dashboard, and Undo can't bring it back.</span>
+          <Button size="sm" variant="primary" onClick={() => void answerOpen(c, true)}>Replace and open</Button>
+          <Button size="sm" variant="ghost" onClick={() => void answerOpen(c, false)}>Keep this one</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The changes a run would make, each with a box to leave it out. Applying them is the person's own action. */
 function Proposal({ item: c }: { item: RunItem }) {
   const items = c.proposal ?? [];
@@ -321,7 +346,7 @@ SentPrompts.List = function List({ run, className }: { run: string; className?: 
   const e = sent[Math.min(shown, sent.length - 1)];
   if (!e) return null;
   return (
-    <div className={cx('max-h-[60vh] space-y-2 overflow-auto rounded-lg border border-line bg-white p-2 text-xs', className)}>
+    <div className={cx('max-h-[60vh] space-y-2 overflow-auto rounded-lg border border-line bg-panel p-2 text-xs', className)}>
       {sent.length > 1 && (
         <div className="flex flex-wrap gap-1">
           {sent.map((x, i) => (
@@ -329,7 +354,7 @@ SentPrompts.List = function List({ run, className }: { run: string; className?: 
               key={x.id}
               onClick={() => setShown(i)}
               title={x.source}
-              className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-[#f1f4f8]', x.status === 'error' && 'text-bad')}
+              className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-wash', x.status === 'error' && 'text-bad')}
             >
               {i + 1}. {x.source.replace(/:.*$/, '')}
             </button>

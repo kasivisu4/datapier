@@ -15,7 +15,7 @@ const groups = (key, rows = ROWS) => Object.entries(Object.groupBy(rows, (r) => 
 const sum = (rows, c) => rows.reduce((a, r) => a + r[c], 0);
 
 export async function checkEditor({ page, out }, drive) {
-  const { until, clickOn, button, sleep, pickFrom, openMenu, reveal, loadFile } = drive;
+  const { until, clickOn, button, sleep, pickFrom, openMenu, openTab, reveal, loadFile } = drive;
   const must = (what, ok, saw) => { if (!ok) throw new Error(`Not true: ${what}${saw === undefined ? '' : `. Saw ${JSON.stringify(saw)}`}`); console.log(`ok  ${what}`); };
   const shot = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   const file = join(out, 'places.csv');
@@ -35,7 +35,8 @@ export async function checkEditor({ page, out }, drive) {
     await reveal(page, `document.querySelector('[role=dialog] [aria-label=${JSON.stringify(label)}]')`);
     await clickOn(page, label, `document.querySelector('[role=dialog] [aria-label=${JSON.stringify(label)}]')`);
     await page.eval(`document.activeElement.select?.()`);
-    await page.send('Input.insertText', { text: words });
+    if (words) await page.send('Input.insertText', { text: words });
+    else await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
   };
   const enter = () => page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
   const marks = (tag) => page.eval(`${card()}.querySelectorAll('.mosaic-chart svg:not(.sketch) ${tag}').length`);
@@ -73,7 +74,7 @@ export async function checkEditor({ page, out }, drive) {
   await pick('Color', 'Country');
   await drawn('colored pieces, one per country', BARS, 5);
   await shot('color');
-  await pick('Color', 'None');
+  await pick('Color', 'One color');
   await drawn('bars again', BARS, 3);
   await choice('Chart', 'Dots');
   await drawn('dots', DOTS, 3);
@@ -91,7 +92,7 @@ export async function checkEditor({ page, out }, drive) {
 
   await choice('Chart', 'Histogram');
   await see('Distribution of Deaths and Continent');
-  await pick('Color', 'None');
+  await pick('Color', 'One color');
   await pick('X axis', 'Confirmed');
   await see('Distribution of Confirmed');
   await sleep(600);
@@ -142,8 +143,7 @@ export async function checkEditor({ page, out }, drive) {
   console.log('ok  a column that can\'t be a color is refused, with the reason');
 
   // Notes and a filter on this chart alone.
-  const fold = async (name) => { await reveal(page, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`); return clickOn(page, name, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.includes(${JSON.stringify(name)}))`); };
-  await fold('Highlights and lines');
+  await openTab(page, 'Marks');
   await choice('Highlight', '3 highest');
   const faded = () => ev(`[...${card()}.querySelectorAll('${BARS}')].filter((r) => Number(getComputedStyle(r).fillOpacity) < 0.5).length`);
   await until('two faded bars', async () => (await faded()) === 2, 8000).catch(async () => { throw new Error(`Expected 2 faded bars, saw ${await faded()}`); });
@@ -163,8 +163,7 @@ export async function checkEditor({ page, out }, drive) {
   await until('a clear refusal', () => ev(`document.querySelector('[role=alert]')?.textContent.includes('far outside')`), 8000);
   console.log('ok  a line that would squash the chart is refused, with the reason');
   await shot('notes');
-  await fold('Highlights and lines');
-  await fold('Filter');
+  await openTab(page, 'Filter');
   await pick('Filter column', 'Continent');
   await clickOn(page, 'Asia', `[...document.querySelectorAll('[role=dialog] label')].find((l) => l.textContent.trim() === 'Asia')?.querySelector('input')`);
   await shot('filter');
@@ -178,10 +177,27 @@ export async function checkEditor({ page, out }, drive) {
   await openMenu(page, await title());
   const blue = await fill();
   await clickOn(page, 'the color green', `document.querySelector('[role=dialog] [aria-label="green"]')`);
-  await until('green bars', async () => (await fill()) === 'rgb(0, 131, 0)' , 8000).catch(async () => { throw new Error(`Bars are ${await fill()}`); });
+  await until('green bars', async () => (await fill()) === 'rgb(43, 138, 62)' , 8000).catch(async () => { throw new Error(`Bars are ${await fill()}`); });
   await clickOn(page, 'Discard', button('Discard'));
   await until('the old color', async () => !(await ev(`!!document.querySelector('[role=dialog]')`)) && (await fill()) === blue, 8000);
   console.log('ok  a color changes the bars, and Discard puts the old one back');
+
+  // The theme: the computer's until one is chosen. Nothing is drawn again.
+  const system = (value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const paper = () => ev('getComputedStyle(document.body).backgroundColor');
+  const theme = async (name) => { const menu = `document.querySelector('button[title^="Settings:"]')`; await clickOn(page, 'the settings menu', menu); await clickOn(page, name, `[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === '${name}')`); await clickOn(page, 'the settings menu', menu); };
+  const light = await paper();
+  await ev(`(window.__drawn = ${card()}.querySelector('${BARS}'), 0)`);
+  await system('dark');
+  must('a dark computer gets dark paper and the lighter blue, on the same picture', (await paper()) !== light && (await fill()) !== blue && await ev(`window.__drawn.isConnected`), [await paper(), await fill()]);
+  await shot('dark');
+  await theme('Light');
+  must('choosing Light wins over the computer', (await paper()) === light && (await fill()) === blue);
+  await system('light');
+  await theme('Dark');
+  must('and so does Dark', (await paper()) !== light);
+  await theme('System');
+  must('System goes back to the computer\'s', (await paper()) === light);
 
   // Trying other kinds and coming back gives the chart it was, not one rebuilt from the last kind.
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -218,7 +234,51 @@ export async function checkEditor({ page, out }, drive) {
   await shot('ideas');
   await tab('Spec');
   await sleep(300);
-  must('the Spec tab shows no second chart until the text is edited', await ev(`!document.querySelector('[role=dialog] section[aria-label="Chart"]')`));
+  // The chart's own spec is text to change: Apply draws it, and a mistake is named with its line.
+  const write = async (text) => { await clickOn(page, 'the spec', `document.querySelector('[role=dialog] .cm-content')`); await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', commands: ['selectAll'] }); await page.send('Input.insertText', { text }); };
+  const says = (what, part) => until(what, () => ev(`document.querySelector('[role=dialog] [role=alert]')?.textContent.includes(${JSON.stringify(part)})`), 5000).catch(async () => { throw new Error(`${what}: ${await words()}`); });
+  await write('mark: bar\nx: { field: Country }\ny: { field: Deaths, aggregate: sum }\nscales:\n  value: { type: sqrt }');
+  await clickOn(page, 'Apply', button('Apply'));
+  await see('Total Deaths by Country');
+  await write('mark: bar\nx: { field: Nowhere }\ny: { measure: rows }');
+  await clickOn(page, 'Apply', button('Apply'));
+  await says('a wrong column is refused, with its line', 'Line 2: x.field must be one of');
+  await shot('spec');
+  await clickOn(page, 'Reset text', button('Reset text'));
+  await clickOn(page, 'Mosaic', `[...document.querySelectorAll('[role=dialog] [role=radio]')].find((b) => b.textContent === 'Mosaic')`);
+  await until('the Mosaic spec', async () => (await words()).includes('barY') || (await words()).includes('barX'), 5000);
+  must('the Mosaic spec shows no second chart until the text is edited', await ev(`!document.querySelector('[role=dialog] section[aria-label="Chart"]')`));
+
+  // Scales: the axis' end, its spread, and colors by group and by number.
+  const fills = () => ev(`[...new Set([...${card()}.querySelectorAll('${BARS}')].map((r) => getComputedStyle(r).fill))]`);
+  const tops = () => ev(`[...${card()}.querySelectorAll('${BARS}')].map((r) => Math.round(r.getBoundingClientRect().height + r.getBoundingClientRect().width)).join()`);
+  const scheme = (name) => clickOn(page, name, `document.querySelector('[role=dialog] [aria-label="Color scheme"] [aria-label="${name}"]')`);
+  await openTab(page, 'Axes & color');
+  await sleep(900);
+  let ends = await tops();
+  await choice('Scale', 'Linear');
+  await until('longer or shorter bars', async () => (await tops()) !== ends, 8000);
+  await sleep(900);
+  ends = await tops();
+  await type('Axis ends at', '9999999'); await enter();
+  await until('shorter bars', async () => (await tops()) !== ends, 8000);
+  must('bars always start at zero', await ev(`document.querySelector('[role=dialog] [aria-label="Axis starts at"]').disabled`));
+  await type('Axis ends at', ''); await enter();
+  await until('the automatic end', async () => (await tops()) === ends, 8000);
+  console.log('ok  the axis ends where it is told to, and back at its own end when cleared');
+  await pick('Color', 'Confirmed');
+  await until('shades of blue', async () => (await fills()).length > 1, 8000);
+  const blues = (await fills()).join();
+  await scheme('viridis');
+  await until('viridis', async () => (await fills()).join() !== blues, 8000);
+  must('a number colors bars from low to high, with a legend that stays inside the card', await ev(`(() => { const c = document.querySelector('[role=dialog] .mosaic-chart'), r = [...c.querySelectorAll('svg')].map((x) => x.getBoundingClientRect().bottom), b = c.closest('[class*=rounded]').getBoundingClientRect().bottom; return r.length > 1 && Math.max(...r) <= b + 1; })()`));
+  await shot('scales');
+  await pick('Color', 'Country');
+  await until('a color each', async () => (await fills()).length > 1, 8000);
+  const own = (await fills()).join();
+  await scheme('tableau10');
+  await until('Tableau colors', async () => (await fills()).join() !== own, 8000);
+  console.log('ok  groups take the colors of a scheme');
   await clickOn(page, 'Discard', button('Discard'));
   await sleep(500);
 

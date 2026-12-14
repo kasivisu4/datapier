@@ -205,6 +205,14 @@ const SERVICES: Service[] = [
   },
 ];
 
+/** @guide data 10 From a link
+ * Paste a link to one file. The address of a file's page works too.
+ *
+ * {{links}}
+ *
+ * The file goes from that website straight to your tab, so anyone with the link must be able to open it, and the website must let other sites read it (CORS). When that fails, download the file and open it from your computer.
+ */
+
 export const LINK_SERVICES: readonly LinkService[] = SERVICES;
 
 /** The file a link leads to. Throws an Error in words for the person when there isn't one. */

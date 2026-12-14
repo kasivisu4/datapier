@@ -1,9 +1,9 @@
-// The catalog the docs page and the MCP server read. This test writes it: after changing a Tool, run
+// The catalog the docs and the MCP server read. This test writes it: after changing a Tool, run
 // `pnpm catalog`, and say in CHANGELOG.md what changed.
 import { describe, expect, it, vi } from 'vitest';
 import pkg from '../../package.json';
 import changelog from '../../CHANGELOG.md?raw';
-import { READ_DASHBOARD, READ_DASHBOARD_TOOL, stableSchema, type Catalog } from '../core/catalog';
+import { AGENT_TOOLS, READ_DASHBOARD, stableSchema, type Catalog } from '../core/catalog';
 import type { Tool } from '../core/tool';
 import { emptyBrief, reduceBrief } from '../core/brief';
 import { emptyLayout } from '../core/layout';
@@ -29,7 +29,7 @@ const offered = new Set(RUN_TOOLS().map((t) => t.id));
 const all = Object.values(TOOLS) as Tool<unknown, Ctx>[];
 const catalog: Catalog = {
   version: pkg.version,
-  tools: [READ_DASHBOARD_TOOL, ...all.filter((t) => offered.has(t.id) || !t.model).map((t) => ({
+  tools: [...AGENT_TOOLS, ...all.filter((t) => offered.has(t.id) || !t.model).map((t) => ({
     id: t.id, group: t.group, summary: t.summary, effect: t.effect, who: t.model ? 'model' as const : 'person' as const, examples: t.examples ?? [], args: stableSchema(empty[t.id], withFile[t.id]),
   }))],
 };
@@ -40,7 +40,7 @@ describe('The catalog', () => {
   });
   it('has every Tool a connected model is offered', () => {
     expect(catalog.tools.filter((t) => t.who === 'model').map((t) => t.id).sort()).toEqual([...offered].sort());
-    expect(offered.has(READ_DASHBOARD)).toBe(false);
+    for (const t of AGENT_TOOLS) expect(offered.has(t.id)).toBe(false);
   });
   it('lets an agent name any tile, column or measure, whatever file is open', () => {
     const arg = (id: string, ...path: string[]) => path.reduce((v, k) => v[k], catalog.tools.find((t) => t.id === id)!.args as any);
@@ -58,7 +58,7 @@ describe('The catalog', () => {
     for (const n of names) expect(n).toMatch(/^[a-zA-Z0-9_]{1,64}$/);
     expect(new Set(names).size).toBe(names.length);
   });
-  it('has every group described on the docs page', () => expect([...new Set(catalog.tools.map((t) => t.group))].filter((g) => !GROUPS[g])).toEqual([]));
+  it('has every group described in the docs', () => expect([...new Set(catalog.tools.map((t) => t.group))].filter((g) => !GROUPS[g])).toEqual([]));
 });
 
 describe('Versions', () => {

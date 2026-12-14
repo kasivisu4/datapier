@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -22,11 +22,26 @@ const mcpServer = (): Plugin => {
   };
 };
 
+/** Serves the docs site at /docs/ while developing. The build makes it with `vitepress build`; to write pages with live reload, use `pnpm docs:dev`. */
+const docsSite = (): Plugin => ({
+  name: 'datapier-docs',
+  configureServer(server) {
+    let docs: Promise<ViteDevServer> | undefined;
+    server.middlewares.use('/docs', async (req, res, next) => {
+      try {
+        docs ??= import('vitepress').then((v) => v.createServer('docs/site', { middlewareMode: true, hmr: false, ws: false })) as unknown as Promise<ViteDevServer>;
+        req.url = req.originalUrl;
+        (await docs).middlewares(req, res, next);
+      } catch (e) { next(e); }
+    });
+    server.httpServer?.on('close', () => void docs?.then((d) => d.close()));
+  },
+});
+
 export default defineConfig({
   // Set BASE_PATH when serving from a subpath, e.g. "/datapier/" on GitHub Pages.
   base: process.env.BASE_PATH ?? '/',
-  plugins: [react(), tailwindcss(), mcpServer()],
-  build: { rollupOptions: { input: ['index.html', 'docs/index.html'] } },
+  plugins: [react(), tailwindcss(), mcpServer(), docsSite()],
   server: { port: 5178, headers: isolation },
   preview: { port: 5178, headers: isolation },
   optimizeDeps: { exclude: ['@duckdb/duckdb-wasm'] },

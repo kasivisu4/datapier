@@ -15,7 +15,7 @@ import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
-import { csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
 
@@ -47,6 +47,19 @@ export function getDB() {
   })();
   return dbPromise;
 }
+
+/** @guide start 50 Run it on your own computer
+ * You need [Node](https://nodejs.org) {{node}} or newer and [pnpm](https://pnpm.io).
+ *
+ * ```bash
+ * git clone {{repo}}.git
+ * cd datapier
+ * pnpm install
+ * pnpm dev
+ * ```
+ *
+ * This is faster on large files: it uses several processor threads, which the hosted site can't.
+ */
 
 async function startEngine(bundle: duckdb.DuckDBBundle, label: string, timeoutMs: number) {
   const done = logStart({ kind: 'app', source: 'Start DuckDB', title: `Start DuckDB ${label}`, request: bundle });
@@ -314,8 +327,6 @@ async function loadCsv(file: File): Promise<void> {
   }
 }
 
-/** The most a Parquet or JSON file may unpack to. A tab has 4 GB for the engine, which stops answering as it fills up. */
-const MAX_TABLE = 2.5 * 1024 ** 3;
 /** Rows move between the engines in pieces of about this many bytes, so only one piece is held twice. */
 const PIECE = 16 * 1024 ** 2;
 /** Marks the end of an Arrow stream. */

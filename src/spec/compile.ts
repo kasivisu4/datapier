@@ -5,10 +5,10 @@ import type { Brief } from '../core/types';
 import type { Measure } from '../core/pack';
 import { quoteIdent } from '../core/pack';
 import type { FieldInfo } from '../core/semantic';
-import { drawnSpec, hasNumber, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look } from '../core/chartSpec';
+import { drawnSpec, hasNumber, isRamp, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
 import { isNumeric, MAX_COLORS } from '../core/chartEdit';
 import { coarser, type Period } from '../core/period';
-import type { ChartShape, Dim, Overall, ShapeNotes } from '../core/chartShape';
+import type { ChartShape, ColorGroup, Dim, Overall, ShapeNotes } from '../core/chartShape';
 
 export interface CompileContext {
   brief: Brief;
@@ -23,7 +23,7 @@ export interface CompileContext {
 export interface DrawLook extends Pick<Look, 'hue' | 'area' | 'curve' | 'grid'> {
   topN?: number;
   sort?: 'value' | 'label';
-  scale?: 'linear' | 'log';
+  scales?: Scales;
   labels?: 'auto' | 'rotate' | 'hide';
 }
 
@@ -136,17 +136,35 @@ const shapeLook = (spec: ChartSpec, cat?: Channel): DrawLook => ({
   ...(cat?.top !== undefined ? { topN: cat.top } : {}),
   ...(cat?.sort ? { sort: cat.sort } : {}),
   ...spec.look,
+  ...(spec.scales ? { scales: spec.scales } : {}),
 });
 
 export function compile(base: ChartSpec, ctx: CompileContext): Compiled {
   const spec = drawnSpec(base);
   const out = compileBase(spec, ctx);
-  if (!out.ok || !spec.notes?.length) return out;
+  if (!out.ok) return out;
   try {
+    checkScales(spec);
+    if (!spec.notes?.length) return out;
     return { ...out, shape: { ...out.shape, notes: resolveNotes(spec.notes, out.shape) } };
   } catch (e) {
     if (e instanceof SpecError) return { ok: false, error: e.message };
     throw e;
+  }
+}
+
+/** Scales that can't be drawn, or would mislead: each says what to do instead. */
+function checkScales({ mark, scales, color }: ChartSpec) {
+  const { value, rows, color: colors } = scales ?? {};
+  const { min, max } = value ?? {};
+  if (min != null && max != null && min >= max) throw new SpecError(`The value axis can't run from ${min} to ${max}: min must be below max.`);
+  if (mark === 'bar' && ((min ?? 0) > 0 || (max ?? 1) <= 0 || value?.zero === false)) throw new SpecError('Bars always start at zero, because their length is the value. To start the axis higher, use mark "point" or "line".');
+  if (mark === 'histogram' && (min != null || max != null)) throw new SpecError('A histogram takes its range from the data. Zoom in on it, or filter the column, to see a part.');
+  if (rows?.type && rows.type !== 'linear' && mark !== 'histogram') throw new SpecError('Only a histogram has a rows axis. Use scales.value.');
+  if ((rows?.max ?? 1) <= 0) throw new SpecError('The rows axis starts at zero, so its max must be above it.');
+  if (colors?.scheme) {
+    if (!color) throw new SpecError('A color scheme needs something on color. For one color, use look.hue.');
+    if (isRamp(colors.scheme) !== isValue(color)) throw new SpecError(isValue(color) ? `"${colors.scheme}" is for groups. Color by a number takes a scheme from low to high, such as blues or viridis.` : `"${colors.scheme}" runs from low to high, for coloring by a number. Groups take a scheme such as observable10 or tableau10.`);
   }
 }
 
@@ -189,7 +207,7 @@ function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
     const y = spec.y && resolve(spec.y, ctx, 'y', spec);
     const c = spec.color && resolve(spec.color, ctx, 'color', spec);
     const when = [x, y].find((r) => r?.kind === 'dim' && r.info?.type === 'time') as Extract<Resolved, { kind: 'dim' }> | undefined;
-    const group = { ...(c ? colorGroup(c) : {}), ...(when ? { period: when.period } : {}) };
+    const group = { ...(c ? colorGroup(c, spec.mark) : {}), ...(when ? { period: when.period } : {}) };
     // What the values are compared with: the chart's average line, or its zero line.
     const val = y?.kind === 'value' ? y : x?.kind === 'value' ? x : undefined;
     const ov = val?.kind === 'value' && val.overall ? { overall: val.overall } : {};
@@ -272,12 +290,16 @@ export function autoTitle(spec: ChartSpec, ctx: CompileContext): string | undefi
   const value = isValue(spec.y) ? spec.y : isValue(spec.x) ? spec.x : undefined;
   const dim = value === spec.y ? spec.x : value === spec.x ? spec.y : spec.x;
   const parts = spec.mark === 'histogram' ? [`Distribution of ${name(spec.x)}`] : [name(value) ?? 'Rows', dim && `by ${name(dim)}`];
-  const color = spec.color ? ` and ${name(spec.color)}` : '';
+  const color = spec.color ? `${isValue(spec.color) ? ', colored by' : ' and'} ${name(spec.color)}` : '';
   return parts.filter(Boolean).join(' ') + color || undefined;
 }
 
-function colorGroup(c: Resolved): { color: Dim; colorLabel: string } {
-  if (c.kind !== 'dim') throw new SpecError('color needs a category (a column with no aggregate), to split the chart into groups.');
+function colorGroup(c: Resolved, mark: ChartSpec['mark']): ColorGroup {
+  if (c.kind !== 'dim') {
+    if (mark !== 'bar' && mark !== 'point') throw new SpecError('Only bars and dots can be colored by a number. On this chart, color needs a category (a column with no aggregate), to split it into groups.');
+    if (c.relative) throw new SpecError('color shows a value as it is: leave out relative there.');
+    return { shade: c.sql, colorLabel: c.label };
+  }
   if (c.info && c.info.type !== 'category' && c.info.type !== 'flag') throw new SpecError(`color needs a category; "${c.column}" is a ${c.info.type}.`);
   if (c.info?.distinct && c.info.distinct > MAX_COLORS) {
     throw new SpecError(`color can show at most ${MAX_COLORS} groups; "${c.column}" has ${c.info.distinct}. Put it on x or y instead, or color by a column with fewer values.`);
@@ -331,9 +353,9 @@ export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string)
 
 /** The view settings a shape can draw (see the tile menu and tile Tools). */
 export const DRAW_OPTIONS: Record<ChartShape['type'], ('scale' | 'topN' | 'sort' | 'labels' | 'dots' | 'relative')[]> = {
-  'line-over-time': ['scale', 'labels'],
+  'line-over-time': ['scale'],
   'bar-by-category': ['scale', 'topN', 'sort', 'labels', 'dots', 'relative'],
   'ranked-bars': ['scale', 'topN', 'labels', 'dots', 'relative'],
-  'dot-plot': ['topN', 'labels', 'dots', 'relative'],
-  histogram: ['scale', 'labels'],
+  'dot-plot': ['scale', 'topN', 'labels', 'dots', 'relative'],
+  histogram: ['scale'],
 };
