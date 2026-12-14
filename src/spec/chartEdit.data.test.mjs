@@ -97,7 +97,8 @@ describe.each(['generic', 'lending'])('Editing charts by hand: %s data', (id) =>
       if (mark !== 'number') for (const f of columnsFor('color', mark, ctx)) { rows(set, applyPatch(spec, withColumn(spec, 'color', f.name, ctx))); n++; }
     }
     expect(n).toBeGreaterThan(500);
-  });
+    // Hundreds of real queries: 2 s here, but over the usual 5 s limit on GitHub's machines.
+  }, 30_000);
 });
 
 describe('What a pick means', () => {
