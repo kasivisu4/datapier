@@ -1,0 +1,1840 @@
+{
+  "version": "0.2.0",
+  "tools": [
+    {
+      "id": "dashboard.read",
+      "group": "dashboard",
+      "effect": "read",
+      "who": "agent",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      },
+      "summary": "Start here. Read what is on the dashboard now: its tiles with their ids, the filters, the Brief (what the numbers mean), the columns and the measures."
+    },
+    {
+      "id": "data.query",
+      "group": "data",
+      "summary": "Check something for yourself with one read-only SELECT. The person does NOT see this result; to answer their question, use answer.show.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sql"
+        ],
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "data.profileColumn",
+      "group": "data",
+      "summary": "See the type, nulls, distinct count and range of one column.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "column"
+        ],
+        "properties": {
+          "column": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "data.tileFacts",
+      "group": "data",
+      "summary": "See what the data looks like in each tile (categories, skew, multi-value labels) and the fixes suggested.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "data.runChecks",
+      "group": "data",
+      "summary": "Run the Checks again and list which passed or failed.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "answer.show",
+      "group": "answer",
+      "summary": "Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question",
+          "sql",
+          "title",
+          "chart",
+          "explanation"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One DuckDB SELECT over the view"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "chart": {
+            "type": "string",
+            "enum": [
+              "line",
+              "bar",
+              "table",
+              "number"
+            ]
+          },
+          "explanation": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "One plain sentence on how the number is worked out"
+          }
+        }
+      }
+    },
+    {
+      "id": "brief.set",
+      "group": "brief",
+      "summary": "Change what a number means: set a Brief field (a definition, or which column plays a role) to one of its options. A person's choice confirms it; the model's stays assumed.",
+      "effect": "meaning",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field",
+          "value"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "brief.confirm",
+      "group": "brief",
+      "summary": "Accept the current value of a Brief field.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "field"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "brief.useDraft",
+      "group": "brief",
+      "summary": "Use the Brief the model drafted. What a person chose or confirmed stays.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "brief.keep",
+      "group": "brief",
+      "summary": "Keep the Brief as it is and put the model's draft away.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "brief.switchPack",
+      "group": "brief",
+      "summary": "Draft the Brief again with another Domain pack.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pack"
+        ],
+        "properties": {
+          "pack": {
+            "type": "string",
+            "enum": [
+              "lending",
+              "generic"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "history.undo",
+      "group": "history",
+      "summary": "Undo the last change to the Brief or the Layout.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "questions.setMode",
+      "group": "questions",
+      "summary": "Choose how much the agent asks and may change on its own.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "hybrid",
+              "auto",
+              "grill"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.openPanel",
+      "group": "layout",
+      "summary": "Open a Panel: summary (findings, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile or privacy.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "panel"
+        ],
+        "properties": {
+          "panel": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "dashboard",
+              "sql",
+              "spec",
+              "profile",
+              "privacy"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.setPersona",
+      "group": "layout",
+      "summary": "Switch which kind of user the app is arranged for (analyst, risk, exec, data): which panels show first. Changes no chart.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "persona"
+        ],
+        "properties": {
+          "persona": {
+            "type": "string",
+            "enum": [
+              "analyst",
+              "risk",
+              "executive",
+              "data"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.pinAnswer",
+      "group": "layout",
+      "summary": "Pin a temporary answer to the dashboard.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.arrange",
+      "group": "layout",
+      "summary": "Arrange the whole dashboard at once: rows from top to bottom, each with its tiles from left to right and their share of the width in percent. A tile can have others under it in the same column, so one tall chart can stand beside two stacked ones. Tiles left out keep their order, below.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "one chart on the left and two on the right",
+          "args": {
+            "rows": [
+              {
+                "tiles": [
+                  {
+                    "tile": "rows_by_month"
+                  },
+                  {
+                    "tile": "rows_by_region",
+                    "under": [
+                      {
+                        "tile": "price_hist"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tiles"
+              ],
+              "properties": {
+                "tiles": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "tile"
+                    ],
+                    "properties": {
+                      "tile": {
+                        "type": "string",
+                        "description": "One of those dashboard.read lists"
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Percent of the row. Leave out to share equally"
+                      },
+                      "under": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "tile"
+                          ],
+                          "properties": {
+                            "tile": {
+                              "type": "string",
+                              "description": "One of those dashboard.read lists"
+                            }
+                          }
+                        },
+                        "maxItems": 4,
+                        "description": "Tiles below this one in the same column, from top to bottom"
+                      }
+                    }
+                  },
+                  "maxItems": 4
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 900,
+                  "description": "Plot height in pixels. Leave out for automatic"
+                }
+              }
+            },
+            "maxItems": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.grid",
+      "group": "layout",
+      "summary": "Put every tile in a box on the 12-column grid: what dragging a chart or one of its edges does.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tiles"
+        ],
+        "properties": {
+          "tiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tile",
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "properties": {
+                "tile": {
+                  "type": "string",
+                  "description": "One of those dashboard.read lists"
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 11
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5000
+                },
+                "w": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12
+                },
+                "h": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 60
+                }
+              }
+            },
+            "maxItems": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.removeTile",
+      "group": "layout",
+      "summary": "Remove a pinned SQL or answer tile. Charts built from the Brief can only be hidden.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "chart.update",
+      "group": "chart",
+      "summary": "Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; look merges. Checked before it applies. Not for narrowing rows (\"only A and B\", \"without X\"): that is filter.set.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "change orders by price to average price by region",
+          "args": {
+            "tile": "price_hist",
+            "spec": {
+              "mark": "bar",
+              "y": {
+                "field": "region",
+                "sort": "value"
+              },
+              "x": {
+                "field": "price",
+                "aggregate": "mean"
+              },
+              "title": "Average price by region"
+            }
+          }
+        },
+        {
+          "prompt": "show only the top 10 and use a log scale",
+          "args": {
+            "tile": "by_category",
+            "spec": {
+              "y": {
+                "role": "category",
+                "top": 10
+              },
+              "look": {
+                "scale": "log"
+              }
+            }
+          }
+        },
+        {
+          "prompt": "the values are all about the same, make the differences visible",
+          "args": {
+            "tile": "avg_by_category",
+            "spec": {
+              "mark": "point"
+            }
+          }
+        },
+        {
+          "prompt": "which are above or below average? show differences",
+          "args": {
+            "tile": "avg_by_category",
+            "spec": {
+              "y": {
+                "field": "price",
+                "aggregate": "mean",
+                "relative": "average"
+              }
+            }
+          }
+        },
+        {
+          "prompt": "by year instead of month, colored by channel",
+          "args": {
+            "tile": "rows_by_month",
+            "spec": {
+              "x": {
+                "field": "order_date",
+                "time": "year"
+              },
+              "color": {
+                "field": "channel"
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile",
+          "spec"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "point",
+                  "line",
+                  "histogram",
+                  "number",
+                  "table"
+                ]
+              },
+              "x": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                      },
+                      "field": {
+                        "type": "string",
+                        "description": "A column of the view, pinned. One of those dashboard.read lists"
+                      },
+                      "measure": {
+                        "type": "string",
+                        "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                      },
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ],
+                        "description": "For a field shown as a value: how values combine"
+                      },
+                      "time": {
+                        "type": "string",
+                        "enum": [
+                          "year",
+                          "quarter",
+                          "month",
+                          "week",
+                          "day"
+                        ],
+                        "description": "For a date: group by this unit"
+                      },
+                      "bin": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 200,
+                        "description": "For a number on a histogram: how many bins"
+                      },
+                      "sort": {
+                        "type": "string",
+                        "enum": [
+                          "value",
+                          "label"
+                        ],
+                        "description": "For a category: largest first, or by name"
+                      },
+                      "top": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 500,
+                        "description": "For a category: the largest N; 0 means all"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "relative": {
+                        "type": "string",
+                        "enum": [
+                          "average"
+                        ],
+                        "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "y": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                      },
+                      "field": {
+                        "type": "string",
+                        "description": "A column of the view, pinned. One of those dashboard.read lists"
+                      },
+                      "measure": {
+                        "type": "string",
+                        "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                      },
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ],
+                        "description": "For a field shown as a value: how values combine"
+                      },
+                      "time": {
+                        "type": "string",
+                        "enum": [
+                          "year",
+                          "quarter",
+                          "month",
+                          "week",
+                          "day"
+                        ],
+                        "description": "For a date: group by this unit"
+                      },
+                      "bin": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 200,
+                        "description": "For a number on a histogram: how many bins"
+                      },
+                      "sort": {
+                        "type": "string",
+                        "enum": [
+                          "value",
+                          "label"
+                        ],
+                        "description": "For a category: largest first, or by name"
+                      },
+                      "top": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 500,
+                        "description": "For a category: the largest N; 0 means all"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "relative": {
+                        "type": "string",
+                        "enum": [
+                          "average"
+                        ],
+                        "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "color": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                      },
+                      "field": {
+                        "type": "string",
+                        "description": "A column of the view, pinned. One of those dashboard.read lists"
+                      },
+                      "measure": {
+                        "type": "string",
+                        "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                      },
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ],
+                        "description": "For a field shown as a value: how values combine"
+                      },
+                      "time": {
+                        "type": "string",
+                        "enum": [
+                          "year",
+                          "quarter",
+                          "month",
+                          "week",
+                          "day"
+                        ],
+                        "description": "For a date: group by this unit"
+                      },
+                      "bin": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 200,
+                        "description": "For a number on a histogram: how many bins"
+                      },
+                      "sort": {
+                        "type": "string",
+                        "enum": [
+                          "value",
+                          "label"
+                        ],
+                        "description": "For a category: largest first, or by name"
+                      },
+                      "top": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 500,
+                        "description": "For a category: the largest N; 0 means all"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "relative": {
+                        "type": "string",
+                        "enum": [
+                          "average"
+                        ],
+                        "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "look": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "scale": {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "log"
+                    ]
+                  },
+                  "labels": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "rotate",
+                      "hide"
+                    ]
+                  },
+                  "hue": {
+                    "type": "string",
+                    "enum": [
+                      "blue",
+                      "orange",
+                      "teal",
+                      "yellow",
+                      "pink",
+                      "green",
+                      "violet",
+                      "red"
+                    ]
+                  },
+                  "area": {
+                    "type": "boolean"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "enum": [
+                      "straight",
+                      "smooth"
+                    ]
+                  },
+                  "grid": {
+                    "type": "boolean"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 20,
+                    "maximum": 100,
+                    "description": "Share of its row in percent: 100 a whole row, 50 half"
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 900,
+                    "description": "Plot height in pixels, 0 for automatic"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "chart.zoom",
+      "group": "chart",
+      "summary": "Zoom one chart of dates or a histogram in on a part of it (a month into its days, a range of numbers into narrower bars), or back out. From min up to but not including max; dates as YYYY-MM-DD. Without min and max it goes back out; keep is how many zoom steps stay (0 = the whole chart).",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "zoom in on June 2014",
+          "args": {
+            "tile": "rows_by_month",
+            "min": "2014-06-01",
+            "max": "2014-07-01"
+          }
+        },
+        {
+          "prompt": "zoom back out",
+          "args": {
+            "tile": "rows_by_month",
+            "keep": 0
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "min": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "where it starts, included: a number or an ISO date"
+          },
+          "max": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "where it ends, not included"
+          },
+          "keep": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "chart.create",
+      "group": "chart",
+      "summary": "Add a new chart to the dashboard from a Chart spec. Checked before it is added.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "add a chart of average price by category",
+          "args": {
+            "title": "Average price by category",
+            "spec": {
+              "mark": "bar",
+              "y": {
+                "role": "category",
+                "top": 15
+              },
+              "x": {
+                "field": "price",
+                "aggregate": "mean"
+              }
+            }
+          }
+        },
+        {
+          "prompt": "add the total as a single number",
+          "args": {
+            "title": "Total",
+            "spec": {
+              "mark": "number",
+              "y": {
+                "measure": "total"
+              }
+            }
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "spec"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mark"
+            ],
+            "properties": {
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "point",
+                  "line",
+                  "histogram",
+                  "number",
+                  "table"
+                ]
+              },
+              "x": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  }
+                }
+              },
+              "y": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  }
+                }
+              },
+              "color": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  }
+                }
+              },
+              "look": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "scale": {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "log"
+                    ]
+                  },
+                  "labels": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "rotate",
+                      "hide"
+                    ]
+                  },
+                  "hue": {
+                    "type": "string",
+                    "enum": [
+                      "blue",
+                      "orange",
+                      "teal",
+                      "yellow",
+                      "pink",
+                      "green",
+                      "violet",
+                      "red"
+                    ]
+                  },
+                  "area": {
+                    "type": "boolean"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "enum": [
+                      "straight",
+                      "smooth"
+                    ]
+                  },
+                  "grid": {
+                    "type": "boolean"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 20,
+                    "maximum": 100,
+                    "description": "Share of its row in percent: 100 a whole row, 50 half"
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 900,
+                    "description": "Plot height in pixels, 0 for automatic"
+                  },
+                  "hidden": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "chart.annotate",
+      "group": "chart",
+      "summary": "Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, or a labelled line at a value. Note text may not contain numbers: numbers come from the data.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "point out the highest and the lowest",
+          "args": {
+            "tile": "avg_by_region",
+            "notes": [
+              {
+                "kind": "highlight",
+                "top": 1,
+                "bottom": 1
+              }
+            ]
+          }
+        },
+        {
+          "prompt": "mark the north region as our focus and add a target line at 50",
+          "args": {
+            "tile": "avg_by_region",
+            "notes": [
+              {
+                "kind": "callout",
+                "category": "North",
+                "text": "Our focus"
+              },
+              {
+                "kind": "line",
+                "value": 50,
+                "label": "Target"
+              }
+            ]
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "highlight",
+                    "callout",
+                    "line"
+                  ]
+                },
+                "top": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20,
+                  "description": "highlight: the N largest"
+                },
+                "bottom": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20,
+                  "description": "highlight: the N smallest"
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "maxItems": 10,
+                  "description": "highlight: categories by name"
+                },
+                "category": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "description": "callout: the category it sits beside"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "callout: a few words, no numbers"
+                },
+                "value": {
+                  "type": "number",
+                  "description": "line: a number the person gave (a target or threshold), in the measure's own units, even on a chart of differences"
+                },
+                "overall": {
+                  "type": "boolean",
+                  "description": "line: at the overall (average) value, worked out from the data. Use this for \"the average\", never a number you worked out"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "line: a few words, no numbers"
+                }
+              }
+            },
+            "maxItems": 6
+          },
+          "clear": {
+            "type": "boolean",
+            "description": "Remove the notes already on the chart first"
+          }
+        }
+      }
+    },
+    {
+      "id": "filter.set",
+      "group": "filter",
+      "summary": "Filter which rows the whole dashboard (on: \"dashboard\") or one chart shows: keep only some values of a column, drop some, or a min/max range. One filter per column: setting a column again replaces its filter, so include values already there to add more.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "filter out the north and south regions",
+          "args": {
+            "on": "dashboard",
+            "column": "region",
+            "drop": [
+              "North",
+              "South"
+            ],
+            "label": "North and south"
+          }
+        },
+        {
+          "prompt": "only 2024 on this chart",
+          "args": {
+            "on": "avg_by_region",
+            "column": "order_date",
+            "min": "2024-01-01",
+            "max": "2024-12-31"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on",
+          "column"
+        ],
+        "properties": {
+          "on": {
+            "type": "string",
+            "description": "\"dashboard\" or one of those dashboard.read lists"
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "a column name or a Brief role"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 60,
+            "description": "only these values, written exactly as in the data"
+          },
+          "drop": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "maxItems": 60,
+            "description": "every value except these, written exactly as in the data"
+          },
+          "min": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "range start, included: a number or an ISO date"
+          },
+          "max": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "range end, included: a number or an ISO date"
+          },
+          "missing": {
+            "type": "string",
+            "enum": [
+              "drop",
+              "only"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "what the person called it, e.g. \"West coast\"; no numbers"
+          }
+        }
+      }
+    },
+    {
+      "id": "filter.clear",
+      "group": "filter",
+      "summary": "Remove filters: on \"dashboard\", one chart, or \"all\" (every filter everywhere). With column, only that column's filter.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "remove the filters",
+          "args": {
+            "on": "all"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "string",
+            "description": "\"all\", \"dashboard\" or one of those dashboard.read lists"
+          },
+          "column": {
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.hide",
+      "group": "tile",
+      "summary": "Hide a tile from the dashboard, or show it again.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile",
+          "hidden"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "hidden": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.applySuggestions",
+      "group": "tile",
+      "summary": "Apply the readability fixes DataPier suggests, for one tile or all. One undo step.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "suggestion": {
+            "type": "string",
+            "enum": [
+              "logScale",
+              "splitValues"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.dismissSuggestion",
+      "group": "tile",
+      "summary": "Turn down a suggestion for a tile, so it is not shown again.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile",
+          "suggestion"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "suggestion": {
+            "type": "string",
+            "enum": [
+              "logScale",
+              "splitValues"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.reset",
+      "group": "tile",
+      "summary": "Put a chart back the way its Domain pack draws it, dropping every change to it.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.move",
+      "group": "tile",
+      "summary": "Move a tile to a position on the dashboard, counting from 0.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile",
+          "to"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "to": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "tile.place",
+      "group": "tile",
+      "summary": "Put a tile next to another one. above or below: in the same column, as wide as it. left or right: beside it, sharing its width. swap: the two trade places. To give a tile the whole width, use tile.size.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile",
+          "on",
+          "side"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "on": {
+            "type": "string",
+            "description": "The tile to put it next to. One of those dashboard.read lists"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "above",
+              "below",
+              "swap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "sql.setText",
+      "group": "sql",
+      "summary": "Put SQL in the SQL explorer's editor without running it.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sql"
+        ],
+        "properties": {
+          "sql": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "sql.run",
+      "group": "sql",
+      "summary": "Run SQL in the SQL explorer and show the result there. Without sql, runs the editor's text.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "sql": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "sql.pin",
+      "group": "sql",
+      "summary": "Pin the SQL explorer's last result to the dashboard as a SQL tile.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "datapier",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "catalog": "vitest run src/docs/catalog.test.ts -u",
     "typecheck": "tsc --noEmit",
     "sample": "node scripts/make-sample.mjs",
     "postinstall": "node scripts/make-sample.mjs && node scripts/setup-duckdb.mjs"

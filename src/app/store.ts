@@ -61,8 +61,8 @@ export type ChatItem =
   | { kind: 'note'; id: string; text: string; undone?: boolean }
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
-  /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. */
-  | { kind: 'run'; id: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
+  /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. `by` names the MCP agent that made the change instead. */
+  | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string };
 

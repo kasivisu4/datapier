@@ -5,8 +5,8 @@ import { parseMentions } from '../core/mentions';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
 import { TOOLS, ruleTiles, runById, runRuleCalls, titleOf } from '../tools';
-import type { Doc, Edit } from '../core/edit';
-import { needsApproval, type Effect } from '../core/tool';
+import type { Doc, DocHistory, Edit } from '../core/edit';
+import { needsApproval, type Effect, type ToolResult } from '../core/tool';
 import {
   addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, newId, note, recordEdits, resetHistory, updateChat, useApp,
   type ProposalItem,
@@ -20,7 +20,7 @@ interface CallEdits {
 }
 
 /** Proposals waiting for a click, by run id. Kept in memory: they make no sense after a reload. */
-const proposals = new Map<string, { before: Doc; calls: CallEdits[] }>();
+const proposals = new Map<string, { before: Doc; file?: string; calls: CallEdits[] }>();
 
 /** What an Edit changes: the Brief means a change of meaning; the Layout only how things are shown. */
 const effectOf = (edits: Edit[]): Extract<Effect, 'view' | 'meaning'> => (edits.some((e) => e.on === 'brief') ? 'meaning' : 'view');
@@ -148,15 +148,16 @@ function earlierTurns(limit = 6): { prompt: string; reply: string }[] {
   return turns.slice(-limit);
 }
 
-async function runPrompt(text: string, target?: string, mentions: string[] = []) {
-  const turns = earlierTurns();
-  const { llm, llmStatus, mode } = useApp.getState();
-  if (llmStatus !== 'ok') {
-    return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.');
-  }
-  const id = newId();
-  addChat({ kind: 'run', id, status: 'running', step: 0, calls: [] });
-  const start = historyNow();
+/** One change to the dashboard at a time: a prompt and an agent's call that overlapped would record each other's Edits. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const mine = last.then(fn, fn);
+  last = mine.catch(() => {});
+  return mine;
+}
+
+/** Runs Tool calls for a model and keeps the Edits each one made. */
+function recording() {
   const recorded: CallEdits[] = [];
   const exec = async (tool: string, args: Record<string, unknown>) => {
     const { result, edits } = await recordEdits(() => runById(tool, args, 'model'));
@@ -168,6 +169,45 @@ async function runPrompt(text: string, target?: string, mentions: string[] = [])
     }
     return result;
   };
+  return { recorded, exec };
+}
+
+/** Question mode decides: the changes since `start` stay, or are put back and become a Proposal. True when they wait for approval. */
+async function settle(id: string, start: DocHistory, recorded: CallEdits[], message: string): Promise<boolean> {
+  const { mode } = useApp.getState();
+  // Approval follows what changed, not what a Tool is called: opening a panel changes neither record.
+  const effects = new Set(recorded.map((c) => effectOf(c.edits)));
+  const changed = historyNow().present !== start.present;
+  if (changed && needsApproval(mode, effects)) {
+    await resetHistory(start);
+    const items: ProposalItem[] = await Promise.all(recorded.map(async (c) => {
+      const effect = effectOf(c.edits);
+      const brief = c.edits.find((e) => e.on === 'brief');
+      return {
+        id: c.id, label: describeCall(c, start.present), effect,
+        headline: brief?.on === 'brief' ? await headlineFor(brief.action) : undefined,
+      };
+    }));
+    proposals.set(id, { before: start.present, calls: recorded });
+    updateChat(id, { status: 'proposed', message, proposal: items });
+    return true;
+  }
+  const autoMeaning = mode === 'auto' && effects.has('meaning') ? ' Brief changes stay assumed until you confirm them.' : '';
+  updateChat(id, { status: 'done', message: message + (changed ? ` Undo reverts it.${autoMeaning}` : '') });
+  creditChange(id, start.present);
+  return false;
+}
+
+const runPrompt = (text: string, target?: string, mentions: string[] = []) => inTurn(async () => {
+  const turns = earlierTurns();
+  const { llm, llmStatus, mode } = useApp.getState();
+  if (llmStatus !== 'ok') {
+    return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.');
+  }
+  const id = newId();
+  addChat({ kind: 'run', id, status: 'running', step: 0, calls: [] });
+  const start = historyNow();
+  const { recorded, exec } = recording();
   try {
     const outcome = await inOneStep(() =>
       runModel(llm, text, target, (step, calls) => updateChat(id, {
@@ -180,38 +220,49 @@ async function runPrompt(text: string, target?: string, mentions: string[] = [])
         })),
       }), exec, mentions, turns, id),
     );
-    // Approval follows what changed, not what a Tool is called: opening a panel changes neither record.
-    const effects = new Set(recorded.map((c) => effectOf(c.edits)));
-    const changed = historyNow().present !== start.present;
-    if (changed && needsApproval(mode, effects)) {
-      await resetHistory(start);
-      const items: ProposalItem[] = await Promise.all(recorded.map(async (c) => {
-        const effect = effectOf(c.edits);
-        const brief = c.edits.find((e) => e.on === 'brief');
-        return {
-          id: c.id, label: describeCall(c, start.present), effect,
-          headline: brief?.on === 'brief' ? await headlineFor(brief.action) : undefined,
-        };
-      }));
-      proposals.set(id, { before: start.present, calls: recorded });
-      return updateChat(id, { status: 'proposed', message: outcome.message, proposal: items });
-    }
-    const autoMeaning = mode === 'auto' && effects.has('meaning') ? ' Brief changes stay assumed until you confirm them.' : '';
-    updateChat(id, { status: 'done', message: outcome.message + (changed ? ` Undo reverts it.${autoMeaning}` : '') });
-    creditChange(id, start.present);
+    await settle(id, start, recorded, outcome.message);
   } catch (e) {
     // In Grill nothing may change without approval, even half a run.
     if (mode === 'grill' && historyNow().present !== start.present) await resetHistory(start);
     updateChat(id, { status: 'error', message: e instanceof Error ? e.message : String(e) });
   }
-}
+});
+
+/** A Tool call from an MCP agent: the model's own rules, with each change in the chat as a run of one call. */
+export const agentCall = (agent: string, tool: string, args: Record<string, unknown>): Promise<ToolResult> => inTurn(async () => {
+  const start = historyNow(), { recorded, exec } = recording();
+  const result = await inOneStep(() => exec(tool, args));
+  if (!recorded.length) return result;
+  const id = newId(), file = useApp.getState().profile?.fingerprint;
+  const made = [{ tool, ok: result.ok, label: describeCall({ id: '', tool, args, edits: [] }, start.present), note: '' }];
+  addChat({ kind: 'run', id, by: agent, status: 'running', step: 1, calls: made });
+  const waits = await settle(id, start, recorded, `${agent}: ${made[0].label}.`);
+  if (waits) {
+    updateChat(id, { message: `${agent} asks to make this change.` });
+    const mine = proposals.get(id)!;
+    // What one agent asks for waits together, so that approving one change doesn't leave the next behind.
+    const chat = useApp.getState().chat;
+    const open = chat.find((c) => c.kind === 'run' && c.by === agent && c.status === 'proposed' && c.id !== id && proposals.get(c.id)?.file === file);
+    const latest = chat.find((c) => c.id === id);
+    if (open?.kind === 'run' && latest?.kind === 'run') {
+      const earlier = proposals.get(open.id)!;
+      proposals.delete(open.id);
+      updateChat(id, { calls: [...open.calls, ...latest.calls], proposal: [...open.proposal ?? [], ...latest.proposal ?? []], message: `${agent} asks to make these changes.` });
+      mine.calls = [...earlier.calls, ...mine.calls];
+      useApp.setState((s) => ({ chat: s.chat.filter((c) => c.id !== open.id) }));
+    }
+    mine.file = file;
+  }
+  return waits ? { ok: true, result: 'Not applied yet: the person has to approve it in DataPier. Tell them it is waiting there, and do not call this again.' } : result;
+});
 
 /** Apply the chosen changes of a run's Proposal as one undo step, if the dashboard hasn't changed since. */
 export async function approve(runId: string, chosen: string[]) {
   const p = proposals.get(runId);
   if (!p) return;
   proposals.delete(runId);
-  if (historyNow().present !== p.before) {
+  // An agent goes on working while its Proposal waits, so its changes go onto the dashboard as it is now; only another file ends them.
+  if (p.file ? p.file !== useApp.getState().profile?.fingerprint : historyNow().present !== p.before) {
     updateChat(runId, { status: 'discarded' });
     return note('The dashboard changed after that proposal, so I did not apply it. Ask again to get a fresh one.');
   }

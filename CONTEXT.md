@@ -95,6 +95,14 @@ What the data looks like in one Tile, such as how many categories it has or how 
 A repeatable operation that uses no model, such as profiling the data, running a check or changing a Tile's scale. Every action in the app is a Tool; the UI and the model call the same ones, and a few, such as confirming a field, only a person may call.
 _Avoid_: Function, action
 
+**Catalog**:
+Every Tool as data, the same for any file that is open. It is generated from the Tools; the docs page and the MCP server read it.
+_Avoid_: Tool list, manifest
+
+**Agent**:
+An AI program outside DataPier, such as Claude, that calls Tools over MCP on the dashboard a person has open. It has a connected model's rights and never more.
+_Avoid_: Bot, client, assistant
+
 **Skill**:
 A capability that uses a model, plus any Tools, to do one job, such as drafting the Brief.
 _Avoid_: Agent

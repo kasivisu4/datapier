@@ -27,6 +27,7 @@ What a person can do in DataPier, and how to prove each still works. Read this f
 - [Spec editor](./spec-editor.md): edit a chart's spec and see it redrawn.
 - [Share links](./share.md): sign in, make a link, open it as a guest, delete it.
 - [Prompts without a model](./prompts.md): changing a chart by typing.
+- [AI agents and the docs page](./agents.md): Claude and others over MCP, and the page that says how.
 - [Undo and hidden tiles](./undo-and-hide.md): hiding a chart, bringing it back, undoing a change.
 
 Not mapped yet: questions answered by a model, clicking a chart to filter the others, the SQL tab, confirming Brief fields.

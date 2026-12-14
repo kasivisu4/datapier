@@ -243,9 +243,11 @@ const fmtHeadline = (v: number, unit: string) => (!Number.isFinite(v) ? '–' : 
 /** The changes a run would make, each with a box to leave it out. Applying them is the person's own action. */
 function Proposal({ item: c }: { item: RunItem }) {
   const items = c.proposal ?? [];
-  const [chosen, setChosen] = useState<string[]>(() => items.map((x) => x.id));
+  // What is left out, not what is kept: an agent can add to its Proposal while it waits.
+  const [left, setLeft] = useState<string[]>([]);
+  const chosen = items.map((x) => x.id).filter((id) => !left.includes(id));
   const open = c.status === 'proposed';
-  const toggle = (id: string) => setChosen((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const toggle = (id: string) => setLeft((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const meaning = items.some((x) => x.effect === 'meaning');
   return (
     <div className="mt-2 space-y-1.5">

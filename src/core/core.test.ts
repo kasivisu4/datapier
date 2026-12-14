@@ -4,7 +4,7 @@ import { withHistory, type DocHistory } from './edit';
 import { emptyLayout } from './layout';
 import { pickQuestions, nextStep } from './questions';
 import { guardAst, preCheck } from './sqlGuard';
-import { classifyEndpoint, describeForModel } from './privacy';
+import { classifyEndpoint, describeForModel, withoutValues } from './privacy';
 import type { BriefField, DatasetProfile } from './types';
 
 const field = (id: string, over: Partial<BriefField> = {}): BriefField => ({
@@ -127,5 +127,11 @@ describe('Privacy', () => {
     expect(describeForModel(p, { trust: 'cloud', shareValues: false })).not.toContain('CA');
     expect(describeForModel(p, { trust: 'cloud', shareValues: true })).toContain('CA');
     expect(describeForModel(p, { trust: 'local', shareValues: false })).toContain('CA');
+  });
+  it('errors keep what the caller wrote and lose what the data says', () => {
+    const args = { tile: 'by_state', keep: ['Zebra'] };
+    expect(withoutValues('"state" has none of Zebra. Its values include: CA, NY.', { column: 'state', ...args })).toBe('"state" has none of Zebra. Its values include others, which you may not see.');
+    expect(withoutValues("Could not convert string 'CA' to INT32", args)).toBe('Could not convert string … to INT32');
+    expect(withoutValues('A line at 900 would sit far outside (12.5 to 48).', { value: 900 })).toBe('A line at 900 would sit far outside (… to …).');
   });
 });

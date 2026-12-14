@@ -1,0 +1,47 @@
+/* The docs page: one readable column, with the sections beside it when there is room. */
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+html, body, #root { height: auto; }
+.doc { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1060px; margin: 0 auto; padding: 0 20px 96px; font-size: 15px; line-height: 1.6; color: var(--color-ink-2); }
+.doc > header { position: sticky; top: 0; z-index: 10; grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; height: 52px; border-bottom: 1px solid var(--color-line); background: var(--color-surface); }
+.doc-open { margin-left: auto; }
+.doc > nav { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 16px 0 0; font-size: 14px; }
+.doc > nav a { color: var(--color-ink-2); padding: 4px 0; }
+.doc a:hover { text-decoration: underline; }
+.doc main { min-width: 0; padding-top: 24px; }
+.doc main a { color: #005bab; }
+.doc h1 { font-size: 30px; line-height: 1.2; font-weight: 650; color: var(--color-ink); letter-spacing: -0.02em; }
+.doc h2 { margin-top: 56px; font-size: 22px; font-weight: 650; color: var(--color-ink); letter-spacing: -0.01em; }
+.doc h3 { margin-top: 28px; font-size: 16px; font-weight: 600; color: var(--color-ink); }
+.doc h4 { margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--color-ink); }
+.doc p, .doc ul, .doc ol, .doc dl { margin-top: 8px; max-width: 72ch; }
+.doc-lead { font-size: 17px; }
+.doc ul { list-style: disc; padding-left: 20px; }
+.doc ol { list-style: decimal; padding-left: 20px; }
+.doc li { margin-top: 6px; }
+.doc main > section > li, .doc #versions > li { margin-left: 20px; list-style: disc; max-width: 70ch; }
+.doc dl > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 2px 16px; padding: 7px 0; border-top: 1px solid var(--color-line); }
+.doc dt { font-weight: 500; color: var(--color-ink); overflow-wrap: anywhere; }
+.doc code { font-family: var(--font-mono); font-size: 0.88em; }
+.doc li code, .doc p code { background: #edf1f5; border-radius: 4px; padding: 1px 4px; }
+.doc-tag { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.doc-flow { border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-panel); padding: 10px 14px; }
+.doc-find { display: block; width: 100%; max-width: 480px; height: 38px; margin-top: 16px; border: 1px solid #c3cbd5; border-radius: 8px; background: var(--color-panel); padding: 0 12px; color: var(--color-ink); }
+.doc-tool { margin-top: 8px; border: 1px solid var(--color-line); border-radius: 8px; background: var(--color-panel); }
+.doc-tool summary { cursor: pointer; padding: 10px 14px 10px 2px; margin-left: 30px; }
+.doc-tool summary p { margin-top: 3px; font-size: 14px; }
+.doc-name { margin-right: 8px; font-weight: 600; color: var(--color-ink); background: none; }
+.doc-tag + .doc-tag { margin-left: 4px; }
+.doc-more { border-top: 1px solid var(--color-line); padding: 8px 14px 14px; font-size: 14px; }
+.doc table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+.doc th { text-align: left; font-weight: 500; color: var(--color-muted); padding: 4px 8px; }
+.doc td { border-top: 1px solid var(--color-line); padding: 6px 8px; vertical-align: top; overflow-wrap: anywhere; min-width: 130px; }
+.doc-code { position: relative; max-width: 72ch; margin-top: 8px; }
+.doc-code pre { overflow-x: auto; border: 1px solid var(--color-line); border-radius: 8px; background: #f1f4f8; padding: 10px 70px 10px 12px; font-family: var(--font-mono); font-size: 13px; line-height: 1.5; color: var(--color-ink); }
+.doc-code button { position: absolute; right: 6px; top: 6px; cursor: pointer; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-panel); padding: 2px 8px; font-size: 12px; }
+@media (max-width: 559px) { .doc dl > div { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 860px) {
+  .doc { grid-template-columns: 170px minmax(0, 1fr); column-gap: 48px; }
+  .doc > nav { position: sticky; top: 52px; align-self: start; flex-direction: column; padding-top: 32px; }
+  .doc main { padding-top: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

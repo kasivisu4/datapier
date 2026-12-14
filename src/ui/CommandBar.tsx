@@ -40,13 +40,15 @@ export function CommandBar() {
   const input = useRef<HTMLInputElement>(null);
   const replies = useRef<HTMLDivElement>(null);
 
-  // The current exchange: everything after the last thing you typed.
+  // The current exchange: everything after the last thing you typed, or what AI agents did if you typed nothing.
   const lastUser = chat.findLastIndex((c) => c.kind === 'user');
-  const current = lastUser >= 0 ? chat.slice(lastUser + 1) : [];
+  const byAgents = chat.findIndex((c) => c.kind === 'run' && c.by);
+  const current = lastUser >= 0 ? chat.slice(lastUser + 1) : byAgents >= 0 ? chat.slice(byAgents) : [];
+  const lastId = current.at(-1)?.id;
   const busy = current.some((c) => c.kind === 'run' && c.status === 'running');
   const waiting = current.some((c) => (c.kind === 'run' && c.status === 'proposed') || (c.kind === 'choice' && !c.chosen));
   // With the conversation open, replies show there instead of over the canvas.
-  const showReplies = current.length > 0 && (hiddenFor !== chat[lastUser]?.id || busy || waiting) && !historyOpen;
+  const showReplies = current.length > 0 && (hiddenFor !== lastId || busy || waiting) && !historyOpen;
   // @ mentions: the chart being typed at the caret, and the charts it could mean.
   const charts = tiles.filter((t) => t.source.kind === 'brief' || t.source.kind === 'chart' || t.source.kind === 'sql' || t.source.kind === 'answer')
     .map((t) => ({ id: t.id, title: tileSpec(t).title || titles.get(t.id) || t.id }));
@@ -62,7 +64,6 @@ export function CommandBar() {
   const showIdeas = focused && !text && !busy;
 
   // Keep the newest reply in view: an answer card arrives after the message and would sit below the fold.
-  const lastId = current.at(-1)?.id;
   useEffect(() => {
     replies.current?.scrollTo({ top: replies.current.scrollHeight });
   }, [lastId, busy]);
@@ -93,7 +94,7 @@ export function CommandBar() {
         {showReplies && !showIdeas && (
           <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-[#f8fafc]/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>
             {!busy && !waiting && (
-              <button className="absolute right-2 top-1.5 z-10 cursor-pointer px-1 text-xs text-muted hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(chat[lastUser].id)}>✕</button>
+              <button className="absolute right-2 top-1.5 z-10 cursor-pointer px-1 text-xs text-muted hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(lastId ?? null)}>✕</button>
             )}
             {current.map((c) => <ChatItemView key={c.id} item={c} compact />)}
           </div>
@@ -162,7 +163,7 @@ export function CommandBar() {
             onClick={() => useApp.setState({ historyOpen: !historyOpen })}
             className={cx('h-7 cursor-pointer rounded-md px-2 text-[11px]', historyOpen ? 'bg-[#edf1f5] text-ink' : 'text-ink-2 hover:bg-[#f1f4f8]')}
           >
-            History {chat.length > 0 && <span className="tabular-nums text-muted">{chat.filter((c) => c.kind === 'user').length}</span>}
+            History {chat.length > 0 && <span className="tabular-nums text-muted">{chat.filter((c) => c.kind === 'user' || (c.kind === 'run' && c.by)).length}</span>}
           </button>
         </form>
       </div>

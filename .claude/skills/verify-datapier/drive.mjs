@@ -16,12 +16,16 @@ import { checkEditor } from './edit.mjs';
 import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
 import { checkSmooth } from './smooth.mjs';
+import { checkAgents } from './agents.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const CSV = join(REPO, 'public/sample/loans.csv');
 const [command = 'help', ...rest] = process.argv.slice(2);
 const opt = (name) => { const i = rest.indexOf(`--${name}`); return i < 0 ? undefined : rest[i + 1]; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Where a model may be listening: a run never talks to the person's own. */
+const MODELS = ['*://localhost:1234/*', '*://localhost:11434/*', '*://localhost:8080/*'];
 
 const CHARTS = {
   'Default rate by month': 'rate_by_month',
@@ -102,7 +106,7 @@ async function launch() {
   await page.send('Runtime.enable');
   await page.send('Network.enable');
   // No model: the Brief is drafted by fixed rules, so every run starts from the same numbers.
-  await page.send('Network.setBlockedURLs', { urls: ['*://localhost:1234/*', '*://localhost:11434/*', '*://localhost:8080/*'] });
+  await page.send('Network.setBlockedURLs', { urls: MODELS });
   await page.send('Emulation.setDeviceMetricsOverride', { width: Number(opt('width') ?? 1280), height: Number(opt('height') ?? 1000), deviceScaleFactor: 1, mobile: false });
   await page.send('Page.navigate', { url });
   await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Use sample lending data')`));
@@ -118,7 +122,7 @@ async function connect(wsUrl) {
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w.no(new Error(m.error.message)); else w.ok(m.result); return; }
-    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? `${m.params.exceptionDetails.text} ${m.params.exceptionDetails.exception?.value ?? ''}`);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.description ?? a.value).join(' '));
     if (m.method === 'Target.attachedToTarget') void watch(m.params.sessionId).catch(() => {}).then(() => send('Runtime.runIfWaitingForDebugger', {}, m.params.sessionId)).catch(() => {});
     if (m.method === 'Network.requestWillBeSent' && /^(http|ws)/.test(m.params.request.url)) {
@@ -658,6 +662,17 @@ const commands = {
       }
     });
   },
+  async agents() {
+    await withApp(async ({ page, out, url }) => {
+      try {
+        await checkAgents({ page, out, url, repo: REPO }, { until, clickOn, sleep, loadSample, blocked: MODELS, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\nEvidence: ${out}`);
+      }
+    });
+  },
   /** From choosing a file to the last chart, and the model's late draft. The checks are in loading.mjs. */
   async loading() {
     const model = await fakeModel({ issue_date: 'first_payment_date' });
@@ -848,6 +863,7 @@ const commands = {
   layout                                   grow, fill, drag and pull charts by hand, and check where every card ends up
   zoom                                     dates on bars, and zooming in and out of dates and numbers
   loading                                  from choosing a file to the last chart, and the model's late draft
+  agents                                   two AI agents over MCP: what they see, change and may not; and the docs page
   smooth                                   drag across one chart and watch how the others move, frame by frame
   files                                    load Parquet, JSON, CSV and links, in both engines
   steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"

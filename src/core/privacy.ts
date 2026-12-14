@@ -32,3 +32,14 @@ export function describeForModel(profile: DatasetProfile, opts: { trust: Trust; 
   const header = withValues ? `Table "${profile.table}", ${profile.rows} rows.` : `Table "${profile.table}".`;
   return [header, 'Columns:', ...lines].join('\n');
 }
+
+/**
+ * An error without what it says about the data, for a model that may not see values: lists of values go, and so
+ * does any quoted word or number the caller didn't write itself.
+ */
+export function withoutValues(error: string, args: unknown): string {
+  const said = JSON.stringify(args ?? {});
+  return error
+    .replace(/((?:categories|values) include): .*$/s, '$1 others, which you may not see.')
+    .replace(/"([^"]*)"|'([^']*)'|(?<!\w)-?\d(?:[\d,.]*\d)?/g, (m, a?: string, b?: string) => (said.includes(a ?? b ?? m.replaceAll(',', '')) ? m : '…'));
+}

@@ -1,3 +1,4 @@
+import { useAgents } from '../app/agents';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, usePack, useTiles } from '../app/store';
 import { run } from '../tools';
@@ -144,6 +145,7 @@ export function PrivacyPanel() {
     const off = onSent(setSent);
     return () => void off();
   }, []);
+  const agents = useAgents();
   const trust = trustOf(llm);
   const preview = profile ? describeForModel(profile, { trust, shareValues: llm.shareValues }) : '';
   return (
@@ -157,12 +159,12 @@ export function PrivacyPanel() {
           </li>
           <li>
             {trust === 'local'
-              ? 'A local model sees column names, types, statistics and top values. Rows are never sent.'
+              ? 'A local model sees column names, types, statistics and top values, and up to 20 rows of a query it runs.'
               : llm.shareValues
-                ? 'You allowed this cloud model to see statistics and top values. Rows are never sent.'
-                : 'This cloud model sees column names and types only.'}
+                ? 'You allowed this cloud model to see statistics and top values, and up to 20 rows of a query it runs.'
+                : 'This cloud model sees column names and types, and counts of rows and missing or distinct values. It sees no values.'}
           </li>
-          <li>Query results stay in the browser. The model writes SQL; it does not read the answers.</li>
+          {agents.on && <li>AI agents: <b className="text-ink">{Object.values(agents.connected).join(', ') || 'none connected'}</b>. {agents.share ? 'You let them see values from your data, including rows their queries return.' : 'They see column names, types and counts, but no values.'} Most agents send what they see to a company’s servers.</li>}
         </ul>
       </Card>
       <Card title="What a model sees about this dataset"><pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-ink-2">{preview}</pre></Card>

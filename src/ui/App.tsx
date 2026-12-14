@@ -21,6 +21,8 @@ import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
+import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
+import { version } from '../../package.json';
 
 const TABS: { id: PanelId; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -86,6 +88,7 @@ export function App() {
         )}
         <div className={cx('flex shrink-0 items-center gap-2', phase === 'empty' && 'ml-auto')}>
           {phase === 'ready' && <UndoButton />}
+          {phase === 'empty' && <span className="text-xs"><DocsLink>Docs</DocsLink></span>}
           {canShare && phase === 'ready' && built && <ShareButton />}
           <SettingsMenu />
         </div>
@@ -211,12 +214,14 @@ function SettingsMenu() {
               </Row>
             </>
           )}
+          <AgentsRow />
           {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}
           <Row label="Logs" hint="Every request to the model and DuckDB (⌘/Ctrl + J).">
             <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-[#f1f4f8]')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
               {logsOpen ? 'Hide logs' : 'Show logs'} <span className="tabular-nums text-muted">{logCount}</span>
             </button>
           </Row>
+          <p className="border-t border-line pt-2 text-muted"><DocsLink>Docs</DocsLink> · <DocsLink at="versions">Version {version}</DocsLink></p>
         </div>
       )}
     </div>
@@ -241,6 +246,26 @@ function Logo() {
       <rect x="2" y="2" width="20" height="20" rx="5" fill="#16202b" />
       <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
     </svg>
+  );
+}
+
+const DocsLink = ({ at, children }: { at?: string; children: ReactNode }) => <a className="text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" href={`${import.meta.env.BASE_URL}docs/${at ? `#${at}` : ''}`} target="_blank" rel="noreferrer">{children}</a>;
+
+/** MCP: whether agents on this computer may use this tab, what they may see, and who is connected. */
+function AgentsRow() {
+  const { on, share, connected } = useAgents();
+  const names = Object.values(connected);
+  return (
+    <Row label="AI agents">
+      <div className="flex-1 space-y-1">
+        <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={on} onChange={(e) => (e.target.checked ? connectAgents() : disconnectAgents())} />Let AI agents use this tab (MCP)</label>
+        {on && <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={share} onChange={(e) => useAgents.setState({ share: e.target.checked })} />Show them values from my data</label>}
+        <p className="text-[10px] text-muted" role="status">
+          {!on ? 'Claude and others can read and change the dashboard. ' : names.length ? <><span className="text-good">● Connected:</span> {names.join(', ')}. </> : 'Waiting for an agent. '}
+          <DocsLink at="mcp">How to connect one</DocsLink>
+        </p>
+      </div>
+    </Row>
   );
 }
 

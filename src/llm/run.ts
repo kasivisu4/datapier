@@ -13,6 +13,7 @@ import { RUN_TOOLS, TOOLS, describeTool, runById, toolIndex } from '../tools';
 import { chatJson, trustOf, type ChatMessage, type LlmSettings } from './client';
 import type { ToolResult } from '../core/tool';
 import { optionLabel } from '../core/brief';
+import { withoutValues } from '../core/privacy';
 
 /** Token budget per part of a step, for an 8k-context model. Measured as characters / 4. */
 export const BUDGET = { fixed: 450, tools: 1500, names: 400, state: 1300, results: 800 } as const;
@@ -43,22 +44,35 @@ interface StepReply {
 const SEARCH = 'tools.search';
 
 /** What the model may see of a Tool's result. Cloud models get only the shape unless values may be shared. */
-export function forModel(tool: string, result: unknown, share: boolean): string {
+export function forModel(tool: string, result: unknown, share: boolean, most: number = LIMITS.resultChars): string {
   let r = result;
   if (r && typeof r === 'object' && 'rows' in r && Array.isArray((r as { rows: unknown[] }).rows)) {
     const { rows, ...rest } = r as { rows: unknown[] };
     r = share ? { ...rest, rows: rows.slice(0, LIMITS.rows), rowCount: rows.length } : { ...rest, rowCount: rows.length };
+  }
+  // A PIVOT names columns after values, so only names that are the file's own get through.
+  if (!share && r && typeof r === 'object' && Array.isArray((r as { columns?: unknown }).columns)) {
+    const own = fieldTypes();
+    r = { ...r, columns: (r as { columns: string[] }).columns.map((c) => (c in own ? c : '(named in the query)')) };
   }
   if (!share && tool === 'data.profileColumn' && r && typeof r === 'object') {
     const { name, type, nullPct, distinct } = r as Record<string, unknown>;
     r = { name, type, nullPct, distinct };
   }
   if (!share && tool === 'data.tileFacts' && Array.isArray(r)) {
-    r = r.map((t) => ({ ...t, facts: t.facts && { ...t.facts, example: undefined } }));
+    // What kind of data it is, without the values it holds: no example, range or dates.
+    r = r.map(({ facts: f, ...t }) => ({
+      ...t,
+      facts: f && { kind: f.kind, categories: f.categories, longestLabel: f.longestLabel, multiValueShare: f.multiValueShare, skew: f.skew, firstBinShare: f.firstBinShare },
+      suggestions: t.suggestions?.map((x: { text: string }) => ({ ...x, text: x.text.replace(/, like "[^"]*"/, '') })),
+    }));
   }
   const text = r === undefined ? 'ok' : JSON.stringify(r);
-  return text.length > LIMITS.resultChars ? `${text.slice(0, LIMITS.resultChars)}… (cut)` : text;
+  return text.length > most ? `${text.slice(0, most)}… (cut)` : text;
 }
+
+/** A filter in words. A model that may not see values is told only which column is filtered. */
+const filterText = (f: Filter, share: boolean) => (share ? describeFilter(f, filterColumnLabel(f)) : `${'role' in f ? f.role : f.field}: filtered (you may not see the values)`);
 
 /** A filter's column for the model, with every value it names, so it can add to the list. */
 function filterColumnLabel(f: Filter): string {
@@ -79,8 +93,8 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
     // Width is always shown: "make it bigger" needs to know it is half a row now.
     const view = [`width=${set.width}%`, set.height && `height=${set.height}px`, set.scale !== 'linear' && `scale=${set.scale}`, set.labels !== 'auto' && `labels=${set.labels}`,
       set.top !== undefined && `top=${set.top === 0 ? 'all' : set.top}`, set.sort && `sort=${set.sort}`, set.hidden && 'hidden'].filter(Boolean).join(' ');
-    const own = (spec.filter ?? []).map((f) => describeFilter(f, filterColumnLabel(f))).join('; ');
-    const zoom = spec.drill?.length ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : '';
+    const own = (spec.filter ?? []).map((f) => filterText(f, share)).join('; ');
+    const zoom = spec.drill?.length ? (share ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : ' | zoomed in') : '';
     return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}`;
   });
   const b = currentBrief();
@@ -120,12 +134,15 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
   return [
     `Dashboard tiles (id | title | what it shows | how it is drawn):`,
     ...tileLines,
-    `Dashboard filters: ${(useApp.getState().history.present.layout.filters ?? []).map((f) => describeFilter(f, filterColumnLabel(f))).join('; ') || 'none'}`,
+    `Dashboard filters: ${(useApp.getState().history.present.layout.filters ?? []).map((f) => filterText(f, share)).join('; ') || 'none'}`,
     `Brief: ${brief}`,
     target ? `The person means tile ${target}.` : '',
     mentions.length ? `The person refers to these tiles: ${mentions.join(', ')}.` : '',
   ].filter(Boolean).join('\n') + cols + measures + values;
 }
+
+/** The whole dashboard in words, for an agent that can't see it: what a run's prompt says, with every part in it. */
+export const describeDashboard = (share: boolean) => [`File: ${useApp.getState().fileName}`, stateText(undefined, RUN_TOOLS().map((t) => t.id), share), CHART_SHEET].join('\n');
 
 function fixedText(): string {
   return [
@@ -311,7 +328,7 @@ export async function runModel(
         continue;
       }
       const r = await exec(c.tool, args);
-      calls.push({ tool: c.tool, args, ok: r.ok, result: r.ok ? forModel(c.tool, r.result, share) : measureHint(r.error, pack().measures(currentBrief())) });
+      calls.push({ tool: c.tool, args, ok: r.ok, result: r.ok ? forModel(c.tool, r.result, share) : measureHint(share ? r.error : withoutValues(r.error, args), pack().measures(currentBrief())) });
     }
     history.push({ step, calls });
     all.push(...calls);

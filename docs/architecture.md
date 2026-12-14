@@ -345,6 +345,7 @@ A run that mixes effects is applied or proposed as a whole, so a view change tha
 - **Recording.** A run's Tool calls act on the live dashboard inside one undo step (`inOneStep`). The store records the Edits each call commits (`recordEdits`), so the run knows exactly what each call changed.
 - **Approval follows what changed, not what a Tool is called.** A call whose Edits touch the Brief counts as `meaning`, one that touches only the Layout counts as `view`, and opening a panel counts as neither. `needsApproval(mode, effects)` then decides.
 - **The Proposal.** If approval is needed, the store puts back the history from before the run. The chat lists each changed call in plain words, written against the Brief before the run ("Main category: name → notability"), each with a box to leave it out. A Brief change is marked "changes numbers" and shows the pack's headline number before and after (`headlineFor`, the same metric the build questions use). When that number doesn't move, the card says so: the charts regroup.
+- **Agents.** A call from an MCP agent is settled by the same code as a run (`agentCall` in `app/prompt.ts`). An agent goes on working while its Proposal waits, so what it asks for collects in one Proposal, which applies to the dashboard as it is when you approve. Runs and agent calls take turns, so neither records the other's Edits.
 - **Applying.** Apply replays the chosen calls' Edits as one undo step, and only if the dashboard hasn't changed since. A model's Brief value becomes **confirmed** when you apply it, because approving is your action (`approveEdits`). In Auto, Brief changes apply at once and stay **assumed**, and the reply says so.
 - **Failures.** If a run fails partway in Grill, its changes are put back.
 
@@ -728,6 +729,25 @@ All SQL from you or a model goes through `engine.guardedQuery`:
 ## Privacy
 
 The model connection is classed as **local** if it points to `localhost`, `127.0.0.1` or a private network address, and as **cloud** otherwise. For a cloud connection, the prompt contains column names and types only. Sample values and statistics are sent only if you turn on "Share data values with this model". The Privacy panel shows exactly what was sent last time.
+
+What agents see over MCP follows the same rule with a switch of its own, off by default, because an agent's words go to the company behind it. With values off, results, errors, filters and Tile facts lose whatever came from the data (`forModel`, `withoutValues`).
+
+## The catalog, the docs page and MCP
+
+The Tool registry is the one place Tools are defined. `src/docs/tools.json`, the **Catalog**, is that registry as data: `catalog.test.ts` writes it, and fails when it is out of date. Two adapters read it and keep no list of their own:
+
+- **The docs page** (`docs/index.html`, `src/docs/`) is a second page of the same build. Tools come from the Catalog and versions from `CHANGELOG.md`.
+- **The MCP server** (`mcp/datapier-mcp.mjs`) is one file without packages. The build publishes it at `/datapier-mcp.mjs` with the Catalog written in.
+
+```
+agent ── stdin/stdout, MCP ──▶ datapier-mcp.mjs ◀── localhost, opened by the tab ── DataPier tab
+                                (passes calls on)                                  (checks and runs them)
+```
+
+- **The server is a relay.** The data, the checks and the approvals are in the tab, so nothing about a Tool is decided twice. The server only knows names and argument schemas.
+- **The tab connects to the server**, because a web page can't be connected to. It listens with `EventSource` and posts each answer back. Each agent starts its own server, on the first free port from 4517 to 4521, and the tab listens on all five.
+- **Schemas can't depend on the file**, as agents read them once. Where a Tool takes one of the file's tiles or columns, the Catalog says text, and the tab checks it against the real choices when called. `dashboard.read`, which only agents have, lists them.
+- **Who may connect.** The server listens on this computer only, and refuses any website but DataPier's own address and local ones (`Origin` and `Host` are both checked). The tab connects only while its switch is on, and a reload turns it off. Other programs on the same computer are trusted, as they are with a local model server.
 
 ## Share links
 
