@@ -545,14 +545,17 @@ const commands = {
       const shot = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
       const click = (words) => clickOn(page, `"${words}"`, button(words));
       // What the numbers and the charts say, and how wide each card is.
-      const dashboard = () => page.eval(`JSON.stringify([...document.querySelectorAll('section[data-tile]')].map((el) => [el.querySelector('h3').textContent, Math.round(el.getBoundingClientRect().width), [...el.querySelectorAll('.mosaic-chart svg:not(.sketch) rect, .mosaic-chart svg:not(.sketch) circle')].map((r) => [r.getAttribute('width'), r.getAttribute('height'), r.getAttribute('x'), r.getAttribute('y'), r.getAttribute('cx'), r.getAttribute('cy')].map((v) => v && Number(v).toFixed(1)).join()).sort()]))`);
+      const dashboard = () => page.eval(`JSON.stringify([...document.querySelectorAll('section[data-tile]')].map((el) => [el.querySelector('h3').textContent, Math.round(el.getBoundingClientRect().width), [...el.querySelectorAll('.mosaic-chart svg:not(.sketch) rect, .mosaic-chart svg:not(.sketch) circle')].map((r) => [r.getAttribute('width'), r.getAttribute('height'), r.getAttribute('x'), r.getAttribute('y'), r.getAttribute('cx'), r.getAttribute('cy')].map((v) => v && Number(v).toFixed(1)).join()).sort(), [...el.querySelectorAll('label:has(input[type=checkbox])')].map((l) => l.innerText.replace(/\\s+/g, ' '))]))`);
       const settled = async () => { let last; return until('the dashboard to settle', async () => { const now = await dashboard(); const same = now === last && now.includes(','); last = now; await sleep(700); return same && now; }, 60_000); };
       try {
         await loadSample(page);
         must('nothing was sent before sharing', cloud.requests.length === 0);
         await choose(page, 'Default rate by grade', { Chart: 'Dots' });
-        await choose(page, 'Amount lent by state', { Show: 'Top 10' });
+        // The top 10 states, drawn as a list: a list must survive the link too (#19).
+        await choose(page, 'Amount lent by state', { Show: 'Top 10', Chart: 'List' });
         await openMenu(page, 'Amount lent by state', false);
+        const listRows = `[...window.__card('Amount lent by state').querySelectorAll('label:has(input[type=checkbox])')]`;
+        await until('the list to be drawn', () => page.eval(`${listRows}.length > 1`), 20_000);
         const before = await settled();
 
         await click('Share');
@@ -596,6 +599,12 @@ const commands = {
         must('the guest sends no account', cloud.requests.every((r) => !r.user));
         if (before !== after) throw new Error(`The shared dashboard differs.\nbefore ${before.slice(0, 600)}\nafter  ${after.slice(0, 600)}`);
         console.log('ok  the guest sees the same charts, marks and sizes');
+        must('the guest sees the list, with its 10 states', (await page.eval(`${listRows}.length`)) === 10);
+        const box = await page.eval(`(() => { const r = ${listRows}[0].querySelector('input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        await page.click(box.x, box.y);
+        await until('the selection line', () => page.eval(`!!document.querySelector('[aria-label="Clear the selection"]')`), 10_000);
+        console.log('ok  ticking a row of the list selects it for the guest');
+        await shot('guest-ticked');
 
         // The owner comes back and deletes it.
         await page.send('Page.navigate', { url: 'about:blank' });
