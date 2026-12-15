@@ -2,7 +2,7 @@
 // Pure: it produces SQL text and reads plain rows. The engine runs it.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
-import { argMaxSql, argMinSql, nullDateSql } from '../core/dialect';
+import { argMaxSql, argMinSql, dateCastSql, nullDateSql, truncSql } from '../core/dialect';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { draftRoles, fmt, money, n, pct, roleFit } from './shared';
 
@@ -87,9 +87,9 @@ function compileSelect(brief: Brief): string {
   const days = (d: number) => (dpd ? `coalesce(${q(dpd)}, 0) >= ${d}` : 'FALSE');
   const isDefault = { dpd90: `(${days(90)} OR ${chargedOff})`, dpd60: `(${days(60)} OR ${chargedOff})`, chargeoff: chargedOff }[v('default_def') ?? 'chargeoff'] ?? chargedOff;
   const weight = v('rate_basis') === 'amount' && amount ? `CAST(${q(amount)} AS DOUBLE)` : '1.0';
-  const cohort = cohortCol ? `CAST(date_trunc('month', CAST(${q(cohortCol)} AS DATE)) AS DATE)` : nullDateSql();
+  const cohort = cohortCol ? dateCastSql(truncSql('month', dateCastSql(q(cohortCol)))) : nullDateSql();
   const where = v('partial_month') === 'exclude' && cohortCol
-    ? `WHERE ${cohort} < (SELECT date_trunc('month', max(CAST(${q(cohortCol)} AS DATE))) FROM ${RAW_TABLE})`
+    ? `WHERE ${cohort} < (SELECT ${truncSql('month', `max(${dateCastSql(q(cohortCol))})`)} FROM ${RAW_TABLE})`
     : '';
 
   return [

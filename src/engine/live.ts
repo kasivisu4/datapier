@@ -2,6 +2,7 @@
 // Every query is sent with the dataset's views written in (core/live) and read-only (app/connection).
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { liveProfileSql, liveType } from '../core/live';
+import { copyColumn } from '../core/clickhouse';
 import { holdsYears } from '../core/period';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { liveColumns, liveSend } from '../app/connection';
@@ -9,6 +10,29 @@ import { liveColumns, liveSend } from '../app/connection';
 export type Row = Record<string, unknown>;
 
 const firstLine = (sql: string) => sql.replace(/\s+/g, ' ').trim().slice(0, 140);
+
+/**
+ * The query a Live dataset reads: `body`, its columns as the copy sends them (core/clickhouse `copyColumn`), so an
+ * Enum is its text and an Int128 a number as text on both sides, and charts read the same values.
+ */
+export async function liveBody(body: string): Promise<string> {
+  const columns = await liveColumns(body);
+  return `SELECT ${columns.map((c) => copyColumn(c.name, c.type)).join(', ')} FROM (\n${body}\n)`;
+}
+
+/** Table functions that reach past the server, for a server that won't list its own. */
+const KNOWN_OUTSIDE = ['url', 'urlCluster', 's3', 's3Cluster', 'gcs', 'oss', 'cosn', 'azureBlobStorage', 'azureBlobStorageCluster', 'hdfs',
+  'hdfsCluster', 'remote', 'remoteSecure', 'cluster', 'clusterAllReplicas', 'file', 'fileCluster', 'filesystem', 'mysql', 'postgresql', 'mongodb',
+  'redis', 'sqlite', 'odbc', 'jdbc', 'executable', 'input', 'dictionary', 'hive', 'iceberg', 'deltaLake', 'hudi', 'arrowFlight', 'elasticsearch',
+  'bigquery', 'ytsaurus', 'eval', 'prometheusQuery', 'prometheusQueryRange'];
+
+let tableFunctions: Promise<string[]> | null = null;
+/** The server's table functions, asked once a session: which there are depends on its version. */
+export function liveTableFunctions(): Promise<string[]> {
+  tableFunctions ??= liveRows('SELECT name FROM system.table_functions', 'Read the table functions')
+    .then((r) => [...KNOWN_OUTSIDE, ...r.rows.map((x) => String(x.name))], () => KNOWN_OUTSIDE);
+  return tableFunctions;
+}
 
 /** Rows of a query, and its columns even when there are none. `sql` has the views written in. */
 export async function liveRows(sql: string, purpose: string): Promise<{ rows: Row[]; columns: string[] }> {
@@ -42,7 +66,12 @@ export async function liveProfile(fileName: string, body: string): Promise<Datas
       col.top = (await liveRows(`SELECT toString(${q}) AS v, count() AS n FROM ${from} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, 'Profile')).rows
         .map((t) => ({ value: String(t.v), n: Number(t.n) }));
     }
-    if (holdsYears(col)) col.grain = 'year';
+    if (type === 'DATE' || type === 'TIMESTAMP') {
+      // As the Loaded profile asks (core/quarter `isQuarterlySql`), in ClickHouse's words.
+      const [quarterly] = (await liveRows(`SELECT countIf(${quoteIdent(c.name)} != toStartOfQuarter(${quoteIdent(c.name)})) = 0 AND countIf(toMonth(${quoteIdent(c.name)}) <> 1) > 0 AND uniqExact(${quoteIdent(c.name)}) > 2 AS ok FROM ${from}`, 'Profile')).rows;
+      if (Number(quarterly?.ok)) col.grain = 'quarter';
+    }
+    if (!col.grain && holdsYears(col)) col.grain = 'year';
     columns.push(col);
   }
   const fingerprint = `${fileName}|live|${rows}|${columns.map((c) => `${c.name}:${c.type}:${c.max}`).join(',')}`;

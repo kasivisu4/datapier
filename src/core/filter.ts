@@ -4,6 +4,7 @@
 import type { Brief } from './types';
 import type { FieldInfo } from './semantic';
 import { quoteIdent } from './pack';
+import { dateCastSql, textSql } from './dialect';
 import { hasNumber } from './chartSpec';
 
 /** @guide filters 0
@@ -63,7 +64,7 @@ export function setFilter(list: readonly Filter[], f: Filter): Filter[] {
   return at < 0 ? [...list, f] : list.map((x, i) => (i === at ? f : x));
 }
 
-const lit = (v: FilterValue) => (typeof v === 'number' ? (Number.isFinite(v) ? String(v) : 'NULL') : typeof v === 'boolean' ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
+const lit = (v: FilterValue) => (typeof v === 'number' ? (Number.isFinite(v) ? String(v) : 'NULL') : typeof v === 'boolean' ? String(v) : textSql(String(v)));
 
 /** Check one filter against the data's columns, and say how to fix it. */
 export function checkFilter(f: Filter, ctx: FilterContext): string {
@@ -89,7 +90,7 @@ export function filterCondition(f: Filter, ctx: FilterContext): string {
   // Values arrive as JSON: a number column may get "12" and a text column 12; compare as text unless numeric.
   const asText = !info || info.type === 'category' || info.type === 'id' || info.type === 'flag';
   const expr = asText ? `CAST(${c} AS VARCHAR)` : c;
-  const v = (x: FilterValue) => (asText ? lit(String(x)) : info?.type === 'time' ? `CAST(${lit(String(x))} AS DATE)` : lit(x));
+  const v = (x: FilterValue) => (asText ? lit(String(x)) : info?.type === 'time' ? dateCastSql(lit(String(x))) : lit(x));
   if (f.keep?.length) return `${expr} IN (${f.keep.map(v).join(', ')})`;
   if (f.drop?.length) return `(${expr} NOT IN (${f.drop.map(v).join(', ')}) OR ${c} IS NULL)`;
   if (f.missing) return f.missing === 'only' ? `${c} IS NULL` : `${c} IS NOT NULL`;

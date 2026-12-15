@@ -75,4 +75,36 @@ describe.each(databases)('The dialect on %s', (name, get) => {
     // The app trims a trailing zero on B and T ("1.5B"); the chart keeps two decimals ("1.50B"), as it always has.
     expect(text.replace(/(\.\d)0([BT])$/, '$1$2')).toBe(readable(v));
   });
+
+  // Cases where the two databases rounded or picked differently before (C3's review): each must print the same.
+  it.each([[0.125, '0.12'], [999.995, '1,000'], [0.135, '0.14']])('a chart prints %d as %s, rounding as DuckDB does', async (v, text) => {
+    expect(await run(on(() => d.chartNumberSql(`CAST(${v} AS DOUBLE)`)))).toBe(text);
+  });
+
+  it.each([[9.999e15, '1.00 × 10¹⁶'], [9.995e15, '1.00 × 10¹⁶'], [9.9999e22, '1.00 × 10²³'], [-9.999e15, '-1.00 × 10¹⁶']])(
+    'a huge %d reads %s', async (v, text) => {
+      expect(await run(on(() => d.readableSql(`CAST(${v} AS DOUBLE)`, "'small'")))).toBe(text);
+    });
+
+  it.each([['CAST(12.0 AS DOUBLE)', '12.0'], ['CAST(0.125 AS DOUBLE)', '0.13'], ['CAST(-2.675 AS DOUBLE)', '-2.68'], ['CAST(12 AS INTEGER)', '12']])(
+    'a label shows %s as %s', async (v, text) => {
+      expect(await run(on(() => d.roundedTextSql(v)))).toBe(text);
+    });
+
+  it.each([19, 20, 21, 40, 41])('the 5%% value of 1 to %d is the one DuckDB picks', async (n) => {
+    const t = `(SELECT * FROM (VALUES ${Array.from({ length: n }, (_, i) => `(${i + 1})`).join(', ')}) AS t(x))`;
+    expect(Number(await run(`(SELECT ${on(() => d.quantileDiscSql('x', 0.05))} FROM ${t})`))).toBe(Math.floor((n - 1) * 0.05) + 1);
+  });
+
+  it('dates before 1970 and after 2149, and the start of a day as a date', async () => {
+    expect(await run(`CAST(${on(() => d.makeDateSql('1952', '1', '1'))} AS VARCHAR)`)).toBe('1952-01-01');
+    expect(await run(`CAST(${on(() => d.dateCastSql("'2160-02-02'"))} AS VARCHAR)`)).toBe('2160-02-02');
+    expect(await run(`CAST(${on(() => d.truncSql('month', d.dateCastSql("'1950-03-15'")))} AS VARCHAR)`)).toMatch(/^1950-03-01/);
+    expect(await run(on(() => d.dateCastSql("'x'", true)))).toBeNull();
+  });
+
+  it('text with a backslash and a quote', async () => {
+    expect(await run(on(() => d.textSql("C:\\temp\\'s")))).toBe("C:\\temp\\'s");
+  });
 });
+

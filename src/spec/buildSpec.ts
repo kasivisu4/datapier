@@ -13,7 +13,7 @@ import { arrange, CHROME, RAMP, WORDS, cardWidth, frameOf, nest, type Cell, type
 import { quoteIdent } from '../core/pack';
 import { PERIOD_FORMAT } from '../core/period';
 import { HUGE } from '../core/number';
-import { chartNumberSql, readableSql } from '../core/dialect';
+import { chartNumberSql, readableSql, roundedTextSql, textSql } from '../core/dialect';
 
 /** The one data color, as in index.css (--hue-blue). Validated: lightness band, chroma floor, contrast. */
 export const BLUE = HUES.blue;
@@ -188,9 +188,9 @@ export const labelMargin = (chars: number | undefined) => (chars ? Math.min(200,
 /** The same, but never most of a narrow chart: longer names are cut short there, and whole in the tooltip. */
 const leftFor = (facts: DrawFacts, width: number) => Math.min(labelMargin(facts.longestLabel), Math.round(width * 0.42));
 
-const lit = (s: string) => `'${s.replaceAll("'", "''")}'`;
+const lit = textSql;
 /** A value as text, rounded for reading: numbers on a chart are printed from the data, never typed. */
-const shown = (sql: string) => readableSql(sql, `CAST(round(${sql}, 2) AS VARCHAR)`);
+const shown = (sql: string) => readableSql(sql, roundedTextSql(sql));
 
 /**
  * Notes as Mosaic marks. Highlights fade every other category and print the highlighted values; callouts

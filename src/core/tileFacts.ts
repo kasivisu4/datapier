@@ -3,7 +3,7 @@
 import { quoteIdent } from './pack';
 import { dimColumn, type ChartShape } from './chartShape';
 import type { ChartPatch, Scales } from './chartSpec';
-import { argMaxSql, containsSql, quantileContSql, quantileDiscSql, textLengthSql } from './dialect';
+import { argMaxSql, containsSql, quantileContSql, quantileDiscSql, textLengthSql, textSql } from './dialect';
 
 /** @guide charts 30 When a chart is hard to read
  * DataPier looks for crowded labels, too many categories and values that hide each other, and offers a fix on the chart. Apply it, or dismiss it and it won't come back.
@@ -65,7 +65,7 @@ export interface Suggestion {
 const SEPARATORS = [',', ';', '|'] as const;
 /** How many categories a chart may show (its menu's choices); null for all. A log axis starts at the smallest one shown. */
 const LOW_TOPS = [10, 15, 25, null] as const;
-const sqlText = (s: string) => `'${s.replaceAll("'", "''")}'`;
+const sqlText = textSql;
 
 /** One query that returns one row of facts, or null for charts with nothing to measure. */
 export function factsQuery(chart: ChartShape, view: string): string | null {

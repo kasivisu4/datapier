@@ -23,7 +23,7 @@ import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } f
 import { download } from './download';
 import { startCopy } from './connection';
 import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
-import { addFilteredView, applyView, guardedQuery, isLive, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { addFilteredView, applyView, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
@@ -262,7 +262,7 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
  * `read` is done.
  */
 async function loadWith(fileName: string, progress: string, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string) {
-  const prev = get().profile;
+  const prev = get().profile, prevName = get().fileName;
   set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
     useLoaded();
@@ -286,10 +286,14 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
 
     await startBrief(profile, packId);
   } catch (e) {
-    // A Live dataset that didn't open leaves nothing to go back to: the browser's tables are the Loaded one's.
-    const back = prev && !isLive() && !prev.live;
+    // A Loaded dataset is still in the browser's tables when a Live one fails to open, so it comes back. A Live one
+    // that was open is gone: its views were the next one's.
     if (isLive()) useLoaded();
-    set({ phase: back ? 'ready' : 'empty', ...(back ? {} : { profile: null, fileName: '' }), error: e instanceof Error ? e.message : String(e) });
+    const back = prev && !prev.live;
+    set({
+      phase: back ? 'ready' : 'empty', liveSql: '', ...(back ? { profile: prev, fileName: prevName } : { profile: null, fileName: '' }),
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
 }
 
@@ -361,7 +365,7 @@ export async function copyFromClickHouse(sql: string, limit = DEFAULT_COPY_ROWS)
 export async function openLive(sql: string) {
   const body = queryBody(sql);
   await loadWith(copyName(body), 'Asking ClickHouse about the query…', async () => {
-    useLive(body);
+    useLive(await liveBody(body));
     set({ liveSql: body });
     return [];
   });

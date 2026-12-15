@@ -12,9 +12,9 @@ const pthreadWorker = appUrl('duckdb/duckdb-browser-threads.pthread.worker.js');
 import { coordinator, wasmConnector } from '@uwdata/vgplot';
 import { Coordinator } from '@uwdata/mosaic-core';
 import { clickHouseCodeGenerator } from '@uwdata/mosaic-sql';
-import { setDialect } from '../core/dialect';
-import { inlineViews } from '../core/live';
-import { liveConnector, liveProfile, liveRows } from './live';
+import { setDialect, textSql } from '../core/dialect';
+import { outsideCalls, withViews } from '../core/live';
+import { liveBody, liveConnector, liveProfile, liveRows, liveTableFunctions } from './live';
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
@@ -37,11 +37,12 @@ let loadedCoordinator: Coordinator | null = null;
 const duckCoordinator = () => loadedCoordinator ?? coordinator();
 
 export const isLive = () => live != null;
+export { liveBody };
 
 const switched: (() => void)[] = [];
 /** Hear when charts move to another database: what they had selected was about the other one's charts. */
 export const onDatabaseChange = (fn: () => void) => { switched.push(fn); };
-const liveSql = (sql: string) => inlineViews(sql, live!.views, live!.body, RAW_TABLE);
+const liveSql = (sql: string) => withViews(sql, live!.views, live!.body, RAW_TABLE);
 
 /**
  * Open a Live dataset: `body` is a ClickHouse query. Charts get their own Mosaic coordinator, writing ClickHouse's
@@ -68,6 +69,10 @@ export function useLoaded(): void {
 
 /** For a coordinator of its own (the spec editor): ClickHouse's SQL on a Live dataset, else Mosaic's default. */
 export const chartCodegen = () => (live ? { sqlCodegen: clickHouseCodeGenerator } : {});
+
+/** A selection's predicate as SQL for the open dataset's database: Mosaic's own text is DuckDB's (`epoch_ms`). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const predicateSql = (p: unknown): string => (live && p != null && typeof p === 'object' ? clickHouseCodeGenerator.toString(p as any) : String(p));
 
 export function getDB() {
   dbPromise ??= (async () => {
@@ -324,14 +329,21 @@ export async function guardedQuery(
 }
 
 /**
- * A person's or model's SQL on a Live dataset goes to ClickHouse as written. ClickHouse's grants and read-only mode
- * stop changes; DuckDB's parser can't read ClickHouse's SQL, so there is no guard to pass (ADR 0001).
+ * A person's or model's SQL on a Live dataset goes to ClickHouse as written, unless it calls a table function that
+ * reaches past the server (`outsideCalls`). ClickHouse's grants and read-only mode stop changes; DuckDB's parser
+ * can't read ClickHouse's SQL, so there is no other guard to pass (ADR 0001).
  */
 async function liveGuarded(body: string, scope: (body: string) => string, source: string, limit: number, done: ReturnType<typeof logStart>): Promise<GuardedResult> {
+  const outside = outsideCalls(body, await liveTableFunctions());
+  if (outside.length) {
+    const reason = `This SQL calls ${outside.join(', ')}, which reaches past the ClickHouse server's own tables. On a Live dataset an answer may only read the server's tables.`;
+    done({ response: { stage: 'Live', verdict: 'blocked', reason } });
+    return { ok: false, reason, blocked: true };
+  }
   done({ response: { stage: 'Live', verdict: 'sent to ClickHouse, which only lets this user read' } });
   const t0 = performance.now();
   try {
-    const { rows, columns } = await liveRows(liveSql(`SELECT * FROM (${scope(body)}) AS answer LIMIT ${limit}`), source);
+    const { rows, columns } = await liveRows(liveSql(`SELECT * FROM (\n${scope(body)}\n) AS answer LIMIT ${limit}`), source);
     return { ok: true, rows, columns, ms: performance.now() - t0 };
   } catch (e) {
     return { ok: false, reason: errorText(e), blocked: false };
@@ -343,7 +355,7 @@ async function columnsOf(body: string): Promise<string[]> {
   return rows.map((r) => String(r.column_name));
 }
 
-export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
+export const literal = textSql;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '').split('\n')[0];
 
 /**

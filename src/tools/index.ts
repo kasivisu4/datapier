@@ -1,7 +1,7 @@
 // Every action in the app, as Tools. The UI calls these through `run`, and so will the model.
 // Loading a file and model or privacy settings stay plain store functions: they take a
 // File or a secret, and only a person can do them, so they are never offered to the model.
-import { databaseName } from '../core/dialect';
+import { databaseName, textSql } from '../core/dialect';
 import { readable } from '../core/number';
 import { s } from '../core/schema';
 import { defineTool, invoke, visibleTo, type Caller, type Tool, type ToolResult } from '../core/tool';
@@ -769,7 +769,7 @@ function filterTarget(column: string): { role: string } | { field: string } {
 
 /** Values the data really has: the rest are left out, and the result says which. None at all is an error. */
 async function checkFilterValues(col: string, values: string[]): Promise<{ found: string[]; missing: string[] }> {
-  const rows = await query(`SELECT DISTINCT CAST(${quoteIdent(col)} AS VARCHAR) AS v FROM ${quoteIdent(pack().viewName)} WHERE CAST(${quoteIdent(col)} AS VARCHAR) IN (${values.map((v) => `'${v.replaceAll("'", "''")}'`).join(', ')})`, `Check filter values: ${col}`);
+  const rows = await query(`SELECT DISTINCT CAST(${quoteIdent(col)} AS VARCHAR) AS v FROM ${quoteIdent(pack().viewName)} WHERE CAST(${quoteIdent(col)} AS VARCHAR) IN (${values.map(textSql).join(', ')})`, `Check filter values: ${col}`);
   const have = new Set(rows.map((r) => String(r.v)));
   const found = values.filter((v) => have.has(v));
   if (!found.length) {

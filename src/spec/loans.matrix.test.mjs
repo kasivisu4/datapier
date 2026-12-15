@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { emptyBrief, reduceBrief } from '../core/brief';
 import { dateTextSql, setDialect } from '../core/dialect';
-import { inlineViews } from '../core/live';
+import { withViews } from '../core/live';
 import { applyPatch, categoryPatch, relativePatch } from '../core/chartSpec';
 import { factsQuery, parseFacts } from '../core/tileFacts';
 import { semanticTypes } from '../core/semantic';
@@ -77,7 +77,7 @@ beforeAll(async () => {
     setDialect('clickhouse');
     const views = { [pack.viewName]: pack.compileSelect(brief) };
     setDialect('duckdb');
-    engines.clickhouse = once((sql) => clickhouse(inlineViews(sql, views, `SELECT * FROM ${table}`, 'raw')));
+    engines.clickhouse = once((sql) => clickhouse(withViews(sql, views, `SELECT * FROM ${table}`, 'raw')));
   }
 });
 

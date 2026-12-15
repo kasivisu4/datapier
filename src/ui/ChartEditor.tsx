@@ -5,7 +5,7 @@ import { brief as currentBrief, fieldTypes, historyNow, inOneStep, pack, rankQue
 import { prompt } from '../app/prompt';
 import { filterColumn, filterValues } from '../core/filter';
 import { quoteIdent } from '../core/pack';
-import { containsSql } from '../core/dialect';
+import { containsSql, textSql } from '../core/dialect';
 import { isChanged, type Tile } from '../core/layout';
 import type { ShapeType } from '../core/chartShape';
 import { GROUP_SCHEMES, HUE_NAMES, isValue, LINEAR, RAMP_SCHEMES, refName, settingsOf, type Aggregate, type AxisScale, type Channel, type ChannelName, type ChartPatch, type Look, type Mark, type Note, type ScaleType, type Scheme, type TimeUnit, type ChartSpec } from '../core/chartSpec';
@@ -638,7 +638,7 @@ function AddFilter({ tile, ctx, tell }: { tile: string; ctx: EditContext; tell: 
     setRange({ min: String(now?.min ?? ''), max: String(now?.max ?? '') });
   };
   const view = quoteIdent(pack().viewName), col = quoteIdent(column);
-  const listSql = column && !ranged ? `SELECT CAST(${col} AS VARCHAR) AS v FROM ${view} WHERE ${col} IS NOT NULL${find ? ` AND ${containsSql(`lower(CAST(${col} AS VARCHAR))`, `lower('${find.replaceAll("'", "''")}')`)}` : ''} GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 100` : '';
+  const listSql = column && !ranged ? `SELECT CAST(${col} AS VARCHAR) AS v FROM ${view} WHERE ${col} IS NOT NULL${find ? ` AND ${containsSql(`lower(CAST(${col} AS VARCHAR))`, `lower(${textSql(find)})`)}` : ''} GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 100` : '';
   useEffect(() => {
     if (!listSql) return;
     let live = true;

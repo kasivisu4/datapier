@@ -1,40 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { inlineViews, liveProfileSql, liveType } from './live';
+import { liveProfileSql, liveType, maskSql, nullableCasts, outsideCalls, withViews } from './live';
 
-const views = { loans: 'SELECT *, 1 AS one FROM raw', loans_f1: 'SELECT * FROM "loans" WHERE grade = \'A\'' };
-const inline = (sql: string) => inlineViews(sql, views, 'SELECT * FROM default.loans', 'raw');
+const views = { loans: 'SELECT *, 1 AS one FROM raw' };
+const live = (sql: string) => withViews(sql, views, 'SELECT * FROM default.loans', 'raw');
+const ctes = 'WITH "raw" AS (\nSELECT * FROM default.loans\n),\n"loans" AS (\nSELECT *, 1 AS one FROM raw\n)';
 
-describe('Writing views into a Live query', () => {
-  it('writes a view in as a subquery under its own name', () => {
-    expect(inline('SELECT count(*) FROM "loans"')).toBe('SELECT count(*) FROM (SELECT *, 1 AS one FROM (SELECT * FROM default.loans) AS "raw") AS "loans"');
+describe('A Live query under its views', () => {
+  it('runs the query under a WITH that defines the raw query and every view', () => {
+    expect(live('SELECT count(*) FROM "loans";')).toBe(`${ctes}\nSELECT * FROM (\nSELECT count(*) FROM "loans"\n)`);
   });
 
-  it('follows views that read views, and keeps the raw query as it is', () => {
-    expect(inline('SELECT * FROM loans_f1 WHERE x > 1')).toBe(
-      'SELECT * FROM (SELECT * FROM (SELECT *, 1 AS one FROM (SELECT * FROM default.loans) AS "raw") AS "loans" WHERE grade = \'A\') AS "loans_f1" WHERE x > 1',
-    );
+  it('reads main.name as the view, and leaves other schemas and strings alone', () => {
+    expect(live("SELECT 'main.loans' FROM main.\"loans\", main.events")).toBe(`${ctes}\nSELECT * FROM (\nSELECT 'main.loans' FROM "loans", main.events\n)`);
   });
 
-  it('keeps an alias the query gives', () => {
-    expect(inline('SELECT a.x FROM "loans" AS a JOIN loans b ON a.x = b.x')).toBe(
-      'SELECT a.x FROM (SELECT *, 1 AS one FROM (SELECT * FROM default.loans) AS "raw") AS a JOIN (SELECT *, 1 AS one FROM (SELECT * FROM default.loans) AS "raw") AS b ON a.x = b.x',
-    );
+  it('describes a view by name, or a query', () => {
+    expect(live('DESCRIBE "loans"')).toBe(`DESCRIBE (${ctes}\nSELECT * FROM "loans")`);
+    expect(live('DESC SELECT 1 FROM loans')).toBe(`DESCRIBE (${ctes}\nSELECT * FROM (\nSELECT 1 FROM loans\n))`);
   });
 
-  it('leaves tables that are not views, table functions and strings alone', () => {
-    expect(inline("SELECT 'FROM loans' AS t FROM events, numbers(3) WHERE s = 'loans'")).toBe("SELECT 'FROM loans' AS t FROM events, numbers(3) WHERE s = 'loans'");
+  it('ends the query on its own line, so a last comment does not swallow the bracket', () => {
+    expect(live('SELECT 1 -- done')).toMatch(/-- done\n\)$/);
   });
 
-  it("uses the query's own WITH name where it has one, but main.name is always the view", () => {
-    const scoped = 'WITH "loans" AS (SELECT * FROM main."loans" WHERE g = 1) SELECT * FROM (SELECT count(*) FROM "loans"\n) AS answer';
-    expect(inline(scoped)).toBe(
-      'WITH "loans" AS (SELECT * FROM (SELECT *, 1 AS one FROM (SELECT * FROM default.loans) AS "raw") AS "loans" WHERE g = 1) SELECT * FROM (SELECT count(*) FROM "loans"\n) AS answer',
-    );
+  it('sets strings and comments aside, quotes in comments and backslashes in strings too', () => {
+    const { text, put } = maskSql("SELECT 'a\\'b' -- it's\nFROM x /* don't */");
+    expect(text).not.toMatch(/'|don|it/);
+    expect(put(text)).toBe("SELECT 'a\\'b' -- it's\nFROM x /* don't */");
   });
+});
 
-  it('describes a view asked for by name', () => {
-    expect(inline('DESCRIBE "loans_f1"')).toMatch(/^DESCRIBE \(SELECT \* FROM \(SELECT \*, 1 AS one/);
-    expect(inline('DESCRIBE events')).toBe('DESCRIBE events');
+describe('Casts that keep NULL', () => {
+  it.each([
+    ['CAST(a AS VARCHAR)', 'CAST(a AS Nullable(VARCHAR))'],
+    ['lower(CAST(CAST(x AS DATE) AS VARCHAR))', 'lower(CAST(CAST(x AS Nullable(DATE)) AS Nullable(VARCHAR)))'],
+    ['CAST(x AS DECIMAL(18, 2))', 'CAST(x AS Nullable(DECIMAL(18, 2)))'],
+    ['CAST(NULL AS Nullable(Date32))', 'CAST(NULL AS Nullable(Date32))'],
+    ['CAST(y AS Array(String))', 'CAST(y AS Array(String))'],
+    ['TRY_CAST(t AS Date32)', 'TRY_CAST(t AS Date32)'],
+  ])('%s becomes %s', (sql, out) => expect(nullableCasts(sql)).toBe(out));
+
+  it('reaches the views and the query, not the dataset\'s own query', () => {
+    const sql = withViews('SELECT CAST(s AS VARCHAR) FROM v', { v: 'SELECT CAST(t AS DATE) AS d FROM raw' }, 'SELECT CAST(q AS String) AS q FROM t', 'raw');
+    expect(sql).toContain('SELECT CAST(q AS String) AS q FROM t');
+    expect(sql).toContain('CAST(t AS Nullable(DATE))');
+    expect(sql).toContain('CAST(s AS Nullable(VARCHAR))');
+  });
+});
+
+describe('Table functions that reach past the server', () => {
+  const known = ['url', 's3', 'remote', 'file', 'numbers', 'values', 'merge'];
+  it('finds them, in any quoting, but not in strings or comments, and lets the harmless ones through', () => {
+    expect(outsideCalls("SELECT * FROM url('http://x/leak', CSV) -- url(", known)).toEqual(['url']);
+    expect(outsideCalls('SELECT * FROM `s3`(\'b\'), Remote (\'h\', db.t)', known)).toEqual(['s3', 'Remote']);
+    expect(outsideCalls("SELECT 'url(x)' FROM numbers(10), values('a Int8', 1) /* file( */", known)).toEqual([]);
   });
 });
 
@@ -49,6 +68,6 @@ describe('ClickHouse types', () => {
 describe('The Live profile', () => {
   it('asks for every column in one query, without min and max where ClickHouse has none', () => {
     const sql = liveProfileSql([{ name: 'amount', type: 'Float64' }, { name: 'tags', type: 'Array(String)' }], '(SELECT 1) AS "raw"');
-    expect(sql).toBe('SELECT count() AS n, countIf(isNull("amount")) AS null_0, uniq("amount") AS distinct_0, toString(min("amount")) AS min_0, toString(max("amount")) AS max_0, avg("amount") AS avg_0, countIf(isNull("tags")) AS null_1, uniq("tags") AS distinct_1 FROM (SELECT 1) AS "raw"');
+    expect(sql).toBe('SELECT count() AS n, countIf(isNull("amount")) AS null_0, uniq("amount") AS distinct_0, toString(min("amount")) AS min_0, toString(max("amount")) AS max_0, avg(toFloat64("amount")) AS avg_0, countIf(isNull("tags")) AS null_1, uniq("tags") AS distinct_1 FROM (SELECT 1) AS "raw"');
   });
 });
