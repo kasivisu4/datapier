@@ -18,9 +18,11 @@ Versions are `major.minor.patch`. Until 1.0:
 - Each headline number says how it compares with all rows while a chart selects some: a total as its share ("26.4% of 56,371"), a rate or an average as how far it moved ("▲ 0.07 pts vs 5.58% for all rows").
 - A line under the headline numbers always says which rows the dashboard shows, such as "14,910 of 56,371 rows (26.4%) · addr state CA, TX", with **Clear selection**.
 - Every reply from a model says how long it took and how many tokens it used, beside **Prompt**, such as "21 s · 5,585 tokens". Its tooltip splits the tokens sent from those in replies. If the model server doesn't report tokens, only the time is shown.
+- A model that thinks before it answers, such as Qwen or DeepSeek, shows it: each reply has a folded **Thinking** section with how long it took, and the Logs show the thinking on every model call, drafting the Brief and planning an answer included. Thinking from `reasoning_content`, `reasoning` or `<think>` tags is kept out of the answer, so it is never read as JSON, a Brief change or SQL. A model that doesn't think shows nothing. Like the rest of the Logs, it stays in memory and is never in a share link.
 
 ### Changed
 
+- Requests to the model are streamed, so DataPier can tell how long it thought. If a server refuses, it falls back to one plain request.
 - The selection chip at the top and the tip under the charts are gone: the line under the headline numbers says both.
 
 ## 0.2.1 — 2026-12-14

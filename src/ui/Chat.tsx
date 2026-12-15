@@ -8,7 +8,7 @@ import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ImpactBars } from './Charts';
 import { SqlBlock } from './SqlBlock';
-import { ModelDetail } from './Logs';
+import { ModelDetail, ThinkingBlock } from './Logs';
 import { useLog } from '../app/log';
 import { usageOf, usageWords } from '../app/usage';
 import { Button, cx, StatusBadge, Tag } from './primitives';
@@ -133,6 +133,7 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
     return (
       <div className="rounded-lg bg-bad-soft p-3 text-xs">
         <p className="text-bad">{a.error}</p>
+        <Thoughts run={a.id} className="mt-1.5" />
         <SentPrompts run={a.id} className="mt-1.5" />
       </div>
     );
@@ -163,6 +164,7 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
       )}
       <div className="mt-2"><AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} /></div>
       {plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
+      <Thoughts run={a.id} className="mt-2" />
       {a.uses && a.uses.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {a.uses.map((u) => <Tag key={u.id} tone={u.status === 'confirmed' ? 'accent' : 'warn'}>{u.label}: {u.value} ({u.status})</Tag>)}
@@ -223,6 +225,7 @@ function RunCard({ item: c }: { item: RunItem }) {
           {c.undone ? withoutUndoHint(c.message ?? '') : c.message}{c.undone && <UndoneMark />}
         </p>
       )}
+      {c.status !== 'running' && <Thoughts run={c.id} className="mt-1.5" />}
       {trail}
       {/* A run that failed before any Tool call has no trail; its prompt still shows. */}
       {c.calls.length === 0 && c.status !== 'running' && (
@@ -314,6 +317,36 @@ const useSent = (run: string) => {
   const entries = useLog((s) => s.entries);
   return useMemo(() => entries.filter((e) => e.kind === 'model' && e.run === run), [entries, run]);
 };
+
+/** @guide prompts 25 See how it got there
+ * Models that think before they answer, such as Qwen or DeepSeek, show it under their reply: open **Thinking** to read it, with how long it took. A model that doesn't think shows nothing. The [[Show logs]] panel has the thinking for every model call, including drafting the Brief.
+ */
+
+/** What the model thought on the way to one reply, folded away. Nothing at all when it didn't think. */
+function Thoughts({ run, className }: { run: string; className?: string }) {
+  const sent = useSent(run);
+  const thought = sent.filter((e) => e.thinking);
+  if (thought.length === 0) return null;
+  if (thought.length === 1) return <div className={className}><ThinkingBlock thinking={thought[0].thinking!} /></div>;
+  const timed = thought.filter((e) => e.thinking!.ms != null);
+  const ms = timed.reduce((n, e) => n + e.thinking!.ms!, 0);
+  const tokens = thought.reduce((n, e) => n + (e.thinking!.tokens ?? 0), 0);
+  return (
+    <details className={cx('rounded border border-line/70 bg-faint/60', className)}>
+      <summary className="cursor-pointer px-2 py-1 text-[11px] text-ink-2">
+        {['Thinking', `${thought.length} calls`, timed.length && `${timed.length < thought.length ? 'at least ' : ''}${ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`}`, tokens && `${tokens.toLocaleString('en-US')} tokens`].filter(Boolean).join(' · ')}
+      </summary>
+      <div className="space-y-1.5 border-t border-line/70 p-1.5">
+        {thought.map((e) => (
+          <div key={e.id}>
+            <div className="mb-0.5 text-[10px] text-muted">{e.source.replace(/:.*$/, '')}</div>
+            <ThinkingBlock thinking={e.thinking!} open />
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 /** What was sent to the model for one reply, and what came back: the prompt behind the answer. */
 function SentPrompts({ run, className }: { run: string; className?: string }) {

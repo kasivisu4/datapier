@@ -25,6 +25,16 @@ export interface LogEntry {
   error?: string;
   /** The prompt or question this request was for: a run's chat id or an answer id. */
   run?: string;
+  /** Model calls: what the model thought before it answered, when it said. Never part of the answer. */
+  thinking?: Thinking;
+}
+
+export interface Thinking {
+  text: string;
+  /** From its first thought to the first word of its answer, when the reply was streamed. */
+  ms?: number;
+  /** As the server reported them. */
+  tokens?: number;
 }
 
 const MAX = 1500;
