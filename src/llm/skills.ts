@@ -1,4 +1,5 @@
 // Skills: jobs that use a model. Each one is checked by Tools before anything is shown.
+import { databaseName } from '../core/dialect';
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { describeForModel } from '../core/privacy';
 import { optionLabel } from '../core/brief';
@@ -77,7 +78,7 @@ export function schemaPrompt(pack: DomainPack, brief: Brief, profile: DatasetPro
     .map((f) => `- ${f.id} = ${optionLabel(f)} [${f.status}]`)
     .join('\n');
   return [
-    `You can query one DuckDB view, "${pack.viewName}". It has every column of the loaded file:`,
+    `You can query one ${databaseName()} view, "${pack.viewName}". It has every column of the loaded file:`,
     describeForModel(profile, { trust: trustOf(s), shareValues: s.shareValues }).replace(`Table "${RAW_TABLE}"`, `View "${pack.viewName}"`),
     ...(pack.derivedColumns.length ? ['plus these columns computed from the Brief:', ...pack.derivedColumns.map((c) => `- ${c.name} (${c.type}): ${c.meaning}. Set by Brief field ${c.from.join(', ')}.`)] : []),
     '',
@@ -109,7 +110,7 @@ const answerSchema = (fieldIds: string[]) => ({
   },
 });
 
-const answerRules = (view: string) => `You answer questions about a dataset by writing one DuckDB SELECT over the view "${view}".
+const answerRules = (view: string) => `You answer questions about a dataset by writing one ${databaseName()} SELECT over the view "${view}".
 Rules:
 - Only SELECT from "${view}". Never read files or other tables.
 - If the question could mean two things that give different numbers (for example "by month" could mean two different date columns), set kind to "clarify", ask one short question, and give 2 options, each with a fully rewritten question. Otherwise set kind to "sql".

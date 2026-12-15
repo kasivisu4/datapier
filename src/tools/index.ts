@@ -1,6 +1,7 @@
 // Every action in the app, as Tools. The UI calls these through `run`, and so will the model.
 // Loading a file and model or privacy settings stay plain store functions: they take a
 // File or a secret, and only a person can do them, so they are never offered to the model.
+import { databaseName } from '../core/dialect';
 import { readable } from '../core/number';
 import { s } from '../core/schema';
 import { defineTool, invoke, visibleTo, type Caller, type Tool, type ToolResult } from '../core/tool';
@@ -91,7 +92,7 @@ const answer = {
     summary: 'Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.',
     args: () => s.object({
       question: s.string({ minLength: 1 }),
-      sql: s.string({ minLength: 1, description: 'One DuckDB SELECT over the view' }),
+      sql: s.string({ minLength: 1, description: `One ${databaseName()} SELECT over the view` }),
       title: s.string({ maxLength: 80 }),
       chart: s.oneOf(['line', 'bar', 'table', 'number'] as const),
       explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out' }),

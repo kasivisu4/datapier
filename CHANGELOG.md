@@ -15,6 +15,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- Open a ClickHouse query **live**: choose **Open live** under the query on the start page. Nothing is copied; every chart, number, Check and answer is a read-only query on your server, so a table of any size works, and cross-filters, the SQL panel and the model's answers work as on a file. The header says **● Live** and the row count, or **Loaded** for data in the browser. To share a Live dashboard, copy its rows into the browser first from the **● Live** badge.
 - Copy the rows of a query from your own ClickHouse into the browser. Connect in the settings menu under **ClickHouse**, then write a query on the start page and choose **Copy into the browser**: at most a million rows unless you change it, and the dashboard says "First 1,000,000 of 40,213,551 rows" when there are more. Every query only reads. The password stays in the tab unless you ask to remember it, and never goes into the Logs, a share link or a model. The docs say what the ClickHouse admin must allow.
 - Open a public Hugging Face dataset from its page, such as `huggingface.co/datasets/scikit-learn/adult-census-income`. If it has several parts, such as train and test, you pick one. Only the rows you ask for are downloaded, a million at most unless you change it, and the dashboard says "First 1,000,000 of 16,558,052 rows" when it shows only some.
 - `data.open` takes a Hugging Face dataset's page too, with an optional `part`, such as `default/test`.

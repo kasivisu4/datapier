@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { connectModel, openShared, useApp } from '../app/store';
+import { connectModel, copyFromClickHouse, openShared, useApp } from '../app/store';
+import { liveServer } from '../app/connection';
 import { canShare, fetchShare, signOut, useAccount } from '../app/cloud';
 import { shareIdIn } from '../core/share';
 import { run } from '../tools';
@@ -83,6 +84,7 @@ export function App() {
           <span className="font-semibold tracking-tight">DataPier</span>
         </div>
         {fileName && !loading && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
+        {loaded && !loading && <SourceBadge />}
         {loaded?.totalRows && !loading && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
             First {loaded.rows.toLocaleString('en-US')} of {loaded.totalRows.toLocaleString('en-US')} rows
@@ -104,7 +106,7 @@ export function App() {
         <div className={cx('flex shrink-0 items-center gap-2', phase === 'empty' && 'ml-auto')}>
           {phase === 'ready' && <UndoButton />}
           {phase === 'empty' && <span className="text-xs"><DocsLink>Docs</DocsLink></span>}
-          {canShare && phase === 'ready' && built && <ShareButton />}
+          {canShare && phase === 'ready' && built && <ShareButton live={!!loaded?.live} />}
           <SettingsMenu />
         </div>
       </header>
@@ -300,12 +302,50 @@ function AccountRow({ onLinks }: { onLinks: () => void }) {
   );
 }
 
-function ShareButton() {
+/**
+ * Where the rows are: Live (in ClickHouse, every chart a query there) or Loaded (in this browser), and how many.
+ * A Live dataset offers to copy its rows in, for what only works on Loaded data.
+ */
+function SourceBadge() {
+  const profile = useApp((s) => s.profile);
+  const liveSql = useApp((s) => s.liveSql);
+  const [open, setOpen] = useState(false);
+  if (!profile) return null;
+  const rows = profile.rows.toLocaleString('en-US');
+  if (!profile.live) {
+    return <span className="shrink-0 rounded bg-wash px-1.5 py-0.5 text-[11px] text-ink-2" title="The rows are in this browser. Every chart and number runs here.">Loaded{profile.totalRows ? '' : ` · ${rows} rows`}</span>;
+  }
+  return (
+    <span className="relative shrink-0">
+      <button
+        onClick={() => setOpen(!open)} aria-expanded={open}
+        title={`The rows stay in ClickHouse (${liveServer()}). Every chart and number is a read-only query there.`}
+        className="cursor-pointer rounded bg-good-soft px-1.5 py-0.5 text-[11px] font-medium text-good"
+      >
+        ● Live · {rows} rows
+      </button>
+      {open && (
+        <div className="absolute left-0 top-7 z-40 w-72 rounded-lg border border-line bg-panel p-3 text-xs shadow-lg">
+          <p>The rows stay in ClickHouse at {liveServer()}. Each chart, number and answer is a read-only query there.</p>
+          <p className="mt-2 text-muted">Sharing needs the rows in this browser. Copy them in to share, or to keep working without the server.</p>
+          <button
+            className="mt-2 h-7 cursor-pointer rounded-md bg-accent px-2.5 font-medium text-on-ink hover:opacity-85"
+            onClick={() => { setOpen(false); void copyFromClickHouse(liveSql); }}
+          >
+            Copy these rows into the browser
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+function ShareButton({ live }: { live: boolean }) {
   return (
     <button
-      onClick={() => useApp.setState({ shareOpen: true })}
-      title="Make a link that opens this dashboard"
-      className="h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2.5 text-xs font-medium text-on-ink hover:opacity-85"
+      onClick={() => useApp.setState({ shareOpen: true })} disabled={live}
+      title={live ? 'A Live dataset can\'t be shared yet: its rows are in ClickHouse. Copy them into the browser first (the Live badge).' : 'Make a link that opens this dashboard'}
+      className="h-7 shrink-0 cursor-pointer rounded-md bg-accent px-2.5 text-xs font-medium text-on-ink hover:opacity-85 disabled:cursor-default disabled:opacity-40"
     >
       Share
     </button>

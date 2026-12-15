@@ -22,8 +22,8 @@ import { resolveLink } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } from '../core/hfDataset';
 import { download } from './download';
 import { startCopy } from './connection';
-import { DEFAULT_COPY_ROWS, copyName } from '../core/clickhouse';
-import { addFilteredView, applyView, guardedQuery, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
+import { addFilteredView, applyView, guardedQuery, isLive, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
@@ -147,6 +147,8 @@ export interface State {
   shareOpen: boolean;
   /** The title of the link this dashboard was opened from, if it was. */
   openedShare: string | null;
+  /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
+  liveSql: string;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -193,6 +195,7 @@ const initialState = (): State => ({
   historyOpen: false,
   shareOpen: false,
   openedShare: null,
+  liveSql: '',
 });
 
 export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(initialState);
@@ -262,6 +265,8 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
   const prev = get().profile;
   set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
+    useLoaded();
+    set({ liveSql: '' });
     const quarters = await read();
     set({ progress: 'Profiling columns…' });
     const counted = await runProfile(fileName, quarters);
@@ -281,7 +286,10 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
 
     await startBrief(profile, packId);
   } catch (e) {
-    set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
+    // A Live dataset that didn't open leaves nothing to go back to: the browser's tables are the Loaded one's.
+    const back = prev && !isLive() && !prev.live;
+    if (isLive()) useLoaded();
+    set({ phase: back ? 'ready' : 'empty', ...(back ? {} : { profile: null, fileName: '' }), error: e instanceof Error ? e.message : String(e) });
   }
 }
 
@@ -346,6 +354,19 @@ export async function copyFromClickHouse(sql: string, limit = DEFAULT_COPY_ROWS)
   }, () => total);
 }
 
+/**
+ * Open a query of the ClickHouse Connection as a Live dataset: nothing is copied, and every chart, KPI and answer
+ * runs as a query on the server, read-only. What needs DuckDB (sharing the data, the SQL guard) is not offered.
+ */
+export async function openLive(sql: string) {
+  const body = queryBody(sql);
+  await loadWith(copyName(body), 'Asking ClickHouse about the query…', async () => {
+    useLive(body);
+    set({ liveSql: body });
+    return [];
+  });
+}
+
 export const cancelDatasetChoice = () => set({ datasetChoice: null });
 
 /** Open a dashboard someone shared. `fetchIt` gets the link's contents, none of which is trusted (see core/share). */
@@ -360,6 +381,8 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     set({ progress: 'Reading the data in your browser…' });
     replaced = true;
     drafts++; // A draft still being written is about the file that was open before.
+    useLoaded();
+    set({ liveSql: '' });
     await loadShared(data, share.columns);
     const profile = await runProfile(fileName);
     const shared = briefFrom(share, p, profile), layout = withNewScales(share.layout, p.charts(shared), shared, profile);

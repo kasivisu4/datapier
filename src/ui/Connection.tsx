@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { connect, forget, hasPassword, useConnection } from '../app/connection';
-import { copyFromClickHouse } from '../app/store';
+import { copyFromClickHouse, openLive } from '../app/store';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { Button, cx } from './primitives';
 
@@ -49,7 +49,7 @@ export function ConnectionDialog() {
           <h2 className="text-sm font-semibold">ClickHouse connection</h2>
           <button type="button" onClick={close} className="cursor-pointer text-muted hover:text-ink" aria-label="Close">✕</button>
         </div>
-        <p className="mt-1 text-xs text-muted">Copy a query's rows from your ClickHouse into this tab. DataPier only reads, and the server must allow requests from this site. <a className="text-accent" href={`${import.meta.env.BASE_URL}docs/guide/data.html#from-clickhouse`} target="_blank" rel="noreferrer">What the admin must allow</a></p>
+        <p className="mt-1 text-xs text-muted">Copy a query's rows from your ClickHouse into this tab, or open it live and leave them there. DataPier only reads, and the server must allow requests from this site. <a className="text-accent" href={`${import.meta.env.BASE_URL}docs/guide/data.html#from-clickhouse`} target="_blank" rel="noreferrer">What the admin must allow</a></p>
 
         <label className="mt-4 block text-xs font-medium">Server address
           <input aria-label="Server address" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://clickhouse.example.com:8443" spellCheck={false} className={input} />
@@ -108,6 +108,7 @@ export function FromClickHouse() {
       />
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-2">
         <Button type="submit" variant="primary" disabled={!sql.trim() || !ok}>Copy into the browser</Button>
+        <Button type="button" disabled={!sql.trim()} onClick={() => void openLive(sql)} title="Leave the rows in ClickHouse: every chart is a query there">Open live</Button>
         <label className="flex items-center gap-2">
           at most
           <input aria-label="Most rows to copy" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className={cx('h-7 w-28 rounded-md border bg-panel px-2 text-ink outline-none focus:border-accent', ok ? 'border-line' : 'border-bad')} />
@@ -115,7 +116,7 @@ export function FromClickHouse() {
         </label>
         <button type="button" className="ml-auto cursor-pointer text-accent" onClick={() => useConnection.setState({ open: true })}>{address.user}@{new URL(address.url).host}</button>
       </div>
-      <p className="mt-1 text-xs text-muted">The rows come from your server straight to this tab. From then on everything runs here, as with a file.</p>
+      <p className="mt-1 text-xs text-muted">Copy: the rows come from your server straight to this tab, and from then on everything runs here, as with a file. Live: the rows stay in ClickHouse, and every chart and answer is a read-only query there, so any size works.</p>
     </form>
   );
 }

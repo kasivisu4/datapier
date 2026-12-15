@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { Selection } from '@uwdata/vgplot';
-import type { Row } from '../engine/duckdb';
+import { onDatabaseChange, type Row } from '../engine/duckdb';
 import type { ChartKind } from '../app/store';
 import { BLUE } from '../spec/buildSpec';
 import { dressAxes } from '../spec/dress';
@@ -16,6 +16,8 @@ import type { Part, Zoomable } from '../core/drill';
 
 /** One cross-filter selection shared by every chart on the dashboard. */
 export const dashboardFilter = Selection.crossfilter();
+// A selection belongs to the charts that made it, and those are drawn again on the other database.
+onDatabaseChange(() => dashboardFilter.reset());
 const sharedParams = () => new Map<string, unknown>([['filter', dashboardFilter]]);
 
 /** What can change on a drawn chart without building it again: its size, and the ticks that follow from it. */

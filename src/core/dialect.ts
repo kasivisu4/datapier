@@ -12,6 +12,9 @@ export const dialect = (): Dialect => current;
 
 const ch = () => current === 'clickhouse';
 
+/** The database's name, for prompts: the model writes SQL in its dialect. */
+export const databaseName = () => (ch() ? 'ClickHouse' : 'DuckDB');
+
 /** True when `s` holds `x`. Mosaic maps `contains` for SQL it builds, not for text. */
 export const containsSql = (s: string, x: string) => (ch() ? `position(${s}, ${x}) > 0` : `contains(${s}, ${x})`);
 

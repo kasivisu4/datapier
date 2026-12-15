@@ -81,7 +81,10 @@ Built as `src/core/clickhouse.ts` (requests, errors, the copy query, cutting the
 - "Copy into the browser": a query's result arrives as Arrow through `loadRows` and becomes a Loaded dataset. Useful on its own, before Live.
 - The docs say what a ClickHouse admin must allow (requests from DataPier's site).
 
-### C3 · Live datasets
+### C3 · Live datasets (built)
+
+Built as `useLive`/`useLoaded` in `engine/duckdb.ts` (the Database seam), `engine/live.ts` (rows, profile and Mosaic connector on ClickHouse), `core/live.ts` (views written into queries, types, the profile query) and `core/dialect.ts` (the SQL that differs). Mosaic is the pinned `d8dc2ab`, packed in `vendor/`. The chart matrix passes 1,766 of 1,766 on each database. Checked in the real app against ClickHouse 26.11: the same KPIs, Checks and cross-filters as the Loaded dataset, the SQL panel, and copying a Live dataset in. Every Tool works Live, so no Tool needed a `works` field yet; sharing waits for C4.
+
 
 - First, move from Mosaic 0.35.1 to the pinned `main` commit (a breaking change, untested), with `preagg: { enabled: false }`.
 - The Database seam and its ClickHouse adapter, with views written into queries.
