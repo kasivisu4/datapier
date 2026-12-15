@@ -20,7 +20,7 @@ export interface CompileContext {
 }
 
 /** How the chart is drawn, read off the spec: the category channel's order and limit, and the look. */
-export interface DrawLook extends Pick<Look, 'hue' | 'area' | 'curve' | 'grid'> {
+export interface DrawLook extends Pick<Look, 'hue' | 'area' | 'curve' | 'grid' | 'as'> {
   topN?: number;
   sort?: 'value' | 'label';
   scales?: Scales;
@@ -154,7 +154,12 @@ export function compile(base: ChartSpec, ctx: CompileContext): Compiled {
 }
 
 /** Scales that can't be drawn, or would mislead: each says what to do instead. */
-function checkScales({ mark, scales, color }: ChartSpec) {
+function checkScales({ mark, scales, color, look, x, y }: ChartSpec) {
+  if (look?.as === 'list') {
+    if (mark !== 'bar') throw new SpecError(`Only a bar chart can be drawn as a list; this one is a ${mark === 'point' ? 'dot plot' : mark}. Set mark "bar" too, or look.as null.`);
+    if (color) throw new SpecError('A list has one value per category, so it can\'t have color groups. Set color to null, or look.as null.');
+    if (x?.relative || y?.relative) throw new SpecError('A list shows each value as it is. Drop relative, or set look.as null.');
+  }
   const { value, rows, color: colors } = scales ?? {};
   const { min, max } = value ?? {};
   if (min != null && max != null && min >= max) throw new SpecError(`The value axis can't run from ${min} to ${max}: min must be below max.`);

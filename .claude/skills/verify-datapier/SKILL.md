@@ -36,6 +36,7 @@ Run it first, and whenever a result looks odd. It prints three `ok` lines, endin
 node .claude/skills/verify-datapier/drive.mjs matrix
 node .claude/skills/verify-datapier/drive.mjs matrix --chart grade
 node .claude/skills/verify-datapier/drive.mjs files
+node .claude/skills/verify-datapier/drive.mjs datasets
 node .claude/skills/verify-datapier/drive.mjs loading
 node .claude/skills/verify-datapier/drive.mjs share
 node .claude/skills/verify-datapier/drive.mjs agents
@@ -51,6 +52,7 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `matrix` runs Chart × Values × Scale in full, with each other option on top. Use it after any change to drawing.
 - `layout` grows, fills, drags and pulls charts by hand. Use it after changing `spec/arrange.ts`, `ui/drag.tsx` or the `layout.*` Tools.
 - `files` loads Parquet, JSON, CSV and links in both engines, and checks what is refused. Use it after changing how data is loaded.
+- `datasets` opens Hugging Face datasets from their page: the examples, the part picker, the row cap, refusals and an agent opening a part. It needs the internet. Use it after changing `src/core/hfDataset.ts`, the start page or `loadParquetLinks`.
 - `share` signs in, makes a link, opens it as a guest, compares the charts and deletes it, against `fake-cloud.mjs`.
 - `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts` or `core/catalog.ts`.
 - `docs` opens every page of the docs site at two widths, and checks its pictures, search and links to the app. With `--pictures` it first takes the pictures again, into `docs/site/public/`: look at each before committing it. Use it after changing `docs/site/`, `src/docs/` or a part of the app the pictures show.

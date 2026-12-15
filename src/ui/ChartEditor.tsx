@@ -17,6 +17,7 @@ import { buildSpec, rotates, type DrawFacts } from '../spec/buildSpec';
 import { CARD_INSET, PLOT, PLOT_FRAME } from '../spec/arrange';
 import { query } from '../engine/duckdb';
 import { AutoChart, MosaicChart, tableKind } from './Charts';
+import { ListChart } from './ListChart';
 import { ChatItemView } from './Chat';
 import { ChartSpecPanel } from './SpecPanel';
 import { schemeColors } from './schemes';
@@ -69,7 +70,7 @@ export function ChartEditor({ tile, title, data, drawn, inputs, before, after, s
   const [dragged, setDragged] = useState<string | null>(null);
 
   // On a log scale there is no zero to shade down to, so an area is drawn as a line, and is called one.
-  const kind: Kind = spec.mark === 'line' && spec.look?.area && spec.scales?.value?.type !== 'log' ? 'area' : spec.mark;
+  const kind: Kind = spec.look?.as === 'list' ? 'list' : spec.mark === 'line' && spec.look?.area && spec.scales?.value?.type !== 'log' ? 'area' : spec.mark;
   // Going through the kinds to compare them starts from the same chart each time: what a number or a histogram can't
   // show is back as soon as a kind that can show it is chosen.
   const [from, setFrom] = useState({ spec, title: tile.patch.title });
@@ -84,13 +85,14 @@ export function ChartEditor({ tile, title, data, drawn, inputs, before, after, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(spec), tile.patch.title]);
   const toKind = (k: Kind): ChartPatch | null => {
-    const mark = k === 'area' ? 'line' : k, back = mark === from.spec.mark;
+    const mark = k === 'area' ? 'line' : k === 'list' ? 'bar' : k, back = mark === from.spec.mark;
     const p = back ? {} : withMark(from.spec, mark, ctx);
     if (!p) return null;
     const to = { ...from.spec, ...p };
     return {
-      mark, x: to.x ?? null, y: to.y ?? null, ...(to.color || spec.color ? { color: to.color ?? null } : {}), ...(back ? { title: from.title ?? null } : {}),
-      ...(k === 'area' ? { look: { area: true } } : k === 'line' ? { look: { area: false } } : {}),
+      // A list has one value per category: no color groups.
+      mark, x: to.x ?? null, y: to.y ?? null, ...(k === 'list' ? { color: null } : to.color || spec.color ? { color: to.color ?? null } : {}), ...(back ? { title: from.title ?? null } : {}),
+      look: { ...(k === 'area' ? { area: true } : k === 'line' ? { area: false } : {}), as: k === 'list' ? 'list' : null },
       // Back to the first kind, its axis is what it was too. Other kinds keep only how values are spread: an area needs its zero.
       scales: back ? { value: { type: 'linear', min: null, max: null, zero: null, ...from.spec.scales?.value, ...(k === 'area' ? { type: 'linear' } : {}) }, rows: { type: 'linear', max: null, ...from.spec.scales?.rows }, color: { scheme: null, ...from.spec.scales?.color } }
         : k === 'area' || k === 'histogram' ? LINEAR : { value: { type: from.spec.scales?.value?.type ?? 'linear' } },
@@ -219,7 +221,8 @@ function Preview({ tile, data, inputs, across }: { tile: Tile; data?: TileData; 
           : !chart || chart.query ? (
             !data ? <p className="text-muted">Running…</p> : data.error ? <p className="text-bad">{data.error}</p>
               : <AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tileSpec(tile).mark)} width={w} frame={frame} />
-          ) : <MosaicChart spec={chart.spec} version={version} width={w} frame={frame} />)}
+          ) : chart.list ? <ListChart list={chart.list} frame={frame} hue={tileSpec(tile).look?.hue} version={version} />
+            : <MosaicChart spec={chart.spec} version={version} width={w} frame={frame} />)}
       </div>
     </section>
   );

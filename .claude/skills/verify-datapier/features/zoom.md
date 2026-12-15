@@ -22,6 +22,6 @@ It passes when the bars, points and row counts at each level match the file, lab
 
 ## Gotchas
 
-- A click or a drag also filters the other charts, and the filter bar then pushes the cards down. Wait before clicking under the chart.
+- A click or a drag also filters the other charts, and the line under the headline numbers names it. Nothing moves, but the charts redraw: wait before clicking under the chart.
 - Days are as far as dates go, even when the column has times.
 - Zooming drops notes tied to one category and lines at a fixed value until you are back out.

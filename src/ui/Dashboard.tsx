@@ -18,6 +18,8 @@ import type { EditContext } from '../core/chartEdit';
 import { query } from '../engine/duckdb';
 import { ChartEditor, EditButton } from './ChartEditor';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
+import { ListChart } from './ListChart';
+import { clauseWords, kpiContext } from '../core/selectionWords';
 import { partName, zoomable, zoomsOf, zoomStep, type Part, type Zoom } from '../core/drill';
 import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
@@ -169,7 +171,6 @@ export function Dashboard() {
         <span className="text-muted">{checks.length - failed - unchecked} passed · {failed} failed · {unchecked} unchecked</span>
         <span className="ml-auto" />
         {zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}
-        <SelectionChip />
         {fixable > 0 && (
           <Button size="sm" variant="ghost" onClick={() => void run('tile.applySuggestions', {})} title="Apply every suggested readability fix. One Undo reverts them all.">
             Apply suggested fixes ({fixable} tile{fixable > 1 ? 's' : ''})
@@ -220,6 +221,8 @@ export function Dashboard() {
                 !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>
                     : <div data-plot className="overflow-auto" style={{ height: cell.frame.height }}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={cell.width} frame={cell.frame} /></div>
+              ) : c.list ? (
+                <ListChart list={c.list} frame={cell.frame} hue={specs.get(t.id)?.look?.hue} version={version} />
               ) : (
                 <ZoomChart tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
               )}
@@ -267,7 +270,6 @@ export function Dashboard() {
           ))}
         </div>
       )}
-      <p className="text-[11px] text-muted">Drag across a line or a histogram, or click bars, to filter the other charts. Double-click a date or a histogram bar to zoom the dashboard in on it. All of it runs as SQL in DuckDB.</p>
     </div>
   );
 }
@@ -579,35 +581,33 @@ const ZoomChip = ({ zoom, title }: { zoom: Zoom; title: string }) => (
   </span>
 );
 
-/** Says that a click or a drag on a chart filters the others, and lets go of it. */
-function SelectionChip() {
-  const [where, setWhere] = useState('');
-  useEffect(() => {
-    const see = () => setWhere(filterWhere());
-    see();
-    dashboardFilter.addEventListener('value', see);
-    return () => dashboardFilter.removeEventListener('value', see);
-  }, []);
-  if (!where) return null;
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-line bg-panel px-2 py-0.5 text-[11px]" title={`Selected on a chart, not saved: ${where}`}>
-      Filtered by a selection on a chart
-      <button aria-label="Clear the selection" title="Clear the selection" className="cursor-pointer text-muted hover:text-ink" onClick={() => dashboardFilter.reset()}>✕</button>
-    </span>
-  );
-}
+/** Each part of the selection in words: the column it narrows and what was picked. */
+const selectionWords = () => dashboardFilter.clauses.filter((c) => c.predicate != null).map((c) => clauseWords(String(c.predicate), c.value));
 
+/**
+ * The headline numbers, each with how it compares with all rows once a chart selects some, and under them one line
+ * that always says which rows every chart and number shows. It is always there, so nothing moves when a selection starts.
+ */
 function Kpis({ version, pack, kpis, view }: { version: number; pack: DomainPack; kpis: Kpi[]; view: string }) {
   const [values, setValues] = useState<Record<string, unknown> | null>(null);
+  const [all, setAll] = useState<Record<string, unknown> | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const key = JSON.stringify(kpis);
+  const select = [...kpis.map((k, i) => `${k.sql} AS k${i}`), 'count(*) AS n'].join(', ');
   useEffect(() => {
     let alive = true;
+    void query(`SELECT ${select} FROM "${view}"`, view !== pack.viewName ? 'KPIs (filtered)' : 'KPIs').then((r) => { if (alive) setAll(r[0]); });
     const run = async () => {
       const where = filterWhere();
-      const select = kpis.map((k, i) => `${k.sql} AS k${i}`).join(', ');
-      const [r] = await query(`SELECT ${select} FROM "${view}" ${where}`, where || view !== pack.viewName ? 'KPIs (filtered)' : 'KPIs');
+      setPicked(where ? selectionWords() : []);
+      if (!where) {
+        useApp.setState({ filterActive: false });
+        setValues(null);
+        return;
+      }
+      const [r] = await query(`SELECT ${select} FROM "${view}" ${where}`, 'KPIs (selected)');
       if (alive) setValues(r);
-      useApp.setState({ filterActive: where !== '' });
+      useApp.setState({ filterActive: true });
     };
     void run();
     const onChange = () => void run();
@@ -619,14 +619,37 @@ function Kpis({ version, pack, kpis, view }: { version: number; pack: DomainPack
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, key, view]);
 
+  const now = values ?? all;
+  const n = (r: Record<string, unknown> | null, k: string) => (r?.[k] == null ? null : Number(r[k]));
+  const rows = n(now, 'n'), allRows = n(all, 'n');
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      {kpis.map((k, i) => (
-        <div key={k.label} className="kpi">
-          <div className="text-[11px] text-muted">{k.label}</div>
-          <div className="mt-0.5 truncate text-xl font-semibold tabular-nums" title={values ? String(values[`k${i}`] ?? '') : undefined}>{values ? formatKpi(values[`k${i}`], k.format) : <Shimmer className="w-24" />}</div>
-        </div>
-      ))}
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpis.map((k, i) => {
+          const context = values ? kpiContext(k.sql, n(values, `k${i}`), n(all, `k${i}`)) : null;
+          return (
+            <div key={k.label} className="kpi">
+              <div className="text-[11px] text-muted">{k.label}</div>
+              <div className="mt-0.5 truncate text-xl font-semibold tabular-nums" title={now ? String(now[`k${i}`] ?? '') : undefined}>{now ? formatKpi(now[`k${i}`], k.format) : <Shimmer className="w-24" />}</div>
+              <div className="mt-0.5 truncate text-[11px] tabular-nums text-muted">
+                {!context ? 'All rows'
+                  : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(all?.[`k${i}`], k.format)}`
+                    : <>{context.change >= 0 ? '▲' : '▼'} {k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} vs {formatKpi(all?.[`k${i}`], k.format)} for all rows</>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className={cx('flex min-h-8 items-center gap-2 rounded-md border px-3 py-1.5 text-xs', values ? 'border-edge bg-wash' : 'border-line bg-panel')} role="status">
+        {values && rows != null && allRows ? (
+          <>
+            <span className="min-w-0 truncate" title={`Selected on a chart, not saved: ${filterWhere()}`}><b className="tabular-nums">{int(rows)}</b> of {int(allRows)} rows ({pct((100 * rows) / allRows, 1)}) · {picked.join(' · ')}</span>
+            <button aria-label="Clear the selection" className="ml-auto shrink-0 cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => dashboardFilter.reset()}>Clear selection</button>
+          </>
+        ) : (
+          <span className="min-w-0 truncate text-ink-2">{allRows != null ? <><b className="tabular-nums">{int(allRows)}</b> rows. </> : null}Click bars or ticks, or drag across a line or a histogram, to narrow every chart and number. Double-click a date or a histogram bar to zoom in.</span>
+        )}
+      </div>
     </div>
   );
 }

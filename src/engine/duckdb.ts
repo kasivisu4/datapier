@@ -284,7 +284,7 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : Strin
 export async function loadFile(source: File | { name: string; url: string }): Promise<string[]> {
   const file = 'url' in source ? new File([await (await fetch(appUrl(source.url))).blob()], source.name) : source;
   const format = formatOf(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
-  await (format === 'csv' ? loadCsv(file) : loadThroughHelper(file, format));
+  await (format === 'csv' ? loadCsv(file) : loadThroughHelper(fromFile(file, format)));
   return readQuarters();
 }
 
@@ -341,27 +341,65 @@ function joined(parts: (Uint8Array | null)[]): Uint8Array {
 }
 
 /**
+ * Load Parquet files from web addresses into the `raw` table: at most `limit` rows, in the order given. Only the parts
+ * of each file those rows need are downloaded, so the website must allow partial downloads from other sites.
+ * Returns the columns that were quarters written as text, now dates.
+ */
+export async function loadParquetLinks(name: string, urls: string[], limit: number, onProgress?: (text: string) => void): Promise<string[]> {
+  await loadThroughHelper({
+    name, format: 'parquet', limit, onProgress,
+    reader: async (helper) => {
+      const files = await Promise.all(urls.map(async (url, i) => {
+        const registered = `link_${i}.parquet`;
+        await helper.registerFileURL(registered, url, duckdb.DuckDBDataProtocol.HTTP, false);
+        return `'${registered}'`;
+      }));
+      return `read_parquet([${files.join(', ')}])`;
+    },
+  });
+  return readQuarters();
+}
+
+/** Where the helper reads rows from. `reader` registers the files and returns the SQL that reads them. */
+interface HelperSource {
+  name: string;
+  format: Exclude<DataFormat, 'csv'>;
+  reader: (helper: duckdb.AsyncDuckDB) => Promise<string>;
+  limit?: number;
+  onProgress?: (text: string) => void;
+}
+
+const fromFile = (file: File, format: Exclude<DataFormat, 'csv'>): HelperSource => ({
+  name: file.name, format,
+  reader: async (helper) => {
+    const registered = `upload.${format}`;
+    await helper.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+    return `read_${format}('${registered}')`;
+  },
+});
+
+/**
  * Parquet and JSON need a DuckDB extension, so a helper reads the file and hands the rows to the main engine in
  * Arrow, which keeps every type. Both engines load this way, so a file gives the same table in each.
  */
-async function loadThroughHelper(file: File, format: Exclude<DataFormat, 'csv'>): Promise<void> {
+async function loadThroughHelper({ name, format, reader, limit, onProgress }: HelperSource): Promise<void> {
   const { db } = await getDB();
-  const done = logStart({ kind: 'sql', source: `Load ${file.name}`, title: `Read the ${format === 'json' ? 'JSON' : 'Parquet'} file into ${RAW_TABLE}`, request: { file: file.name, bytes: file.size } });
+  const kind = format === 'json' ? 'JSON' : 'Parquet';
+  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the ${kind} ${limit ? `rows, at most ${limit.toLocaleString('en-US')},` : 'file'} into ${RAW_TABLE}`, request: { file: name, ...(limit ? { limit } : {}) } });
   let helper: Awaited<ReturnType<typeof startHelper>> | undefined;
   // A connection of its own, so charts keep seeing the old table until the new one is complete.
   const con = await db.connect();
-  let moved = 0;
+  let moved = 0, shown = 0;
   try {
     helper = await startHelper(format);
-    const registered = `upload.${format}`;
-    await helper.db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
-    const { definitions, select } = await columnsToRead(helper.con, `read_${format}('${registered}')`)
-      .catch((e) => { throw new Error(`This ${format === 'json' ? 'JSON' : 'Parquet'} file can't be read. DuckDB says: ${errorText(e).replaceAll(registered, file.name)}`); });
+    const from = await reader(helper.db);
+    const { definitions, select } = await columnsToRead(helper.con, from)
+      .catch((e) => { throw new Error(`This ${kind} ${limit ? 'data' : 'file'} can't be read. DuckDB says: ${errorText(e).replace(/'?(upload|link_\d+)\.\w+'?/g, name)}`); });
     await con.query('BEGIN');
     await con.query(`CREATE OR REPLACE TABLE ${RAW_TABLE} (${definitions})`);
-    await helper.con.useUnsafe(async (reader, id) => {
-      let schema = await reader.startPendingQuery(id, select, true);
-      while (schema == null) schema = await reader.pollPendingQuery(id);
+    await helper.con.useUnsafe(async (rows, id) => {
+      let schema = await rows.startPendingQuery(id, limit ? `${select} LIMIT ${Math.floor(limit)}` : select, true);
+      while (schema == null) schema = await rows.pollPendingQuery(id);
       let held: Uint8Array[] = [], size = 0;
       const hand = async () => {
         const piece = joined([schema, ...held, ARROW_END]);
@@ -369,14 +407,18 @@ async function loadThroughHelper(file: File, format: Exclude<DataFormat, 'csv'>)
         await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: RAW_TABLE, create: false }));
       };
       for (;;) {
-        const rows = await reader.fetchQueryResults(id);
-        if (rows == null) continue; // Not ready yet.
-        if (!rows.length) break;
-        held.push(rows);
-        size += rows.length;
-        moved += rows.length;
-        if (moved > MAX_TABLE) throw new Error(`This file holds more than ${MAX_TABLE / 1024 ** 3} GB of data once unpacked, which is more than a browser tab can work with. Load a file with fewer rows or columns.`);
+        const got = await rows.fetchQueryResults(id);
+        if (got == null) continue; // Not ready yet.
+        if (!got.length) break;
+        held.push(got);
+        size += got.length;
+        moved += got.length;
+        if (moved > MAX_TABLE) throw new Error(`This ${limit ? 'data holds' : 'file holds'} more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. ${limit ? 'Load fewer rows.' : 'Load a file with fewer rows or columns.'}`);
         if (size > PIECE) await hand();
+        if (onProgress && performance.now() - shown > 200) {
+          shown = performance.now();
+          onProgress(`Reading ${name}… ${(moved / 1024 ** 2).toFixed(0)} MB so far`);
+        }
       }
       if (size) await hand();
     });

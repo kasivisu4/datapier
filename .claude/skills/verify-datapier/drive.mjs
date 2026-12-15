@@ -15,6 +15,7 @@ import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
 import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
+import { checkDatasets } from './datasets.mjs';
 import { checkSmooth } from './smooth.mjs';
 import { checkAgents } from './agents.mjs';
 import { checkDocs, takePictures } from './docs.mjs';
@@ -691,6 +692,18 @@ const commands = {
       }
     });
   },
+  /** Hugging Face datasets from their page: examples, parts, the row cap, refusals and agents. Needs the internet. The checks are in datasets.mjs. */
+  async datasets() {
+    await withApp(async ({ page, out, url }) => {
+      try {
+        await checkDatasets({ page, out, url, repo: REPO }, { until, clickOn, button, sleep, IN_PAGE, blocked: MODELS });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\nEvidence: ${out}`);
+      }
+    });
+  },
   /** From choosing a file to the last chart, and the model's late draft. The checks are in loading.mjs. */
   async loading() {
     const model = await fakeModel({ issue_date: 'first_payment_date' });
@@ -810,6 +823,14 @@ const commands = {
             const [title, n] = arg.split('|').map((x) => x.trim());
             const b = await page.eval(`(() => { const r = ${card(title)}.querySelectorAll('.mosaic-chart g[aria-label=bar] rect')[${n - 1}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
             await page.click(b.x, b.y);
+          } else if (verb === 'tick') {
+            // "tick A | CA": tick (or untick) the row named CA of a chart drawn as a list.
+            const [title, name] = arg.split('|').map((x) => x.trim());
+            const box = `[...${card(title)}.querySelectorAll('label')].find((l) => l.querySelector('input[type=checkbox]') && l.querySelector('span')?.textContent === ${JSON.stringify(name)})?.querySelector('input')`;
+            await until(`the row "${name}" of "${title}"`, () => page.eval(`!!${box}`), 5000);
+            await page.eval(`${box}.scrollIntoView({ block: 'nearest' })`);
+            const b = await page.eval(`(() => { const r = ${box}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+            await page.click(b.x, b.y);
           } else if (verb === 'pick') {
             // "pick Chart to edit | Whole dashboard": choose from a drop-down by its label.
             const [label, choice] = arg.split('|').map((x) => x.trim());
@@ -895,8 +916,9 @@ const commands = {
   docs [--pictures]                        every page of the docs site; --pictures takes its pictures again
   smooth                                   drag across one chart and watch how the others move, frame by frame
   files                                    load Parquet, JSON, CSV and links, in both engines
+  datasets                                 Hugging Face datasets from their page: parts, row cap, refusals, agents (needs the internet)
   steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"
-                                           a script of actions: click, menu, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, pick, retype, key, rows, widths, see, gone, shot
+                                           a script of actions: click, menu, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, tick, pick, retype, key, rows, widths, see, gone, shot
   steps "drag Default rate by month | left | Loans by interest rate" "rows A + B / C"   move a chart, check the rows
   --width <px> --height <px>                window size (default 1280 × 1000); a tall one pictures the whole dashboard
   --out <dir>                              where evidence goes (default: a new folder under the system temp folder)`);

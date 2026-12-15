@@ -27,9 +27,15 @@ export const READ_DASHBOARD_TOOL: CatalogTool = {
 export const OPEN_LINK = 'data.open';
 export const OPEN_LINK_TOOL: CatalogTool = {
   id: OPEN_LINK, group: 'data', effect: 'data', who: 'agent',
-  summary: 'Open a data file from a link (CSV, TSV, JSON or Parquet) and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file\'s page on GitHub, Hugging Face, Kaggle and the like works too. If a dashboard is already open, the person is asked first, because the new file replaces it. A large file can take a minute.',
-  examples: [{ prompt: 'open https://example.com/orders.csv in DataPier', args: { link: 'https://example.com/orders.csv' } }],
-  args: { type: 'object', additionalProperties: false, required: ['link'], properties: { link: { type: 'string', description: 'The address of one file. Not a path on this computer.' } } },
+  summary: 'Open a data file from a link (CSV, TSV, JSON or Parquet), or a public Hugging Face dataset from its page, and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file\'s page on GitHub, Hugging Face, Kaggle and the like works too. A Hugging Face dataset loads its first million rows at most. If a dashboard is already open, the person is asked first, because the new data replaces it. A large file can take a minute.',
+  examples: [
+    { prompt: 'open https://example.com/orders.csv in DataPier', args: { link: 'https://example.com/orders.csv' } },
+    { prompt: 'load the test split of huggingface.co/datasets/gvlassis/california_housing', args: { link: 'https://huggingface.co/datasets/gvlassis/california_housing', part: 'default/test' } },
+  ],
+  args: { type: 'object', additionalProperties: false, required: ['link'], properties: {
+    link: { type: 'string', description: 'The address of one file, or of a Hugging Face dataset\'s page. Not a path on this computer.' },
+    part: { type: 'string', description: 'Only for a Hugging Face dataset: which part to open, as config/split, such as "default/test". Leave it out to open the largest training part.' },
+  } },
 };
 
 /** What only agents have. The app's own Tools are in src/tools. */

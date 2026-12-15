@@ -3,7 +3,7 @@
 ## Sub-features
 
 - X, Y and color for one chart: any column that can be drawn there, how its values combine, and how dates are grouped.
-- The kind of chart: Bars, Dots, Line, Histogram, Table, Number. Kinds the data can't draw are greyed out and say why.
+- The kind of chart: Bars, List, Line, Area, Dots, Histogram, Table, Number. List is a bar chart drawn as rows with tick boxes, and drops color groups (see [Chart options](./chart-options.md)). A SQL or answer tile offers only Bars, Line, Table and Number. Kinds the data can't draw are greyed out and say why.
 - Scales: linear, square root or log, a range, where a line or dots start, and color schemes. Bars and dots can be colored by a number.
 - Title, axis name, number of bars in a histogram, Swap X and Y.
 - Highlights, a line at a value, a note on one category, and a filter for this chart or the whole dashboard.

@@ -50,3 +50,4 @@ load a file → profile it → draft the Brief → build a linked dashboard → 
 
 - Unprompted analysis suggestions from a model. (Tile suggestions from Tools are in v1.)
 - A separate exploration workspace. V1 starts with preset Layouts.
+- Hugging Face datasets, ClickHouse and Enrichment: see the [plan](./data-sources-plan.md).

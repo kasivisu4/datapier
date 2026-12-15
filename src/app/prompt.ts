@@ -4,6 +4,7 @@ import { partName } from '../core/drill';
 import { matchRules } from '../core/promptRules';
 import { parseMentions } from '../core/mentions';
 import { resolveLink } from '../core/dataLink';
+import { datasetOf } from '../core/hfDataset';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
 import { TOOLS, ruleTiles, runById, runRuleCalls, titleOf } from '../tools';
@@ -281,7 +282,8 @@ type Opening = Extract<ChatItem, { kind: 'open' }>;
 
 /** Opens the file an agent asked for, and leaves a card saying so. Loading empties the chat, so the card is put back if it went. */
 async function openNow(card: Opening): Promise<ToolResult> {
-  await loadLink(card.link);
+  // An agent can't answer the start page's questions, so a dataset opens its first part, or the one named.
+  await loadLink(card.link, { part: card.part, pick: false });
   const { error, phase, chat } = useApp.getState();
   const done: Opening = { ...card, status: error ? 'failed' : 'opened', problem: error ?? undefined };
   // With nothing open, the start page shows the problem and the link.
@@ -293,9 +295,11 @@ async function openNow(card: Opening): Promise<ToolResult> {
  * An MCP agent opens a link. With nothing open it just does. Otherwise the person is asked in every Question mode,
  * since the dashboard it replaces can't be brought back with Undo. Throws when the link can't lead to a file.
  */
-export const agentOpen = (agent: string, link: string): Promise<ToolResult & { waits?: boolean }> => inTurn(async () => {
-  const { name, service } = resolveLink(link);
-  const card: Opening = { kind: 'open', id: newId(), by: agent, link, name, from: service, status: 'waiting' };
+export const agentOpen = (agent: string, link: string, part?: string): Promise<ToolResult & { waits?: boolean }> => inTurn(async () => {
+  const dataset = datasetOf(link);
+  if (part && !dataset) throw new Error('"part" is only for a Hugging Face dataset page. This link is one file: leave "part" out.');
+  const { name, service } = dataset ? { name: part ? `${dataset.repo} (${part})` : dataset.repo, service: 'Hugging Face' } : resolveLink(link);
+  const card: Opening = { kind: 'open', id: newId(), by: agent, link, ...(part ? { part } : {}), name, from: service, status: 'waiting' };
   if (useApp.getState().phase === 'empty') return openNow(card);
   // Asking again replaces what the same agent asked before.
   useApp.setState((s) => ({ chat: [...s.chat.filter((c) => !(c.kind === 'open' && c.by === agent && c.status === 'waiting')), card] }));

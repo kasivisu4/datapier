@@ -84,9 +84,25 @@ _Avoid_: Publish, export, invite
 A chart named in a prompt with @, as @"Chart title". One mention aims the prompt at that chart; several are passed to the model.
 _Avoid_: Tag, reference
 
+**Connection**:
+A saved address of a database outside the browser, such as ClickHouse, that a person signs in to. DataPier only reads through it, never changes data there.
+_Avoid_: Data source, integration, link
+
+**Live dataset**:
+A dataset whose queries run in a Connection, so it can be far larger than the browser could hold. Only what works there is offered; the rest is shown as unavailable, with the reason.
+_Avoid_: Remote table, direct query
+
+**Loaded dataset**:
+A dataset copied into the browser, from a file, a link, Hugging Face or one query through a Connection. Everything in DataPier works on it.
+_Avoid_: Local table, import, extract
+
 **Derived view**:
 A named, guarded SELECT over the Brief's view, which a chart can draw from. It is outside the Brief and labelled so, like a SQL tile.
 _Avoid_: Dataset, table, transform
+
+**Enrichment**:
+A step that adds a new column to a dataset by running a machine-learning model, such as a Hugging Face model, over existing columns. It records which model made the column, and it is never the connected model the person chats with.
+_Avoid_: ML model (for the step), prediction, AI column
 
 **Tile facts**:
 What the data looks like in one Tile, such as how many categories it has or how skewed its values are. A Tool computes them; suggestions and prompts both read them.
@@ -116,7 +132,7 @@ Anything that adds to DataPier from outside the core: a Domain pack, catalog cha
 _Avoid_: Plugin, add-on
 
 **Domain pack**:
-An optional bundle of metric templates, Layouts and charts for one field, such as lending. The core works without any.
+An optional bundle of metric templates, Layouts, charts and Enrichments for one field, such as lending. The core works without any.
 _Avoid_: Template pack, vertical, plugin
 
 **Persona**:

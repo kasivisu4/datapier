@@ -106,7 +106,7 @@
 .vp-doc .tool .tags > span:last-child { margin-left: 6px; }
 .vp-doc .tool details { margin: 0; border-top: 1px solid var(--vp-c-divider); padding: 8px 0; }
 .vp-doc .tool details:first-of-type { margin-top: 14px; }
-.vp-doc .tool summary { margin: 0; cursor: pointer; font-size: 14px; color: var(--vp-c-text-1); }
+.vp-doc .tool summary { margin: 0; cursor: pointer; font-size: 14px; color: var(--vp-c-text-1); overflow-wrap: anywhere; }
 .vp-doc .tool .example summary::before { content: 'Ask: '; color: var(--vp-c-text-3); }
 .vp-doc .tool .arguments summary::before { content: 'Takes: '; color: var(--vp-c-text-3); }
 .vp-doc .tool .none { border-top: 1px solid var(--vp-c-divider); margin: 14px 0 0; padding-top: 8px; font-size: 14px; color: var(--vp-c-text-3); }

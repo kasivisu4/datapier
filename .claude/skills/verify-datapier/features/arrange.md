@@ -30,7 +30,7 @@ As single steps:
 
 - **Widths.** `drive.mjs steps "pull Default rate by month | right | 190" "widths Default rate by month 67 / Default rate by grade 33" "click Undo" "widths Default rate by month 50"`
 - **Side pane.** `drive.mjs steps "drag Loans by interest rate | above | Default rate by month" "arranged" "shot pane" --width 760`
-- **Selection survives.** `drive.mjs steps "brush Loans by interest rate" "see selection on a chart" "pull Amount lent by state | right | -120" "see selection on a chart" "shot brushed" --height 1400`. In the picture, the month line must not jump between 0 and 100%.
+- **Selection survives.** `drive.mjs steps "brush Loans by interest rate" "see Clear selection" "pull Amount lent by state | right | -120" "see Clear selection" "shot brushed" --height 1400`. In the picture, the month line must not jump between 0 and 100%.
 
 ## Gotchas
 
