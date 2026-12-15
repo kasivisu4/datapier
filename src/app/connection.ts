@@ -24,6 +24,8 @@ export interface ConnectionState {
   open: boolean;
   /** The query on the start page, kept while it runs so a failed one can be corrected. In memory only. */
   copySql: string;
+  /** The last Copy or Open live that failed, shown under the query rather than at the foot of the page. */
+  failed: string;
 }
 
 const storage = (remember: boolean): Storage | null => {
@@ -41,7 +43,7 @@ function saved(): Pick<ConnectionState, 'address' | 'remember'> {
 const start = typeof localStorage === 'undefined' ? { address: null, remember: false } : saved();
 let password = storage(start.remember)?.getItem(PASSWORD_KEY) ?? '';
 
-export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '' }));
+export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '' }));
 
 /** Whether a password is held, without giving it out. */
 export const hasPassword = () => password !== '';
@@ -63,7 +65,7 @@ export async function connect(given: { url: string; user: string; database: stri
   sessionStorage.removeItem(PASSWORD_KEY);
   localStorage.removeItem(PASSWORD_KEY);
   if (password) storage(given.remember)?.setItem(PASSWORD_KEY, password);
-  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null });
+  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null, failed: '' });
   try {
     const info = await serverInfo(address);
     useConnection.setState({ status: 'ok', info });

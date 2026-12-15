@@ -16,8 +16,26 @@ const firstLine = (sql: string) => sql.replace(/\s+/g, ' ').trim().slice(0, 140)
  * Enum is its text and an Int128 a number as text on both sides, and charts read the same values.
  */
 export async function liveBody(body: string): Promise<string> {
-  const columns = await liveColumns(body);
-  return `SELECT ${columns.map((c) => copyColumn(c.name, c.type)).join(', ')} FROM (\n${body}\n)`;
+  const written = await qualified(body);
+  const columns = await liveColumns(written);
+  return `SELECT ${columns.map((c) => copyColumn(c.name, c.type)).join(', ')} FROM (\n${written}\n)`;
+}
+
+/**
+ * `body` with every table named with its database (`events` as `default.events`), as ClickHouse writes it. Every Live
+ * query defines DataPier's views in a WITH, and a view may share a table's name: `SELECT * FROM events` would read
+ * the `events` view, which reads the dataset, which reads the view. Kept only when its columns are the same;
+ * otherwise `body` as written.
+ */
+async function qualified(body: string): Promise<string> {
+  try {
+    const { rows } = await liveRows(`EXPLAIN SYNTAX run_query_tree_passes = 1\n${body}`, 'Name the tables the query reads');
+    const written = rows.map((r) => String(r.explain)).join('\n');
+    const [mine, theirs] = await Promise.all([liveColumns(written), liveColumns(body)]);
+    return JSON.stringify(mine) === JSON.stringify(theirs) ? written : body;
+  } catch {
+    return body;
+  }
 }
 
 /** Table functions that reach past the server, for a server that won't list its own. */
