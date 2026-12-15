@@ -1,6 +1,7 @@
 // OpenAI-compatible chat client. Works with LM Studio, Ollama, llama.cpp, vLLM or a cloud endpoint.
 import { classifyEndpoint, type Trust } from '../core/privacy';
-import { logStart } from '../app/log';
+import { logStart, type Thinking } from '../app/log';
+import { splitThinking, streamReader, type Split } from './thinking';
 
 /** @guide models 0
  * DataPier works without a model. With one, you can [ask questions](prompts). Any server that speaks OpenAI's protocol works, and one running on your computer is found by itself.
@@ -64,6 +65,8 @@ interface CallResult {
   ok: boolean;
   status: number;
   data: any;
+  /** Chat completions: the answer, with any thinking taken out. */
+  split?: Split;
 }
 
 /** Every HTTP call to a model server goes through here, so the Logs panel shows it. Headers (API keys) are never logged. */
@@ -77,11 +80,30 @@ async function call(source: string, url: string, init: { method?: string; body?:
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: init.signal,
     });
-    const text = await res.text();
-    let data: unknown = text;
-    try { data = JSON.parse(text); } catch { /* not JSON */ }
-    done({ status: res.ok ? 'ok' : 'error', response: { status: res.status, body: data }, error: res.ok ? undefined : `HTTP ${res.status}` });
-    return { ok: res.ok, status: res.status, data };
+    let data: any;
+    let split: Split | undefined;
+    if (res.ok && res.body && /text\/event-stream/i.test(res.headers.get('content-type') ?? '')) {
+      // A streamed reply is put back together as one, so the Logs read the same either way.
+      const reader = streamReader();
+      const decoder = new TextDecoder();
+      for (const r = res.body.getReader(); ;) {
+        const { done: end, value } = await r.read();
+        if (end) break;
+        reader.push(decoder.decode(value, { stream: true }));
+      }
+      reader.push(decoder.decode());
+      ({ body: data, split } = reader.done());
+    } else {
+      const text = await res.text();
+      data = text;
+      try { data = JSON.parse(text); } catch { /* not JSON */ }
+      const message = data?.choices?.[0]?.message;
+      if (message) split = splitThinking(message);
+    }
+    const tokens = data?.usage?.completion_tokens_details?.reasoning_tokens;
+    const thinking: Thinking | undefined = split?.thinking ? { text: split.thinking, ms: split.thinkingMs, tokens: typeof tokens === 'number' && tokens > 0 ? tokens : undefined } : undefined;
+    done({ status: res.ok ? 'ok' : 'error', response: { status: res.status, body: data }, error: res.ok ? undefined : `HTTP ${res.status}`, thinking });
+    return { ok: res.ok, status: res.status, data, split };
   } catch (e) {
     const message = e instanceof Error ? (e.name === 'TimeoutError' ? 'Timed out' : e.message) : String(e);
     done({ status: 'error', error: message });
@@ -164,21 +186,24 @@ async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: str
   if (!s.model) throw new Error('Choose a model in Model settings.');
   lastSent = { at: Date.now(), trust: trustOf(s), model: s.model, messages };
   listeners.forEach((fn) => fn(lastSent!));
-  const body: Record<string, unknown> = { model: s.model, messages, temperature: 0.1, stream: false };
+  // Streamed, so how long the model thought is known; the reply is read whole all the same.
+  const body: Record<string, unknown> = { model: s.model, messages, temperature: 0.1, stream: true, stream_options: { include_usage: true } };
   if (schema) body.response_format = { type: 'json_schema', json_schema: { name: schema.name, strict: true, schema: schema.schema } };
   const url = `${s.baseUrl.replace(/\/$/, '')}/chat/completions`;
   // Local reasoning models can be slow, but never wait forever.
   const timeout = AbortSignal.timeout(180_000);
   signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let res = await call(purpose, url, { method: 'POST', headers: headers(s), body, signal, run });
-  // Some servers don't support json_schema yet: fall back to plain JSON mode.
+  // Some servers don't support json_schema (or streaming options) yet: fall back to plain JSON mode, not streamed.
   if (res.status === 400 && schema) {
-    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...body, response_format: { type: 'json_object' } }, signal, run });
+    const { stream_options: _, ...plain } = body;
+    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...plain, stream: false, response_format: { type: 'json_object' } }, signal, run });
   }
   if (!res.ok) throw new Error(`The model server answered ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
-  const msg = res.data?.choices?.[0]?.message ?? {};
+  // The answer alone: thinking never reaches the JSON parser.
+  const split = res.split ?? splitThinking(res.data?.choices?.[0]?.message ?? {});
   // Some servers (LM Studio with reasoning models) put structured output in the reasoning field and leave content empty.
-  return String(msg.content || msg.reasoning_content || msg.reasoning || '');
+  return split.answer || split.fieldThinking;
 }
 
 export function parseJson<T>(text: string): T {

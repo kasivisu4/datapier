@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { clearLog, useLog, type LogEntry, type LogKind } from '../app/log';
+import { clearLog, useLog, type LogEntry, type LogKind, type Thinking } from '../app/log';
+import { splitThinking } from '../llm/thinking';
 import { ResultTable } from './Charts';
 import { Button, cx } from './primitives';
 
@@ -199,9 +200,9 @@ export function ModelDetail({ e }: { e: LogEntry }) {
         <Section title={`Received · HTTP ${res.status}`} copy={res.body}>
           {msg ? (
             <>
-              {msg.reasoning_content && <Collapse label={`Model reasoning (${res.body.usage?.completion_tokens_details?.reasoning_tokens ?? '?'} tokens)`}><Pre>{msg.reasoning_content}</Pre></Collapse>}
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">reply</div>
-              <Pre>{tryPretty(msg.content)}</Pre>
+              {e.thinking && <ThinkingBlock thinking={e.thinking} />}
+              <div className={cx('text-[10px] font-semibold uppercase tracking-wide text-muted', e.thinking && 'mt-2')}>reply</div>
+              <Pre>{tryPretty(splitThinking(msg).answer || msg.content)}</Pre>
               {res.body.usage && (
                 <p className="mt-1 text-[11px] text-ink-2">
                   {res.body.usage.prompt_tokens} prompt tokens · {res.body.usage.completion_tokens} reply tokens · finish: {res.body.choices[0].finish_reason}
@@ -213,6 +214,19 @@ export function ModelDetail({ e }: { e: LogEntry }) {
         </Section>
       )}
     </>
+  );
+}
+
+/** How long, and how much, a model thought: "Thinking · 4.2 s · 310 tokens". */
+export const thinkingLabel = (t: Thinking) => ['Thinking', t.ms != null && fmtMs(t.ms), t.tokens != null && `${t.tokens.toLocaleString('en-US')} tokens`].filter(Boolean).join(' · ');
+
+/** The model's thinking, folded away: it is how it got there, not what it answered. */
+export function ThinkingBlock({ thinking, open = false }: { thinking: Thinking; open?: boolean }) {
+  return (
+    <details open={open} className="rounded border border-line/70 bg-faint/60">
+      <summary className="cursor-pointer px-2 py-1 text-[11px] text-ink-2">{thinkingLabel(thinking)}</summary>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t border-line/70 px-2 py-1.5 font-sans text-[11px] italic leading-relaxed text-ink-2">{thinking.text}</pre>
+    </details>
   );
 }
 
