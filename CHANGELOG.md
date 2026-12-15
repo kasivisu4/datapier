@@ -9,6 +9,10 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ## Unreleased
 
+### Changed
+
+- Mosaic, which draws the charts, now comes from a fixed commit of its main branch, the first with ClickHouse support. Nothing on the dashboard changes.
+
 ### Added
 
 - Copy the rows of a query from your own ClickHouse into the browser. Connect in the settings menu under **ClickHouse**, then write a query on the start page and choose **Copy into the browser**: at most a million rows unless you change it, and the dashboard says "First 1,000,000 of 40,213,551 rows" when there are more. Every query only reads. The password stays in the tab unless you ask to remember it, and never goes into the Logs, a share link or a model. The docs say what the ClickHouse admin must allow.

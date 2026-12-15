@@ -162,6 +162,15 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@uwdata/mosaic-core': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+  '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
+  '@uwdata/mosaic-spec': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz
+  '@uwdata/mosaic-plot': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-plot-0.35.1.tgz
+  '@uwdata/mosaic-inputs': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-inputs-0.35.1.tgz
+  '@uwdata/vgplot': file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz
+  '@duckdb/duckdb-wasm': 1.33.1-dev114.0
+
 importers:
 
   .:
@@ -200,17 +209,17 @@ importers:
         specifier: ^2.120.0
         version: 2.120.0
       '@uwdata/mosaic-core':
-        specifier: ^0.35.1
-        version: 0.35.1
+        specifier: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+        version: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
       '@uwdata/mosaic-spec':
-        specifier: ^0.35.1
-        version: 0.35.1
+        specifier: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz
+        version: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz
       '@uwdata/mosaic-sql':
-        specifier: ^0.35.1
-        version: 0.35.1
+        specifier: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
+        version: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
       '@uwdata/vgplot':
-        specifier: ^0.35.1
-        version: 0.35.1
+        specifier: file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz
+        version: file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz
       codemirror:
         specifier: ^6.0.2
         version: 6.0.2
@@ -1179,28 +1188,34 @@ packages:
   '@uwdata/flechette@2.8.1':
     resolution: {integrity: sha512-HhmSXANXwSIGWxZjbom325agKhe0FWNE7pr1JAjtU6UjcXFf8amA48VHCwVgptfyv+ALStZhyCqDrVVvm/nTsw==}
 
-  '@uwdata/mosaic-core@0.35.1':
-    resolution: {integrity: sha512-92oN5JJ+YlS4X75eIhPYzC3rCLKADUtekO/HpqtkGpv6xKiOPi578/hWi4MVFDVyzReSVheyFYnG7ulBHkolcQ==}
+  '@uwdata/mosaic-core@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz':
+    resolution: {integrity: sha512-ustETCKn5T3oB/mH7kbV5EtfWJSZ5a9qpGqx4J6aibntzSKRsZJpx2VUO5qVi2OA58Ke0VBZbNx72od1lBG6Lg==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz}
+    version: 0.35.1
     peerDependencies:
       '@uwdata/mosaic-duckdb': ^0.35.1
     peerDependenciesMeta:
       '@uwdata/mosaic-duckdb':
         optional: true
 
-  '@uwdata/mosaic-inputs@0.35.1':
-    resolution: {integrity: sha512-lh337mBpM9KBH3OyWa6dVrRNxHOrOmZFlVH1hRhIq3KN/rDznIFNhOXqjU9Ue2Zz3EOGKiUK3F+iAMLprid9Og==}
+  '@uwdata/mosaic-inputs@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-inputs-0.35.1.tgz':
+    resolution: {integrity: sha512-fxuQThnEIawozJW0AxPOmHfYd2taXFTZlt5B7rxWjvycKUaG91ujo55jcUliTPZhhPnsdpz75YWebns2hDkeCw==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-inputs-0.35.1.tgz}
+    version: 0.35.1
 
-  '@uwdata/mosaic-plot@0.35.1':
-    resolution: {integrity: sha512-Shi05W4xtI96COCusBFxfkIgM00HzgK/f8zQ7U1aW+RZ9fEOAquxyt3Y8hnE4vpJbJ6hljOSxUZRxPaKzdi3gg==}
+  '@uwdata/mosaic-plot@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-plot-0.35.1.tgz':
+    resolution: {integrity: sha512-suE67+4cudQ1eWPfgUQ9d8NtCXm0+eOPfQDmN8TVRPQf315NIfg1JO8QWQJEUsDTmV6W3fWgqL8EYerzJHj85Q==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-plot-0.35.1.tgz}
+    version: 0.35.1
 
-  '@uwdata/mosaic-spec@0.35.1':
-    resolution: {integrity: sha512-muzV6LgaxngXeW10GlXo6vZcRl7fuICwTaxW+zo3KzQL6k6qcDmpN5zJZMtCZefsE1WPdDQny4KYcbksMxvFCg==}
+  '@uwdata/mosaic-spec@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz':
+    resolution: {integrity: sha512-HQPJm46o3/AJ6hisRHPjq14Oo3oeW4ZpK/jlR5HGxTxJKWs7vmT1OI8edYXU8MkRgw3t/TyQ29G3s0oae9O6MQ==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz}
+    version: 0.35.1
 
-  '@uwdata/mosaic-sql@0.35.1':
-    resolution: {integrity: sha512-/0v4+yJnP3rLDNDmNlFOI+5fnURcrurD28GFhMt8zRD2sicSP18wn/KlRTitX6CwC1c0ImpaW5BcbqDnPCM8Zw==}
+  '@uwdata/mosaic-sql@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz':
+    resolution: {integrity: sha512-LCbRxA9MDKdD1WdurGugIS0eL/b/zYCbx+lUntRrmo5sGr//P9+fG243emdeR4qBaj4jJg/byN++pzmyDM0/fQ==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz}
+    version: 0.35.1
 
-  '@uwdata/vgplot@0.35.1':
-    resolution: {integrity: sha512-+sFzit4hbKJVwTXAOMI75udtY6f+pKNvALWxYjiav2MYrghnjf2Jngl4xrYkr7WIxMKsekYTkACdcX2P5uemFw==}
+  '@uwdata/vgplot@file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz':
+    resolution: {integrity: sha512-Z8SM84yke972VL08CnlllM10MqgRLpZ2zpEeLgsEgyVVEXvgQ7Wx6skQ4amT6c0pkNmkG/BzZkEVfSBnheDHXg==, tarball: file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz}
+    version: 0.35.1
 
   '@uwdata/wk-geojson@0.0.1':
     resolution: {integrity: sha512-4RpnKbdrphwzP+BwgzuGRqA/s03oT1rzHAKdU43Ozn8J1BCTwS+2iAGQ7YQAnrCkCi213WtQ7VYaFjVtvZotPQ==}
@@ -2963,45 +2978,45 @@ snapshots:
     dependencies:
       '@uwdata/wk-geojson': 0.0.1
 
-  '@uwdata/mosaic-core@0.35.1':
+  '@uwdata/mosaic-core@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz':
     dependencies:
       '@duckdb/duckdb-wasm': 1.33.1-dev114.0
       '@uwdata/flechette': 2.8.1
-      '@uwdata/mosaic-sql': 0.35.1
+      '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
 
-  '@uwdata/mosaic-inputs@0.35.1':
+  '@uwdata/mosaic-inputs@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-inputs-0.35.1.tgz':
     dependencies:
-      '@uwdata/mosaic-core': 0.35.1
-      '@uwdata/mosaic-sql': 0.35.1
+      '@uwdata/mosaic-core': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+      '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
     transitivePeerDependencies:
       - '@uwdata/mosaic-duckdb'
 
-  '@uwdata/mosaic-plot@0.35.1':
+  '@uwdata/mosaic-plot@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-plot-0.35.1.tgz':
     dependencies:
       '@observablehq/plot': 0.6.19
       '@uwdata/flechette': 2.8.1
-      '@uwdata/mosaic-core': 0.35.1
-      '@uwdata/mosaic-sql': 0.35.1
+      '@uwdata/mosaic-core': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+      '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
       d3: 7.9.2
     transitivePeerDependencies:
       - '@uwdata/mosaic-duckdb'
 
-  '@uwdata/mosaic-spec@0.35.1':
+  '@uwdata/mosaic-spec@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-spec-0.35.1.tgz':
     dependencies:
-      '@uwdata/mosaic-core': 0.35.1
-      '@uwdata/mosaic-sql': 0.35.1
-      '@uwdata/vgplot': 0.35.1
+      '@uwdata/mosaic-core': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+      '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
+      '@uwdata/vgplot': file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz
     transitivePeerDependencies:
       - '@uwdata/mosaic-duckdb'
 
-  '@uwdata/mosaic-sql@0.35.1': {}
+  '@uwdata/mosaic-sql@file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz': {}
 
-  '@uwdata/vgplot@0.35.1':
+  '@uwdata/vgplot@file:vendor/mosaic-d8dc2ab/uwdata-vgplot-0.35.1.tgz':
     dependencies:
-      '@uwdata/mosaic-core': 0.35.1
-      '@uwdata/mosaic-inputs': 0.35.1
-      '@uwdata/mosaic-plot': 0.35.1
-      '@uwdata/mosaic-sql': 0.35.1
+      '@uwdata/mosaic-core': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-core-0.35.1.tgz
+      '@uwdata/mosaic-inputs': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-inputs-0.35.1.tgz
+      '@uwdata/mosaic-plot': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-plot-0.35.1.tgz
+      '@uwdata/mosaic-sql': file:vendor/mosaic-d8dc2ab/uwdata-mosaic-sql-0.35.1.tgz
     transitivePeerDependencies:
       - '@uwdata/mosaic-duckdb'
 
