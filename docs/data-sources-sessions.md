@@ -65,10 +65,12 @@ Census income (one click), California housing (three parts) and bank complaints 
 - Three or four ready-made public datasets, one of them bank complaints, each opening in one click through H1's path.
 - Docs: the "From a link" guide section gains dataset pages, generated from the code comments as now.
 
-### C1 · Does Live work? (findings only, no product code)
+### C1 · Does Live work? (findings only, done)
+
+Done: see the [C1 findings](./c1-clickhouse-findings.md). The chart matrix has 1,764 combinations, not 156. Views written into queries work. What fails is a dozen DuckDB-only fragments: Tile facts, the readable-number label, and a few pack and date helpers. [ADR 0001](./adr/0001-live-datasets-through-mosaic.md) now records the hybrid: Mosaic writes the chart queries, and DataPier keeps a small dialect for its own fragments, which it hands back to Mosaic as Mosaic covers them.
 
 - A local ClickHouse in Docker with the sample loans; Mosaic's main branch built and pinned in a scratch branch.
-- Run the chart matrix (`loans.matrix.test.mjs`, 156 combinations) against it with views written into the queries.
+- Run the chart matrix (`loans.matrix.test.mjs`, 1,764 combinations) against it with views written into the queries.
 - Write down what fails and why: DuckDB-only SQL in `compile.ts` and packs, ClickHouse features Mosaic hasn't done. Correct ADR 0001 with the result. This decides how big C3 is.
 
 ### C2 · Connection, and copying a query into the browser
@@ -79,11 +81,13 @@ Census income (one click), California housing (three parts) and bank complaints 
 
 ### C3 · Live datasets
 
+- First, move from Mosaic 0.35.1 to the pinned `main` commit (a breaking change, untested), with `preagg: { enabled: false }`.
 - The Database seam and its ClickHouse adapter, with views written into queries.
-- Fix or fence each failure C1 found.
+- The dialect from [ADR 0001](./adr/0001-live-datasets-through-mosaic.md#the-dialect-today): one function per fragment in its table, each with a DuckDB and a ClickHouse form; the readable-number label moves to JavaScript if it can.
+- The chart matrix runs on both databases, ClickHouse in Docker: 1,764 of 1,764 on each.
 - Tools state `works`; what doesn't work live is greyed out with the reason and offers "Copy these rows into the browser", which copies the current filtered rows, up to the row cap.
 - The dashboard shows **Live** or **Loaded** and the row count. Without profiling, the model gets column names and types only.
-- The SQL editor sends SQL to ClickHouse as written; ClickHouse's read-only setting, not DuckDB's parser, stops changes.
+- The SQL editor sends SQL to ClickHouse as written; the Connection's grants, not DuckDB's parser, stop changes (`readonly=1` per request; a user locked to `readonly=1` needs `readonly=2`, see the ADR).
 
 ### C4 · Sharing and agents on Live datasets
 
