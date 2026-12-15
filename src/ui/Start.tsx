@@ -1,9 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { LINK_SERVICES } from '../core/dataLink';
-import { loadDataset, loadLink, useApp } from '../app/store';
+import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
+import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, useApp, type DatasetChoice } from '../app/store';
 import { Button, cx } from './primitives';
 import { PACKS } from '../domain';
+
+/** Public Hugging Face datasets to try: one small, one with several parts, one far larger than a tab holds. */
+const EXAMPLE_DATASETS = [
+  { label: 'Census income', about: '32,561 people: age, work, education, income', link: 'https://huggingface.co/datasets/scikit-learn/adult-census-income' },
+  { label: 'California housing', about: 'house prices by district, in 3 parts', link: 'https://huggingface.co/datasets/gvlassis/california_housing' },
+  { label: 'Bank complaints', about: '16.5 million complaints about US banks and lenders', link: 'https://huggingface.co/datasets/Mouwiya/cfpb-consumer-complaints' },
+];
 
 /** Public files to try a link with. */
 const EXAMPLE_LINKS = [
@@ -11,6 +19,45 @@ const EXAMPLE_LINKS = [
   { label: 'Gapminder', about: 'countries by year', link: 'https://github.com/plotly/datasets/blob/master/gapminder_unfiltered.csv' },
   { label: 'COVID-19 by country', about: 'daily cases', link: 'https://github.com/datasets/covid-19/blob/main/data/countries-aggregated.csv' },
 ];
+
+/** A Hugging Face dataset's parts, and how many rows to load. */
+function DatasetPicker({ choice }: { choice: DatasetChoice }) {
+  const [part, setPart] = useState(choice.part);
+  const [limit, setLimit] = useState(DEFAULT_ROW_CAP.toLocaleString('en-US'));
+  const most = Number(limit.replace(/[,\s_]/g, ''));
+  const ok = Number.isInteger(most) && most > 0;
+  const rows = choice.parts.find((p) => p.id === part)?.rows ?? 0;
+  return (
+    <section aria-label="Choose what to load" className="mt-6 rounded-lg border border-accent bg-panel p-4">
+      <h2 className="text-[13px] font-semibold">{choice.repo} on Hugging Face</h2>
+      {choice.parts.length > 1 && (
+        <fieldset className="mt-2">
+          <legend className="text-xs text-ink-2">It has {choice.parts.length} parts. Which one?</legend>
+          <div className="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
+            {choice.parts.map((p) => (
+              <label key={p.id} className="flex cursor-pointer items-baseline gap-2">
+                <input type="radio" name="dataset-part" checked={part === p.id} onChange={() => setPart(p.id)} />
+                <span className="font-medium">{p.id}</span>
+                <span className="text-xs text-muted">{aboutPart(p)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {choice.parts.length === 1 && <p className="mt-1 text-xs text-muted">{aboutPart(choice.parts[0])}</p>}
+      <label className="mt-3 flex items-center gap-2 text-xs text-ink-2">
+        Load at most
+        <input aria-label="Most rows to load" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className={cx('h-7 w-28 rounded-md border bg-panel px-2 text-ink outline-none focus:border-accent', ok ? 'border-line' : 'border-bad')} />
+        rows{rows > most && ok ? `, the first of ${rows.toLocaleString('en-US')}` : ''}
+      </label>
+      <p className="mt-1 text-xs text-muted">Only those rows are downloaded. A browser tab works well up to a few million.</p>
+      <div className="mt-3 flex gap-2">
+        <Button variant="primary" disabled={!ok} onClick={() => void openDatasetPart({ ...choice, part }, most)}>Open</Button>
+        <Button onClick={cancelDatasetChoice}>Cancel</Button>
+      </div>
+    </section>
+  );
+}
 
 function Way({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -29,6 +76,7 @@ function Way({ title, children }: { title: string; children: ReactNode }) {
 
 export function Start() {
   const error = useApp((s) => s.error);
+  const choice = useApp((s) => s.datasetChoice);
   const llmStatus = useApp((s) => s.llmStatus);
   const model = useApp((s) => s.llm.model);
   const [drag, setDrag] = useState(false);
@@ -65,12 +113,13 @@ export function Start() {
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void loadLink(link); }}>
                 <input
                   aria-label="Link to a data file" value={link} onChange={(e) => setLink(e.target.value)} spellCheck={false}
-                  placeholder="GitHub, Google Sheets or Drive, Dropbox, S3, Hugging Face…"
+                  placeholder="A Hugging Face dataset, GitHub, Google Sheets or Drive, S3…"
                   className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 outline-none focus:border-accent"
                 />
                 <Button type="submit" variant="primary" disabled={!link.trim()}>Open link</Button>
               </form>
               <p className="mt-1.5 text-xs text-muted">The file comes straight from that website to this tab. It must be open to anyone with the link.</p>
+              {choice && <DatasetPicker key={choice.repo} choice={choice} />}
               <details className="mt-1.5 text-xs text-ink-2">
                 <summary className="cursor-pointer text-accent">Which links work?</summary>
                 <dl className="mt-2 max-h-72 space-y-2.5 overflow-y-auto rounded-lg border border-line bg-panel p-3">
@@ -95,7 +144,11 @@ export function Start() {
                 </div>
               ))}
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
-                <span>Or from GitHub:</span>
+                <span>From Hugging Face:</span>
+                {EXAMPLE_DATASETS.map((x) => <Button key={x.link} size="sm" title={`${x.about} · ${x.link}`} onClick={() => { setLink(x.link); void loadLink(x.link); }}>{x.label}</Button>)}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span>From GitHub:</span>
                 {EXAMPLE_LINKS.map((x) => <Button key={x.link} size="sm" title={`${x.about} · ${x.link}`} onClick={() => { setLink(x.link); void loadLink(x.link); }}>{x.label}</Button>)}
               </div>
             </Way>

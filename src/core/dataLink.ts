@@ -165,8 +165,8 @@ const SERVICES: Service[] = [
     blocked: 'Check that the repository is public.',
   },
   {
-    name: 'Hugging Face', example: 'hf://datasets/owner/repo/data.parquet',
-    howTo: "Copy a file page's address, or write an hf:// path. One file at a time.",
+    name: 'Hugging Face', example: 'hf://datasets/owner/name/data.parquet',
+    howTo: "Copy a dataset's page address (huggingface.co/datasets/owner/name) to load it, picking a part if it has several. A file page's address, or an hf:// path to a file, loads that one file.",
     test: (u) => u.protocol === 'hf:' || host(u, 'huggingface.co'),
     file: (u) => {
       let p = parts(u);

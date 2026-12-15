@@ -40,7 +40,8 @@ async function answer(agent: string, tool: string, args: Record<string, unknown>
   try {
     if (tool === OPEN_LINK) {
       if (typeof args.link !== 'string') return { ok: false, text: 'Give the link to open as text, in "link".' };
-      const r = await agentOpen(agent, args.link);
+      if (args.part != null && typeof args.part !== 'string') return { ok: false, text: 'Give the part as text, such as "default/train".' };
+      const r = await agentOpen(agent, args.link, args.part as string | undefined);
       if (!r.ok) return { ok: false, text: share ? r.error : withoutValues(r.error, args) };
       if (r.waits) return { ok: true, text: 'Not opened yet: another file is open, so the person has to agree in DataPier first. Tell them it is waiting there, and do not call this again. Once they agree, dashboard_read shows the new file.' };
       return { ok: true, text: `Opened. The dashboard is ready:\n${describeDashboard(share)}` };

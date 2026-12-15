@@ -35,6 +35,12 @@ export type Channel = ChannelRef & {
   relative?: 'average';
 };
 
+/** @guide charts 15 Lists
+ * A bar chart can be drawn as a list: a row for each category, with its value, how many rows it has, and a bar. Tick rows to select them, and every other chart and the headline numbers follow, as with a click on a bar. A list's own numbers don't narrow when you tick it, so you can still see the categories you left out.
+ *
+ * Choose [[List]] in the chart editor, or ask for one ("show region as a list"). Only a bar chart without color groups can be a list.
+ */
+
 /** @guide charts 20 Highlights, notes and target lines
  * On the [[Marks]] tab, mark the highest or lowest, put a few words beside one category, or draw a line at a target.
  *
@@ -120,6 +126,12 @@ export interface Look {
   curve?: 'straight' | 'smooth';
   /** Grid lines behind the marks: there unless turned off. */
   grid?: boolean;
+  /**
+   * A bar chart drawn as a list: a row per category with its value, its share of the rows, a bar, and a tick box
+   * that selects it on every other chart. The same data as the bars; only the drawing differs. In a patch, null
+   * draws bars again.
+   */
+  as?: 'list' | null;
   /**
    * Where it sits on the dashboard's grid, 12 columns wide: its left column, its top row, and how many of each it
    * covers (`h` 0: as tall as it needs). Set for every shown Tile as soon as one is moved or resized.
@@ -310,6 +322,7 @@ function cleanLook(l: Look): Look {
   if (l.area !== undefined) out.area = l.area;
   if (l.curve && l.curve !== 'straight') out.curve = l.curve;
   if (l.grid === false) out.grid = false;
+  if (l.as === 'list') out.as = 'list';
   if (l.width && l.width !== 50) out.width = l.width;
   if (l.height) out.height = l.height;
   if (l.at) out.at = l.at;
@@ -363,6 +376,7 @@ export function settingsOf(spec: ChartSpec) {
     area: !!spec.look?.area,
     curve: spec.look?.curve ?? 'straight',
     grid: spec.look?.grid !== false,
+    as: spec.look?.as ?? 'chart',
     top: c?.top,
     sort: c?.sort,
   };

@@ -127,7 +127,7 @@ const note = either<Note>(
 
 const patch = s.object({
   mark: s.oneOf(MARKS), x: s.nullable(channel), y: s.nullable(channel), color: s.nullable(channel), title: s.nullable(text()),
-  look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_NAMES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool() }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden']),
+  look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_NAMES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool(), as: s.nullable(s.oneOf(['list'] as const)) }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden', 'as']),
   scales: s.object({
     value: s.object({ type: s.oneOf(SCALE_TYPES), min: s.number(), max: s.number(), zero: s.bool() }, ['type', 'min', 'max', 'zero']),
     rows: s.object({ type: s.oneOf(SCALE_TYPES), max: s.number() }, ['type', 'max']),

@@ -92,7 +92,7 @@ export async function checkSmooth({ page, out, csv }, drive) {
   await ev(`${grade}.scrollIntoView({ block: 'center' })`);
   const b = await ev(`(() => { const r = ${grade}.querySelectorAll('g[aria-label="bar"] rect')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   await page.click(b.x, b.y);
-  await until('the selection', () => ev(`document.body.innerText.includes('Filtered by a selection')`), 5000);
+  await until('the selection', () => ev(`!!document.querySelector('[aria-label="Clear the selection"]')`), 5000);
   await shot('cut-off');
   console.log('ok  a click on a bar of such a chart still filters the others');
   const bad = page.errors.filter((e) => !/favicon/.test(e));

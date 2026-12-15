@@ -19,14 +19,23 @@ import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { fieldsUsedBy } from '../domain/shared';
 import { resolveLink } from '../core/dataLink';
+import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } from '../core/hfDataset';
 import { download } from './download';
-import { addFilteredView, applyView, guardedQuery, loadFile, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { addFilteredView, applyView, guardedQuery, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
 import { logEvent } from './log';
 
 export type ChartKind = AnswerPlan['chart'];
+
+/** A Hugging Face dataset, and its parts to choose from. */
+export interface DatasetChoice {
+  repo: string;
+  parts: DatasetPart[];
+  /** The part picked first: the one the link pointed at, else the largest training part. */
+  part: string;
+}
 
 export interface Answer {
   id: string;
@@ -66,7 +75,7 @@ export type ChatItem =
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string }
   /** A file an MCP agent opened from a link, or asks to open in place of this one. */
-  | { kind: 'open'; id: string; by: string; link: string; name: string; from: string; status: 'waiting' | 'opened' | 'declined' | 'failed'; problem?: string };
+  | { kind: 'open'; id: string; by: string; link: string; /** For a Hugging Face dataset: which part. */ part?: string; name: string; from: string; status: 'waiting' | 'opened' | 'declined' | 'failed'; problem?: string };
 
 /** One change in a Proposal: a Tool call the model made, and what it would change. */
 export interface ProposalItem {
@@ -106,6 +115,8 @@ export interface State {
   draft: { status: 'writing' } | { status: 'ready'; fields: BriefField[]; model: string } | null;
   /** The link typed on the start page, kept in case it has to be corrected. */
   link: string;
+  /** A Hugging Face dataset with several parts, waiting on the start page for the person to pick one. */
+  datasetChoice: DatasetChoice | null;
   checks: CheckResult[];
   filterActive: boolean;
   answers: Record<string, Answer>;
@@ -157,6 +168,7 @@ const initialState = (): State => ({
   weighing: false,
   draft: null,
   link: '',
+  datasetChoice: null,
   checks: [],
   filterActive: false,
   answers: {},
@@ -236,19 +248,28 @@ export async function connectModel(next?: Partial<LlmSettings>) {
 // ---------- Load, profile, draft ----------
 
 export async function loadDataset(file: File | { name: string; url: string }, packId?: string) {
+  await loadWith(file.name, `Reading ${file.name} in your browser…`, () => loadFile(file), undefined, packId);
+}
+
+/**
+ * Load rows into the engine with `read`, then profile them and keep the Brief or draft a new one. `totalRows`: how
+ * many rows the data has where it came from, when `read` takes only the first ones.
+ */
+async function loadWith(fileName: string, progress: string, read: () => Promise<string[]>, totalRows?: number, packId?: string) {
   const prev = get().profile;
-  set({ phase: 'loading', error: null, progress: `Reading ${file.name} in your browser…` });
+  set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
-    const quarters = await loadFile(file);
+    const quarters = await read();
     set({ progress: 'Profiling columns…' });
-    const profile = await runProfile(file.name, quarters);
+    const counted = await runProfile(fileName, quarters);
+    const profile = totalRows && totalRows > counted.rows ? { ...counted, totalRows } : counted;
     const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName: file.name, openedShare: null });
+    set({ profile, fileName, openedShare: null });
 
     if (sameShape && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
       dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
-      note(`Loaded a new version of the data (${profile.rows.toLocaleString()} rows). Fields you confirmed are marked for rechecking.`);
+      note(`Loaded a new version of the data (${rowsLoaded(profile)}). Fields you confirmed are marked for rechecking.`);
       await refresh();
       set({ phase: 'ready' });
       return;
@@ -260,20 +281,52 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
   }
 }
 
+/** "1,000 rows", or "the first 1,000,000 of 16,558,052 rows" when only some were loaded. */
+export const rowsLoaded = (p: Pick<DatasetProfile, 'rows' | 'totalRows'>) =>
+  p.totalRows ? `the first ${p.rows.toLocaleString('en-US')} of ${p.totalRows.toLocaleString('en-US')} rows` : `${p.rows.toLocaleString('en-US')} rows`;
 
-/** Load the file behind a link a person pasted. Only the website that holds it is contacted. */
-export async function loadLink(text: string) {
+/**
+ * Load the data behind a link a person pasted. Only the website that holds it is contacted. A Hugging Face dataset
+ * page with several parts waits for the person to pick one, unless `part` says which or `pick` is false.
+ */
+export async function loadLink(text: string, opts: { part?: string; pick?: boolean } = {}) {
   const prev = get().profile;
-  set({ phase: 'loading', error: null, progress: 'Finding the file…', link: text });
+  set({ phase: 'loading', error: null, progress: 'Finding the file…', link: text, datasetChoice: null });
+  const failed = (e: unknown) => set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
+  const dataset = datasetOf(text);
+  if (dataset) {
+    let choice: DatasetChoice;
+    try {
+      set({ progress: `Finding the parts of ${dataset.repo} on Hugging Face…` });
+      const parts = await readParts(dataset.repo, (url, init) => fetch(url, init));
+      choice = { repo: dataset.repo, parts, part: chosenPart(parts, { ...dataset, part: opts.part }).id };
+    } catch (e) {
+      return failed(e);
+    }
+    // Ask which part when there's a choice to make: several parts and none named, or more rows than load at once.
+    const several = !opts.part && !dataset.config && !dataset.split && choice.parts.length > 1;
+    const large = (choice.parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP;
+    if (opts.pick !== false && (several || large)) return set({ phase: prev ? 'ready' : 'empty', datasetChoice: choice });
+    return openDatasetPart(choice);
+  }
   let file: File;
   try {
     file = await download(resolveLink(text), (progress) => set({ progress }));
   } catch (e) {
-    set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
-    return;
+    return failed(e);
   }
   await loadDataset(file);
 }
+
+/** Open one part of a Hugging Face dataset: its first `limit` rows. */
+export async function openDatasetPart(choice: DatasetChoice, limit = DEFAULT_ROW_CAP) {
+  const part = choice.parts.find((p) => p.id === choice.part) ?? choice.parts[0];
+  const name = `${choice.repo} (${part.id})`;
+  const cap = Math.max(1, Math.floor(limit));
+  await loadWith(name, `Reading ${name} from Hugging Face…`, () => loadParquetLinks(name, part.urls, cap, (progress) => set({ progress })), part.rows || undefined);
+}
+
+export const cancelDatasetChoice = () => set({ datasetChoice: null });
 
 /** Open a dashboard someone shared. `fetchIt` gets the link's contents, none of which is trusted (see core/share). */
 export async function openShared(fetchIt: () => Promise<{ title: string; fileName: string; doc: unknown; data: Blob }>) {
@@ -333,7 +386,7 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
   const built = build({ panel: PERSONAS[get().persona].startPanel });
-  note(`I profiled ${profile.rows.toLocaleString()} rows and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and drafted the Brief from column names. Everything is assumed until you confirm it.`);
+  note(`I profiled ${rowsLoaded(profile)} and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and drafted the Brief from column names. Everything is assumed until you confirm it.`);
   if (get().llmStatus === 'ok') void draftWithModel(mine, chosen, profile, fields);
   await built;
   if (mine === drafts) await computeImpacts();

@@ -7,6 +7,21 @@ Versions are `major.minor.patch`. Until 1.0:
 - a new **minor** version can change or remove a Tool, an argument or a shared link's format, and says so under **Changed** or **Removed**;
 - a new **patch** version adds or fixes things, and what worked before still works.
 
+## Unreleased
+
+### Added
+
+- Open a public Hugging Face dataset from its page, such as `huggingface.co/datasets/scikit-learn/adult-census-income`. If it has several parts, such as train and test, you pick one. Only the rows you ask for are downloaded, a million at most unless you change it, and the dashboard says "First 1,000,000 of 16,558,052 rows" when it shows only some.
+- `data.open` takes a Hugging Face dataset's page too, with an optional `part`, such as `default/test`.
+- Three Hugging Face datasets to try on the start page: census income, California housing and complaints about US banks.
+- A bar chart can be drawn as a list: a row for each category with its value, how many rows it has and a bar, and a tick box that selects it on every other chart. Choose **List** in the chart editor, or ask for one in words; the model decides when a list helps. `chart.update` and `chart.create` take it as `look.as: "list"`. A share link keeps it.
+- Each headline number says how it compares with all rows while a chart selects some: a total as its share ("26.4% of 56,371"), a rate or an average as how far it moved ("▲ 0.07 pts vs 5.58% for all rows").
+- A line under the headline numbers always says which rows the dashboard shows, such as "14,910 of 56,371 rows (26.4%) · addr state CA, TX", with **Clear selection**.
+
+### Changed
+
+- The selection chip at the top and the tip under the charts are gone: the line under the headline numbers says both.
+
 ## 0.2.1 — 2026-12-14
 
 ### Added

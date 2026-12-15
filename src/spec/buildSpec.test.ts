@@ -160,3 +160,45 @@ describe('A range that leaves values out', () => {
     expect(cut({ mark: 'histogram', x: { field: 'Compute' }, scales: { rows: { max: 1500 } } })).toBe('Bars with more than 1,500 rows are cut off there.');
   });
 });
+
+describe('A bar chart drawn as a list', () => {
+  const setup = async () => {
+    const { buildSpec } = await import('./buildSpec');
+    const { genericPack } = await import('../domain/generic');
+    const { emptyBrief, reduceBrief } = await import('../core/brief');
+    const profile = { table: 'raw', fileName: 'm.csv', rows: 100, fingerprint: 'f', columns: [
+      { name: 'Day', type: 'DATE', nullPct: 0, distinct: 90 }, { name: 'Amount', type: 'DOUBLE', nullPct: 0, distinct: 80 }, { name: 'Region', type: 'VARCHAR', nullPct: 0, distinct: 6 },
+    ] };
+    const brief = reduceBrief(emptyBrief(), { type: 'draft', fields: genericPack.draftFields(profile) });
+    const fields = { Day: { name: 'Day', type: 'time' as const }, Amount: { name: 'Amount', type: 'number' as const }, Region: { name: 'Region', type: 'category' as const, distinct: 6 } };
+    return (spec: object, facts = {}) => buildSpec(genericPack, brief, [{ id: 'c', source: { kind: 'chart' as const }, patch: spec }], 1000, { c: facts }, fields);
+  };
+
+  it('says what the list asks for, and keeps its bars for the exported spec', async () => {
+    const build = await setup();
+    const { charts, failed } = build({ mark: 'bar', y: { role: 'category' }, x: { measure: 'total' }, look: { as: 'list' } }, { categories: 6 });
+    expect(failed).toBeUndefined();
+    expect(charts[0].list).toMatchObject({ key: '"Region"', value: 'sum("Amount")', label: 'Total Amount', total: true, sort: 'value' });
+    expect(charts[0].list?.from).toMatch(/^".+"$/);
+    expect((charts[0].spec.plot as { mark?: string }[])[0].mark).toBe('barX');
+  });
+
+  it('shows a count as a share, keeps dates in order, and keeps the chart\'s limit', async () => {
+    const build = await setup();
+    const rows = build({ mark: 'bar', x: { role: 'category' }, y: { measure: 'rows' }, look: { as: 'list' } }).charts[0].list;
+    expect(rows).toMatchObject({ count: true, total: true });
+    const months = build({ mark: 'bar', x: { field: 'Day', time: 'month' }, y: { measure: 'average' }, look: { as: 'list' } }).charts[0].list;
+    expect(months).toMatchObject({ period: 'month', sort: 'label' });
+    expect(months?.total).toBeUndefined();
+    expect(build({ mark: 'bar', y: { role: 'category', top: 3 }, x: { measure: 'total' }, look: { as: 'list' } }).charts[0].list?.limit).toBe(3);
+  });
+
+  it('refuses a list it can\'t draw, and says what to change', async () => {
+    const build = await setup();
+    const error = (spec: object) => build(spec).failed?.[0].error;
+    expect(error({ mark: 'line', x: { field: 'Day' }, y: { measure: 'total' }, look: { as: 'list' } })).toMatch(/Only a bar chart can be drawn as a list/);
+    expect(error({ mark: 'bar', y: { role: 'category' }, x: { measure: 'total' }, color: { field: 'Region' }, look: { as: 'list' } })).toMatch(/can't have color groups/);
+    expect(error({ mark: 'bar', y: { role: 'category' }, x: { measure: 'average', relative: 'average' }, look: { as: 'list' } })).toMatch(/Drop relative/);
+    expect(build({ mark: 'bar', y: { role: 'category' }, x: { measure: 'total' } }).charts[0].list).toBeUndefined();
+  });
+});

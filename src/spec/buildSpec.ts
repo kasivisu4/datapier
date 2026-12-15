@@ -38,6 +38,46 @@ export interface ChartInfo {
   spec: Spec;
   /** For number and table charts: the SQL whose rows are drawn, instead of a Mosaic plot. */
   query?: string;
+  /** A bar chart drawn as a list (look.as): what the list asks for. `spec` still holds its bars. */
+  list?: ListQuery;
+}
+
+/** What a list reads: one row per category of the view, with its value and how many rows it has. */
+export interface ListQuery {
+  /** The quoted view. */
+  from: string;
+  /** The category, as SQL: a quoted column or an expression such as a month. */
+  key: string;
+  /** The value, as an aggregate. */
+  value: string;
+  label: string;
+  /** The value is a count of rows: its share is shown instead of the count again. */
+  count?: boolean;
+  /** The value adds up over rows (a count or a sum), so a part of the rows has a share of every row's. */
+  total?: boolean;
+  /** The value is a percentage. */
+  percent?: boolean;
+  /** The categories are dates: they keep their order and are named as dates. */
+  period?: ChartShape['period'];
+  sort: 'value' | 'label';
+  /** Show only this many: the chart's limit. */
+  limit?: number;
+}
+
+/** A bar chart's list, when it is drawn as one. */
+function listOf(c: ChartShape, v: DrawLook, from: string, facts: DrawFacts): ListQuery | undefined {
+  if (v.as !== 'list' || (c.type !== 'bar-by-category' && c.type !== 'ranked-bars')) return undefined;
+  const [dim, value, label] = c.type === 'bar-by-category' ? [c.x, c.y, c.yLabel] : [c.y, c.x, c.xLabel];
+  const limit = limitOf(c, v, facts);
+  return {
+    from: quoteIdent(from), key: typeof dim === 'string' ? quoteIdent(dim) : dim.sql, value, label,
+    ...(/^count\(\*?\)$/i.test(value.trim()) ? { count: true } : {}),
+    ...(c.overall?.percent ? { percent: true } : {}),
+    ...(c.overall?.per ? { total: true } : {}),
+    ...(c.period ? { period: c.period } : {}),
+    sort: v.sort ?? (c.period ? 'label' : 'value'),
+    ...(limit ? { limit } : {}),
+  };
 }
 
 /** A chart that can't be drawn, and why: a mistake in its spec, or something the data no longer has. */
@@ -134,6 +174,7 @@ const sideways = (c: ChartShape, v: DrawLook, facts: DrawFacts): boolean =>
 
 /** What a chart needs from its place on the dashboard. How tall that makes it is up to `arrange`. */
 function needs(c: ChartShape, v: DrawLook, facts: DrawFacts): Pick<Slot, 'bars' | 'below' | 'min'> {
+  if (v.as === 'list' && (c.type === 'bar-by-category' || c.type === 'ranked-bars')) return { bars: limitOf(c, v, facts) ?? facts.categories ?? 12, min: 220 };
   if (sideways(c, v, facts)) return { bars: limitOf(c, v, facts) ?? facts.categories ?? 12, min: (v.labels === 'hide' ? 20 : labelMargin(facts.longestLabel)) + 180 };
   // Turned labels get their own room below, so the bars keep their height.
   if (c.type === 'bar-by-category' && v.labels === 'rotate') return { below: Math.min(140, 20 + Math.round((facts.longestLabel ?? 10) * 4.2)) };
@@ -464,7 +505,8 @@ export function buildSpec(
     // A pack chart's trust label lists what the pack says it rests on; a changed channel adds what it uses.
     const changed = !c || (['x', 'y', 'color'] as const).some((k) => k in t.patch && drawsDifferently(t.patch[k] ?? undefined, c.spec[k]));
     const uses = !c ? out.uses : changed ? [...new Set([...c.uses, ...out.uses])] : c.uses;
-    charts.push({ id: t.id, title, uses, type: out.shape.type, ...(sideways(out.shape, out.look, f) ? { sideways: true } : {}), across: f.across, cutOff: cutOff(spec.scales, out.shape.type === 'histogram', f), shown, total: categorical ? f.categories : undefined, spec: {} });
+    const list = listOf(out.shape, out.look, view, f);
+    charts.push({ id: t.id, title, uses, type: out.shape.type, ...(sideways(out.shape, out.look, f) ? { sideways: true } : {}), across: f.across, cutOff: list ? undefined : cutOff(spec.scales, out.shape.type === 'histogram', f), shown, total: categorical ? f.categories : undefined, spec: {}, ...(list ? { list } : {}) });
   }
   const cells = alone ? slots.map((s): Cell => ({ id: s.id, box: { x: 0, y: 0, w: 12, h: 0 }, width: alone.width, frame: frameOf(alone.plot, s.below) })) : arrange(slots, width);
   const cellOf = new Map(cells.map((c) => [c.id, c]));

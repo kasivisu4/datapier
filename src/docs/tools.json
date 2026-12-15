@@ -20,12 +20,19 @@
       "group": "data",
       "effect": "data",
       "who": "agent",
-      "summary": "Open a data file from a link (CSV, TSV, JSON or Parquet) and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file's page on GitHub, Hugging Face, Kaggle and the like works too. If a dashboard is already open, the person is asked first, because the new file replaces it. A large file can take a minute.",
+      "summary": "Open a data file from a link (CSV, TSV, JSON or Parquet), or a public Hugging Face dataset from its page, and make a dashboard of it. The browser downloads it, so the link must work without signing in; the address of a file's page on GitHub, Hugging Face, Kaggle and the like works too. A Hugging Face dataset loads its first million rows at most. If a dashboard is already open, the person is asked first, because the new data replaces it. A large file can take a minute.",
       "examples": [
         {
           "prompt": "open https://example.com/orders.csv in DataPier",
           "args": {
             "link": "https://example.com/orders.csv"
+          }
+        },
+        {
+          "prompt": "load the test split of huggingface.co/datasets/gvlassis/california_housing",
+          "args": {
+            "link": "https://huggingface.co/datasets/gvlassis/california_housing",
+            "part": "default/test"
           }
         }
       ],
@@ -38,7 +45,11 @@
         "properties": {
           "link": {
             "type": "string",
-            "description": "The address of one file. Not a path on this computer."
+            "description": "The address of one file, or of a Hugging Face dataset's page. Not a path on this computer."
+          },
+          "part": {
+            "type": "string",
+            "description": "Only for a Hugging Face dataset: which part to open, as config/split, such as \"default/test\". Leave it out to open the largest training part."
           }
         }
       }
@@ -561,7 +572,7 @@
     {
       "id": "chart.update",
       "group": "chart",
-      "summary": "Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. Checked before it applies. Not for narrowing rows (\"only A and B\", \"without X\"): that is filter.set.",
+      "summary": "Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. look.as \"list\" draws a bar chart as a list of its categories with tick boxes: the person ticks some and every other chart follows, without saving a Filter. Checked before it applies. For narrowing rows to values already named (\"only A and B\", \"without X\"), use filter.set.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -650,6 +661,17 @@
               },
               "color": {
                 "field": "channel"
+              }
+            }
+          }
+        },
+        {
+          "prompt": "let me pick a few regions and see how everything changes",
+          "args": {
+            "tile": "total_by_region",
+            "spec": {
+              "look": {
+                "as": "list"
               }
             }
           }
@@ -1098,6 +1120,20 @@
                   },
                   "grid": {
                     "type": "boolean"
+                  },
+                  "as": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "list"
+                        ],
+                        "description": "On a bar chart without color: draw it as a list, a row per category with its value, its share of rows and a tick box that selects it on the other charts. Good for picking a few of many categories. null draws bars again"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "width": {
                     "type": "integer",
@@ -1624,6 +1660,20 @@
                   },
                   "grid": {
                     "type": "boolean"
+                  },
+                  "as": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "list"
+                        ],
+                        "description": "On a bar chart without color: draw it as a list, a row per category with its value, its share of rows and a tick box that selects it on the other charts. Good for picking a few of many categories. null draws bars again"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "width": {
                     "type": "integer",

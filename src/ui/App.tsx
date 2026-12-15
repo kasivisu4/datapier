@@ -46,6 +46,7 @@ export function App() {
   const persona = useApp((s) => s.persona);
   const panel = useApp((s) => s.panel);
   const fileName = useApp((s) => s.fileName);
+  const loaded = useApp((s) => s.profile);
   const built = useApp((s) => s.built);
   const p = PERSONAS[persona];
 
@@ -81,6 +82,11 @@ export function App() {
           <span className="font-semibold tracking-tight">DataPier</span>
         </div>
         {fileName && !loading && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
+        {loaded?.totalRows && !loading && (
+          <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
+            First {loaded.rows.toLocaleString('en-US')} of {loaded.totalRows.toLocaleString('en-US')} rows
+          </span>
+        )}
         {phase !== 'empty' && (
           <nav className="mx-auto flex min-w-0 gap-0.5 overflow-x-auto" aria-label="Panels">
             {PANELS.map((t) => (

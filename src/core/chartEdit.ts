@@ -28,8 +28,9 @@ export interface EditContext {
 }
 
 /** The ways to draw a chart, with a small picture of each. Area is a line with the space under it shaded. */
-export const CHART_KINDS: { id: Mark | 'area'; label: string; goodFor: string; icon: string }[] = [
+export const CHART_KINDS: { id: Mark | 'area' | 'list'; label: string; goodFor: string; icon: string }[] = [
   { id: 'bar', label: 'Bars', goodFor: 'Comparing categories', icon: 'M3 13V8M8 13V3M13 13V6' },
+  { id: 'list', label: 'List', goodFor: 'Picking some of many categories: tick them, and every other chart follows', icon: 'M2 4h2M2 8h2M2 12h2M6 4h8M6 8h6M6 12h4' },
   { id: 'line', label: 'Line', goodFor: 'Change over time', icon: 'M2 11l4-5 3 3 5-6' },
   { id: 'area', label: 'Area', goodFor: 'Change over time, from zero', icon: 'M2 11l4-5 3 3 5-6v10H2z' },
   { id: 'point', label: 'Dots', goodFor: 'Categories with values close together: the axis zooms to the data', icon: 'M4 11h.01M7 6h.01M12 9h.01M13 4h.01' },

@@ -40,6 +40,13 @@ describe('share links', () => {
     expect(readShare(sent({ ...toShare('generic', { brief: drafted(), layout: { tiles: [] } }, profile.columns), layout }), ids).layout).toEqual(layout);
   });
 
+  it('opens a chart drawn as a list, and refuses any other value there', () => {
+    const list = tile({ mark: 'bar', x: { field: 'region' }, y: { measure: 'rows' }, look: { as: 'list' } });
+    expect(readShare(withTile(list), ids).layout.tiles[0].patch).toEqual(list.patch);
+    expect(readShare(withTile(tile({ mark: 'bar', look: { as: null } })), ids).layout.tiles[0].patch).toEqual({ mark: 'bar', look: { as: null } });
+    expect(() => readShare(withTile(tile({ look: { as: 'url(x)' } })), ids)).toThrow(/can't be read/);
+  });
+
   it('opens a link from 0.2.0, which kept the scale in look, as it was drawn then', () => {
     const old = (mark: string, spec: object) => withTile(tile({ mark, ...spec, look: { scale: 'log', hue: 'teal' } }));
     const open = (doc: unknown) => withNewScales(readShare(doc, ids).layout, [], drafted(), profile).tiles[0].patch;

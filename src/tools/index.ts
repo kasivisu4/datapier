@@ -491,10 +491,11 @@ function lookSchema() {
     area: s.bool(),
     curve: s.oneOf(['straight', 'smooth'] as const),
     grid: s.bool(),
+    as: s.nullable(s.oneOf(['list'] as const, 'On a bar chart without color: draw it as a list, a row per category with its value, its share of rows and a tick box that selects it on the other charts. Good for picking a few of many categories. null draws bars again')),
     width: s.int({ min: MIN_WIDTH, max: 100, description: 'Share of its row in percent: 100 a whole row, 50 half' }),
     height: s.int({ min: 0, max: 900, description: 'Plot height in pixels, 0 for automatic' }),
     hidden: s.bool(),
-  }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'hidden']);
+  }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'as', 'width', 'height', 'hidden']);
 }
 
 /** Check a channel names exactly one thing to draw. */
@@ -527,8 +528,8 @@ const chart = {
       'top', 'only the largest', 'too many categories', 'limit', 'show all', 'log scale', 'linear', 'square root', 'axis range', 'start at zero', 'color scheme', 'palette', 'heat', 'skewed', 'huge values', 'outliers',
       'sort', 'order by', 'largest first', 'alphabetical', 'labels', 'axis labels', 'rotate', 'unreadable', 'overlapping',
       'title', 'rename', 'call it', 'size', 'bigger', 'larger', 'increase size', 'wider', 'full width', 'own row', 'separate rows', 'smaller', 'side by side',
-      'orange', 'green', 'red', 'area chart', 'shade', 'smooth', 'curved', 'grid lines', 'all similar', 'all the same', 'close together', 'hard to see', 'difficult to understand', 'differences', 'above average', 'below average', 'compare to average', 'dot plot'],
-    summary: 'Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. Checked before it applies. Not for narrowing rows ("only A and B", "without X"): that is filter.set.',
+      'orange', 'green', 'red', 'area chart', 'shade', 'smooth', 'curved', 'grid lines', 'all similar', 'all the same', 'close together', 'hard to see', 'difficult to understand', 'differences', 'above average', 'below average', 'compare to average', 'dot plot', 'list', 'as a list', 'checkboxes', 'tick boxes', 'pick', 'choose', 'picker', 'facet', 'interactive', 'select some'],
+    summary: 'Change what a chart shows or how it looks: a patch to its Chart spec. A channel given replaces that whole channel; null removes it; scales and look merge. scales.value is the axis of the value, whichever way the chart lies; scales.rows the row count of a histogram. color takes a category, or on bars and dots a number. look.as "list" draws a bar chart as a list of its categories with tick boxes: the person ticks some and every other chart follows, without saving a Filter. Checked before it applies. For narrowing rows to values already named ("only A and B", "without X"), use filter.set.',
     examples: [
       // Examples stay domain-neutral: they teach the shape of a change, not a field.
       { prompt: 'change orders by price to average price by region', args: { tile: 'price_hist', spec: { mark: 'bar', y: { field: 'region', sort: 'value' }, x: { field: 'price', aggregate: 'mean' }, title: 'Average price by region' } } },
@@ -537,6 +538,7 @@ const chart = {
       { prompt: 'the values are all about the same, make the differences visible', args: { tile: 'avg_by_category', spec: { mark: 'point' } } },
       { prompt: 'which are above or below average? show differences', args: { tile: 'avg_by_category', spec: { y: { field: 'price', aggregate: 'mean', relative: 'average' } } } },
       { prompt: 'by year instead of month, colored by channel', args: { tile: 'rows_by_month', spec: { x: { field: 'order_date', time: 'year' }, color: { field: 'channel' } } } },
+      { prompt: 'let me pick a few regions and see how everything changes', args: { tile: 'total_by_region', spec: { look: { as: 'list' } } } },
     ],
     // The schema allows any of role/field/measure; checkRefs requires exactly one.
     args: (() => s.object({

@@ -76,6 +76,8 @@ export interface DatasetProfile {
   table: string;
   fileName: string;
   rows: number;
+  /** How many rows the data has where it came from, when only the first `rows` were loaded. */
+  totalRows?: number;
   columns: ColumnProfile[];
   /** Changes whenever the loaded data changes. */
   fingerprint: string;

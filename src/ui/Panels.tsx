@@ -112,7 +112,7 @@ export function ProfilePanel() {
   const roles = brief.order.map((id) => brief.fields[id]).filter((f) => f.kind === 'role');
   const missing = roles.filter((f) => f.value == null);
   return (
-    <Card title={`${profile.fileName}: ${int(profile.rows)} rows, ${profile.columns.length} columns`} right={<span className="text-[11px] text-muted">Change what a column is used as in the Brief</span>}>
+    <Card title={`${profile.fileName}: ${profile.totalRows ? `first ${int(profile.rows)} of ${int(profile.totalRows)}` : int(profile.rows)} rows, ${profile.columns.length} columns`} right={<span className="text-[11px] text-muted">Change what a column is used as in the Brief</span>}>
       <table className="w-full text-xs tabular-nums [&_td]:py-2">
         <thead className="text-left text-muted"><tr><th className="py-1 font-medium">Column</th><th className="font-medium">Used as</th><th className="font-medium">Type</th><th className="font-medium">Null</th><th className="font-medium">Distinct</th><th className="font-medium">Range / top values</th></tr></thead>
         <tbody>
