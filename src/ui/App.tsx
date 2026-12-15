@@ -16,6 +16,7 @@ import { PrivacyPanel, ProfilePanel, SummaryPanel } from './Panels';
 import { SpecPanel } from './SpecPanel';
 import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
+import { ClickHouseButton, ConnectionDialog } from './Connection';
 import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
@@ -146,6 +147,7 @@ export function App() {
       )}
       <ErrorBoundary label="Logs"><LogsDrawer /></ErrorBoundary>
       <Settings />
+      <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
     </div>
   );
@@ -229,6 +231,9 @@ function SettingsMenu() {
               </Row>
             </>
           )}
+          <Row label="ClickHouse" hint="Copy a query's rows into this tab.">
+            <ClickHouseButton onOpen={() => setOpen(false)} />
+          </Row>
           <Row label="Theme"><Segmented<Theme> label="Theme" value={theme} onChange={setTheme} options={THEMES} /></Row>
           <AgentsRow />
           {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}

@@ -18,6 +18,7 @@ import { holdsYears } from '../core/period';
 import { MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
+import { ArrowMessages, arrowPiece } from '../core/clickhouse';
 
 let dbPromise: Promise<{ db: duckdb.AsyncDuckDB; con: duckdb.AsyncDuckDBConnection; threads: boolean }> | null = null;
 
@@ -327,17 +328,36 @@ async function loadCsv(file: File): Promise<void> {
   }
 }
 
-/** Rows move between the engines in pieces of about this many bytes, so only one piece is held twice. */
+/** Rows move into the engine in pieces of about this many bytes, so only one piece is held twice. */
 const PIECE = 16 * 1024 ** 2;
-/** Marks the end of an Arrow stream. */
-const ARROW_END = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 0]);
 
-function joined(parts: (Uint8Array | null)[]): Uint8Array {
-  const all = parts.filter((p) => p != null);
-  const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of all) { out.set(p, at); at += p.length; }
-  return out;
+/**
+ * Collects Arrow messages after `schema` and inserts them into `raw` on `con`, a piece of about 16 MB at a time,
+ * each a whole Arrow stream. Stops when the rows pass what a tab can hold, saying `tooMuch`.
+ */
+function arrowInto(con: duckdb.AsyncDuckDBConnection, schema: Uint8Array, { name, tooMuch, onProgress }: { name: string; tooMuch: string; onProgress?: (text: string) => void }) {
+  let held: Uint8Array[] = [], size = 0, moved = 0, shown = 0;
+  const flush = async () => {
+    if (!held.length) return;
+    const piece = arrowPiece(schema, held);
+    [held, size] = [[], 0];
+    await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: RAW_TABLE, create: false }));
+  };
+  return {
+    get moved() { return moved; },
+    flush,
+    async add(message: Uint8Array) {
+      held.push(message);
+      size += message.length;
+      moved += message.length;
+      if (moved > MAX_TABLE) throw new Error(tooMuch);
+      if (size > PIECE) await flush();
+      if (onProgress && performance.now() - shown > 200) {
+        shown = performance.now();
+        onProgress(`Reading ${name}… ${(moved / 1024 ** 2).toFixed(0)} MB so far`);
+      }
+    },
+  };
 }
 
 /**
@@ -389,7 +409,7 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
   let helper: Awaited<ReturnType<typeof startHelper>> | undefined;
   // A connection of its own, so charts keep seeing the old table until the new one is complete.
   const con = await db.connect();
-  let moved = 0, shown = 0;
+  let moved = 0;
   try {
     helper = await startHelper(format);
     const from = await reader(helper.db);
@@ -400,27 +420,18 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
     await helper.con.useUnsafe(async (rows, id) => {
       let schema = await rows.startPendingQuery(id, limit ? `${select} LIMIT ${Math.floor(limit)}` : select, true);
       while (schema == null) schema = await rows.pollPendingQuery(id);
-      let held: Uint8Array[] = [], size = 0;
-      const hand = async () => {
-        const piece = joined([schema, ...held, ARROW_END]);
-        [held, size] = [[], 0];
-        await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: RAW_TABLE, create: false }));
-      };
+      const into = arrowInto(con, schema, {
+        name, onProgress,
+        tooMuch: `This ${limit ? 'data holds' : 'file holds'} more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. ${limit ? 'Load fewer rows.' : 'Load a file with fewer rows or columns.'}`,
+      });
       for (;;) {
         const got = await rows.fetchQueryResults(id);
         if (got == null) continue; // Not ready yet.
         if (!got.length) break;
-        held.push(got);
-        size += got.length;
-        moved += got.length;
-        if (moved > MAX_TABLE) throw new Error(`This ${limit ? 'data holds' : 'file holds'} more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. ${limit ? 'Load fewer rows.' : 'Load a file with fewer rows or columns.'}`);
-        if (size > PIECE) await hand();
-        if (onProgress && performance.now() - shown > 200) {
-          shown = performance.now();
-          onProgress(`Reading ${name}… ${(moved / 1024 ** 2).toFixed(0)} MB so far`);
-        }
+        await into.add(got);
       }
-      if (size) await hand();
+      await into.flush();
+      moved = into.moved;
     });
     await con.query('COMMIT');
     done({ response: { columns: definitions, unpackedBytes: moved } });
@@ -431,6 +442,63 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
   } finally {
     helper?.stop();
     await con.close().catch(() => {});
+  }
+}
+
+/**
+ * Load an Arrow stream, such as a query's rows from ClickHouse, into the `raw` table as it arrives. The columns come
+ * from the stream's schema, stored the way a file's are. If it fails, the table stays as it was.
+ * Returns the columns that were quarters written as text, now dates.
+ */
+export async function loadArrowStream(name: string, stream: ReadableStream<Uint8Array>, onProgress?: (text: string) => void): Promise<string[]> {
+  const { db } = await getDB();
+  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the rows into ${RAW_TABLE} as they arrive`, request: { from: name } });
+  const con = await db.connect();
+  const reader = stream.getReader();
+  const split = new ArrowMessages();
+  let into: ReturnType<typeof arrowInto> | undefined;
+  let columns = '', begun = false;
+  try {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      for (const m of split.push(part.value)) {
+        if (m.kind === 'schema') {
+          columns = await columnsOfArrow(con, m.bytes);
+          await con.query('BEGIN');
+          begun = true;
+          await con.query(`CREATE OR REPLACE TABLE ${RAW_TABLE} (${columns})`);
+          into = arrowInto(con, m.bytes, { name, onProgress, tooMuch: `These rows hold more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. Copy fewer rows.` });
+        } else if (m.kind === 'dictionary') {
+          throw new Error('The rows came with dictionaries, which DataPier doesn\'t read.');
+        } else if (m.kind === 'batch') {
+          if (!into) throw new Error('The rows came before the names of their columns.');
+          await into.add(m.bytes);
+        }
+      }
+    }
+    split.finish();
+    if (!into) throw new Error('No rows arrived.');
+    await into.flush();
+    await con.query('COMMIT');
+    done({ response: { columns, unpackedBytes: into.moved } });
+  } catch (e) {
+    await reader.cancel().catch(() => {});
+    if (begun) await con.query('ROLLBACK').catch(() => {});
+    done({ status: 'error', error: errorText(e) });
+    throw e;
+  } finally {
+    await con.close().catch(() => {});
+  }
+  return readQuarters();
+}
+
+/** The columns an Arrow schema describes, as the types DataPier stores, read by loading the schema alone. */
+async function columnsOfArrow(con: duckdb.AsyncDuckDBConnection, schema: Uint8Array): Promise<string> {
+  const probe = `arrow_columns_${Date.now()}`;
+  await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, arrowPiece(schema, []), { name: probe, create: true }));
+  try {
+    return (await con.query(`DESCRIBE ${probe}`)).toArray().map((r) => `${quoteIdent(String(r.column_name))} ${storedType(String(r.column_type))}`).join(', ');
+  } finally {
+    await con.query(`DROP TABLE IF EXISTS ${probe}`).catch(() => {});
   }
 }
 

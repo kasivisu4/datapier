@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- Copy the rows of a query from your own ClickHouse into the browser. Connect in the settings menu under **ClickHouse**, then write a query on the start page and choose **Copy into the browser**: at most a million rows unless you change it, and the dashboard says "First 1,000,000 of 40,213,551 rows" when there are more. Every query only reads. The password stays in the tab unless you ask to remember it, and never goes into the Logs, a share link or a model. The docs say what the ClickHouse admin must allow.
 - Open a public Hugging Face dataset from its page, such as `huggingface.co/datasets/scikit-learn/adult-census-income`. If it has several parts, such as train and test, you pick one. Only the rows you ask for are downloaded, a million at most unless you change it, and the dashboard says "First 1,000,000 of 16,558,052 rows" when it shows only some.
 - `data.open` takes a Hugging Face dataset's page too, with an optional `part`, such as `default/test`.
 - Three Hugging Face datasets to try on the start page: census income, California housing and complaints about US banks.

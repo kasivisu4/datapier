@@ -21,7 +21,9 @@ import { fieldsUsedBy } from '../domain/shared';
 import { resolveLink } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } from '../core/hfDataset';
 import { download } from './download';
-import { addFilteredView, applyView, guardedQuery, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { startCopy } from './connection';
+import { DEFAULT_COPY_ROWS, copyName } from '../core/clickhouse';
+import { addFilteredView, applyView, guardedQuery, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
@@ -253,16 +255,18 @@ export async function loadDataset(file: File | { name: string; url: string }, pa
 
 /**
  * Load rows into the engine with `read`, then profile them and keep the Brief or draft a new one. `totalRows`: how
- * many rows the data has where it came from, when `read` takes only the first ones.
+ * many rows the data has where it came from, when `read` takes only the first ones, or a function that says so once
+ * `read` is done.
  */
-async function loadWith(fileName: string, progress: string, read: () => Promise<string[]>, totalRows?: number, packId?: string) {
+async function loadWith(fileName: string, progress: string, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string) {
   const prev = get().profile;
   set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
     const quarters = await read();
     set({ progress: 'Profiling columns…' });
     const counted = await runProfile(fileName, quarters);
-    const profile = totalRows && totalRows > counted.rows ? { ...counted, totalRows } : counted;
+    const total = typeof totalRows === 'function' ? totalRows() : totalRows;
+    const profile = total && total > counted.rows ? { ...counted, totalRows: total } : counted;
     const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
     set({ profile, fileName, openedShare: null });
 
@@ -324,6 +328,22 @@ export async function openDatasetPart(choice: DatasetChoice, limit = DEFAULT_ROW
   const name = `${choice.repo} (${part.id})`;
   const cap = Math.max(1, Math.floor(limit));
   await loadWith(name, `Reading ${name} from Hugging Face…`, () => loadParquetLinks(name, part.urls, cap, (progress) => set({ progress })), part.rows || undefined);
+}
+
+/**
+ * Copy at most `limit` rows of a query from the ClickHouse Connection into the browser, as a Loaded dataset. When the
+ * copy is cut short by `limit`, ClickHouse counts every row, so the dashboard can say it shows only the first.
+ */
+export async function copyFromClickHouse(sql: string, limit = DEFAULT_COPY_ROWS) {
+  const cap = Math.max(1, Math.floor(limit));
+  let total: number | undefined;
+  await loadWith(copyName(sql.trim()), 'Asking ClickHouse for the rows…', async () => {
+    const copy = await startCopy(sql, cap);
+    const quarters = await loadArrowStream(copy.name, copy.stream, (progress) => set({ progress: progress.replace(/^Reading/, 'Copying') }));
+    const [{ n }] = await query(`SELECT count(*)::INTEGER AS n FROM ${RAW_TABLE}`, 'Count the copied rows');
+    if (Number(n) >= cap) total = await copy.countAll().catch(() => undefined);
+    return quarters;
+  }, () => total);
 }
 
 export const cancelDatasetChoice = () => set({ datasetChoice: null });
