@@ -5,6 +5,7 @@ import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
 import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, useApp, type DatasetChoice } from '../app/store';
 import { Button, cx } from './primitives';
 import { PACKS } from '../domain';
+import { FromClickHouse } from './Connection';
 
 /** Public Hugging Face datasets to try: one small, one with several parts, one far larger than a tab holds. */
 const EXAMPLE_DATASETS = [
@@ -132,6 +133,10 @@ export function Start() {
                   ))}
                 </dl>
               </details>
+            </Way>
+
+            <Way title="From ClickHouse">
+              <FromClickHouse />
             </Way>
 
             <Way title="Try a sample">

@@ -73,7 +73,9 @@ Done: see the [C1 findings](./c1-clickhouse-findings.md). The chart matrix has 1
 - Run the chart matrix (`loans.matrix.test.mjs`, 1,764 combinations) against it with views written into the queries.
 - Write down what fails and why: DuckDB-only SQL in `compile.ts` and packs, ClickHouse features Mosaic hasn't done. Correct ADR 0001 with the result. This decides how big C3 is.
 
-### C2 · Connection, and copying a query into the browser
+### C2 · Connection, and copying a query into the browser (built)
+
+Built as `src/core/clickhouse.ts` (requests, errors, the copy query, cutting the Arrow stream), `src/app/connection.ts` (the only holder of the password) and `loadArrowStream` in the engine, beside `loadParquetLinks`. The rows arrive as ClickHouse's Arrow stream, uncompressed, since DuckDB-Wasm can't read its default LZ4. Types DuckDB would get wrong (`DateTime` as seconds, `Enum`, `Int128`, `IPv4`) are converted in the copy query. Checked against ClickHouse 26.11 in Docker, from the real app; `clickhouse.data.test.mjs` runs against a server when `CLICKHOUSE_URL` is set. Agents can't copy yet: that is C4.
 
 - A Connection: address, user, password (kept until the tab closes; remembered only if asked), always `readonly=1`. Settings shows it; the password never reaches logs, share links or agents.
 - "Copy into the browser": a query's result arrives as Arrow through `loadRows` and becomes a Loaded dataset. Useful on its own, before Live.
