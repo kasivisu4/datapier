@@ -17,6 +17,7 @@ Versions are `major.minor.patch`. Until 1.0:
 - A bar chart can be drawn as a list: a row for each category with its value, how many rows it has and a bar, and a tick box that selects it on every other chart. Choose **List** in the chart editor, or ask for one in words; the model decides when a list helps. `chart.update` and `chart.create` take it as `look.as: "list"`. A share link keeps it.
 - Each headline number says how it compares with all rows while a chart selects some: a total as its share ("26.4% of 56,371"), a rate or an average as how far it moved ("▲ 0.07 pts vs 5.58% for all rows").
 - A line under the headline numbers always says which rows the dashboard shows, such as "14,910 of 56,371 rows (26.4%) · addr state CA, TX", with **Clear selection**.
+- Every reply from a model says how long it took and how many tokens it used, beside **Prompt**, such as "21 s · 5,585 tokens". Its tooltip splits the tokens sent from those in replies. If the model server doesn't report tokens, only the time is shown.
 
 ### Changed
 

@@ -10,6 +10,7 @@ import { AutoChart, ImpactBars } from './Charts';
 import { SqlBlock } from './SqlBlock';
 import { ModelDetail } from './Logs';
 import { useLog } from '../app/log';
+import { usageOf, usageWords } from '../app/usage';
 import { Button, cx, StatusBadge, Tag } from './primitives';
 
 /** @guide start 20 2. Answer a question or two
@@ -327,16 +328,21 @@ function SentPrompts({ run, className }: { run: string; className?: string }) {
 
 SentPrompts.Toggle = function Toggle({ run, open, onToggle }: { run: string; open: boolean; onToggle: () => void }) {
   const sent = useSent(run);
+  const usage = useMemo(() => usageOf(sent), [sent]);
   if (sent.length === 0) return null;
+  const words = usage && usageWords(usage);
   return (
-    <button
-      className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink"
-      onClick={onToggle}
-      aria-expanded={open}
-      title="Exactly what DataPier sent to the model for this reply, and what came back"
-    >
-      {open ? 'Hide prompt' : sent.length > 1 ? `Prompt (${sent.length} calls)` : 'Prompt'}
-    </button>
+    <>
+      <button
+        className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink"
+        onClick={onToggle}
+        aria-expanded={open}
+        title="Exactly what DataPier sent to the model for this reply, and what came back"
+      >
+        {open ? 'Hide prompt' : sent.length > 1 ? `Prompt (${sent.length} calls)` : 'Prompt'}
+      </button>
+      {words && <span className="text-[10px] tabular-nums text-muted" title={words.long}>{words.short}</span>}
+    </>
   );
 };
 
@@ -353,7 +359,7 @@ SentPrompts.List = function List({ run, className }: { run: string; className?: 
             <button
               key={x.id}
               onClick={() => setShown(i)}
-              title={x.source}
+              title={[x.source, ...(usageOf([x]) ? [usageWords(usageOf([x])!).short] : [])].join(' · ')}
               className={cx('cursor-pointer rounded border px-1.5 py-px text-[10px]', x === e ? 'border-accent bg-accent-soft text-accent' : 'border-line text-ink-2 hover:bg-wash', x.status === 'error' && 'text-bad')}
             >
               {i + 1}. {x.source.replace(/:.*$/, '')}
