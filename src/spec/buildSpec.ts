@@ -12,7 +12,8 @@ import { axis, powerTicks, rangeOf } from './axes';
 import { arrange, CHROME, RAMP, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
 import { quoteIdent } from '../core/pack';
 import { PERIOD_FORMAT } from '../core/period';
-import { HUGE, readableSql } from '../core/number';
+import { HUGE } from '../core/number';
+import { chartNumberSql, readableSql } from '../core/dialect';
 
 /** The one data color, as in index.css (--hue-blue). Validated: lightness band, chroma floor, contrast. */
 export const BLUE = HUES.blue;
@@ -277,7 +278,7 @@ function comparisonLine(c: ChartShape, from: string, cut: Spec, across: 'x' | 'y
   // `min(0) +` makes it an aggregate, so the query returns one row: one line, one label.
   const at = { sql: `min(0) + ${value}` };
   const name = c.notes?.average ?? (/^median\(/i.test(o.sql) ? 'Overall' : 'Average');
-  const number = readableSql(value, `regexp_replace(format(CASE WHEN abs(${value}) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, ${value}), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1')`);
+  const number = readableSql(value, chartNumberSql(value));
   const text = { sql: `min(${lit(`┄ ${name} `)}) || (${number})${o.percent ? " || '%'" : ''}` };
   // Its label is above the plot, at the right: over the marks there is always one it would cover.
   return [

@@ -22,23 +22,23 @@ The evidence is in the [C1 findings](../c1-clickhouse-findings.md) (issue #4): 1
 
 ## The dialect today
 
-Each row is one dialect entry, or a fragment that needs one. "Mosaic today" is the pinned commit `d8dc2ab`.
+The dialect is `src/core/dialect.ts`: one function per row, each with its DuckDB and ClickHouse form. `setDialect` picks the form for the open dataset. `dialect.data.test.mjs` runs every function on DuckDB, and on ClickHouse when `CLICKHOUSE_URL` is set, and checks both give the same answer. "Mosaic today" is the pinned commit `d8dc2ab`.
 
-| Fragment | Where | DuckDB | ClickHouse | Mosaic today | Hand back when |
-| --- | --- | --- | --- | --- | --- |
-| Contains | `tileFacts.ts`, `ChartEditor.tsx` | `contains(s, x)` | `position(s, x) > 0` | Translates it for builder SQL (`clickhouse.ts:339`) | Now, if builder SQL can be sent outside the coordinator; C3 checks |
-| Value at max | `tileFacts.ts`, `lending.ts` summary | `arg_max(a, b)` | `argMax(a, b)` | Translates it (`clickhouse.ts:290`) | Same as above |
-| Exact quantile | `tileFacts.ts` | `quantile_cont`, `quantile_disc` | `quantileExactInclusive(p)(x)`, `quantileExactLow(p)(x)` | Maps `quantile` to `quantileExactLow`, which "may differ by one sorted slot" (`clickhouse.ts:257`) | When Mosaic has an exact continuous quantile on ClickHouse |
-| Readable number | `number.ts` (`readableSql`), `buildSpec.ts:280` | `format('{:.2e}', x)`, `split_part` | No equivalent | None | Move it to JavaScript (rule 4); otherwise when Mosaic has number formatting |
-| Period label | `compile.ts` (`namedPeriod`) | `strftime(d, '%Y-%m')` | `formatDateTime(d, '%Y-%m')` | Not checked | When Mosaic translates `strftime` |
-| Empty date | `lending.ts`, `generic.ts` | `NULL::DATE` | `CAST(NULL AS Nullable(Date))` | Translates casts for builder SQL (`clickhouse.ts:62`) | When written with the builder |
-| Make a date | `quarter.ts` | `make_date(y, m, d)` | `makeDate(y, m, d)` | Not checked | When Mosaic translates it |
-| Text length | `tileFacts.ts` | `length(s)` (characters) | `lengthUTF8(s)` | Not checked | When Mosaic translates it |
-| Integer cast | any `CAST(… AS INTEGER)` of a decimal | rounds | truncates | Adds `round()` for builder casts (`clickhouse.ts:62-68`) | Today DataPier casts only booleans; write new ones with the builder |
+| Fragment | Function | Used in | DuckDB | ClickHouse | Mosaic today | Hand back when |
+| --- | --- | --- | --- | --- | --- | --- |
+| Contains | `containsSql` | `tileFacts.ts`, `ChartEditor.tsx` | `contains(s, x)` | `position(s, x) > 0` | Translates it for builder SQL (`clickhouse.ts:339`) | When builder SQL can be sent outside the coordinator |
+| Value at max, at min | `argMaxSql`, `argMinSql` | `tileFacts.ts`, `lending.ts` summary | `arg_max(a, b)` | `argMax(a, b)` | Translates it (`clickhouse.ts:290`) | Same as above |
+| Exact quantile | `quantileContSql`, `quantileDiscSql` | `tileFacts.ts` | `quantile_cont`, `quantile_disc` | `quantileExactInclusive(p)(x)`, `quantileExactLow(p)(x)` | Maps `quantile` to `quantileExactLow`, which "may differ by one sorted slot" (`clickhouse.ts:257`) | When Mosaic has an exact continuous quantile on ClickHouse |
+| Readable number | `readableSql`, `chartNumberSql` | `buildSpec.ts` (chart labels) | `format('{:.2e}')`, `format('{:,.0f}')`, `split_part` | `toDecimalString`, `log10`, `translateUTF8`, thousands by reversing the digits | None | When Mosaic has number formatting. It stays SQL because the label is computed in the chart's own query; moving it to JavaScript (rule 4) means passing the overall value into the spec |
+| Period label | `dateTextSql` | `compile.ts` (`namedPeriod`) | `strftime(d, '%Y-%m')` | `formatDateTime(d, '%Y-%m')` | Not checked | When Mosaic translates `strftime` |
+| Empty date | `nullDateSql` | `lending.ts`, `generic.ts` | `NULL::DATE` | `CAST(NULL AS Nullable(Date))` | Translates casts for builder SQL (`clickhouse.ts:62`) | When written with the builder |
+| Make a date | `makeDateSql` | `quarter.ts`, `generic.ts` | `make_date(y, m, d)` | `makeDate(y, m, d)` | Not checked | When Mosaic translates it |
+| Text length | `textLengthSql` | `tileFacts.ts` | `length(s)` (characters) | `lengthUTF8(s)` | Not checked | When Mosaic translates it |
+| Integer cast | none | any `CAST(… AS INTEGER)` of a decimal | rounds | truncates | Adds `round()` for builder casts (`clickhouse.ts:62-68`) | Today DataPier casts only booleans; write new ones with the builder |
 
 Not dialect entries, but fixed or fenced:
 
-- **The histogram facts alias** (`tileFacts.ts:96-98`): rename the CTE's `lo`/`hi` columns. The renamed form works on both databases.
+- **The histogram facts alias** (`tileFacts.ts`): the CTE's columns are `s_lo`/`s_hi`, apart from the result's `lo`/`hi`. Fixed; the same SQL works on both databases.
 - **Views** (`applyView`, `addFilteredView`, `scopeSql`): on a Live dataset each view's SQL is recorded and written into every query as a subquery, never created. C1 measured that this works, nested too.
 - **The profile** (`SUMMARIZE`) and **the SQL guard** (DuckDB's parser): fenced on a Live dataset. A Live dataset gets column names and types from `DESCRIBE`, and ClickHouse's grants decide what a user's SQL can read.
 

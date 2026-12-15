@@ -4,6 +4,7 @@
 import type { Brief } from '../core/types';
 import type { Measure } from '../core/pack';
 import { quoteIdent } from '../core/pack';
+import { dateTextSql } from '../core/dialect';
 import type { FieldInfo } from '../core/semantic';
 import { drawnSpec, hasNumber, isRamp, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
 import { isNumeric, MAX_COLORS } from '../core/chartEdit';
@@ -315,9 +316,9 @@ function colorGroup(c: Resolved, mark: ChartSpec['mark']): ColorGroup {
 /** A date in a table, written as its period and still in order as text: 2014, 2014-Q2, 2014-06. */
 function namedPeriod({ expr, period }: Extract<Resolved, { kind: 'dim' }>): string {
   const d = dimSql(expr);
-  if (period === 'year') return `strftime(${d}, '%Y')`;
-  if (period === 'quarter') return `strftime(${d}, '%Y') || '-Q' || quarter(${d})`;
-  if (period === 'month') return `strftime(${d}, '%Y-%m')`;
+  if (period === 'year') return dateTextSql(d, '%Y');
+  if (period === 'quarter') return `${dateTextSql(d, '%Y')} || '-Q' || quarter(${d})`;
+  if (period === 'month') return dateTextSql(d, '%Y-%m');
   return d;
 }
 

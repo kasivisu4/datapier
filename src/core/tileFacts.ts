@@ -3,6 +3,7 @@
 import { quoteIdent } from './pack';
 import { dimColumn, type ChartShape } from './chartShape';
 import type { ChartPatch, Scales } from './chartSpec';
+import { argMaxSql, containsSql, quantileContSql, quantileDiscSql, textLengthSql } from './dialect';
 
 /** @guide charts 30 When a chart is hard to read
  * DataPier looks for crowded labels, too many categories and values that hide each other, and offers a fix on the chart. Apply it, or dismiss it and it won't come back.
@@ -79,24 +80,25 @@ export function factsQuery(chart: ChartShape, view: string): string | null {
       if (!column && !chart.period) return null;
       const cat = column ? quoteIdent(column) : (dim as { sql: string }).sql;
       const value = chart.type === 'bar-by-category' ? chart.y : chart.x;
-      const share = (sep: string) => `coalesce(sum(n) FILTER (WHERE contains(c, ${sqlText(sep)})), 0) / sum(n) AS "sep${sep}"`;
+      const share = (sep: string) => `coalesce(sum(n) FILTER (WHERE ${containsSql('c', sqlText(sep))}), 0) / sum(n) AS "sep${sep}"`;
       return [
         `WITH g AS (SELECT CAST(${cat} AS VARCHAR) AS c, ${value} AS v, count(*) AS n FROM ${from} GROUP BY 1)`,
         `, r AS (SELECT *, row_number() OVER (ORDER BY v DESC NULLS LAST) AS place FROM g)`,
-        `SELECT count(*) AS categories, max(length(c)) AS longest,`,
+        `SELECT count(*) AS categories, max(${textLengthSql('c')}) AS longest,`,
         `  ${LOW_TOPS.map((t) => `min(abs(v)) FILTER (WHERE v <> 0${t ? ` AND place <= ${t}` : ''}) AS low${t ?? 'all'}`).join(', ')},`,
         `  ${SEPARATORS.map(share).join(', ')},`,
-        `  arg_max(c, n) FILTER (WHERE ${SEPARATORS.map((s) => `contains(c, ${sqlText(s)})`).join(' OR ')}) AS example,`,
-        `  min(v) AS vmin, max(abs(v)) AS vmax, quantile_cont(abs(v), 0.5) AS vmed`,
+        `  ${argMaxSql('c', 'n')} FILTER (WHERE ${SEPARATORS.map((s) => containsSql('c', sqlText(s))).join(' OR ')}) AS example,`,
+        `  min(v) AS vmin, max(abs(v)) AS vmax, ${quantileContSql('abs(v)', 0.5)} AS vmed`,
         `FROM r`,
       ].join('\n');
     }
     case 'histogram': {
       const x = `CAST(${quoteIdent(chart.x)} AS DOUBLE)`;
       return [
-        `WITH s AS (SELECT min(${x}) AS lo, max(${x}) AS hi FROM ${from})`,
-        `SELECT avg(CASE WHEN ${x} < lo + (hi - lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin, count(*) AS n, max(hi) AS hi, min(lo) AS lo, quantile_cont(${x}, 0.5) AS mid`,
-        `FROM ${from}, s WHERE ${x} IS NOT NULL AND hi > lo`,
+        // The range is named apart from the result's columns: ClickHouse reads `hi` in WHERE as the `max(hi)` below.
+        `WITH s AS (SELECT min(${x}) AS s_lo, max(${x}) AS s_hi FROM ${from})`,
+        `SELECT avg(CASE WHEN ${x} < s_lo + (s_hi - s_lo) / 20 THEN 1.0 ELSE 0.0 END) AS first_bin, count(*) AS n, max(s_hi) AS hi, min(s_lo) AS lo, ${quantileContSql(x, 0.5)} AS mid`,
+        `FROM ${from}, s WHERE ${x} IS NOT NULL AND s_hi > s_lo`,
       ].join('\n');
     }
     case 'line-over-time': {
@@ -104,7 +106,7 @@ export function factsQuery(chart: ChartShape, view: string): string | null {
       const group = chart.color == null ? '' : `, ${typeof chart.color === 'string' ? quoteIdent(chart.color) : chart.color.sql}`;
       return [
         `WITH g AS (SELECT ${chart.y} AS v FROM ${from} WHERE ${x} IS NOT NULL GROUP BY ${x}${group})`,
-        `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(quantile_disc(${x}, 0.05) AS VARCHAR) AS p5,`,
+        `SELECT CAST(min(${x}) AS VARCHAR) AS lo, CAST(max(${x}) AS VARCHAR) AS hi, CAST(${quantileDiscSql(x, 0.05)} AS VARCHAR) AS p5,`,
         `  (SELECT max(v) FROM g) AS vmax, (SELECT min(v) FROM g) AS vmin, (SELECT min(abs(v)) FILTER (WHERE v <> 0) FROM g) AS vlow`,
         `FROM ${from} WHERE ${x} IS NOT NULL`,
       ].join('\n');

@@ -2,6 +2,7 @@
 // It knows nothing about any field: it only picks a date, a measure and a category.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
+import { makeDateSql, nullDateSql } from '../core/dialect';
 import { periodName } from '../core/period';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { columnsFor, fmt, n } from './shared';
@@ -46,7 +47,7 @@ function asDate(brief: Brief, column: string): string {
   const option = dateOption(brief);
   if (option && option.grain !== 'year') return `CAST(${q(column)} AS DATE)`;
   const text = `CAST(${q(column)} AS VARCHAR)`, year = `TRY_CAST(${text} AS INTEGER)`;
-  return `coalesce(TRY_CAST(${text} AS DATE), CASE WHEN ${year} BETWEEN 1500 AND 2199 THEN make_date(${year}, 1, 1) END)`;
+  return `coalesce(TRY_CAST(${text} AS DATE), CASE WHEN ${year} BETWEEN 1500 AND 2199 THEN ${makeDateSql(year, '1', '1')} END)`;
 }
 
 /** Numbers that mean something as an average, not added up: nobody asks for the total of a rate. */
@@ -56,7 +57,7 @@ function compileSelect(brief: Brief): string {
   const date = valueOf(brief, 'date');
   return [
     'SELECT *,',
-    `  ${date ? `CAST(date_trunc('month', ${asDate(brief, date)}) AS DATE)` : 'NULL::DATE'} AS period_month`,
+    `  ${date ? `CAST(date_trunc('month', ${asDate(brief, date)}) AS DATE)` : nullDateSql()} AS period_month`,
     `FROM ${RAW_TABLE}`,
   ].join('\n');
 }

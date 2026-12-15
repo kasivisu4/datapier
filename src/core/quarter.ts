@@ -1,6 +1,7 @@
 // Quarters written as text ("2026-Q1", "2027Q2", "Q3 2025", "1Q 2026"), which DuckDB reads as names. Loading turns a
 // column of them into dates, each the first day of its quarter, so it can be drawn over time. Pure: only SQL.
 import { quoteIdent } from './pack';
+import { makeDateSql } from './dialect';
 
 const YEAR = '((?:1[5-9]|20|21)[0-9]{2})';
 const GAP = '[ ._/-]*';
@@ -25,7 +26,7 @@ export const allQuartersSql = (table: string, column: string) => `SELECT coalesc
 export const toDatesSql = (table: string, column: string) =>
   `ALTER TABLE ${table} ALTER ${quoteIdent(column)} SET DATA TYPE DATE USING CASE ${WAYS.map((w) => {
     const part = (g: number) => `CAST(regexp_extract(${trimmed(column)}, '${w.re}', ${g}) AS INTEGER)`;
-    return `WHEN regexp_matches(${trimmed(column)}, '${w.re}') THEN make_date(${part(w.year)}, ${part(w.quarter)} * 3 - 2, 1)`;
+    return `WHEN regexp_matches(${trimmed(column)}, '${w.re}') THEN ${makeDateSql(part(w.year), `${part(w.quarter)} * 3 - 2`, '1')}`;
   }).join(' ')} END`;
 
 /** Whether a date column only ever holds the first day of a quarter, and not just of a year. */
