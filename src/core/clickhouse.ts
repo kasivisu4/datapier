@@ -2,7 +2,7 @@
 // rows into the browser. Pure: no fetch, no storage. app/connection.ts sends the requests.
 
 /** @guide data 14 From ClickHouse
- * Copy the result of one query from your own ClickHouse into the browser. Open the settings menu, choose **ClickHouse**, and give the server's address, a user and a password. Then, on the start page, write a query and choose **Copy into the browser**. Its rows, a million at most unless you change it, become the dataset, and from then on everything runs in your tab, as with a file.
+ * Copy the result of one query from your own ClickHouse into the browser. On the start page, choose **ClickHouse** and give the server's address, a user and a password; the settings menu keeps the connection, to change or forget it. Then pick a table or write a query and choose **Copy into the browser**. Its rows, a million at most unless you change it, become the dataset, and from then on everything runs in your tab, as with a file.
  *
  * - **Your password** is kept in this tab only, until you close it, unless you tick **Remember the password on this computer**. It never goes into the Logs, a share link or a model, and an agent can't see it.
  * - **Every query only reads.** DataPier asks ClickHouse to refuse changes (`readonly=1`) on every request, unless the user is read-only already.
@@ -166,6 +166,84 @@ export function copyName(body: string): string {
   const table = /\bfrom\s+((?:`[^`]+`|"[^"]+"|[\w.]+))/i.exec(body)?.[1]?.replace(/[`"]/g, '');
   return table && !/^\(/.test(table) ? `ClickHouse ${table}` : 'ClickHouse query';
 }
+
+// ---------- The explorer: databases, tables and columns ----------
+
+/** One table or view on the server, with its columns. `rows` and `bytes` are null where ClickHouse doesn't keep them. */
+export interface CatalogTable {
+  database: string;
+  name: string;
+  engine: string;
+  rows: number | null;
+  bytes: number | null;
+  columns: { name: string; type: string }[];
+}
+
+/** Databases with nothing of the person's in them. */
+const SYSTEM_DATABASES = `('system', 'INFORMATION_SCHEMA', 'information_schema')`;
+
+/** Every table this user can see, outside the system databases. Plain SELECTs, so a readonly=1 user can run them. */
+export const TABLES_SQL = `SELECT database, name, engine, total_rows AS rows, total_bytes AS bytes FROM system.tables WHERE NOT is_temporary AND database NOT IN ${SYSTEM_DATABASES} ORDER BY database, name LIMIT 5000 FORMAT JSON`;
+export const COLUMNS_SQL = `SELECT database, table, name, type FROM system.columns WHERE database NOT IN ${SYSTEM_DATABASES} ORDER BY database, table, position LIMIT 50000 FORMAT JSON`;
+
+const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v));
+
+/** The tables, each with its columns, from the rows of `TABLES_SQL` and `COLUMNS_SQL`. */
+export function catalogFrom(
+  tables: { database: string; name: string; engine: string; rows: unknown; bytes: unknown }[],
+  columns: { database: string; table: string; name: string; type: string }[],
+): CatalogTable[] {
+  const byTable = new Map<string, { name: string; type: string }[]>();
+  for (const c of columns) {
+    const key = `${c.database}\u0000${c.table}`;
+    byTable.set(key, [...(byTable.get(key) ?? []), { name: c.name, type: c.type }]);
+  }
+  return tables.map((t) => ({
+    database: t.database, name: t.name, engine: t.engine, rows: num(t.rows), bytes: num(t.bytes),
+    columns: byTable.get(`${t.database}\u0000${t.name}`) ?? [],
+  }));
+}
+
+/**
+ * The tables whose database, name or a column's name holds `text`, any case, with the columns that matched. Empty
+ * text keeps every table.
+ */
+export function searchCatalog(tables: CatalogTable[], text: string): { table: CatalogTable; columns: string[] }[] {
+  const q = text.trim().toLowerCase();
+  if (!q) return tables.map((table) => ({ table, columns: [] }));
+  return tables.flatMap((table) => {
+    const columns = table.columns.filter((c) => c.name.toLowerCase().includes(q)).map((c) => c.name);
+    const named = table.database.toLowerCase().includes(q) || table.name.toLowerCase().includes(q);
+    return named || columns.length ? [{ table, columns }] : [];
+  });
+}
+
+/** A name as ClickHouse reads it: bare when it can be, in backticks otherwise. */
+const chName = (name: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : quoteChIdent(name));
+
+/** The query a click on a table writes: `SELECT * FROM db.table`. */
+export const tableQuery = (t: { database: string; name: string }) => `SELECT * FROM ${chName(t.database)}.${chName(t.name)}`;
+
+/** What a table holds, in a few words: "56,371 rows · 4.2 MB". */
+export function aboutTable(t: Pick<CatalogTable, 'rows' | 'bytes' | 'engine'>): string {
+  const parts: string[] = [];
+  if (t.rows !== null) parts.push(`${t.rows.toLocaleString('en-US')} ${t.rows === 1 ? 'row' : 'rows'}`);
+  if (t.bytes !== null) {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let size = t.bytes;
+    let unit = 0;
+    while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
+    parts.push(`${unit === 0 ? size : size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`);
+  }
+  if (!parts.length && /View/.test(t.engine)) parts.push(t.engine === 'MaterializedView' ? 'materialized view' : 'view');
+  return parts.join(' · ');
+}
+
+/** Rows the preview shows. */
+export const PREVIEW_ROWS = 100;
+
+/** The first rows of a query, to look at before copying: names, types and values as JSON. */
+export const previewSql = (body: string, rows = PREVIEW_ROWS) => `SELECT * FROM (\n${body}\n) LIMIT ${rows} FORMAT JSONCompact`;
 
 // ---------- Arrow stream ----------
 
