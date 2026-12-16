@@ -58,11 +58,11 @@ export function HistoryDrawer() {
   return (
     <aside className="flex w-[340px] shrink-0 flex-col border-l border-line bg-panel">
       <header className="flex items-center justify-between px-4 pb-1 pt-3">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Conversation</h2>
-        <button className="cursor-pointer px-1 text-muted hover:text-ink" aria-label="Close conversation" onClick={() => useApp.setState({ historyOpen: false })}>✕</button>
+        <h2 className="text-[13px] font-semibold text-ink">History</h2>
+        <button className="cursor-pointer px-1 text-muted hover:text-ink" aria-label="Close History" onClick={() => useApp.setState({ historyOpen: false })}>✕</button>
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6 pt-2">
-        {chat.length === 0 && <p className="text-xs text-muted">Nothing yet.</p>}
+        {chat.length === 0 && <p className="text-xs text-muted">Nothing in History yet.</p>}
         {chat.map((c) => <ChatItemView key={c.id} item={c} />)}
         <div ref={end} />
       </div>

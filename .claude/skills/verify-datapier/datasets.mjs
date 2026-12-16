@@ -20,7 +20,7 @@ export async function checkDatasets({ page, out, url, repo }, drive) {
   const n = (x) => x.toLocaleString('en-US');
   const fresh = async () => {
     await page.send('Page.navigate', { url });
-    await until('the start page', async () => (await body()).includes('Use sample lending data'));
+    await until('the start page', async () => (await body()).includes('Open sample'));
     await ev(IN_PAGE);
   };
   const typeLink = async (link) => {

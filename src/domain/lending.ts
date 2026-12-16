@@ -282,5 +282,24 @@ export const lendingPack: DomainPack = {
     ];
   },
   promptNotes: `The default rate is ${RATE.replace(' / nullif(', ' / (').replace(', 0)', ')')}. Always use that formula for default rates, never avg(is_default).`,
-  samples: [{ label: 'Sample lending data', description: '57,000 synthetic loans, Jan 2023 to Oct 2025', fileName: 'loans.csv', url: 'sample/loans.csv' }],
+  samples: [{
+    label: 'Sample lending data',
+    description: '57,000 synthetic loans, Jan 2023 to Oct 2025',
+    fileName: 'loans.csv',
+    url: 'sample/loans.csv',
+    intake: {
+      meta: '57,282 rows · 10 columns · synthetic · stays in this tab',
+      packLine: 'Pack — Lending',
+      assumes: [
+        { label: 'What counts as a default', value: '90+ days past due, or charged off' },
+        { label: 'Default rate is measured by', value: 'number of loans' },
+        { label: 'Group loans into months by', value: 'issue date' },
+        { label: 'The latest month', value: 'leave it out until it is complete' },
+      ],
+      notes: [
+        'The view will be smaller than the file, because that month is incomplete.',
+        'One check fails on purpose.',
+      ],
+    },
+  }],
 };

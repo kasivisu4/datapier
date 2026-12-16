@@ -150,7 +150,7 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     must('once allowed, a query gives its rows', shown.text.includes('"A"'), shown.text);
 
     await page.send('Page.navigate', { url });
-    await until('the start page', async () => (await body()).includes('Use sample lending data'));
+    await until('the start page', async () => (await body()).includes('Open sample'));
     must('a reload turns it off', (await one.call('dashboard_read')).text.includes('not connected'));
 
     // Opening a file from a link: at once when nothing is open, after the person agrees when something is.
@@ -163,7 +163,7 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     must('a link that is none is refused', !(await one.call('data_open', { link: 'my data' })).ok && !(await one.call('data_open')).ok && site.asked.length === 0);
     const missing = await one.call('data_open', { link: site.at('nothing.csv') });
     must('a missing file is reported to the agent', !missing.ok && missing.text.includes('no file at this link'), missing.text);
-    await until('the start page again', async () => (await body()).includes('Use sample lending data'));
+    await until('the start page again', async () => (await body()).includes('Open sample'));
     const opening = one.call('data_open', { link: site.at('slow.csv') });
     await sleep(900);
     must('meanwhile others are told it is loading', (await two.call('dashboard_read')).text.includes('still opening'));

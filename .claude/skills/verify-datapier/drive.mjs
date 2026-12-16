@@ -66,7 +66,11 @@ async function stopAll() {
     c.kill('SIGTERM');
   })));
   for (const close of closers.splice(0)) close();
-  if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (profile) {
+    try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
+    catch { /* Chrome sometimes leaves Default locked; temp dirs are cleaned by the OS. */ }
+    profile = undefined;
+  }
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => void stopAll().then(() => process.exit(130)));
 
@@ -113,7 +117,7 @@ async function launch() {
   await page.send('Network.setBlockedURLs', { urls: MODELS });
   await page.send('Emulation.setDeviceMetricsOverride', { width: Number(opt('width') ?? 1280), height: Number(opt('height') ?? 1000), deviceScaleFactor: 1, mobile: false });
   await page.send('Page.navigate', { url });
-  await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Use sample lending data')`));
+  await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Open sample')`));
   return { page, url, cloud };
 }
 
@@ -214,10 +218,27 @@ async function loadFile(page, path) {
   await sleep(1500);
 }
 
-async function loadSample(page) {
+async function loadSample(page, { charts = true } = {}) {
   await page.eval(IN_PAGE);
-  await clickOn(page, '"Use sample lending data"', button('Use sample lending data'));
-  await until('the dashboard', () => page.eval(`${JSON.stringify(Object.keys(CHARTS))}.every((t) => window.__card(t)?.querySelector('.mosaic-chart svg:not(.sketch)')) && !document.querySelector('.sketch')`), 60_000);
+  // First-visit persona line: pick Analyst so chapters land on the settling desk.
+  const pickAnalyst = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Analyst' && b.closest('div')?.innerText?.includes('View as'))`;
+  if (await page.eval(`!!(${pickAnalyst})`)) await clickOn(page, 'Analyst', pickAnalyst);
+  await clickOn(page, '"Open sample"', button('Open sample'));
+  // The chapter desk shows the lead chart first.
+  await until('the settle desk', () => page.eval(`document.body.innerText.includes('loans.csv') && document.body.innerText.includes('Brief') && document.body.innerText.includes('56,371')`), 60_000);
+  if (!charts) return;
+  // Open the full chart grid for matrix / layout checks.
+  await until('Show all charts', () => page.eval(`!!([...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Show all charts'))`), 30_000);
+  await clickOn(page, 'Show all charts', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Show all charts')`);
+  await until('the dashboard', () => page.eval(`(() => {
+    const titles = ${JSON.stringify(Object.keys(CHARTS))};
+    const ready = (t) => {
+      const card = window.__card(t);
+      if (!card) return false;
+      return !!(card.querySelector('.mosaic-chart svg:not(.sketch)') || card.querySelector('[data-plot] svg:not(.sketch)') || card.querySelector('table') || card.querySelector('label input[type=checkbox]'));
+    };
+    return titles.every(ready) && !document.querySelector('.sketch');
+  })()`), 90_000);
 }
 
 /** Open a chart's editor on one tab, or close it. It covers the dashboard, so another chart's is closed first. */
@@ -486,10 +507,11 @@ const label = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(', ');
 const commands = {
   async doctor() {
     await withApp(async ({ page, url, truth }) => {
-      await loadSample(page);
+      await loadSample(page, { charts: false });
       const text = await page.eval('document.body.innerText');
       const rows = truth.rows.toLocaleString('en-US');
-      if (!text.includes(rows)) throw new Error(`The dashboard doesn't show ${rows} loans: the sample or the drafted Brief has changed.`);
+      if (!text.includes(rows)) throw new Error(`The settle desk doesn't show ${rows} in the view: the sample or the drafted Brief has changed.`);
+      if (!text.includes('Brief') || !text.includes('Settle')) throw new Error('The Analyst settle desk (Brief + Settle chapter) did not open.');
       console.log(`ok  app ready at ${url} from ${REPO}\nok  Chrome: ${findChrome()}\nok  dashboard shows ${rows} loans, as the CSV says`);
     });
   },
@@ -609,7 +631,7 @@ const commands = {
         // The owner comes back and deletes it.
         await page.send('Page.navigate', { url: 'about:blank' });
         await page.send('Page.navigate', { url });
-        await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`));
+        await until('the start page', () => page.eval(`document.body.innerText.includes('Open sample')`));
         await page.eval(IN_PAGE);
         await clickOn(page, 'the settings menu', `document.querySelector('[title^="Settings"]')`);
         await click('Sign in');
@@ -692,7 +714,7 @@ const commands = {
   async docs() {
     await withApp(async ({ page, out, url }) => {
       try {
-        if (rest.includes('--pictures')) { await takePictures({ page, repo: REPO }, { until, sleep, clickOn, loadSample, openMenu, blocked: MODELS }); await page.send('Page.navigate', { url }); await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`)); await page.eval(IN_PAGE); }
+        if (rest.includes('--pictures')) { await takePictures({ page, repo: REPO }, { until, sleep, clickOn, loadSample, openMenu, blocked: MODELS }); await page.send('Page.navigate', { url }); await until('the start page', () => page.eval(`document.body.innerText.includes('Open sample')`)); await page.eval(IN_PAGE); }
         await checkDocs({ page, out, url }, { until, sleep, clickOn, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
