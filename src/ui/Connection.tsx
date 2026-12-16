@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { connect, forget, hasPassword, useConnection } from '../app/connection';
-import { copyFromClickHouse } from '../app/store';
+import { copyFromClickHouse, openLive, useApp } from '../app/store';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { Button, cx } from './primitives';
 
@@ -49,7 +49,7 @@ export function ConnectionDialog() {
           <h2 className="text-sm font-semibold">ClickHouse connection</h2>
           <button type="button" onClick={close} className="cursor-pointer text-muted hover:text-ink" aria-label="Close">✕</button>
         </div>
-        <p className="mt-1 text-xs text-muted">Copy a query's rows from your ClickHouse into this tab. DataPier only reads, and the server must allow requests from this site. <a className="text-accent" href={`${import.meta.env.BASE_URL}docs/guide/data.html#from-clickhouse`} target="_blank" rel="noreferrer">What the admin must allow</a></p>
+        <p className="mt-1 text-xs text-muted">Copy a query's rows from your ClickHouse into this tab, or open it live and leave them there. DataPier only reads, and the server must allow requests from this site. <a className="text-accent" href={`${import.meta.env.BASE_URL}docs/guide/data.html#from-clickhouse`} target="_blank" rel="noreferrer">What the admin must allow</a></p>
 
         <label className="mt-4 block text-xs font-medium">Server address
           <input aria-label="Server address" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://clickhouse.example.com:8443" spellCheck={false} className={input} />
@@ -89,6 +89,14 @@ export function FromClickHouse() {
   const most = Number(limit.replace(/[,\s_]/g, ''));
   const ok = Number.isInteger(most) && most > 0;
   const setSql = (copySql: string) => useConnection.setState({ copySql });
+  const failed = useConnection((s) => s.failed);
+  // The page's own error line is at its foot, out of sight from here: a failed Copy or Open live says so under the query.
+  const run = async (action: () => Promise<void>) => {
+    useConnection.setState({ failed: '' });
+    await action();
+    useConnection.setState({ failed: useApp.getState().error ?? '' });
+  };
+  const refused = /didn't accept this user and password/i.test(failed);
 
   if (!address) {
     return (
@@ -99,7 +107,7 @@ export function FromClickHouse() {
     );
   }
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (ok) void copyFromClickHouse(sql, most); }}>
+    <form onSubmit={(e) => { e.preventDefault(); if (ok) void run(() => copyFromClickHouse(sql, most)); }}>
       <textarea
         aria-label="ClickHouse query" value={sql} onChange={(e) => setSql(e.target.value)} spellCheck={false} rows={3}
         placeholder="SELECT * FROM events WHERE day >= '2024-01-01'"
@@ -108,6 +116,7 @@ export function FromClickHouse() {
       />
       <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-2">
         <Button type="submit" variant="primary" disabled={!sql.trim() || !ok}>Copy into the browser</Button>
+        <Button type="button" disabled={!sql.trim()} onClick={() => void run(() => openLive(sql))} title="Leave the rows in ClickHouse: every chart is a query there">Open live</Button>
         <label className="flex items-center gap-2">
           at most
           <input aria-label="Most rows to copy" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className={cx('h-7 w-28 rounded-md border bg-panel px-2 text-ink outline-none focus:border-accent', ok ? 'border-line' : 'border-bad')} />
@@ -115,7 +124,13 @@ export function FromClickHouse() {
         </label>
         <button type="button" className="ml-auto cursor-pointer text-accent" onClick={() => useConnection.setState({ open: true })}>{address.user}@{new URL(address.url).host}</button>
       </div>
-      <p className="mt-1 text-xs text-muted">The rows come from your server straight to this tab. From then on everything runs here, as with a file.</p>
+      {failed && (
+        <div role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-bad-soft px-2.5 py-1.5 text-xs text-bad">
+          <span>{failed}{refused && !hasPassword() ? ' The password is kept only in the tab where it was typed, so this tab has none.' : ''}</span>
+          {refused && <Button size="sm" onClick={() => useConnection.setState({ open: true })}>Enter the password…</Button>}
+        </div>
+      )}
+      <p className="mt-1 text-xs text-muted">Copy: the rows come from your server straight to this tab, and from then on everything runs here, as with a file. Live: the rows stay in ClickHouse, and every chart and answer is a read-only query there, so any size works.</p>
     </form>
   );
 }

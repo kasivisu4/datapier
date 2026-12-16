@@ -81,4 +81,6 @@ export interface DatasetProfile {
   columns: ColumnProfile[];
   /** Changes whenever the loaded data changes. */
   fingerprint: string;
+  /** The rows stay in ClickHouse and every query runs there (a Live dataset); otherwise they are in this browser. */
+  live?: boolean;
 }

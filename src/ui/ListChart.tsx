@@ -6,7 +6,7 @@ import { clausePoints, makeClient, type MosaicClient } from '@uwdata/mosaic-core
 import { verbatim } from '@uwdata/mosaic-sql';
 import type { ListQuery } from '../spec/buildSpec';
 import type { Frame } from '../spec/arrange';
-import { query } from '../engine/duckdb';
+import { predicateSql, query } from '../engine/duckdb';
 import { periodName } from '../core/period';
 import type { Hue } from '../core/chartSpec';
 import { dashboardFilter } from './Charts';
@@ -29,7 +29,7 @@ function itemsOf(data: unknown, dated: boolean): Item[] {
 }
 
 const whereOf = (filter: unknown) => {
-  const parts = (Array.isArray(filter) ? filter : [filter]).filter((x) => x != null && x !== true && x !== '').map(String);
+  const parts = (Array.isArray(filter) ? filter : [filter]).filter((x) => x != null && x !== true && x !== '').map(predicateSql);
   return parts.length ? `WHERE ${parts.map((x) => `(${x})`).join(' AND ')}` : '';
 };
 

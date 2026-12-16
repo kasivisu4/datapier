@@ -15,7 +15,7 @@ import { COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, t
 import { autoTitle } from '../spec/compile';
 import type { DomainPack, Kpi } from '../core/pack';
 import type { EditContext } from '../core/chartEdit';
-import { query } from '../engine/duckdb';
+import { predicateSql, query } from '../engine/duckdb';
 import { ChartEditor, EditButton } from './ChartEditor';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
@@ -34,7 +34,7 @@ const formatKpi = (v: unknown, f: Kpi['format']) => (f === 'int' ? int(Number(v)
 
 export function filterWhere(): string {
   const p = dashboardFilter.predicate(null);
-  const parts = (Array.isArray(p) ? p : [p]).filter((x) => x != null && x !== true && x !== '').map(String);
+  const parts = (Array.isArray(p) ? p : [p]).filter((x) => x != null && x !== true && x !== '').map(predicateSql);
   return parts.length ? `WHERE ${parts.map((x) => `(${x})`).join(' AND ')}` : '';
 }
 

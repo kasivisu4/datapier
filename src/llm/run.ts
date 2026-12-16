@@ -1,6 +1,7 @@
 // A prompt's run: a short loop in which the model calls Tools until it is done.
 // Only the Tools a prompt probably needs are loaded (found in the browser with BM25), every step has a
 // measured token budget, and what the model sees of results follows the privacy rule.
+import { databaseName } from '../core/dialect';
 import { partName } from '../core/drill';
 import { asksOnly, earlierText, madeUpLine, measureHint } from './turns';
 import { columnsInPrompt, profileText } from './profileText';
@@ -175,7 +176,7 @@ function fixedText(): string {
     '- When values are close together and hard to tell apart, change the mark to "point" (a dot plot), or set relative: "average" on the value. A log scale only helps when a few values are far larger than the rest; it never helps close values.',
     '- Not built yet, so say so if asked: changing an axis range, splitting values like "a,b" into separate categories.',
     '- To narrow the rows shown ("filter out", "only", "without", "since 2024"), use filter.set: on "dashboard" for every chart, or on one chart. Write values exactly as the column\'s values are listed. To undo filters, filter.clear. Never use top, color or a new chart to narrow rows: that is what a filter is for.',
-    `- To answer a question about the data, call answer.show with one DuckDB SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
+    `- To answer a question about the data, call answer.show with one ${databaseName()} SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
     '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters in your SQL. When a result says filtered, say so in your message.',
     '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result.',
     '- When finished, set done to true and say in one or two plain sentences what you did, for a person: chart titles, not tool names or ids. Never claim a change you did not make.',

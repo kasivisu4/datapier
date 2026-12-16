@@ -10,6 +10,11 @@ const threadsWasm = appUrl('duckdb/duckdb-threads.wasm');
 const threadsWorker = appUrl('duckdb/duckdb-browser-threads.worker.js');
 const pthreadWorker = appUrl('duckdb/duckdb-browser-threads.pthread.worker.js');
 import { coordinator, wasmConnector } from '@uwdata/vgplot';
+import { Coordinator } from '@uwdata/mosaic-core';
+import { clickHouseCodeGenerator } from '@uwdata/mosaic-sql';
+import { setDialect, textSql } from '../core/dialect';
+import { outsideCalls, withViews } from '../core/live';
+import { liveBody, liveConnector, liveProfile, liveRows, liveTableFunctions } from './live';
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
@@ -21,6 +26,53 @@ import { logStart } from '../app/log';
 import { ArrowMessages, arrowPiece } from '../core/clickhouse';
 
 let dbPromise: Promise<{ db: duckdb.AsyncDuckDB; con: duckdb.AsyncDuckDBConnection; threads: boolean }> | null = null;
+
+/**
+ * The Database seam. A Loaded dataset is in this browser's DuckDB. A Live one stays in ClickHouse: `body` is its
+ * query, and `views` the SQL of each view DataPier would have created, written into every query instead.
+ */
+let live: { body: string; views: Record<string, string> } | null = null;
+/** The charts' coordinator for Loaded datasets, kept while a Live one has its own. */
+let loadedCoordinator: Coordinator | null = null;
+const duckCoordinator = () => loadedCoordinator ?? coordinator();
+
+export const isLive = () => live != null;
+export { liveBody };
+
+const switched: (() => void)[] = [];
+/** Hear when charts move to another database: what they had selected was about the other one's charts. */
+export const onDatabaseChange = (fn: () => void) => { switched.push(fn); };
+const liveSql = (sql: string) => withViews(sql, live!.views, live!.body, RAW_TABLE);
+
+/**
+ * Open a Live dataset: `body` is a ClickHouse query. Charts get their own Mosaic coordinator, writing ClickHouse's
+ * SQL, without pre-aggregation (it would need write access: ADR 0001). Its requests are logged by the connection.
+ */
+export function useLive(body: string): void {
+  live = { body, views: {} };
+  setDialect('clickhouse');
+  loadedCoordinator ??= coordinator();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  coordinator(new Coordinator(liveConnector(liveSql) as any, { preagg: { enabled: false }, sqlCodegen: clickHouseCodeGenerator }));
+  switched.forEach((fn) => fn());
+}
+
+/** Back to this browser's DuckDB, before a Loaded dataset opens. */
+export function useLoaded(): void {
+  if (!live) return;
+  live = null;
+  setDialect('duckdb');
+  if (loadedCoordinator) coordinator(loadedCoordinator);
+  loadedCoordinator = null;
+  switched.forEach((fn) => fn());
+}
+
+/** For a coordinator of its own (the spec editor): ClickHouse's SQL on a Live dataset, else Mosaic's default. */
+export const chartCodegen = () => (live ? { sqlCodegen: clickHouseCodeGenerator } : {});
+
+/** A selection's predicate as SQL for the open dataset's database: Mosaic's own text is DuckDB's (`epoch_ms`). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const predicateSql = (p: unknown): string => (live && p != null && typeof p === 'object' ? clickHouseCodeGenerator.toString(p as any) : String(p));
 
 export function getDB() {
   dbPromise ??= (async () => {
@@ -43,7 +95,7 @@ export function getDB() {
       started = await startEngine(bundle, 'single-threaded', 30_000);
     }
     // Mosaic shares this database so charts and our queries see the same tables.
-    coordinator().databaseConnector(loggedConnector(wasmConnector({ duckdb: started.db, connection: started.con })));
+    duckCoordinator().databaseConnector(loggedConnector(wasmConnector({ duckdb: started.db, connection: started.con })));
     return started;
   })();
   return dbPromise;
@@ -152,6 +204,7 @@ export type Row = Record<string, unknown>;
 
 /** Internal queries written by DataPier itself (trusted). `source` labels it in the Logs panel. */
 export async function query(sql: string, source = 'DataPier'): Promise<Row[]> {
+  if (live) return (await liveRows(liveSql(sql), source)).rows;
   const { con } = await getDB();
   const done = logStart({ kind: 'sql', source, title: firstLine(sql), request: { sql } });
   let table;
@@ -176,6 +229,7 @@ export async function query(sql: string, source = 'DataPier'): Promise<Row[]> {
 }
 
 export async function exec(sql: string, source = 'DataPier'): Promise<void> {
+  if (live) throw new Error('A Live dataset only reads.');
   const { con } = await getDB();
   const done = logStart({ kind: 'sql', source, title: firstLine(sql), request: { sql } });
   try {
@@ -210,6 +264,9 @@ export function guardedConnector(tables: string[], onProblem: (message: string) 
       const describe = /^\s*DESC(RIBE)?\s+/i.exec(sql);
       const body = describe ? sql.slice(describe[0].length) : sql;
       try {
+        // On a Live dataset ClickHouse's grants decide what SQL may read; DuckDB's parser can't read ClickHouse's SQL.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        if (live) return await (coordinator().databaseConnector() as any).query(req);
         await getDB();
         // Mosaic also describes a table by its name alone.
         const verdict = guardAst(await parse(describe && !/^\s*(SELECT|WITH|FROM|\()/i.test(body) ? `FROM ${body}` : body), tables);
@@ -243,6 +300,7 @@ export async function guardedQuery(
     return { ok: false, reason: pre.reason, blocked: true };
   }
   const body = sql.trim().replace(/;\s*$/, '');
+  if (live) return liveGuarded(body, scope, source, limit, done);
   let ast: unknown;
   try {
     ast = await parse(body);
@@ -270,12 +328,34 @@ export async function guardedQuery(
   }
 }
 
+/**
+ * A person's or model's SQL on a Live dataset goes to ClickHouse as written, unless it calls a table function that
+ * reaches past the server (`outsideCalls`). ClickHouse's grants and read-only mode stop changes; DuckDB's parser
+ * can't read ClickHouse's SQL, so there is no other guard to pass (ADR 0001).
+ */
+async function liveGuarded(body: string, scope: (body: string) => string, source: string, limit: number, done: ReturnType<typeof logStart>): Promise<GuardedResult> {
+  const outside = outsideCalls(body, await liveTableFunctions());
+  if (outside.length) {
+    const reason = `This SQL calls ${outside.join(', ')}, which reaches past the ClickHouse server's own tables. On a Live dataset an answer may only read the server's tables.`;
+    done({ response: { stage: 'Live', verdict: 'blocked', reason } });
+    return { ok: false, reason, blocked: true };
+  }
+  done({ response: { stage: 'Live', verdict: 'sent to ClickHouse, which only lets this user read' } });
+  const t0 = performance.now();
+  try {
+    const { rows, columns } = await liveRows(liveSql(`SELECT * FROM (\n${scope(body)}\n) AS answer LIMIT ${limit}`), source);
+    return { ok: true, rows, columns, ms: performance.now() - t0 };
+  } catch (e) {
+    return { ok: false, reason: errorText(e), blocked: false };
+  }
+}
+
 async function columnsOf(body: string): Promise<string[]> {
   const rows = await query(`DESCRIBE SELECT * FROM (${body})`, 'Read result columns');
   return rows.map((r) => String(r.column_name));
 }
 
-export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
+export const literal = textSql;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '').split('\n')[0];
 
 /**
@@ -545,6 +625,7 @@ export async function loadShared(data: Blob, columns: SharedColumn[]): Promise<v
 
 /** Profiling is a Tool: plain SQL, no model. `quarters`: the columns `loadFile` read as quarters. */
 export async function profile(fileName: string, quarters: string[] = []): Promise<DatasetProfile> {
+  if (live) return liveProfile(fileName, live.body);
   const summary = await query(`SUMMARIZE ${RAW_TABLE}`, 'Profile');
   const [{ n }] = await query(`SELECT count(*) AS n FROM ${RAW_TABLE}`, 'Profile');
   const columns: ColumnProfile[] = [];
@@ -574,6 +655,11 @@ export async function profile(fileName: string, quarters: string[] = []): Promis
 
 /** Rebuild the view compiled from the Brief, and drop cached chart queries. */
 export async function applyView(viewName: string, select: string): Promise<void> {
+  if (live) {
+    live.views[viewName] = select;
+    coordinator().clear({ cache: true, clients: false });
+    return;
+  }
   await exec(`CREATE OR REPLACE VIEW ${quoteIdent(viewName)} AS ${select}`, 'Rebuild view from the Brief');
   coordinator().clear({ cache: true, clients: false });
 }
@@ -583,5 +669,6 @@ export async function applyView(viewName: string, select: string): Promise<void>
  * queries other charts are waiting for go on: clearing would cancel them and leave those charts as they were.
  */
 export async function addFilteredView(viewName: string, select: string): Promise<void> {
+  if (live) { live.views[viewName] = select; return; }
   await exec(`CREATE OR REPLACE VIEW ${quoteIdent(viewName)} AS ${select}`, 'View for a filter');
 }

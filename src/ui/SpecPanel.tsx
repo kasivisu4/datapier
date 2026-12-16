@@ -5,7 +5,7 @@ import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { dressAxes } from '../spec/dress';
 import { createAPIContext } from '@uwdata/vgplot';
 import { readableTables, tiles as currentTiles, tileSpec, useApp, usePack, useTiles, viewFor } from '../app/store';
-import { errorText, guardedConnector } from '../engine/duckdb';
+import { chartCodegen, errorText, guardedConnector } from '../engine/duckdb';
 import { buildSpec } from '../spec/buildSpec';
 import { chartYaml, problemIn, readChartYaml } from '../spec/chartYaml';
 import type { ChartSpec } from '../core/chartSpec';
@@ -204,7 +204,7 @@ type Drawn = { ok: true; element: HTMLElement; close: () => void } | { ok: false
 async function draw(spec: Record<string, unknown>, tables: string[]): Promise<Drawn> {
   let failed: string | null = null;
   // Pre-aggregation would create tables, which this connection refuses.
-  const coordinator = new Coordinator(guardedConnector(tables, (message) => { failed ??= message; }), { logger: null, preagg: { enabled: false } });
+  const coordinator = new Coordinator(guardedConnector(tables, (message) => { failed ??= message; }), { logger: null, preagg: { enabled: false }, ...chartCodegen() });
   const close = () => coordinator.clear();
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

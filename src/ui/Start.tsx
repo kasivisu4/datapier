@@ -6,6 +6,7 @@ import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, useApp, ty
 import { Button, cx } from './primitives';
 import { PACKS } from '../domain';
 import { FromClickHouse } from './Connection';
+import { useConnection } from '../app/connection';
 
 /** Public Hugging Face datasets to try: one small, one with several parts, one far larger than a tab holds. */
 const EXAMPLE_DATASETS = [
@@ -77,6 +78,7 @@ function Way({ title, children }: { title: string; children: ReactNode }) {
 
 export function Start() {
   const error = useApp((s) => s.error);
+  const clickHouseFailed = useConnection((s) => s.failed);
   const choice = useApp((s) => s.datasetChoice);
   const llmStatus = useApp((s) => s.llmStatus);
   const model = useApp((s) => s.llm.model);
@@ -158,7 +160,7 @@ export function Start() {
               </div>
             </Way>
 
-        {error && <p className="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>}
+        {error && error !== clickHouseFailed && <p className="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>}
 
         <div className="mt-8 rounded-lg border border-line bg-panel p-4 text-xs text-ink-2">
           {llmStatus === 'ok' ? (

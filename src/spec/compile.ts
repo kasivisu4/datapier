@@ -4,6 +4,7 @@
 import type { Brief } from '../core/types';
 import type { Measure } from '../core/pack';
 import { quoteIdent } from '../core/pack';
+import { dateTextSql, quantileContSql, truncSql } from '../core/dialect';
 import type { FieldInfo } from '../core/semantic';
 import { drawnSpec, hasNumber, isRamp, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
 import { isNumeric, MAX_COLORS } from '../core/chartEdit';
@@ -44,7 +45,7 @@ const AGG_SQL: Record<Aggregate, (col: string) => string> = {
   count: (c) => `count(${c})`,
   sum: (c) => `sum(${c})`,
   mean: (c) => `avg(${c})`,
-  median: (c) => `median(${c})`,
+  median: (c) => quantileContSql(c, 0.5),
   min: (c) => `min(${c})`,
   max: (c) => `max(${c})`,
   distinct: (c) => `count(DISTINCT ${c})`,
@@ -127,7 +128,7 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   let expr: Dim = column;
   if (ch.time) {
     if (info && info.type !== 'time') throw new SpecError(`${where}: "${column}" isn't a date, so it can't be grouped by ${ch.time}.`);
-    expr = { sql: `date_trunc('${ch.time}', ${quoteIdent(column)})` };
+    expr = { sql: truncSql(ch.time, quoteIdent(column)) };
   }
   return { kind: 'dim', expr, column, info, label: ch.label ?? column, uses, ...(info?.type === 'time' ? { period: ch.time ? coarser(ch.time, info.grain) : info.grain ?? 'each' } : {}) };
 }
@@ -315,9 +316,9 @@ function colorGroup(c: Resolved, mark: ChartSpec['mark']): ColorGroup {
 /** A date in a table, written as its period and still in order as text: 2014, 2014-Q2, 2014-06. */
 function namedPeriod({ expr, period }: Extract<Resolved, { kind: 'dim' }>): string {
   const d = dimSql(expr);
-  if (period === 'year') return `strftime(${d}, '%Y')`;
-  if (period === 'quarter') return `strftime(${d}, '%Y') || '-Q' || quarter(${d})`;
-  if (period === 'month') return `strftime(${d}, '%Y-%m')`;
+  if (period === 'year') return dateTextSql(d, '%Y');
+  if (period === 'quarter') return `${dateTextSql(d, '%Y')} || '-Q' || quarter(${d})`;
+  if (period === 'month') return dateTextSql(d, '%Y-%m');
   return d;
 }
 

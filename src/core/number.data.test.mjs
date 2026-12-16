@@ -1,7 +1,8 @@
 // Numbers for people: the app's own writing, and the same thing written by DuckDB inside a chart.
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { readable, readableSql, tick } from './number';
+import { readable, tick } from './number';
+import { readableSql } from './dialect';
 import { factsQuery, parseFacts } from './tileFacts';
 
 const require = createRequire(import.meta.url);

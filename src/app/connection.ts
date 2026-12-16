@@ -24,6 +24,8 @@ export interface ConnectionState {
   open: boolean;
   /** The query on the start page, kept while it runs so a failed one can be corrected. In memory only. */
   copySql: string;
+  /** The last Copy or Open live that failed, shown under the query rather than at the foot of the page. */
+  failed: string;
 }
 
 const storage = (remember: boolean): Storage | null => {
@@ -41,7 +43,7 @@ function saved(): Pick<ConnectionState, 'address' | 'remember'> {
 const start = typeof localStorage === 'undefined' ? { address: null, remember: false } : saved();
 let password = storage(start.remember)?.getItem(PASSWORD_KEY) ?? '';
 
-export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '' }));
+export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '' }));
 
 /** Whether a password is held, without giving it out. */
 export const hasPassword = () => password !== '';
@@ -63,7 +65,7 @@ export async function connect(given: { url: string; user: string; database: stri
   sessionStorage.removeItem(PASSWORD_KEY);
   localStorage.removeItem(PASSWORD_KEY);
   if (password) storage(given.remember)?.setItem(PASSWORD_KEY, password);
-  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null });
+  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null, failed: '' });
   try {
     const info = await serverInfo(address);
     useConnection.setState({ status: 'ok', info });
@@ -82,16 +84,20 @@ export function forget(): void {
 }
 
 /** One request, logged without the password. Throws an Error in words when the server can't be reached or refuses. */
-async function send(address: ClickHouseAddress, sql: string, purpose: string, opts: { readonly: number | null; settings?: Record<string, string> }): Promise<Response> {
+async function send(
+  address: ClickHouseAddress, sql: string, purpose: string,
+  opts: { readonly: number | null; settings?: Record<string, string>; kind?: 'sql' | 'chart'; signal?: AbortSignal },
+): Promise<Response> {
   const { url, init } = chRequest(address, password, sql, opts);
   const done = logStart({
-    kind: 'sql', source: 'ClickHouse', title: purpose,
+    kind: opts.kind ?? 'sql', source: 'ClickHouse', title: purpose,
     request: { server: address.url, user: address.user, ...(address.database ? { database: address.database } : {}), sql, settings: new URL(url).searchParams.toString() || undefined },
   });
   let res: Response;
   try {
-    res = await fetch(url, init);
-  } catch {
+    res = await fetch(url, { ...init, signal: opts.signal });
+  } catch (e) {
+    if (opts.signal?.aborted) { done({ status: 'error', error: 'Cancelled' }); throw e; }
     const error = unreachable(address.url);
     done({ status: 'error', error });
     throw new Error(error);
@@ -134,3 +140,33 @@ export async function startCopy(sql: string, limit: number): Promise<Copy> {
     countAll: async () => Number((await json<{ n: string | number }>(await send(address, countSql(body), 'Count every row of the query', { readonly: info.readonly })))[0]?.n ?? 0),
   };
 }
+
+/** Settings for every query of a Live dataset: errors before any rows, Arrow DuckDB-Wasm can read, numbers as numbers. */
+const LIVE_SETTINGS = {
+  wait_end_of_query: '1',
+  output_format_arrow_compression_method: 'none',
+  output_format_json_quote_64bit_integers: '0',
+} as const;
+
+/**
+ * One query of a Live dataset, read-only, as JSON rows (`JSON`) or Arrow (`ArrowStream`). `sql` already has the
+ * dataset's views written in. Throws an Error in words when there is no connection or the server refuses.
+ */
+export async function liveSend(sql: string, purpose: string, format: 'JSON' | 'ArrowStream', opts: { kind?: 'sql' | 'chart'; signal?: AbortSignal } = {}): Promise<Response> {
+  const { address } = useConnection.getState();
+  if (!address) throw new Error('This dataset is Live in ClickHouse, and there is no connection. Connect again in the settings menu under ClickHouse.');
+  const info = useConnection.getState().info ?? await serverInfo(address);
+  if (!useConnection.getState().info) useConnection.setState({ info, status: 'ok', error: '' });
+  return send(address, sql, purpose, { readonly: info.readonly, settings: { ...LIVE_SETTINGS, default_format: format }, ...opts });
+}
+
+/** The columns of a query, as ClickHouse names their types. */
+export async function liveColumns(body: string): Promise<{ name: string; type: string }[]> {
+  return json(await liveSend(describeSql(body), 'Read the columns of the query', 'JSON'));
+}
+
+/** Where the Live dataset's rows are, for the dashboard: "analyst@ch.example.com". */
+export const liveServer = () => {
+  const a = useConnection.getState().address;
+  return a ? `${a.user}@${new URL(a.url).host}` : '';
+};

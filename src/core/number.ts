@@ -38,9 +38,3 @@ export function tick(v: number, powers = false): string {
   return String(grouped(v, 6));
 }
 
-/** `readable` as SQL text, for numbers a chart prints from its own query. `small` is how a number under a billion is written. */
-export function readableSql(v: string, small: string): string {
-  const exp = `split_part(format('{:.2e}', CAST(${v} AS DOUBLE)), 'e', 2)`;
-  return `CASE WHEN abs(${v}) >= 1e15 THEN split_part(format('{:.2e}', CAST(${v} AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(${exp} AS INTEGER) AS VARCHAR), '0123456789', '${SUPER}')`
-    + ` WHEN abs(${v}) >= 1e12 THEN format('{:.2f}T', CAST(${v} AS DOUBLE) / 1e12) WHEN abs(${v}) >= 1e9 THEN format('{:.2f}B', CAST(${v} AS DOUBLE) / 1e9) ELSE ${small} END`;
-}

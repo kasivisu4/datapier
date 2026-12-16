@@ -12,7 +12,8 @@ import { axis, powerTicks, rangeOf } from './axes';
 import { arrange, CHROME, RAMP, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
 import { quoteIdent } from '../core/pack';
 import { PERIOD_FORMAT } from '../core/period';
-import { HUGE, readableSql } from '../core/number';
+import { HUGE } from '../core/number';
+import { chartNumberSql, readableSql, roundedTextSql, textSql } from '../core/dialect';
 
 /** The one data color, as in index.css (--hue-blue). Validated: lightness band, chroma floor, contrast. */
 export const BLUE = HUES.blue;
@@ -187,9 +188,9 @@ export const labelMargin = (chars: number | undefined) => (chars ? Math.min(200,
 /** The same, but never most of a narrow chart: longer names are cut short there, and whole in the tooltip. */
 const leftFor = (facts: DrawFacts, width: number) => Math.min(labelMargin(facts.longestLabel), Math.round(width * 0.42));
 
-const lit = (s: string) => `'${s.replaceAll("'", "''")}'`;
+const lit = textSql;
 /** A value as text, rounded for reading: numbers on a chart are printed from the data, never typed. */
-const shown = (sql: string) => readableSql(sql, `CAST(round(${sql}, 2) AS VARCHAR)`);
+const shown = (sql: string) => readableSql(sql, roundedTextSql(sql));
 
 /**
  * Notes as Mosaic marks. Highlights fade every other category and print the highlighted values; callouts
@@ -277,7 +278,7 @@ function comparisonLine(c: ChartShape, from: string, cut: Spec, across: 'x' | 'y
   // `min(0) +` makes it an aggregate, so the query returns one row: one line, one label.
   const at = { sql: `min(0) + ${value}` };
   const name = c.notes?.average ?? (/^median\(/i.test(o.sql) ? 'Overall' : 'Average');
-  const number = readableSql(value, `regexp_replace(format(CASE WHEN abs(${value}) >= 1000 THEN '{:,.0f}' ELSE '{:,.2f}' END, ${value}), '\\.0+$|(\\.\\d*[1-9])0+$', '\\1')`);
+  const number = readableSql(value, chartNumberSql(value));
   const text = { sql: `min(${lit(`┄ ${name} `)}) || (${number})${o.percent ? " || '%'" : ''}` };
   // Its label is above the plot, at the right: over the marks there is always one it would cover.
   return [
