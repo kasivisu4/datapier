@@ -42,13 +42,13 @@ export async function checkLoading({ page, out, model, csv }, drive) {
     const t0 = performance.now();
     const frame = () => {
       const cards = [...document.querySelectorAll('section[data-tile]')];
-      window.__seen.push({ t: Math.round(performance.now() - t0), start: document.body.innerText.includes('Use sample lending data'), sketches: document.querySelectorAll('.sketch').length, cards: cards.length,
+      window.__seen.push({ t: Math.round(performance.now() - t0), start: document.body.innerText.includes('Open sample'), sketches: document.querySelectorAll('.sketch').length, cards: cards.length,
         charts: document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length, empty: cards.filter((c) => !c.querySelector('.mosaic-chart svg')).length, status: document.querySelector('[role=status]')?.textContent ?? '' });
       if (window.__seen.length < 4000) requestAnimationFrame(frame);
     };
     document.addEventListener('click', frame, { once: true });
   })()`);
-  await clickOn(page, 'the sample', button('Use sample lending data'));
+  await clickOn(page, 'the sample', button('Open sample'));
   await sleep(120);
   await shot('1-at-once');
   await until('all four charts', () => ev(`document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length === 4 && !document.querySelector('.sketch')`), 30_000);
@@ -89,7 +89,7 @@ export async function checkLoading({ page, out, model, csv }, drive) {
 
   // A link that doesn't work comes back to the start page with the link still there.
   await page.send('Page.reload');
-  await until('the start page', async () => (await text()).includes('Use sample lending data'));
+  await until('the start page', async () => (await text()).includes('Open sample'));
   await ev(IN_PAGE);
   await ev(`(() => { const i = document.querySelector('input[aria-label="Link to a data file"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '${model.url}/nothing.csv'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await clickOn(page, 'Open link', button('Open link'));

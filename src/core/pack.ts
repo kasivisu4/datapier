@@ -120,7 +120,14 @@ export interface DomainPack {
   /** Extra guidance for the model, e.g. which formula to use for a rate. */
   promptNotes: string;
   /** `url` is a path inside public/, without a leading slash. */
-  samples: { label: string; description: string; fileName: string; url: string }[];
+  samples: {
+    label: string;
+    description: string;
+    fileName: string;
+    url: string;
+    /** Static words on the Input sheet before the sample is opened. Domain copy only. */
+    intake?: { meta: string; packLine: string; assumes: { label: string; value: string }[]; notes: string[] };
+  }[];
 }
 
 export const quoteIdent = (col: string) => `"${col.replaceAll('"', '""')}"`;

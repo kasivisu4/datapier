@@ -1,30 +1,31 @@
 @import "tailwindcss";
 
 @theme static {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  /* Every color once: light, then dark. Which one shows follows color-scheme, set below. */
-  --color-surface: light-dark(#f7f8fa, #141517);
-  --color-panel: light-dark(#ffffff, #1e2022);
-  --color-line: light-dark(#e2e6eb, #303336);
-  --color-edge: light-dark(#c3cbd5, #4b5056);
-  --color-wash: light-dark(#eef1f5, #2a2d30);
-  --color-faint: light-dark(#f6f8fa, #242628);
-  --color-ink: light-dark(#16202b, #e8eaed);
-  --color-ink-2: light-dark(#475260, #b5bac0);
-  --color-muted: light-dark(#6d7784, #8f959c);
-  /* The interface is ink on paper; color is kept for data and status. */
-  --color-on-ink: light-dark(#ffffff, #16181a);
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Warm paper: light, then dark. Status and data hues stay the only color. */
+  --color-surface: light-dark(#F3F0E9, #141311);
+  --color-panel: light-dark(#FBFAF7, #1E1C19);
+  --color-line: light-dark(#DDD8CE, #3A3631);
+  --color-edge: light-dark(#C4BDB0, #5C564C);
+  --color-wash: light-dark(#E7E2D8, #2A2723);
+  --color-faint: light-dark(#EBE7DF, #121110);
+  --color-sunken: light-dark(#EBE7DF, #121110);
+  --color-ink: light-dark(#1C1915, #F3EFE6);
+  --color-ink-2: light-dark(#3F3A33, #C9C2B4);
+  --color-muted: light-dark(#5C564C, #A39B90);
+  /* Ink on paper; no brand teal/purple. Color is for status and series only. */
+  --color-on-ink: light-dark(#FBFAF7, #1C1915);
   --color-accent: var(--color-ink);
-  --color-accent-soft: light-dark(#edf1f5, #2d3134);
+  --color-accent-soft: light-dark(#E7E2D8, #2A2723);
   --color-data: var(--hue-blue);
-  --color-good: light-dark(#0a7d0a, #55c36d);
-  --color-good-soft: light-dark(#e6f5e6, #1b3021);
-  --color-warn: light-dark(#a05f00, #e0a94e);
-  --color-warn-soft: light-dark(#fdf1dd, #372b17);
-  --color-mark: light-dark(#d9a24a, #c08a35);
-  --color-bad: light-dark(#cb3535, #f08380);
-  --color-bad-soft: light-dark(#fbe9e9, #3b2223);
+  --color-good: light-dark(#1B5C34, #8FCBAA);
+  --color-good-soft: light-dark(#E4F0E7, #1A2A20);
+  --color-warn: light-dark(#7A4E0A, #E4C07A);
+  --color-warn-soft: light-dark(#F6EDDC, #2C2416);
+  --color-mark: light-dark(#8A6230, #D4A86A);
+  --color-bad: light-dark(#8C2F2A, #F0A8A4);
+  --color-bad-soft: light-dark(#F7E6E3, #2E1C1A);
   --color-aside: light-dark(#6a4fb0, #b7a2f0);
   --color-aside-soft: light-dark(#efeaf8, #2d273b);
   --color-teal: light-dark(#1f7a6c, #6cc5b0);
@@ -36,7 +37,8 @@
   --color-code-note: light-dark(#3f7d4e, #84c193);
   --color-code-value: light-dark(#b4481a, #eb9a74);
   --color-code-word: light-dark(#2f55b8, #8ea9f0);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-card: none;
+  --shadow-float: light-dark(0 8px 24px rgb(28 25 21 / 0.12), 0 12px 32px rgb(0 0 0 / 0.45));
 }
 
 /* System unless the person chose one (see app/theme.ts). */
@@ -65,9 +67,12 @@
 .mosaic-chart [fill="#7f56d9"] { fill: var(--hue-violet); } .mosaic-chart [stroke="#7f56d9"] { stroke: var(--hue-violet); } .mosaic-chart [stop-color="#7f56d9"] { stop-color: var(--hue-violet); }
 .mosaic-chart [fill="#d9484b"] { fill: var(--hue-red); } .mosaic-chart [stroke="#d9484b"] { stroke: var(--hue-red); } .mosaic-chart [stop-color="#d9484b"] { stop-color: var(--hue-red); }
 .mosaic-chart [fill="#16202b"] { fill: var(--color-ink); } .mosaic-chart [stroke="#16202b"] { stroke: var(--color-ink); }
+.mosaic-chart [fill="#1C1915"] { fill: var(--color-ink); } .mosaic-chart [stroke="#1C1915"] { stroke: var(--color-ink); }
 .mosaic-chart [fill="#475260"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475260"] { stroke: var(--color-ink-2); }
 .mosaic-chart [fill="#475569"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475569"] { stroke: var(--color-ink-2); }
+.mosaic-chart [fill="#3F3A33"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#3F3A33"] { stroke: var(--color-ink-2); }
 .mosaic-chart [fill="#ffffff"] { fill: var(--color-panel); } .mosaic-chart [stroke="#ffffff"] { stroke: var(--color-panel); }
+.mosaic-chart [fill="#FBFAF7"] { fill: var(--color-panel); } .mosaic-chart [stroke="#FBFAF7"] { stroke: var(--color-panel); }
 
 html, body, #root { height: 100%; }
 body {
@@ -75,13 +80,15 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: light-dark(#d3ddf7, #34477a); }
+::selection { background: var(--color-wash); }
 
-/* Cards: a hairline and a soft shadow, a little more of it under the pointer. */
-.card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: var(--shadow-card); }
-.kpi { padding: 12px 16px; }
+/* Cards: 1px rule, 6px radius, no shadow. */
+.card, .kpi { border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-panel); box-shadow: none; }
+.kpi { padding: 12px; }
 
 /* The chart editor sits over the dashboard, which stays visible behind it. */
 .editor::backdrop { background: light-dark(rgb(22 32 43 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }
@@ -114,7 +121,7 @@ body {
 /* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
 .mosaic-chart .plot { flex-direction: column; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
-.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: light-dark(#e9ecf0, #2c2f32); stroke-opacity: 1; }
+.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: var(--color-line); stroke-opacity: 1; }
 .mosaic-chart g[data-index] > rect:hover { fill-opacity: 0.82; }
 .mosaic-chart g[aria-label="line"] path { stroke-linejoin: round; stroke-linecap: round; }
 /* One point makes no line: its round ends, drawn wide, are a dot. */
@@ -136,5 +143,5 @@ body {
 .cm-editor .cm-gutters { background: var(--color-faint); color: var(--color-muted); border-color: var(--color-line); }
 .cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: color-mix(in srgb, var(--color-wash) 60%, transparent); }
 .cm-editor .cm-cursor { border-left-color: var(--color-ink); }
-.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: light-dark(#d3ddf7, #34477a) !important; }
+.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: var(--color-wash) !important; }
 .cm-editor .cm-panels, .cm-editor .cm-tooltip { background: var(--color-panel); color: var(--color-ink); border-color: var(--color-line); }

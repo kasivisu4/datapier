@@ -15,6 +15,7 @@ import { compile, compileQuery } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
+import { landingChapter, loadPersona, savePersona, type ChapterId } from '../core/chapters';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { fieldsUsedBy } from '../domain/shared';
@@ -133,6 +134,14 @@ export interface State {
   /** The views Filters made: the dashboard's ('' when unfiltered) and each filtered chart's. `viewFor` reads them. */
   views: { shown: string; tiles: Record<string, string> };
   persona: PersonaId;
+  /** Document chapter under the mast. Input is the empty start page. */
+  chapter: ChapterId;
+  /** Tools panel open in the chart pane; null means the chapter's own desk. */
+  toolPanel: PanelId | null;
+  /** Focused Brief field in Settle (Confirm is filled only on this one). */
+  settleFocus: string | null;
+  /** Lead chart tile id on the Analyst desk. */
+  leadTile: string | null;
   panel: PanelId;
   sqlText: string;
   sqlRun: SqlRun | null;
@@ -182,7 +191,11 @@ const initialState = (): State => ({
   highlights: {},
   overalls: {},
   views: { shown: '', tiles: {} },
-  persona: 'analyst',
+  persona: loadPersona() ?? 'analyst',
+  chapter: 'input',
+  toolPanel: null,
+  settleFocus: null,
+  leadTile: null,
   panel: 'dashboard',
   sqlText: '',
   sqlRun: null,
@@ -680,6 +693,9 @@ async function build(to: { panel: PanelId }) {
   set((s) => ({ phase: 'ready', ...to, built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
+  // Persona routes the chapter once checks exist; Settle stays open while meaning is unsettled.
+  const chapter = landingChapter(get().persona, brief(), get().checks);
+  set({ chapter, toolPanel: null, settleFocus: null });
   for (const fn of afterBuild.values()) await fn();
 }
 
@@ -1037,10 +1053,18 @@ async function syncTileData(all = false) {
 
 // ---------- Layout ----------
 
-export const openPanel = (panel: PanelId) => set({ panel });
+export const openPanel = (panel: PanelId) => set({ panel, toolPanel: panel === 'dashboard' ? null : panel });
+
+export function setChapter(chapter: ChapterId) {
+  set({ chapter, toolPanel: null, panel: chapter === 'desk' || chapter === 'settle' ? 'dashboard' : get().panel });
+}
 
 export function setPersona(persona: PersonaId) {
-  set({ persona, panel: PERSONAS[persona].startPanel });
+  savePersona(persona);
+  const chapter = get().phase === 'ready' && get().built
+    ? landingChapter(persona, brief(), get().checks)
+    : PERSONAS[persona].startChapter;
+  set({ persona, panel: PERSONAS[persona].startPanel, chapter, toolPanel: null });
 }
 
 /** Rebuild the Brief with another Domain pack. */

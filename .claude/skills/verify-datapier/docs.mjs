@@ -96,7 +96,7 @@ export async function checkDocs({ page, out, url }, { until, sleep, clickOn, IN_
   const file = await ev(`fetch(document.querySelector('a[download]').href).then((r) => r.text())`);
   must('the server file to download has the tools in it', file.includes('const BUILT_IN = {') && !file.includes('BUILT_IN = null'));
   await clickOn(page, 'Open the app', `document.querySelector('.VPNavBar .open-app')`);
-  await until('the app', () => ev(`document.body.innerText.includes('Use sample lending data')`), 20_000);
+  await until('the app', () => ev(`document.body.innerText.includes('Open sample')`), 20_000);
   console.log('ok  Open the app leads back to the app');
   const errors = page.errors.filter((e) => !/Cleared|favicon/.test(e));
   if (errors.length) throw new Error(`console error: ${errors[0].slice(0, 300)}`);

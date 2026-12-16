@@ -33,7 +33,7 @@ export async function checkFiles({ page, url, out, web }, drive) {
   const open = async (query) => {
     await page.send('Page.navigate', { url: 'about:blank' });
     await page.send('Page.navigate', { url: new URL(query, url).href });
-    await until('the start page', () => says('Use sample lending data'));
+    await until('the start page', () => says('Open sample'));
     await page.eval(IN_PAGE);
   };
   const choose = async (file) => {
