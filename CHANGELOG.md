@@ -11,7 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
-- With a model connected, the model decides which column fills each role in the Brief, and the dashboard is drawn from its choices. The column-name rules draft the Brief only when no model is connected or the model fails, and a note says which. The line that offered the model's choices after the charts were drawn ("These first charts came from fixed rules…") is gone, and so are **Use it** and **Keep mine**. When the model says no column fits a role, the role stays open instead of taking a rule's guess.
+- With a model connected, the model decides the whole Brief: which column fills each role, and each definition, such as what counts as a default, how the default rate is measured, which date groups loans into months and whether the incomplete latest month is left out. Each comes with the model's reason, and stays assumed until you confirm it. The dashboard is drawn from its choices. The column-name rules draft the Brief only when no model is connected or the model fails, and a note says which. The line that offered the model's choices after the charts were drawn ("These first charts came from fixed rules…") is gone, and so are **Use it** and **Keep mine**. When the model says no column fits a role, or picks a definition that needs a column it left out, that field stays open instead of taking a rule's guess.
 - Mosaic, which draws the charts, now comes from a fixed commit of its main branch, the first with ClickHouse support. Nothing on the dashboard changes.
 
 ### Removed

@@ -11,41 +11,49 @@ import { chatJson, trustOf, type ChatMessage, type LlmSettings } from './client'
 interface DraftReply {
   roles: Record<string, string | null>;
   reasons: Record<string, string>;
+  definitions?: Record<string, string>;
+  definition_reasons?: Record<string, string>;
 }
 
 /**
- * The model maps columns to roles. Definitions then come from the Domain pack, as assumptions. `candidates` gives
- * each role's label and the columns offered in its drop-down; the model's pick is what the Brief uses.
+ * The model maps columns to roles and picks each of the Domain pack's definitions, in one request. `candidates`
+ * gives each role's label and the columns offered in its drop-down. A Tool then checks every pick: a column must
+ * exist, and a definition must be one of the options that fit the columns chosen. What fails the check stays open.
  */
 export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, profile: DatasetProfile, candidates: BriefField[]): Promise<BriefField[]> {
   const ROLES = pack.roles;
   const names = profile.columns.map((c) => c.name);
+  // Every definition with every option it can have, as if each role had a column; which fit is known after the reply.
+  const DEFS = pack.definitionFields(Object.fromEntries(ROLES.map((r) => [r.id, r.id])), profile).filter((f) => f.options.length);
+  const map = (ids: string[], value: (id: string) => object) => ({ type: 'object', additionalProperties: false, required: ids, properties: Object.fromEntries(ids.map((id) => [id, value(id)])) });
+  const text = () => ({ type: 'string' });
   const schema = {
     name: 'brief_draft',
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['roles', 'reasons'],
+      required: ['roles', 'reasons', ...(DEFS.length ? ['definitions', 'definition_reasons'] : [])],
       properties: {
-        roles: {
-          type: 'object', additionalProperties: false, required: ROLES.map((r) => r.id),
-          properties: Object.fromEntries(ROLES.map((r) => [r.id, { anyOf: [{ type: 'string', enum: names }, { type: 'null' }] }])),
-        },
-        reasons: {
-          type: 'object', additionalProperties: false, required: ROLES.map((r) => r.id),
-          properties: Object.fromEntries(ROLES.map((r) => [r.id, { type: 'string' }])),
-        },
+        roles: map(ROLES.map((r) => r.id), () => ({ anyOf: [{ type: 'string', enum: names }, { type: 'null' }] })),
+        reasons: map(ROLES.map((r) => r.id), text),
+        ...(DEFS.length ? {
+          definitions: map(DEFS.map((d) => d.id), (id) => ({ type: 'string', enum: DEFS.find((d) => d.id === id)!.options.map((o) => o.id) })),
+          definition_reasons: map(DEFS.map((d) => d.id), text),
+        } : {}),
       },
     },
   };
+  const defsText = DEFS.length
+    ? `\n\nDefinitions (pick one option id each; they decide what the numbers mean):\n${DEFS.map((d) => `- ${d.id}: ${d.label}\n${d.options.map((o) => `    - ${o.id}: ${o.label}${o.detail ? ` (${o.detail})` : ''}`).join('\n')}`).join('\n')}`
+    : '';
   const reply = await chatJson<DraftReply>(s, [
     {
       role: 'system',
-      content: `You map the columns of a dataset to roles${pack.id === 'generic' ? '' : ` for the ${pack.label} Domain pack`}. Use only column names that exist. Use null when no column fits. Give a short reason (under 15 words) for each role, citing the evidence.`,
+      content: `You map the columns of a dataset to roles${pack.id === 'generic' ? '' : ` for the ${pack.label} Domain pack`}${DEFS.length ? ', and pick the definition that fits this data best for each question' : ''}. Use only column names that exist. Use null when no column fits. A definition that needs a column you left null does not fit. Give a short reason (under 15 words) for each choice, citing the evidence.`,
     },
     {
       role: 'user',
-      content: `${describeForModel(profile, { trust: trustOf(s), shareValues: s.shareValues })}\n\nRoles:\n${ROLES.map((r) => `- ${r.id}: ${r.label} (${r.kind})`).join('\n')}\n\nReply as JSON: {"roles": {role: column|null}, "reasons": {role: text}}`,
+      content: `${describeForModel(profile, { trust: trustOf(s), shareValues: s.shareValues })}\n\nRoles:\n${ROLES.map((r) => `- ${r.id}: ${r.label} (${r.kind})`).join('\n')}${defsText}\n\nReply as JSON: {"roles": {role: column|null}, "reasons": {role: text}${DEFS.length ? ', "definitions": {definition: option}, "definition_reasons": {definition: text}' : ''}}`,
     },
   ], schema, { purpose: 'Draft the Brief' });
 
@@ -61,7 +69,15 @@ export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, prof
     return { ...field, value: proposed, options, source: 'model' as const, reason: reason || field.reason };
   });
   const roles = Object.fromEntries(roleFields.map((f) => [f.id, f.value]));
-  return [...roleFields, ...pack.definitionFields(roles, profile)];
+  const defFields = pack.definitionFields(roles, profile).map((field): BriefField => {
+    const picked = reply.definitions?.[field.id];
+    const reason = reply.definition_reasons?.[field.id] || '';
+    // The option must fit the columns the model chose: an option that reads a column the model left out isn't offered.
+    if (picked && field.options.some((o) => o.id === picked)) return { ...field, value: picked, source: 'model', reason: reason || field.reason };
+    const why = !field.options.length ? field.reason : picked ? `The model chose "${picked}", which doesn't fit the columns chosen.` : 'The model gave no choice.';
+    return { ...field, value: null, source: 'model', reason: why };
+  });
+  return [...roleFields, ...defFields];
 }
 
 // ---------- Answer a question ----------
