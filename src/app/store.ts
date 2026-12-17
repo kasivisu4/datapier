@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
-import { emptyBrief, redraftChanges, reduceBrief, type BriefAction } from '../core/brief';
+import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, resolveTiles, type LayoutOp, type Tile } from '../core/layout';
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
@@ -113,8 +113,6 @@ export interface State {
   measuring: boolean;
   /** How much each question changes the numbers is being worked out, so which to ask isn't known yet. */
   weighing: boolean;
-  /** The model's draft of the Brief, which arrives after the dashboard: being written, or waiting for a yes. */
-  draft: { status: 'writing' } | { status: 'ready'; fields: BriefField[]; model: string } | null;
   /** The link typed on the start page, kept in case it has to be corrected. */
   link: string;
   /** A Hugging Face dataset with several parts, waiting on the start page for the person to pick one. */
@@ -170,7 +168,6 @@ const initialState = (): State => ({
   viewVersion: 0,
   measuring: false,
   weighing: false,
-  draft: null,
   link: '',
   datasetChoice: null,
   checks: [],
@@ -393,7 +390,7 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     set({
       profile, fileName, packId: p.id, openedShare: title,
       history: { present: { brief: shared, layout }, past: [] },
-      built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null,
+      built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null,
       sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
     await applyView(p.viewName, p.compileSelect(shared));
@@ -418,23 +415,27 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
 let drafts = 0;
 
 /**
- * Pick a Domain pack, draft the Brief from the column names and show the dashboard at once. What takes longer
- * comes after, beside the charts: how much each question matters, and the model's draft.
+ * Pick a Domain pack, draft the Brief and show the dashboard. A connected model decides which column fills each
+ * role, and the charts wait for it; the column-name rules draft it only when no model is connected or the model
+ * fails. What takes longer comes after, beside the charts: how much each question matters.
  */
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, draft: null, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null, highlights: {}, overalls: {} });
+  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null, highlights: {}, overalls: {} });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
-  const fields = chosen.draftFields(profile);
+  const rules = chosen.draftFields(profile);
+  const byModel = (await modelReady()) ? await draftWithModel(chosen, profile, rules) : null;
+  if (mine !== drafts) return;
+  const fields = byModel ?? rules;
   set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
-  logDraft('Rule', fields);
+  logDraft(byModel ? 'Model' : 'Rule', fields);
   await applyView(chosen.viewName, chosen.compileSelect(brief()));
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
   const built = build({ panel: PERSONAS[get().persona].startPanel });
-  note(`I profiled ${rowsLoaded(profile)} and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and drafted the Brief from column names. Everything is assumed until you confirm it.`);
-  if (get().llmStatus === 'ok') void draftWithModel(mine, chosen, profile, fields);
+  const by = byModel ? `${get().llm.model} drafted the Brief from your columns` : 'drafted the Brief from column names, since no model is connected';
+  note(`I profiled ${rowsLoaded(profile)} and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and ${by}. Everything is assumed until you confirm it.`);
   await built;
   if (mine === drafts) await computeImpacts();
 }
@@ -446,41 +447,27 @@ const logDraft = (source: 'Rule' | 'Model', fields: BriefField[]) => logEvent({
   response: { changed: fields.map((f) => ({ id: f.id, from: null, to: { value: f.value, status: f.value == null ? 'open' : 'assumed' } })) },
 });
 
-/** The model reads the columns while the person already has the dashboard. Its draft is offered, not applied, except in Auto mode. */
-async function draftWithModel(mine: number, chosen: DomainPack, profile: DatasetProfile, rules: BriefField[]) {
+/** Whether a model can draft the Brief. A file opened while the first look for a model is still going waits for it, a few seconds at most. */
+function modelReady(): Promise<boolean> {
+  if (get().llmStatus !== 'checking') return Promise.resolve(get().llmStatus === 'ok');
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => { clearTimeout(timer); stop(); resolve(ok); };
+    const timer = setTimeout(() => done(false), 8000);
+    const stop = useApp.subscribe((s) => { if (s.llmStatus !== 'checking') done(s.llmStatus === 'ok'); });
+  });
+}
+
+/** The model reads the columns before the charts are drawn. If it fails, the column-name rules draft the Brief instead, and a note says why. */
+async function draftWithModel(chosen: DomainPack, profile: DatasetProfile, rules: BriefField[]): Promise<BriefField[] | null> {
   const { llm } = get();
-  set({ draft: { status: 'writing' } });
+  set({ progress: `${llm.model} is reading your columns…` });
   try {
-    const fields = await draftBriefWithModel(llm, chosen, profile, rules);
-    if (mine !== drafts) return;
-    logDraft('Model', fields);
-    const changes = redraftChanges(brief(), fields).length;
-    if (!changes) {
-      set({ draft: null });
-      note(`${llm.model} read the columns too, and would choose the same ones.`);
-      return;
-    }
-    set({ draft: { status: 'ready', fields, model: llm.model } });
-    if (get().mode === 'auto') await takeDraft();
+    return await draftBriefWithModel(llm, chosen, profile, rules);
   } catch (e) {
-    if (mine !== drafts) return;
-    set({ draft: null });
-    note(`The model could not draft the Brief (${(e as Error).message}), so the one from column names stays.`);
+    note(`The model could not draft the Brief (${(e as Error).message}), so it was drafted from column names.`);
+    return null;
   }
 }
-
-/** Take the model's draft: one step to undo. What a person chose or confirmed stays. */
-export async function takeDraft() {
-  const { draft } = get();
-  if (draft?.status !== 'ready') return;
-  const n = redraftChanges(brief(), draft.fields).length;
-  set({ draft: null });
-  dispatch({ type: 'redraft', fields: draft.fields });
-  note(`Used the draft from ${draft.model}: ${n} change${n === 1 ? '' : 's'} to the Brief. Undo puts it back.`);
-  await refresh();
-}
-
-export const keepBrief = () => set({ draft: null });
 
 /** Which run of `computeImpacts` is the latest: an older one stops, since the Brief it read is gone. */
 let weighings = 0;

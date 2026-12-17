@@ -13,7 +13,6 @@ import type { Brief, BriefField, Impact, Source } from './types';
 export type BriefAction =
   | { type: 'draft'; fields: BriefField[] }
   /** A better draft that came later: it replaces what is assumed, never what a person chose or confirmed. */
-  | { type: 'redraft'; fields: BriefField[] }
   | { type: 'set'; id: string; value: string | null; by: Source; reason?: string; fingerprint?: string }
   /** Accept the current value. Only a user action can confirm. */
   | { type: 'confirm'; id: string; by: 'user'; fingerprint: string }
@@ -22,17 +21,6 @@ export type BriefAction =
   | { type: 'dataChanged'; fingerprint: string };
 
 export const emptyBrief = (): Brief => ({ fields: {}, order: [], version: 0 });
-
-/** A person has decided this one. */
-const isSettled = (f: BriefField) => f.status === 'confirmed' || f.source === 'user';
-
-/** What a later draft would change: each field with its value now and the one drafted. */
-export function redraftChanges(brief: Brief, fields: BriefField[]): { field: BriefField; from: BriefField | null }[] {
-  return fields.flatMap((f) => {
-    const from = brief.fields[f.id] ?? null;
-    return from && (isSettled(from) || from.value === f.value) ? [] : f.value == null && !from ? [] : [{ field: f, from }];
-  });
-}
 
 function patch(brief: Brief, id: string, change: Partial<BriefField>): Brief {
   const field = brief.fields[id];
@@ -50,14 +38,6 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
       const fields: Record<string, BriefField> = {};
       for (const f of action.fields) {
         fields[f.id] = { ...f, status: f.value == null ? 'open' : 'assumed' };
-      }
-      return { fields, order: action.fields.map((f) => f.id), version: brief.version + 1 };
-    }
-    case 'redraft': {
-      const fields: Record<string, BriefField> = {};
-      for (const f of action.fields) {
-        const now = brief.fields[f.id];
-        fields[f.id] = now && isSettled(now) ? now : { ...f, status: f.value == null ? 'open' : 'assumed' };
       }
       return { fields, order: action.fields.map((f) => f.id), version: brief.version + 1 };
     }

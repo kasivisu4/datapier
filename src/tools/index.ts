@@ -24,7 +24,7 @@ import { columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, p
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, takeDraft, keepBrief, viewFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -126,21 +126,6 @@ const brief = {
     summary: 'Accept the current value of a Brief field.',
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
-  }),
-  'brief.useDraft': defineTool({
-    // Person only: the model would be approving its own draft.
-    id: 'brief.useDraft', group: 'brief', effect: 'meaning', model: false,
-    keywords: ['use draft', 'accept draft', "model's draft"],
-    summary: "Use the Brief the model drafted. What a person chose or confirmed stays.",
-    args: noArgs,
-    run: () => takeDraft(),
-  }),
-  'brief.keep': defineTool({
-    id: 'brief.keep', group: 'brief', effect: 'view', model: false,
-    keywords: ['dismiss draft', 'keep the brief'],
-    summary: "Keep the Brief as it is and put the model's draft away.",
-    args: noArgs,
-    run: () => keepBrief(),
   }),
   'brief.switchPack': defineTool({
     // Person only: switching packs redrafts the whole Brief and resets the Layout, which no Proposal can hold back.

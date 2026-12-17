@@ -13,8 +13,11 @@ interface DraftReply {
   reasons: Record<string, string>;
 }
 
-/** The model maps columns to roles. Definitions then come from the Domain pack, as assumptions. */
-export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, profile: DatasetProfile, ruleDraft: BriefField[]): Promise<BriefField[]> {
+/**
+ * The model maps columns to roles. Definitions then come from the Domain pack, as assumptions. `candidates` gives
+ * each role's label and the columns offered in its drop-down; the model's pick is what the Brief uses.
+ */
+export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, profile: DatasetProfile, candidates: BriefField[]): Promise<BriefField[]> {
   const ROLES = pack.roles;
   const names = profile.columns.map((c) => c.name);
   const schema = {
@@ -46,14 +49,16 @@ export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, prof
     },
   ], schema, { purpose: 'Draft the Brief' });
 
-  const byId = new Map(ruleDraft.map((f) => [f.id, f]));
+  const byId = new Map(candidates.map((f) => [f.id, f]));
   const roleFields = ROLES.map((r) => {
-    const rule = byId.get(r.id)!;
+    const field = byId.get(r.id)!;
     const proposed = reply.roles?.[r.id];
-    // A Tool checks the model: the column must exist.
-    if (proposed == null || !names.includes(proposed)) return rule;
-    const options = rule.options.some((o) => o.id === proposed) ? rule.options : [...rule.options, { id: proposed, label: proposed }];
-    return { ...rule, value: proposed, options, source: 'model' as const, reason: reply.reasons?.[r.id] || rule.reason };
+    const reason = reply.reasons?.[r.id] || '';
+    // A Tool checks the model: the column must exist. No column, or one that doesn't exist, leaves the role open.
+    if (proposed == null) return { ...field, value: null, source: 'model' as const, reason: reason || 'No column fits.' };
+    if (!names.includes(proposed)) return { ...field, value: null, source: 'model' as const, reason: `The model named "${proposed}", which isn't a column.` };
+    const options = field.options.some((o) => o.id === proposed) ? field.options : [...field.options, { id: proposed, label: proposed }];
+    return { ...field, value: proposed, options, source: 'model' as const, reason: reason || field.reason };
   });
   const roles = Object.fromEntries(roleFields.map((f) => [f.id, f.value]));
   return [...roleFields, ...pack.definitionFields(roles, profile)];

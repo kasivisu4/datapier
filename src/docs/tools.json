@@ -225,34 +225,6 @@
       }
     },
     {
-      "id": "brief.useDraft",
-      "group": "brief",
-      "summary": "Use the Brief the model drafted. What a person chose or confirmed stays.",
-      "effect": "meaning",
-      "who": "person",
-      "examples": [],
-      "args": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [],
-        "properties": {}
-      }
-    },
-    {
-      "id": "brief.keep",
-      "group": "brief",
-      "summary": "Keep the Brief as it is and put the model's draft away.",
-      "effect": "view",
-      "who": "person",
-      "examples": [],
-      "args": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [],
-        "properties": {}
-      }
-    },
-    {
       "id": "brief.switchPack",
       "group": "brief",
       "summary": "Draft the Brief again with another Domain pack.",
