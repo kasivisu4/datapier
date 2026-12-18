@@ -77,3 +77,13 @@ export function storedType(type: string): string {
   // JSON is a type of the json extension, and NULL is a column with no values at all.
   return /\bJSON\b|"NULL"|WITH TIME ZONE/.test(type) ? 'VARCHAR' : type;
 }
+
+/**
+ * SQL that reads a column (`name` already quoted) as its stored type. A JSON column holds values of mixed kinds, such
+ * as words and numbers, and casting it to text keeps the quotes around words: `"East"`. Its words are read without
+ * them, as a CSV file's are.
+ */
+export function storedColumnSql(name: string, type: string): string {
+  if (type === 'JSON') return `json_extract_string(${name}, '$') AS ${name}`;
+  return storedType(type) === type ? name : `CAST(${name} AS ${storedType(type)}) AS ${name}`;
+}

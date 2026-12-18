@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatOf, storedType } from './dataFormat';
+import { formatOf, storedColumnSql, storedType } from './dataFormat';
 import { isLfsPointer, LINK_SERVICES, resolveLink } from './dataLink';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -66,5 +66,14 @@ describe('storedType', () => {
     expect(storedType('TIMESTAMP WITH TIME ZONE')).toBe('TIMESTAMP');
     expect(storedType('TIME WITH TIME ZONE')).toBe('TIME');
     for (const t of ['JSON', 'JSON[]', '"NULL"', 'STRUCT(a TIMESTAMP WITH TIME ZONE)']) expect(storedType(t)).toBe('VARCHAR');
+  });
+});
+
+describe('storedColumnSql', () => {
+  it('reads a column as its stored type, and JSON text without its quotes', () => {
+    expect(storedColumnSql('"a"', 'INTEGER')).toBe('"a"');
+    expect(storedColumnSql('"a"', 'TIMESTAMP WITH TIME ZONE')).toBe('CAST("a" AS TIMESTAMP) AS "a"');
+    expect(storedColumnSql('"a"', 'JSON[]')).toBe('CAST("a" AS VARCHAR) AS "a"');
+    expect(storedColumnSql('"a"', 'JSON')).toBe(`json_extract_string("a", '$') AS "a"`);
   });
 });
