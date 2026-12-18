@@ -111,6 +111,11 @@ export async function checkFiles({ page, url, out, web }, drive) {
     must('a CSV file whose first quote is on line 75,890 opens with every row', late.title === 'late.csv: 75,889 rows, 5 columns', late.title);
     same('and columns that change that far down get the right type', late, LATE_TYPES);
 
+    // A JSON field with words and numbers in it is read as JSON, which keeps quotes around the words when cast.
+    await open(query);
+    await choose(write('mixed.json', JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ place: i % 3 ? 'North' : 7, size: i })))));
+    same('a JSON field with words and numbers keeps no quotes', await profiled(), { place: ['VARCHAR', 'North (20), 7 (10)'] });
+
     await open(query);
     await follow(`${web.url}/types.parquet`);
     same('a link to a Parquet file opens', await profiled(), TYPES);

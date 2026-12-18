@@ -31,6 +31,10 @@ Versions are `major.minor.patch`. Until 1.0:
 - Requests to the model are streamed, so DataPier can tell how long it thought. If a server refuses, it falls back to one plain request.
 - The selection chip at the top and the tip under the charts are gone: the line under the headline numbers says both.
 
+### Fixed
+
+- A JSON field that holds both words and numbers, such as `"North"` in some rows and `7` in others, no longer keeps the quotes around its words: charts, filters and answers see North, as they would in a CSV file.
+
 ## 0.2.1 — 2026-12-14
 
 ### Added
