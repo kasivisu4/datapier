@@ -26,6 +26,8 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.0",
     "@duckdb/duckdb-wasm": "1.33.1-dev114.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "@observablehq/plot": "0.6.19",
     "@supabase/supabase-js": "^2.120.0",

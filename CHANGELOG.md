@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
+- The start page has a new look: plain type in the Geist font, the four ways to open data as rows between thin rules, and one filled button per step. The ClickHouse steps follow it. The header now says DataBrief, the product's new name; the docs and the rest of the app still say DataPier for now.
 - Asked about the future ("what could the default rate be in 2026?"), the chat no longer makes up a projection in SQL. The model runner predicts (see Added); without one, the chat says there is no prediction and how to get one.
 - An answer in the chat is no longer described as being on the dashboard.
 - With a model connected, the model decides the whole Brief: which column fills each role, and each definition, such as what counts as a default, how the default rate is measured, which date groups loans into months and whether the incomplete latest month is left out. Each comes with the model's reason, and stays assumed until you confirm it. The dashboard is drawn from its choices. The column-name rules draft the Brief only when no model is connected or the model fails, and a note says which. The line that offered the model's choices after the charts were drawn ("These first charts came from fixed rules…") is gone, and so are **Use it** and **Keep mine**. When the model says no column fits a role, or picks a definition that needs a column it left out, that field stays open instead of taking a rule's guess.
