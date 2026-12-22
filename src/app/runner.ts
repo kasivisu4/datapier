@@ -14,7 +14,7 @@ export const RUNNER_COMMAND = `uv run --project ${FOLDER ? `"${FOLDER}/runner"` 
 export const DELETE_COMMAND = `${RUNNER_COMMAND} delete --all`;
 
 /** Kept for this tab only: other pages of the same site could read a longer-lived one. */
-let code = sessionStorage.getItem(CODE_KEY) ?? '';
+let code = typeof sessionStorage === 'undefined' ? '' : sessionStorage.getItem(CODE_KEY) ?? '';
 
 interface Runner {
   status: 'off' | 'checking' | 'ok';
