@@ -38,7 +38,9 @@ const docsSite = (): Plugin => ({
   },
 });
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // On your own computer, the menu can show a command that works from any folder. Never in a published build.
+  define: { __PROJECT_FOLDER__: JSON.stringify(command === 'serve' ? import.meta.dirname : '') },
   // Set BASE_PATH when serving from a subpath, e.g. "/datapier/" on GitHub Pages.
   base: process.env.BASE_PATH ?? '/',
   plugins: [react(), tailwindcss(), mcpServer(), docsSite()],
@@ -46,4 +48,4 @@ export default defineConfig({
   preview: { port: 5178, headers: isolation },
   optimizeDeps: { exclude: ['@duckdb/duckdb-wasm'] },
   worker: { format: 'es' },
-});
+}));

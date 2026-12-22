@@ -25,6 +25,9 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { setTheme, THEMES, useTheme, type Theme } from '../app/theme';
 import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
+import { reconnectRunner } from '../app/runner';
+import { resumeTraining } from '../app/training';
+import { Predictions } from './Predictions';
 import { version } from '../../package.json';
 
 /** @guide home 0 Your data, with the working shown
@@ -58,6 +61,7 @@ export function App() {
 
   useEffect(() => {
     void connectModel();
+    void reconnectRunner().then(resumeTraining);
   }, []);
 
   // A share link: opened on load, and when one is pasted into a tab that already has the app.
@@ -213,7 +217,7 @@ function SettingsMenu() {
         <span aria-hidden>▾</span>
       </button>
       {open && (
-        <div className="absolute right-0 top-9 z-40 w-80 space-y-3 rounded-xl border border-line bg-panel p-3 text-xs shadow-xl">
+        <div className="absolute right-0 top-9 z-40 max-h-[calc(100vh-56px)] w-90 space-y-3 overflow-y-auto rounded-xl border border-line bg-panel p-3 text-xs shadow-xl">
           <Row label="Model">
             <button className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-1 text-left hover:bg-wash" onClick={() => { setOpen(false); useApp.setState({ settingsOpen: true }); }}>
               <span className={cx('h-2 w-2 rounded-full', dot)} />
@@ -238,6 +242,7 @@ function SettingsMenu() {
           </Row>
           <Row label="Theme"><Segmented<Theme> label="Theme" value={theme} onChange={setTheme} options={THEMES} /></Row>
           <AgentsRow />
+          <Predictions />
           {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}
           <Row label="Logs" hint="Every request to the model and DuckDB (⌘/Ctrl + J).">
             <button className={cx('cursor-pointer rounded-md border px-2 py-1', logsOpen ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:bg-wash')} onClick={() => { setOpen(false); useLog.setState({ open: !logsOpen }); }}>
