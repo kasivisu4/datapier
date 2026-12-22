@@ -82,11 +82,12 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-4">
+    <div className={cx('flex flex-col', phase === 'empty' ? 'start min-h-full' : 'h-full')}>
+      <header className={cx('flex h-12 shrink-0 items-center gap-3 border-b border-line', phase === 'empty' ? 'sticky top-0 z-30 bg-surface px-6' : 'bg-panel px-4')}>
         <div className="flex shrink-0 items-center gap-2">
-          <Logo />
-          <span className="font-semibold tracking-tight">DataPier</span>
+          <Logo size={phase === 'empty' ? 16 : 22} />
+          <span className={phase === 'empty' ? 'text-[14px] font-medium tracking-[-0.011em]' : 'font-semibold tracking-tight'}>DataBrief</span>
+          {phase === 'empty' && <span className="ml-3 text-[13px] text-muted max-sm:hidden">Local · nothing uploaded</span>}
         </div>
         {fileName && !loading && <span className="max-w-48 truncate text-xs text-muted" title={fileName}>{fileName}</span>}
         {loaded && !loading && <SourceBadge />}
@@ -110,7 +111,7 @@ export function App() {
         )}
         <div className={cx('flex shrink-0 items-center gap-2', phase === 'empty' && 'ml-auto')}>
           {phase === 'ready' && <UndoButton />}
-          {phase === 'empty' && <span className="text-xs"><DocsLink>Docs</DocsLink></span>}
+          {phase === 'empty' && <a className="mr-3 text-[13px] text-muted hover:text-ink hover:underline hover:underline-offset-[3px]" href={`${import.meta.env.BASE_URL}docs/`} target="_blank" rel="noreferrer">Docs</a>}
           {canShare && phase === 'ready' && built && <ShareButton live={!!loaded?.live} />}
           <SettingsMenu />
         </div>
@@ -213,11 +214,11 @@ function SettingsMenu() {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen(!open)} aria-expanded={open} title="Settings: model, data pack, view, theme, logs"
-        className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-wash"
+        className={cx('group flex cursor-pointer items-center gap-1.5', phase === 'empty' ? 'h-8 text-[13px]' : 'h-7 rounded-md border border-line px-2.5 text-xs text-ink-2 hover:bg-wash')}
       >
-        <span className={cx('h-2 w-2 rounded-full', dot)} />
-        <span className="max-w-32 truncate">{status === 'ok' ? llm.model : status === 'checking' ? 'Connecting…' : 'No model'}</span>
-        <span aria-hidden>▾</span>
+        <span className={cx('rounded-full', phase === 'empty' ? 'h-1.5 w-1.5' : 'h-2 w-2', dot)} />
+        <span className={cx('truncate', phase === 'empty' ? 'max-w-45 max-sm:max-w-28 font-mono text-[12px] text-muted group-hover:text-ink' : 'max-w-32')}>{status === 'ok' ? llm.model : status === 'checking' ? 'Connecting…' : 'No model'}</span>
+        <span aria-hidden className={cx(phase === 'empty' && 'text-[10px] text-hint')}>▾</span>
       </button>
       {open && (
         <div className="absolute right-0 top-9 z-40 max-h-[calc(100vh-56px)] w-90 space-y-3 overflow-y-auto rounded-xl border border-line bg-panel p-3 text-xs shadow-xl">
@@ -271,9 +272,9 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function Logo() {
+function Logo({ size }: { size: number }) {
   return (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
       <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--color-ink)" />
       <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="var(--color-on-ink)" strokeWidth="2" strokeLinecap="round" />
     </svg>

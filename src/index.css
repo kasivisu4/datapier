@@ -36,6 +36,13 @@
   --color-code-note: light-dark(#3f7d4e, #84c193);
   --color-code-value: light-dark(#b4481a, #eb9a74);
   --color-code-word: light-dark(#2f55b8, #8ea9f0);
+  /* Used by the start page's own look (.start, below); elsewhere they fall back to the plain set. */
+  --color-hint: var(--color-muted);
+  --color-accent-hover: var(--color-ink-2);
+  --color-accent-ring: light-dark(rgb(22 32 43 / 0.18), rgb(232 234 237 / 0.22));
+  --color-button: var(--color-ink);
+  --color-button-hover: var(--color-ink-2);
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.12);
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
 }
 
@@ -78,6 +85,39 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: light-dark(#d3ddf7, #34477a); }
+
+/* The start page: quiet and editorial, mostly type on plain paper, rows split by thin rules, one filled ink button per step, teal only for links,
+   focus and search hits. The same names as the rest of the app, so every utility inside it takes these values; the
+   dashboard keeps its own until it is redesigned too. */
+.start {
+  --font-sans: "Geist Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --color-surface: light-dark(#ffffff, #161616);
+  --color-panel: light-dark(#ffffff, #1e1e1e);
+  --color-faint: light-dark(#f7f7f5, #1e1e1e);
+  --color-wash: light-dark(#f7f7f5, #1e1e1e);
+  --color-ink: light-dark(#1a1a1a, #ececec);
+  --color-ink-2: light-dark(#3d3d3d, #c4c4c4);
+  --color-muted: light-dark(#6a6a6a, #8a8a8a);
+  --color-hint: light-dark(#8f8f8f, #6e6e6e);
+  --color-line: light-dark(#e6e6e6, #2c2c2c);
+  --color-edge: light-dark(#d4d4d4, #3a3a3a);
+  --color-button: light-dark(#1a1a1a, #ececec);
+  --color-button-hover: light-dark(#000000, #ffffff);
+  --color-on-ink: light-dark(#ffffff, #161616);
+  --color-accent: light-dark(#0e7c72, #5dcec0);
+  --color-accent-hover: light-dark(#0a5c55, #8ee0d6);
+  --color-accent-ring: light-dark(rgb(14 124 114 / 0.25), rgb(93 206 192 / 0.30));
+  --color-good: light-dark(#1b7f4a, #3ddc97);
+  --color-warn: light-dark(#9a6700, #e0a94e);
+  --color-bad: light-dark(#b42318, #f09595);
+  --shadow-menu: light-dark(0 8px 24px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.45));
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background-color: var(--color-surface);
+}
+/* A search hit: its letters in teal, nothing behind them. */
+.start mark { background: transparent; color: var(--color-accent); }
 
 /* Cards: a hairline and a soft shadow, a little more of it under the pointer. */
 .card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: var(--shadow-card); }
