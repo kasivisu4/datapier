@@ -1,4 +1,4 @@
-/** @guide data 15 Live from ClickHouse
+/** @guide data 16 Live from ClickHouse
  * Instead of copying, choose **Open live** under the query on the start page. The rows stay in ClickHouse, and every chart, number, Check and answer is a query there, so a table of any size works. The header says **● Live** and how many rows; a dataset in the browser says **Loaded**.
  *
  * - **Every query only reads,** as when copying. DataPier creates nothing on the server: its views are written into each query.

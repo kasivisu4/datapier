@@ -6,6 +6,7 @@ import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { reduceLayout, type Tile } from '../core/layout';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
+import { goalsOf } from '../core/setup';
 import { run, suggestionsFor } from '../tools';
 import { Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
@@ -25,7 +26,6 @@ import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
 import { int, money, pct } from './format';
 import { readable } from '../core/number';
-import { redraftChanges } from '../core/brief';
 import { pickQuestions } from '../core/questions';
 import { Shimmer } from './Sketch';
 import { useWidth } from './width';
@@ -115,6 +115,12 @@ export function Dashboard() {
   const inputs = useMemo(() => ({ drawFacts, fields }), [drawFacts, fields, views, brief]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const editContext = useMemo<EditContext>(() => ({ brief, measures: pack.measures(brief), fields, derived: pack.derivedColumns }), [brief, pack, fields]);
+  /** What to say under a chart over time of something that takes time to happen. */
+  const maturing = (spec?: ChartSpec) => {
+    const x = spec && drawnSpec(spec).x, y = spec?.y;
+    return x && 'field' in x && pack.derivedColumns.some((c) => c.grain && c.name === x.field) && y && 'measure' in y
+      ? editContext.measures.find((m) => m.id === y.measure)?.matures?.note : undefined;
+  };
   /** The chart whose editor is open. */
   const [editing, setEditing] = useState<{ id: string; tab: 'prompt' | 'axes' } | null>(null);
   /** `at`: the empty space it goes in. Left out, it goes to the first one, or the end. */
@@ -148,6 +154,9 @@ export function Dashboard() {
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
 
+  const profile = useApp((s) => s.profile), live = !!profile?.live;
+  const firstGoal = useMemo(() => (profile ? goalsOf({ brief, pack, profile })[0]?.id : undefined), [brief, pack, profile]);
+
   const arranging = useArranging({ slots, cells, width: w, setPreview });
   const shownIds = cells.map((c) => c.id);
   useChrome(arranging.grid, built ? shownIds.join() : '', setChrome);
@@ -176,6 +185,7 @@ export function Dashboard() {
             Apply suggested fixes ({fixable} tile{fixable > 1 ? 's' : ''})
           </Button>
         )}
+        {firstGoal && <Button size="sm" disabled={live} onClick={() => void run('model.propose', { target: firstGoal })} title={live ? 'A model can\'t be trained on a Live dataset yet. Copy the rows into this browser first.' : 'Set up a model that predicts something for each row'}>Predict…</Button>}
         <Button size="sm" onClick={() => void addChart()} title="Add a chart, then choose what it shows">+ Add chart</Button>
       </div>
 
@@ -190,7 +200,6 @@ export function Dashboard() {
           {assumedColumns > 0 && <>{assumed.length > 0 ? ', plus ' : ': '}{assumedColumns} column mapping{assumedColumns > 1 ? 's' : ''} (see the Brief)</>}.
         </Assumptions>
       )}
-      <DraftOffer />
 
       <Kpis version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} />
 
@@ -227,6 +236,7 @@ export function Dashboard() {
                 <ZoomChart tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
               )}
               <LineLegend spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} />
+              {maturing(specs.get(t.id)) && <p className="mt-1.5 text-[11px] text-ink-2">{maturing(specs.get(t.id))}</p>}
               {!!specs.get(t.id)?.filter?.length && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <span className="text-[11px] text-muted">This chart only:</span>
@@ -271,41 +281,6 @@ export function Dashboard() {
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * The charts are first drawn with columns picked by fixed rules. A connected model reads the column names too, and
- * when it would pick others, it says so here in one line, since using them changes the charts.
- */
-function DraftOffer() {
-  const draft = useApp((s) => s.draft);
-  const brief = useApp((s) => s.history.present.brief);
-  const [open, setOpen] = useState(false);
-  if (!draft) return null;
-  // Nothing to decide while it writes: the charts are already drawn, and most drafts change nothing.
-  if (draft.status === 'writing') return null;
-  const changes = redraftChanges(brief, draft.fields);
-  if (!changes.length) return null;
-  const words = (f: BriefField | null) => (f ? optionLabel(f) : 'Not set');
-  return (
-    <section aria-label="The model's suggestions" className="rounded-lg border border-line px-3 py-2 text-xs">
-      <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-ink-2">These first charts came from fixed rules, so you didn't have to wait. {draft.model} has now read your columns too, and suggests {changes.length === 1 ? 'a different choice for one column or definition' : `different choices for ${changes.length} columns or definitions`}. Your charts stay as they are unless you use {changes.length === 1 ? 'it' : 'them'}.</p>
-        <button aria-expanded={open} className="shrink-0 cursor-pointer font-medium underline underline-offset-2" onClick={() => setOpen(!open)}>{open ? 'Close' : 'Review'}</button>
-      </div>
-      {open && (
-        <div className="mt-2 border-t border-line pt-2">
-          <ul className="space-y-1 text-ink-2">
-            {changes.map(({ field, from }) => <li key={field.id} title={field.reason}>{field.label}: now {words(from)}, suggested <b className="font-medium text-ink">{words(field)}</b></li>)}
-          </ul>
-          <div className="mt-2 flex gap-2">
-            <Button size="sm" variant="primary" onClick={() => void run('brief.useDraft', {})}>Use {changes.length === 1 ? 'it' : 'them'}</Button>
-            <Button size="sm" onClick={() => void run('brief.keep', {})}>Keep mine</Button>
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 

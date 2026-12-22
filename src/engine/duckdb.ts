@@ -585,6 +585,18 @@ async function columnsOfArrow(con: duckdb.AsyncDuckDBConnection, schema: Uint8Ar
 /** The most a shared file may unpack to, so a small link can't fill the memory of whoever opens it. */
 const MAX_UNPACKED = 1024 ** 3;
 
+/** What a query of DataPier's own gives, as CSV without names; a missing value is `\N`. */
+export async function exportCsv(sql: string, source: string): Promise<Uint8Array<ArrayBuffer>> {
+  const { db } = await getDB();
+  const name = `rows_${Date.now()}.csv`;
+  try {
+    await exec(`COPY (${sql}) TO '${name}' (FORMAT csv, HEADER false, NULLSTR '\\N')`, source);
+    return await db.copyFileToBuffer(name) as Uint8Array<ArrayBuffer>;
+  } finally {
+    await db.dropFile(name).catch(() => {});
+  }
+}
+
 /** The loaded data as gzipped CSV, and its columns. Only sharing calls this. */
 export async function exportData(): Promise<{ data: Blob; columns: SharedColumn[] }> {
   const { db } = await getDB();

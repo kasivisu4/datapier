@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { Selection } from '@uwdata/vgplot';
 import { onDatabaseChange, type Row } from '../engine/duckdb';
 import type { ChartKind } from '../app/store';
+import { valueText, type Forecast } from '../core/forecast';
 import { BLUE } from '../spec/buildSpec';
 import { dressAxes } from '../spec/dress';
 import type { Frame } from '../spec/arrange';
@@ -164,6 +165,49 @@ export function AutoChart({ rows, columns, kind, width = 420, height = 170, fram
   const xCol = columns[0] === numCol ? columns[1] : columns[0];
   const data = rows.slice(0, 60).map((r) => ({ x: String(r[xCol]), y: Number(r[numCol]) }));
   return <MiniChart data={data} kind={kind === 'line' ? 'line' : 'bar'} yLabel={numCol} width={width} frame={frame} />;
+}
+
+/** What happened as a solid line, what the model runner predicts as a dashed one with hollow points inside its range. */
+export function ForecastChart({ forecast: { points, xLabel, yLabel, percent }, height: H = 170 }: { forecast: Forecast; height?: number }) {
+  const W = 420, m = { l: 44, r: 10, t: 10, b: 24 }, hatch = useId();
+  const all = points.flatMap((p) => [p.actual, p.low, p.high, p.predicted]).filter((v): v is number => v != null);
+  const min = Math.min(0, ...all), max = niceMax(Math.max(0, ...all));
+  const xw = (W - m.l - m.r) / points.length;
+  const x = (i: number) => m.l + xw * i + xw / 2;
+  const y = (v: number) => m.t + (H - m.t - m.b) * (1 - (v - min) / (max - min || 1));
+  const path = (list: { i: number; v: number }[]) => list.map(({ i, v }, k) => `${k ? 'L' : 'M'}${x(i)},${y(v)}`).join('');
+  const of = (key: 'actual' | 'predicted' | 'low' | 'high') => points.flatMap((p, i) => (p[key] == null ? [] : [{ i, v: p[key]! }]));
+  const actual = of('actual'), predicted = of('predicted'), low = of('low'), high = of('high');
+  // Start the dashes at the last actual value, unless the two lie over each other.
+  const joined = actual.length && predicted.length && actual.at(-1)!.i < predicted[0].i ? [actual.at(-1)!, ...predicted] : predicted;
+  const every = Math.ceil(points.length / 7);
+  const ticks = [0, 0.5, 1].map((t) => min + (max - min) * t);
+  return (
+    <figure>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${yLabel} by ${xLabel}: actual values, then predicted ones with their range`}>
+        <defs><pattern id={hatch} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="4" stroke="var(--color-muted)" strokeWidth="1.5" /></pattern></defs>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+            <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="var(--color-muted)">{percent ? `${+t.toFixed(1)}%` : tick(Number(t.toPrecision(3)))}</text>
+          </g>
+        ))}
+        {low.length > 0 && <path d={`${path(high)}${path([...low].reverse()).replace('M', 'L')}Z`} fill={`url(#${hatch})`} />}
+        <path d={path(actual)} fill="none" stroke="var(--hue-blue)" strokeWidth={2} />
+        <path d={path(joined)} fill="none" stroke="var(--color-ink)" strokeWidth={1.5} strokeDasharray="4 3" />
+        {predicted.map(({ i, v }) => <circle key={i} cx={x(i)} cy={y(v)} r={2.5} fill="var(--color-panel)" stroke="var(--color-ink)" strokeWidth={1.5} />)}
+        {points.map((p, i) => (
+          <rect key={i} x={x(i) - xw / 2} y={m.t} width={xw} height={H - m.t - m.b} fill="transparent">
+            <title>{[p.x, p.actual != null && `Actual: ${valueText(p.actual, percent)}`, p.predicted != null && `Predicted: ${valueText(p.predicted, percent)} (${valueText(p.low!, percent)} to ${valueText(p.high!, percent)})`].filter(Boolean).join('\n')}</title>
+          </rect>
+        ))}
+        {points.map((p, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 16} textAnchor="middle" fontSize="10" fill="var(--color-muted)">{p.x}</text> : null))}
+      </svg>
+      <figcaption className="mt-0.5 flex gap-3 text-[10px] text-muted">
+        <span><span aria-hidden className="text-[var(--hue-blue)]">━</span> Actual</span><span>╌○ Predicted</span><span><svg aria-hidden width="14" height="8" className="mr-1 inline-block"><rect width="14" height="8" fill={`url(#${hatch})`} /></svg>Likely range</span>
+      </figcaption>
+    </figure>
+  );
 }
 
 function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string; y: number }[]; kind: 'line' | 'bar'; yLabel: string; width: number; frame: Frame }) {

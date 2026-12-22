@@ -4,7 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ArrowMessages, COPY_SETTINGS, arrowPiece, chRequest, copySql, describeSql, SERVER_INFO_SQL } from './clickhouse';
+import {
+  ArrowMessages, COLUMNS_SQL, COPY_SETTINGS, TABLES_SQL, arrowPiece, catalogFrom, chRequest, copySql, describeSql, previewSql, SERVER_INFO_SQL,
+} from './clickhouse';
 import { storedType } from './dataFormat';
 
 const require = createRequire(import.meta.url);
@@ -70,5 +72,27 @@ describe.skipIf(!server)('against a real ClickHouse', () => {
     expect(run('SELECT count(*)::INTEGER AS n, max(n)::INTEGER AS top FROM live')[0]).toEqual({ n: 150000, top: 149999 });
     expect(run('DESCRIBE live').map((c) => c.column_type)).toEqual(['UBIGINT', 'VARCHAR', 'TIMESTAMP', 'VARCHAR']);
     if (info.readonly === 0) await expect(send('CREATE TABLE datapier_should_not_exist (a Int8) ENGINE = Memory', 0)).rejects.toThrow('READONLY');
+  });
+
+  it('lists tables and columns, and previews a query, as a user of any read-only level', async () => {
+    const users = [[address.user, password], ...(process.env.CLICKHOUSE_RO1_USER ? [[process.env.CLICKHOUSE_RO1_USER, process.env.CLICKHOUSE_RO1_PASSWORD ?? '']] : [])];
+    for (const [user, pw] of users) {
+      const as = { ...address, user };
+      const ask = async (sql, readonly) => {
+        const { url, init } = chRequest(as, pw, sql, { readonly });
+        const res = await fetch(url, init);
+        if (!res.ok) throw new Error(`${user}: ${await res.text()}`);
+        return res.json();
+      };
+      const [info] = (await ask(SERVER_INFO_SQL, null)).data;
+      const tables = catalogFrom((await ask(TABLES_SQL, info.readonly)).data, (await ask(COLUMNS_SQL, info.readonly)).data);
+      expect(tables.some((t) => t.database === 'system')).toBe(false);
+      const one = tables.find((t) => t.columns.length && t.rows !== null);
+      if (one) expect(typeof one.rows).toBe('number');
+      const shown = await ask(previewSql('SELECT number AS n, toString(number) AS s FROM numbers(1000)'), info.readonly);
+      expect(shown.meta.map((c) => c.name)).toEqual(['n', 's']);
+      expect(shown.data).toHaveLength(100);
+      expect(shown.data[99].map(String)).toEqual(['99', '99']);
+    }
   });
 });
