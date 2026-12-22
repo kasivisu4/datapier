@@ -6,6 +6,7 @@ import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { reduceLayout, type Tile } from '../core/layout';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
+import { goalsOf } from '../core/setup';
 import { run, suggestionsFor } from '../tools';
 import { Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
@@ -153,6 +154,9 @@ export function Dashboard() {
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
 
+  const profile = useApp((s) => s.profile), live = !!profile?.live;
+  const firstGoal = useMemo(() => (profile ? goalsOf({ brief, pack, profile })[0]?.id : undefined), [brief, pack, profile]);
+
   const arranging = useArranging({ slots, cells, width: w, setPreview });
   const shownIds = cells.map((c) => c.id);
   useChrome(arranging.grid, built ? shownIds.join() : '', setChrome);
@@ -181,6 +185,7 @@ export function Dashboard() {
             Apply suggested fixes ({fixable} tile{fixable > 1 ? 's' : ''})
           </Button>
         )}
+        {firstGoal && <Button size="sm" disabled={live} onClick={() => void run('model.propose', { target: firstGoal })} title={live ? 'A model can\'t be trained on a Live dataset yet. Copy the rows into this browser first.' : 'Set up a model that predicts something for each row'}>Predict…</Button>}
         <Button size="sm" onClick={() => void addChart()} title="Add a chart, then choose what it shows">+ Add chart</Button>
       </div>
 

@@ -1,15 +1,9 @@
 // Helpers any Domain pack can use. Domain-neutral.
 import type { Brief, BriefField, ColumnProfile, DatasetProfile } from '../core/types';
 import { readable } from '../core/number';
-import type { ColumnKind, DomainPack, RoleSpec } from '../core/pack';
+import { kindOf, type ColumnKind, type DomainPack, type RoleSpec } from '../core/pack';
 
-export function kindOf(type: string): ColumnKind {
-  const t = type.toUpperCase();
-  if (/DATE|TIME/.test(t)) return 'date';
-  if (/INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC|HUGEINT/.test(t)) return 'number';
-  if (/VARCHAR|TEXT|STRING|ENUM/.test(t)) return 'text';
-  return 'any';
-}
+export { kindOf };
 
 export function columnsFor(kind: ColumnKind, columns: ColumnProfile[]): ColumnProfile[] {
   return kind === 'any' ? columns : columns.filter((c) => kindOf(c.type) === kind);

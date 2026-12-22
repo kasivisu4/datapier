@@ -28,6 +28,7 @@ import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
 import { reconnectRunner } from '../app/runner';
 import { resumeTraining } from '../app/training';
 import { Predictions } from './Predictions';
+import { SetupCard, TrainingStrip } from './Setup';
 import { version } from '../../package.json';
 
 /** @guide home 0 Your data, with the working shown
@@ -136,6 +137,7 @@ export function App() {
                 {p.label} view: {p.description} Every tab and number is the same for everyone.
               </div>
             )}
+            {built && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
             <div className={cx('min-h-0 flex-1 overflow-y-auto p-4', built && 'pb-40')}>
               <ErrorBoundary key={panel} label="This panel">
                 {panel === 'summary' && <SummaryPanel />}
@@ -146,6 +148,7 @@ export function App() {
                 {panel === 'privacy' && <PrivacyPanel />}
               </ErrorBoundary>
             </div>
+            {built && panel === 'dashboard' && <ErrorBoundary label="Model setup"><SetupCard /></ErrorBoundary>}
             {built && <ErrorBoundary label="Prompt"><CommandBar /></ErrorBoundary>}
           </main>
           <ErrorBoundary label="Conversation"><HistoryDrawer /></ErrorBoundary>

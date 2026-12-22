@@ -3,7 +3,7 @@
 // measured token budget, and what the model sees of results follows the privacy rule.
 import { databaseName } from '../core/dialect';
 import { partName } from '../core/drill';
-import { FORECAST_RULES, asksOnly, earlierText, madeUpLine, measureHint, sameCall } from './turns';
+import { FORECAST_RULES, MODEL_RULES, asksOnly, earlierText, madeUpLine, measureHint, sameCall } from './turns';
 import { columnsInPrompt, profileText } from './profileText';
 import { describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { searchTools } from '../core/toolIndex';
@@ -85,6 +85,8 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
     }));
   }
   const text = r === undefined ? 'ok' : JSON.stringify(r);
+  // A setup names columns and why they are left out before its counts. Cut short, a model makes the counts up.
+  if (tool.startsWith('model.')) most = Math.max(most, 1600);
   return text.length > most ? `${text.slice(0, most)}… (cut)` : text;
 }
 
@@ -181,6 +183,7 @@ function fixedText(): string {
     '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result.',
     '- answer.show puts a temporary card in the conversation, not on the dashboard: never say you added or put it on the dashboard.',
     FORECAST_RULES,
+    MODEL_RULES,
     '- When finished, set done to true and say in one or two plain sentences what you did, for a person: chart titles, not tool names or ids. Never claim a change you did not make.',
     '- If no tool can do what is asked, set done to true and say so plainly.',
   ].join('\n');
@@ -374,7 +377,7 @@ export async function runModel(
     const surprised = calls.some((c) => !c.ok || c.result.startsWith('No change'));
     // A reply written in the same step as a query is written blind: the numbers in it are guesses.
     // After any answer or query, the model gets one more step to read the result and say it.
-    const blind = calls.some((c) => c.ok && (c.tool.startsWith('answer.') || c.tool === 'data.query'));
+    const blind = calls.some((c) => c.ok && (/^(answer|model)\./.test(c.tool) || c.tool === 'data.query'));
     if (reply.done && (surprised || (blind && !readBack)) && step < LIMITS.steps) {
       readBack ||= blind;
       continue;
@@ -383,7 +386,7 @@ export async function runModel(
     if (!calls.length && failedAgain) {
       // A question that failed wasn't a change.
       const asked = failedAgain.tool.startsWith('answer.') || failedAgain.tool.startsWith('data.');
-      return { calls: all, message: `I couldn't ${asked ? 'answer that' : 'make that change'}. ${failedAgain.result}`, steps: step };
+      return { calls: all, message: `I couldn't ${asked ? 'answer that' : failedAgain.tool.startsWith('model.') ? 'set that up' : 'make that change'}. ${failedAgain.result}`, steps: step };
     }
     if (reply.done || !calls.length) {
       const message = reply.message?.trim() || (repeats ? 'I stopped: I was repeating myself.' : 'Done.');

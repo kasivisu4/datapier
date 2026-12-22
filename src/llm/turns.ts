@@ -16,6 +16,12 @@ export const FORECAST_RULES = [
   '  If answer.forecast fails, say there is no prediction and give its reason and what the person can do. Don\'t predict it another way.',
 ].join('\n');
 
+/** How a run answers a wish to predict something for each row: it prepares the model, and a person starts it. */
+export const MODEL_RULES = [
+  '- To predict something for each row ("which ones will …", "predict who …", "train a model"): call model.propose once. Leave inputs out to use every column that fits, or list those known before the outcome.',
+  '  It only opens a setup. In your message say what it would predict, what was left out and why, what it assumes, and that the person has to check it, confirm what it asks for and press Start training. Never say a model is trained, or give a prediction, unless model.status says so.',
+].join('\n');
+
 /** The same for a job that can only write one query. */
 export const NO_FORECAST = `- A question about the future: ${NO_GUESS} Return the actual values by period up to now, and say in the explanation that they are not a forecast.`;
 

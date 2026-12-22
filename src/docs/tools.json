@@ -211,6 +211,80 @@
       }
     },
     {
+      "id": "model.propose",
+      "group": "model",
+      "summary": "Open a setup for a model that predicts something for each row (which rows end up as a yes, or a number). The person checks it and starts the training. Not for a total or rate in a future month: that is answer.forecast.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "yes": {
+            "type": "string",
+            "description": "Only for a target with categories: the category to predict"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "linear"
+            ],
+            "description": "auto (the default) trains several kinds of model and mixes them; linear is one simple model that is easier to explain"
+          },
+          "months": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "For an outcome that builds up over time: predict it at this many months, e.g. 12 or 24. The nearest age the data covers is used"
+          }
+        }
+      }
+    },
+    {
+      "id": "model.start",
+      "group": "model",
+      "summary": "Start training the model whose setup is on the dashboard.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "model.status",
+      "group": "model",
+      "summary": "See whether a model is set up, training or done, and how well it did on rows it never saw.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
       "id": "brief.set",
       "group": "brief",
       "summary": "Change what a number means: set a Brief field (a definition, or which column plays a role) to one of its options. A person's choice confirms it; the model's stays assumed.",

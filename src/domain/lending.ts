@@ -3,7 +3,7 @@
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
 import { argMaxSql, argMinSql, dateCastSql, nullDateSql, truncSql } from '../core/dialect';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
 import { draftRoles, fmt, money, n, pct, roleFit } from './shared';
 
 const VIEW = 'loans';
@@ -185,6 +185,48 @@ function charts(brief: Brief): PackChart[] {
   return out;
 }
 
+/** Columns that only say something once a loan has gone well or badly. */
+const AFTERWARDS = /recover|collection|settle|hardship|charge.?off|out.?(standing|prncp)|(total|last|next).?(rec|pay|pymnt)|(paid|payoff|closed).?(date|d|amount|amnt)?$/i;
+
+/** Who someone is, or stands in for it. */
+const PERSONAL = /^age$|birth|gender|(^|_)sex($|_)|race|ethnic|religio|national|marital|zip|postal/i;
+
+/** The days in a month, on average. */
+const MONTH = 30.4375;
+
+function targets(brief: Brief, profile: DatasetProfile, asked?: number): PredictTarget[] {
+  const v = (id: string) => valueOf(brief, id);
+  const def = brief.fields.default_def, issued = v('issue_date'), status = v('status'), dpd = v('dpd'), state = v('state');
+  const dates = profile.columns.find((c) => c.name === issued);
+  if (!def || !issued || (!status && !dpd) || !dates?.min || !dates.max || profile.columns.some((c) => c.name.toLowerCase() === 'loan_age')) return [];
+  // The file shows each loan on one day, but loans of every age: together they show how defaults build up.
+  const span = (Date.parse(dates.max) - Date.parse(dates.min)) / 864e5 / MONTH;
+  const choices = [6, 12, 18, 24, 36, 48, 60].filter((m) => m <= span - 1);
+  if (!choices.length) return [];
+  const months = asked ? choices.reduce((a, b) => (Math.abs(b - asked) < Math.abs(a - asked) ? b : a)) : choices.includes(12) ? 12 : choices.at(-1)!;
+  const issue = dateCastSql(q(issued)), newest = `(SELECT max(${issue}) FROM ${RAW_TABLE})`;
+  const day = new Date(dates.max).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const meaning = def.options.find((o) => o.id === def.value)?.label.toLowerCase() ?? 'in default';
+  const others = profile.columns.filter((c) => c.name !== status && c.name !== dpd);
+  return [{
+    id: 'default', label: `which loans will be in default ${months} months after being issued`, outcome: 'in default', sql: 'is_default = 1', uses: ['default_def'],
+    means: `The chance that a loan is ${meaning}, ${months} months after it was issued. Learned from how loans of every age look on ${day}, the newest loan's date.`,
+    notInputs: [
+      ...(status ? [{ column: status, why: 'This says whether the loan is in default.' }] : []),
+      ...(dpd ? [{ column: dpd, why: 'This is how a default is defined.' }] : []),
+      ...others.filter((c) => AFTERWARDS.test(c.name)).map((c) => ({ column: c.name, why: 'Only known after the loan has gone well or badly.' })),
+    ],
+    doubts: others.filter((c) => c.name === state || PERSONAL.test(c.name)).map((c) => ({ column: c.name, why: 'Can stand in for who the borrower is. Check that you may use it.' })),
+    // Defaults build up quickly at first and then slower, so the logarithm fits a simple model better than the days.
+    extra: [{ name: 'loan_age', label: 'Time since it was issued', sql: `ln(greatest(date_diff('day', ${issue}, ${newest}), 1))` }],
+    time: issued,
+    horizon: { months, choices, after: 'after being issued', input: 'loan_age', at: Math.log(months * MONTH), low: Math.log((months - 3) * MONTH), high: Math.log((months + 3) * MONTH) },
+    // A first payment is due after a month, and 90 days late takes three more.
+    enough: { sql: `${issue} <= ${newest} - INTERVAL 4 MONTH`, what: 'loans', why: 'issued in the last 4 months, too new to be in default' },
+    assumes: 'It assumes new loans will behave like past ones. If lending has become stricter or looser, it will be off, and this file can\'t show that.',
+  }];
+}
+
 /** @guide start 10 1. Open the sample
  * <AppLink>Open the app</AppLink> and click [[Use sample lending data]]. It is a file of made-up loans. The dashboard appears at once: headline numbers on top, charts below.
  *
@@ -237,6 +279,7 @@ export const lendingPack: DomainPack = {
   checks,
   measures,
   charts,
+  targets,
   kpis(brief) {
     const amount = valueOf(brief, 'amount'), intRate = valueOf(brief, 'int_rate');
     return [

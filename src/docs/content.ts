@@ -5,6 +5,7 @@ export const GROUPS: Record<string, { title: string; about: string }> = {
   dashboard: { title: 'Dashboard', about: 'What is on screen now. The built-in model is told this with every prompt, so only MCP agents need to ask.' },
   data: { title: 'Data', about: 'Open a file, and look things up in it. Queries can only read.' },
   answer: { title: 'Answers', about: 'Answer a question with a chart or number you can pin.' },
+  model: { title: 'Models', about: 'Predict something for each row. An AI can prepare a model; only you can start training it.' },
   chart: { title: 'Charts', about: 'Add charts and change what they show or how they look.' },
   filter: { title: 'Filters', about: 'Narrow the rows behind one chart or the whole dashboard.' },
   tile: { title: 'Tiles', about: 'Hide, move, reset and tidy what is on the dashboard.' },
