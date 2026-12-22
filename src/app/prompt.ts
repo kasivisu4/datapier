@@ -133,6 +133,7 @@ function describeCall(c: CallEdits, before: Doc): string {
     }
     case 'tile.reset': return `${tile}: back to its default`;
     case 'answer.show': return `Answered with a query${a.title ? `: "${a.title}"` : ''}`;
+    case 'answer.forecast': return `Asked the model runner to predict ${String(a.measure)}`;
     case 'data.query': return 'Checked the data with a query (not shown to you)';
     case 'data.tileFacts': return `Read what the data looks like${tile ? ` in ${tile}` : ''}`;
     case 'data.profileColumn': return `Profiled the column "${String(a.column)}"`;

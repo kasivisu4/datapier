@@ -26,6 +26,8 @@ const CASES: [string, string][] = [
   ['clean up the dashboard so it is readable', 'tile.applySuggestions'],
   ['which month had the most models', 'answer.show'],
   ['how many rows have no date', 'answer.show'],
+  ['can you predict sales for the next 3 months', 'answer.forecast'],
+  ['what will the total be next year', 'answer.forecast'],
   ['what is the average hardware quantity per notability', 'answer.show'],
   ['what is wrong with these charts', 'data.tileFacts'],
   ['how many distinct values does the notability column have', 'data.profileColumn'],

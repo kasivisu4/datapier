@@ -28,6 +28,7 @@ import { discover, listModels, loadSettings, saveSettings, type LlmSettings } fr
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
 import { logEvent } from './log';
+import type { Forecast } from '../core/forecast';
 
 export type ChartKind = AnswerPlan['chart'];
 
@@ -51,6 +52,8 @@ export interface Answer {
   filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
   uses?: { id: string; label: string; value: string; status: string }[];
+  /** Set when a model runner predicted it. Its numbers can't be fetched again with SQL, so it can't be pinned. */
+  forecast?: Forecast;
 }
 
 /** Rows behind a SQL or answer Tile. Results, not Layout: they are re-run, never undone. */
@@ -948,6 +951,7 @@ export async function showAnswer(question: string, sql: string, title: string, c
 export async function pinAnswer(answerId: string) {
   const a = get().answers[answerId];
   if (!a?.plan || !a.rows) return;
+  if (a.forecast) throw new Error("A prediction can't be pinned yet.");
   const id = answerTileId(answerId);
   // Shown at once; fetched again when the dashboard's filters aren't the ones these rows were read under.
   const same = JSON.stringify(answerScope(a.plan.sql).filtered) === JSON.stringify(a.filtered);
@@ -956,6 +960,15 @@ export async function pinAnswer(answerId: string) {
     type: 'add',
     tile: { id, source: { kind: 'answer', sql: a.plan.sql, question: a.question, uses: a.plan.uses ?? [] }, patch: { title: a.plan.title || a.question, mark: a.plan.chart } },
   });
+}
+
+/** Show a prediction as a card in the chat. `sql` is what read the past values. */
+export function showForecast(question: string, { title, sql, explanation, forecast, filtered }: { title: string; sql: string; explanation: string; forecast: Forecast; filtered?: Answer['filtered'] }): string {
+  const id = uid();
+  const plan: AnswerPlan = { kind: 'sql', title, sql, chart: 'line', uses: [], explanation, clarify_question: '', options: [] };
+  const answer = { id, question, ...finishAnswer(plan, brief(), { rows: [], columns: [] }), filtered, forecast } as Answer;
+  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
+  return id;
 }
 
 // ---------- SQL explorer ----------

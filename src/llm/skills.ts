@@ -1,4 +1,5 @@
 // Skills: jobs that use a model. Each one is checked by Tools before anything is shown.
+import { NO_FORECAST } from './turns';
 import { databaseName } from '../core/dialect';
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { describeForModel } from '../core/privacy';
@@ -137,6 +138,7 @@ Rules:
 - If the question could mean two things that give different numbers (for example "by month" could mean two different date columns), set kind to "clarify", ask one short question, and give 2 options, each with a fully rewritten question. Otherwise set kind to "sql".
 - For trends, return a date or category in the first column and the number in the second, ordered by the first column.
 - Show rates as percentages (multiply by 100) and round to 2 decimals.
+${NO_FORECAST}
 - "uses" lists the Brief fields the answer depends on.
 - "explanation" is one plain sentence on how the number is worked out.
 - Fill unused text fields with "" and unused arrays with [].`;

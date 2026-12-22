@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksOnly, earlierText, madeUpLine, measureHint, promptNumbers, sameCall } from './turns';
+import { FORECAST_RULES, NO_FORECAST, asksOnly, earlierText, madeUpLine, measureHint, promptNumbers, sameCall } from './turns';
 
 describe('Numbers a model may place on a chart', () => {
   it('reads the numbers in a prompt', () => {
@@ -60,5 +60,15 @@ describe('The same call again', () => {
     const top = (n: number) => ({ tool: 'chart.update', args: { tile: 't', spec: { x: { top: n } } } });
     expect(sameCall(top(5), top(5))).toBe(true);
     expect(sameCall(top(5), top(10))).toBe(false);
+  });
+});
+
+describe('Forecast rules', () => {
+  it('leave every prediction to the model runner, and name no domain', () => {
+    expect(FORECAST_RULES).toContain('answer.forecast');
+    for (const rules of [FORECAST_RULES, NO_FORECAST]) {
+      expect(rules).toMatch(/Never work out, chart or state a value of your own for a period the data doesn't cover/);
+      expect(rules).not.toMatch(/loan|default|credit/i);
+    }
   });
 });

@@ -114,6 +114,12 @@ export function Dashboard() {
   const inputs = useMemo(() => ({ drawFacts, fields }), [drawFacts, fields, views, brief]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const editContext = useMemo<EditContext>(() => ({ brief, measures: pack.measures(brief), fields, derived: pack.derivedColumns }), [brief, pack, fields]);
+  /** What to say under a chart over time of something that takes time to happen. */
+  const maturing = (spec?: ChartSpec) => {
+    const x = spec && drawnSpec(spec).x, y = spec?.y;
+    return x && 'field' in x && pack.derivedColumns.some((c) => c.grain && c.name === x.field) && y && 'measure' in y
+      ? editContext.measures.find((m) => m.id === y.measure)?.matures?.note : undefined;
+  };
   /** The chart whose editor is open. */
   const [editing, setEditing] = useState<{ id: string; tab: 'prompt' | 'axes' } | null>(null);
   /** `at`: the empty space it goes in. Left out, it goes to the first one, or the end. */
@@ -225,6 +231,7 @@ export function Dashboard() {
                 <ZoomChart tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
               )}
               <LineLegend spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} />
+              {maturing(specs.get(t.id)) && <p className="mt-1.5 text-[11px] text-ink-2">{maturing(specs.get(t.id))}</p>}
               {!!specs.get(t.id)?.filter?.length && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <span className="text-[11px] text-muted">This chart only:</span>

@@ -6,7 +6,7 @@ import { run } from '../tools';
 import { answerOpen, approve, choose, discard } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
-import { AutoChart, ImpactBars } from './Charts';
+import { AutoChart, ForecastChart, ImpactBars } from './Charts';
 import { SqlBlock } from './SqlBlock';
 import { ModelDetail, ThinkingBlock } from './Logs';
 import { useLog } from '../app/log';
@@ -118,7 +118,8 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
 
 function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: boolean }) {
   const tiles = useTiles();
-  const [showSql, setShowSql] = useState(!compact);
+  // A prediction's SQL only read the past, so its chart and method come first.
+  const [showSql, setShowSql] = useState(!compact && !a?.forecast);
   const [showPrompt, setShowPrompt] = useState(false);
   if (!a) return null;
   const pinned = tiles.some((t) => t.id === answerTileId(a.id));
@@ -155,29 +156,35 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
     <div className="rounded-lg border border-line bg-panel p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="text-[13px] font-medium">{plan.title || a.question}</div>
-        <Tag tone={pinned ? 'accent' : 'warn'}>{pinned ? 'Pinned' : 'Temporary'}</Tag>
+        {a.forecast ? <span className="h-4.5 shrink-0 rounded border border-dashed border-ink px-1.5 text-[11px] font-medium leading-4 text-ink">Predicted</span> : <Tag tone={pinned ? 'accent' : 'warn'}>{pinned ? 'Pinned' : 'Temporary'}</Tag>}
       </div>
       {a.filtered && (
         <p className={cx('mt-1 text-[11px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')} title={a.filtered.applied ? 'The dashboard filters applied to this answer. Open in SQL runs without them.' : 'This SQL reads the raw table, which filters do not reach.'}>
           {a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}
         </p>
       )}
-      <div className="mt-2"><AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} /></div>
+      <div className="mt-2">{a.forecast ? <ForecastChart forecast={a.forecast} height={compact ? 130 : 170} /> : <AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} />}</div>
       {plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
+      {a.forecast && <p className="mt-1 text-[11px] text-muted">{a.forecast.test}</p>}
       <Thoughts run={a.id} className="mt-2" />
-      {a.uses && a.uses.length > 0 && (
+      {a.uses && a.uses.length > 0 && (a.forecast ? (
+        <details className="mt-2 text-xs text-ink-2">
+          <summary className="cursor-pointer">Rests on {a.uses.length} {a.uses.length === 1 ? 'choice' : 'choices'}{a.uses.some((u) => u.status !== 'confirmed') && <span className="text-warn"> · {a.uses.filter((u) => u.status !== 'confirmed').length} assumed</span>}</summary>
+          <ul className="mt-1 space-y-1">{a.uses.map((u) => <li key={u.id}>{u.label}: {u.value} <span className={u.status === 'confirmed' ? 'text-good' : 'text-warn'}>({u.status})</span></li>)}</ul>
+        </details>
+      ) : (
         <div className="mt-2 flex flex-wrap gap-1">
           {a.uses.map((u) => <Tag key={u.id} tone={u.status === 'confirmed' ? 'accent' : 'warn'}>{u.label}: {u.value} ({u.status})</Tag>)}
         </div>
-      )}
+      ))}
       {showSql && <SqlBlock sql={plan.sql} className="mt-2" />}
       <div className="mt-2 flex items-center gap-1.5">
-        {!pinned && <Button size="sm" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
+        {!pinned && !a.forecast && <Button size="sm" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
         <button className="cursor-pointer text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setShowSql(!showSql)}>
           {showSql ? 'Hide SQL' : 'Show SQL'}
         </button>
         <SentPrompts.Toggle run={a.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} />
-        <span className="ml-auto text-[10px] text-muted" title="Read-only; only the loaded tables; checked by the SQL guard before it ran">Read-only query</span>
+        <span className="ml-auto text-[10px] text-muted" title={a.forecast ? 'The SQL only read the past values. The model runner on this computer predicted the rest.' : 'Read-only; only the loaded tables; checked by the SQL guard before it ran'}>{a.forecast ? 'By your model runner' : 'Read-only query'}</span>
       </div>
       {showPrompt && <SentPrompts.List run={a.id} className="mt-2" />}
     </div>

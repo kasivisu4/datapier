@@ -6,6 +6,19 @@ export const EARLIER_BUDGET = 350;
 
 const approxTokens = (s: string) => Math.ceil(s.length / 4);
 
+/** Why no model may predict: it fits a line through two points, or gets the fit wrong in a way that still looks right. */
+const NO_GUESS = 'Never work out, chart or state a value of your own for a period the data doesn\'t cover, not even as a simple trend.';
+
+/** How a run answers a question about the future: the model runner predicts, and the model only says what came back. */
+export const FORECAST_RULES = [
+  `- Questions about the future ("predict", "forecast", "what will", "next year"): call answer.forecast once with the measure that fits. ${NO_GUESS}`,
+  '  In your message give its predicted values with their ranges, copied exactly, say they are predictions, and pass on what its note says about how to read them. If the result is by age, say so and never call it the value of a calendar year.',
+  '  If answer.forecast fails, say there is no prediction and give its reason and what the person can do. Don\'t predict it another way.',
+].join('\n');
+
+/** The same for a job that can only write one query. */
+export const NO_FORECAST = `- A question about the future: ${NO_GUESS} Return the actual values by period up to now, and say in the explanation that they are not a forecast.`;
+
 /** Numbers in the person's prompt ("12%", "0.1", "1,200"): the only numbers a model may place on a chart itself. */
 export function promptNumbers(text: string): number[] {
   return [...text.matchAll(/-?\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, ''))).filter(Number.isFinite);

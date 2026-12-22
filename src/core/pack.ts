@@ -64,6 +64,18 @@ export interface Measure {
    * around. "vs average" compares these with the average per category instead.
    */
   additive?: boolean;
+  /**
+   * A share of rows that something happens to as time passes, so newer months show too little of it. A forecast then
+   * goes by age instead of continuing the months. `base` and `hits` are aggregates over the view; `asOf` is the day
+   * the data was made, an aggregate over a table.
+   */
+  matures?: {
+    base: string; hits: string; asOf: { of: string; from: string };
+    /** What its age is counted from, e.g. "months since the order was placed". */
+    since: string;
+    /** Said under a chart of it over time, so that a fall in recent months isn't read as an improvement. */
+    note: string;
+  };
   /** Brief fields it rests on, for trust labels. */
   uses: string[];
 }

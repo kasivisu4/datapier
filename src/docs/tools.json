@@ -178,6 +178,39 @@
       }
     },
     {
+      "id": "answer.forecast",
+      "group": "answer",
+      "summary": "Predict a measure for a time the data does not cover. The person's model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future.",
+      "effect": "read",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question",
+          "measure",
+          "periods"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1
+          },
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "periods": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 36,
+            "description": "How many months past the end of the data (quarters or years if it only has those)"
+          }
+        }
+      }
+    },
+    {
       "id": "brief.set",
       "group": "brief",
       "summary": "Change what a number means: set a Brief field (a definition, or which column plays a role) to one of its options. A person's choice confirms it; the model's stays assumed.",

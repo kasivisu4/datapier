@@ -156,9 +156,14 @@ function checks(brief: Brief): CheckSpec[] {
 /** The governed numbers. Charts, answers and the model use these instead of rewriting the formulas. */
 function measures(brief: Brief): Measure[] {
   const v = (id: string) => valueOf(brief, id);
-  const amount = v('amount'), intRate = v('int_rate');
+  const amount = v('amount'), intRate = v('int_rate'), issued = v('issue_date');
   return [
-    { id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'] },
+    {
+      id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'],
+      // The newest loan's date stands for the day the file was made: no column says it.
+      ...(issued ? { matures: { base: 'sum(rate_weight)', hits: 'sum(default_weight)', asOf: { of: `max(${dateCastSql(q(issued))})`, from: RAW_TABLE },
+        since: 'months since the loan was issued', note: 'Newer months look lower because their loans have had less time to default, not because lending got better.' } } : {}),
+    },
     { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', additive: true, uses: [] },
     ...(amount ? [
       { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, additive: true, uses: ['amount'] },
@@ -281,6 +286,6 @@ export const lendingPack: DomainPack = {
       ...(status ? [{ label: 'Raw statuses (outside the Brief)', sql: `SELECT ${q(status)}, count(*) AS loans\nFROM ${RAW_TABLE}\nGROUP BY 1\nORDER BY 2 DESC` }] : []),
     ];
   },
-  promptNotes: `The default rate is ${RATE.replace(' / nullif(', ' / (').replace(', 0)', ')')}. Always use that formula for default rates, never avg(is_default).`,
+  promptNotes: `The default rate is ${RATE.replace(' / nullif(', ' / (').replace(', 0)', ')')}. Always use that formula for default rates, never avg(is_default). Each loan's status is as of the day the file was made, so newer loans have had less time to default: a lower rate in recent months or years does not mean lending got better, and recent months can't be compared with older ones. A forecast of it goes by loan age.`,
   samples: [{ label: 'Sample lending data', description: '57,000 synthetic loans, Jan 2023 to Oct 2025', fileName: 'loans.csv', url: 'sample/loans.csv' }],
 };

@@ -10,6 +10,7 @@ import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
+import { forecast } from '../app/forecast';
 import { isChanged, type Tile } from '../core/layout';
 import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_NAMES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
@@ -102,6 +103,17 @@ const answer = {
       // The rows let the model say the answer in words; the run's privacy filter decides how much it sees.
       return { ...r, rows: useApp.getState().answers[r.answer]?.rows ?? [] };
     },
+  }),
+  'answer.forecast': defineTool<{ question: string; measure: string; periods: number }, ToolContext>({
+    id: 'answer.forecast', group: 'answer', effect: 'read', model: true,
+    keywords: ['predict', 'prediction', 'forecast', 'projection', 'expect', 'will', 'could be', 'would be', 'next month', 'next quarter', 'next year', 'future', 'upcoming'],
+    summary: 'Predict a measure for a time the data does not cover. The person\'s model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future.',
+    args: (c) => s.object({
+      question: s.string({ minLength: 1 }),
+      measure: s.oneOf(c.pack.measures(c.state.history.present.brief).map((m) => m.id)),
+      periods: s.int({ min: 1, max: 36, description: 'How many months past the end of the data (quarters or years if it only has those)' }),
+    }),
+    run: ({ question, measure, periods }) => forecast(question, measure, periods),
   }),
 };
 
