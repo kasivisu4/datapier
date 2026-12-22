@@ -11,12 +11,17 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
+- An answer in the chat is no longer described as being on the dashboard.
 - With a model connected, the model decides the whole Brief: which column fills each role, and each definition, such as what counts as a default, how the default rate is measured, which date groups loans into months and whether the incomplete latest month is left out. Each comes with the model's reason, and stays assumed until you confirm it. The dashboard is drawn from its choices. The column-name rules draft the Brief only when no model is connected or the model fails, and a note says which. The line that offered the model's choices after the charts were drawn ("These first charts came from fixed rules…") is gone, and so are **Use it** and **Keep mine**. When the model says no column fits a role, or picks a definition that needs a column it left out, that field stays open instead of taking a rule's guess.
 - Mosaic, which draws the charts, now comes from a fixed commit of its main branch, the first with ClickHouse support. Nothing on the dashboard changes.
 
 ### Removed
 
 - The Tools `brief.useDraft` and `brief.keep`: there is no separate draft from the model to take or put away.
+
+### Fixed
+
+- The chat no longer shows the same answer several times when a model repeats a query with a reworded title, and no longer stops at "Checking…" when a model asks again for a result it already had.
 
 ### Added
 

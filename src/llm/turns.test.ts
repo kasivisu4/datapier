@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksOnly, earlierText, madeUpLine, measureHint, promptNumbers } from './turns';
+import { asksOnly, earlierText, madeUpLine, measureHint, promptNumbers, sameCall } from './turns';
 
 describe('Numbers a model may place on a chart', () => {
   it('reads the numbers in a prompt', () => {
@@ -44,5 +44,21 @@ describe('A prompt that only asks', () => {
   });
   it('is not when it asks for a change', () => {
     for (const p of ['can you filter out the north?', 'which is highest? highlight it', 'how about making it bigger', '@"A chart" top 5']) expect(asksOnly(p)).toBe(false);
+  });
+});
+
+describe('The same call again', () => {
+  const show = (sql: string, title = 'A') => ({ tool: 'answer.show', args: { sql, title } });
+  it('is one with the same SQL, whatever the title says', () => {
+    expect(sameCall(show('SELECT 1\n FROM t;'), show('SELECT 1 FROM t', 'Another title'))).toBe(true);
+    expect(sameCall(show('SELECT 1 FROM t'), show('SELECT 2 FROM t'))).toBe(false);
+  });
+  it('is not another tool with that SQL: checking and showing differ', () => {
+    expect(sameCall(show('SELECT 1'), { tool: 'data.query', args: { sql: 'SELECT 1' } })).toBe(false);
+  });
+  it('compares every argument when there is no SQL', () => {
+    const top = (n: number) => ({ tool: 'chart.update', args: { tile: 't', spec: { x: { top: n } } } });
+    expect(sameCall(top(5), top(5))).toBe(true);
+    expect(sameCall(top(5), top(10))).toBe(false);
   });
 });

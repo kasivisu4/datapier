@@ -48,6 +48,16 @@ export function asksOnly(prompt: string): boolean {
   return !/\b(highlight|annotate|mark|point out|filter|show it|change|make|add|chart it|plot|pin|hide|sort|set)\b/.test(p);
 }
 
+/**
+ * Is this the same call again? A query is the same when its SQL is: a model that repeats itself often rewords the
+ * title or the explanation, and the person would get the same card twice.
+ */
+export function sameCall(a: { tool: string; args: Record<string, unknown> }, b: { tool: string; args: Record<string, unknown> }): boolean {
+  if (a.tool !== b.tool) return false;
+  const sql = (x: Record<string, unknown>) => (typeof x.sql === 'string' ? x.sql.replace(/\s+/g, ' ').replace(/;\s*$/, '').trim() : null);
+  return sql(a.args) != null ? sql(a.args) === sql(b.args) : JSON.stringify(a.args) === JSON.stringify(b.args);
+}
+
 /** Earlier prompts in this conversation and what came of them, newest last, cut to fit. */
 export function earlierText(turns: { prompt: string; reply: string }[], budget = EARLIER_BUDGET): string {
   const lines = turns.map((t) => `Person: ${t.prompt}\nYou: ${t.reply || '(no reply)'}`);
