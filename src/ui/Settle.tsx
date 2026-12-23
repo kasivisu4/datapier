@@ -4,7 +4,6 @@ import { run } from '../tools';
 import { pickQuestions, MODES } from '../core/questions';
 import { optionLabel } from '../core/brief';
 import type { BriefField, QuestionMode } from '../core/types';
-import { redraftChanges } from '../core/brief';
 import { Button, cx } from './primitives';
 import { readable } from '../core/number';
 
@@ -15,7 +14,6 @@ export function SettleColumn() {
   const skipped = useApp((s) => s.skipped);
   const checks = useApp((s) => s.checks);
   const focus = useApp((s) => s.settleFocus);
-  const draft = useApp((s) => s.draft);
   const [passedOpen, setPassedOpen] = useState(false);
   const [restOpen, setRestOpen] = useState(false);
 
@@ -28,8 +26,6 @@ export function SettleColumn() {
   const failed = checks.filter((c) => c.status === 'failed');
   const passed = checks.filter((c) => c.status === 'passed');
   const unchecked = checks.filter((c) => c.status === 'unchecked');
-
-  const draftChanges = draft?.status === 'ready' ? redraftChanges(brief, draft.fields) : [];
 
   return (
     <aside className="rounded-[6px] border border-line bg-panel p-3" aria-label="Brief">
@@ -53,16 +49,6 @@ export function SettleColumn() {
       </div>
       <p className="mb-2.5 text-[13px] text-muted">What the numbers mean</p>
       <p className="mb-3.5 text-[12px] text-muted">Picture changes apply. Meaning changes wait.</p>
-
-      {draftChanges.length > 0 && draft?.status === 'ready' && (
-        <div className="mb-3 border-t border-line pt-2 text-[13px]">
-          <p className="text-ink-2">A model drafted different definitions. <button type="button" className="cursor-pointer font-medium text-ink underline underline-offset-2" onClick={() => { /* review inline */ }}>Review</button>.</p>
-          <div className="mt-2 flex gap-3">
-            <Button size="sm" variant="primary" onClick={() => void run('brief.useDraft', {})}>Use them</Button>
-            <button type="button" className="cursor-pointer text-[13px] text-muted underline underline-offset-2" onClick={() => void run('brief.keep', {})}>Keep mine</button>
-          </div>
-        </div>
-      )}
 
       {failed.map((c) => (
         <div key={c.id} className="border-t border-line py-2">

@@ -13,6 +13,14 @@ export const RAW_TABLE = 'raw';
 
 export type ColumnKind = 'date' | 'number' | 'text' | 'any';
 
+export function kindOf(type: string): ColumnKind {
+  const t = type.toUpperCase();
+  if (/DATE|TIME/.test(t)) return 'date';
+  if (/INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC|HUGEINT/.test(t)) return 'number';
+  if (/VARCHAR|TEXT|STRING|ENUM/.test(t)) return 'text';
+  return 'any';
+}
+
 export interface RoleSpec {
   id: string;
   label: string;
@@ -64,8 +72,49 @@ export interface Measure {
    * around. "vs average" compares these with the average per category instead.
    */
   additive?: boolean;
+  /**
+   * A share of rows that something happens to as time passes, so newer months show too little of it. A forecast then
+   * goes by age instead of continuing the months. `base` and `hits` are aggregates over the view; `asOf` is the day
+   * the data was made, an aggregate over a table.
+   */
+  matures?: {
+    base: string; hits: string; asOf: { of: string; from: string };
+    /** What its age is counted from, e.g. "months since the order was placed". */
+    since: string;
+    /** Said under a chart of it over time, so that a fall in recent months isn't read as an improvement. */
+    note: string;
+  };
   /** Brief fields it rests on, for trust labels. */
   uses: string[];
+}
+
+/** Something worth predicting for each row, and what the pack knows about doing that honestly. */
+export interface PredictTarget {
+  id: string;
+  /** Completes "Predict …", e.g. "which orders are returned". */
+  label: string;
+  /** Completes "4% were …", e.g. "returned". */
+  outcome: string;
+  /** Exactly what the prediction means, for a person to agree with before training. */
+  means: string;
+  /** A yes/no expression over the view. */
+  sql: string;
+  /** Brief fields it rests on. */
+  uses: string[];
+  /** Columns the outcome is made from, or that are only known after it: never inputs. */
+  notInputs: { column: string; why: string }[];
+  /** Columns left out until a person ticks them, and why. */
+  doubts: { column: string; why: string }[];
+  /** Inputs that aren't columns of the file, worked out over the view. Always used. */
+  extra: { name: string; label: string; sql: string }[];
+  /** The date column that says which rows are newest. */
+  time?: string;
+  /** For an outcome that builds up as a row gets older: it is predicted by an age. `input` is the extra that holds the age; `at`, `low` and `high` are in its unit. */
+  horizon?: { months: number; choices: number[]; /** What the months are counted from: "after being placed". */ after: string; input: string; at: number; low: number; high: number };
+  /** Keeps rows old enough to show the outcome at all. */
+  enough?: { sql: string; what: string; why: string };
+  /** What a test on this data can't show, for a person to judge. */
+  assumes?: string;
 }
 
 /** A chart a pack builds from the Brief, as a Chart spec. Charts name roles and measures, so they follow the Brief. */
@@ -112,6 +161,8 @@ export interface DomainPack {
   /** The governed numbers, for the current Brief. */
   measures(brief: Brief): Measure[];
   charts(brief: Brief): PackChart[];
+  /** What a model can be trained to predict for each row, besides any plain column. */
+  targets?(brief: Brief, profile: DatasetProfile, months?: number): PredictTarget[];
   kpis(brief: Brief): Kpi[];
   /** Plain-sentence summary: one query, then sentences built from its single row. */
   summary(brief: Brief): { sql: string; sentences: (row: Record<string, unknown>) => string[] };

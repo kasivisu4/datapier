@@ -5,10 +5,8 @@ import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
 import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, useApp, type DatasetChoice } from '../app/store';
 import { Button, cx } from './primitives';
 import { PACKS } from '../domain';
-import { connect, forget, hasPassword, useConnection } from '../app/connection';
-import { copyFromClickHouse, openLive } from '../app/store';
-import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
-import { ConnectionStatus } from './Connection';
+import { useConnection } from '../app/connection';
+import { ClickHousePanel, useClickHouseStep } from './Connection';
 import { useAgents } from '../app/agents';
 
 /** Public Hugging Face datasets to try. */
@@ -77,7 +75,7 @@ export function Start() {
   const model = useApp((s) => s.llm.model);
   const [drag, setDrag] = useState(false);
   const [link, setLink] = useState(() => useApp.getState().link);
-  const [chOpen, setChOpen] = useState(false);
+  const ch = useClickHouseStep();
   const sample = PACKS.flatMap((p) => p.samples.map((s) => ({ p, sample: s })))[0];
 
   const onFiles = (files: FileList | null) => {
@@ -182,17 +180,21 @@ export function Start() {
           </div>
         </li>
 
-        <li className={cx('border-b border-line py-3', chOpen ? 'grid gap-4 md:grid-cols-[140px_1fr]' : 'grid gap-4 md:grid-cols-[140px_1fr_auto] md:items-start')}>
+        <li className={cx('border-b border-line py-3', ch !== 'closed' ? 'grid gap-4 md:grid-cols-[140px_1fr]' : 'grid gap-4 md:grid-cols-[140px_1fr_auto] md:items-start')}>
           <div className="text-[13px] font-medium">ClickHouse</div>
           <div>
-            {!chOpen ? (
-              <p className="text-[13px] text-ink-2">Live dataset. Address, user, and password on the sheet before Connect.</p>
+            {ch === 'closed' ? (
+              <p className="text-[13px] text-ink-2">Browse its tables, then copy a query's rows into this tab or open it live.</p>
             ) : (
-              <ClickHouseSheet onClose={() => setChOpen(false)} />
+              <ClickHousePanel />
             )}
           </div>
-          {!chOpen && (
-            <button type="button" className="cursor-pointer justify-self-start text-[13px] text-ink underline underline-offset-2 md:justify-self-end" onClick={() => setChOpen(true)}>
+          {ch === 'closed' && (
+            <button
+              type="button"
+              className="cursor-pointer justify-self-start text-[13px] text-ink underline underline-offset-2 md:justify-self-end"
+              onClick={() => useConnection.setState({ step: useConnection.getState().status === 'ok' ? 'explore' : 'connect', failed: '' })}
+            >
               Connect
             </button>
           )}
@@ -218,9 +220,9 @@ export function Start() {
 
       <p className="mt-6 max-w-[68ch] text-[13px] text-muted">
         {llmStatus === 'ok' ? (
-          <>Model connected: {model}. Rules draft the Brief first; a second draft waits for Use them or Keep mine.</>
+          <>Model connected: {model}. It drafts the Brief from your columns before the charts are drawn. It cannot confirm a definition.</>
         ) : (
-          <>No model connected. Rules draft the Brief with no model. Connect one only if you want a second draft to compare. It will not change the dashboard until you accept it.</>
+          <>No model connected. The Brief is drafted from column names. Connect one if you want the model to choose the definitions.</>
         )}
       </p>
     </main>
@@ -234,103 +236,6 @@ function ConnectionFoot() {
     <div className="mt-4 space-y-1 text-[13px] text-muted">
       <div>Model · {llmStatus === 'ok' ? 'connected' : 'off'}</div>
       <div>MCP · {agents.on ? 'on' : 'off'}{agents.on ? (agents.share ? ', may see values' : ', names and types only') : ''}</div>
-    </div>
-  );
-}
-
-/** Inline ClickHouse connection on the Input sheet (not a modal). */
-function ClickHouseSheet({ onClose }: { onClose: () => void }) {
-  const address = useConnection((s) => s.address);
-  const remember = useConnection((s) => s.remember);
-  const status = useConnection((s) => s.status);
-  const [draft, setDraft] = useState({ url: address?.url ?? '', user: address?.user ?? '', database: address?.database ?? '', remember });
-  const [password, setPassword] = useState('');
-  const sql = useConnection((s) => s.copySql);
-  const [limit, setLimit] = useState(DEFAULT_COPY_ROWS.toLocaleString('en-US'));
-  const most = Number(limit.replace(/[,\s_]/g, ''));
-  const ok = Number.isInteger(most) && most > 0;
-  const failed = useConnection((s) => s.failed);
-  const setSql = (copySql: string) => useConnection.setState({ copySql });
-  const run = async (action: () => Promise<void>) => {
-    useConnection.setState({ failed: '' });
-    await action();
-    useConnection.setState({ failed: useApp.getState().error ?? '' });
-  };
-
-  return (
-    <div>
-      <p className="text-[13px] text-ink-2">Live dataset. Connect must succeed before the chapter can advance.</p>
-      <form
-        className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2"
-        onSubmit={(e) => { e.preventDefault(); void connect(draft, password || undefined); }}
-      >
-        <label className="col-span-full block text-[12px] text-muted">
-          Server address
-          <input aria-label="Server address" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="https://clickhouse.example.com:8443" spellCheck={false} className="mt-1 h-8 w-full rounded border border-line bg-panel px-2 font-mono text-[12px] outline-none focus:border-ink" />
-        </label>
-        <label className="block text-[12px] text-muted">
-          User
-          <input aria-label="User" value={draft.user} onChange={(e) => setDraft({ ...draft, user: e.target.value })} placeholder="default" autoComplete="username" spellCheck={false} className="mt-1 h-8 w-full rounded border border-line bg-panel px-2 font-mono text-[12px] outline-none focus:border-ink" />
-        </label>
-        <label className="block text-[12px] text-muted">
-          Password
-          <input aria-label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={hasPassword() ? 'Kept: type to change' : ''} autoComplete="current-password" className="mt-1 h-8 w-full rounded border border-line bg-panel px-2 font-mono text-[12px] outline-none focus:border-ink" />
-        </label>
-        <label className="col-span-full block text-[12px] text-muted">
-          Database <span className="font-normal">(optional)</span>
-          <input aria-label="Database" value={draft.database} onChange={(e) => setDraft({ ...draft, database: e.target.value })} placeholder="the user's default" spellCheck={false} className="mt-1 h-8 w-full rounded border border-line bg-panel px-2 font-mono text-[12px] outline-none focus:border-ink" />
-        </label>
-        <label className="col-span-full flex items-center gap-2 text-[12px] text-ink-2">
-          <input type="checkbox" checked={draft.remember} onChange={(e) => setDraft({ ...draft, remember: e.target.checked })} />
-          Remember the password on this computer
-        </label>
-        <p className="col-span-full text-[12px] text-muted">Password stays in this tab unless you ask to remember it. Never written into Logs, a share link, or a model prompt.</p>
-        <div className="col-span-full flex flex-wrap gap-3">
-          <Button type="submit" variant="primary" disabled={!draft.url.trim()}>{status === 'checking' ? 'Connecting…' : 'Connect'}</Button>
-          {address && <button type="button" className="cursor-pointer text-[13px] text-muted underline underline-offset-2" onClick={() => { forget(); setPassword(''); }}>Forget</button>}
-          <button type="button" className="cursor-pointer text-[13px] text-muted underline underline-offset-2" onClick={onClose}>Close</button>
-        </div>
-      </form>
-      <div className="mt-2"><ConnectionStatus /></div>
-      {status === 'ok' && address && (
-        <>
-          <div className="mt-2.5 space-y-1.5">
-            <button
-              type="button"
-              className="flex w-full cursor-pointer items-start gap-2.5 rounded border border-line bg-surface px-3 py-2.5 text-left hover:bg-wash"
-              onClick={() => void run(() => copyFromClickHouse(sql || 'SELECT 1', most))}
-            >
-              <span className="mt-0.5 h-3 w-3 shrink-0 rounded-full border-[1.5px] border-edge" />
-              <span>
-                <span className="font-medium">Copy into this tab</span>
-                <span className="mt-0.5 block text-[12px] text-muted">A loaded dataset. Everything works. Row cap below.</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="flex w-full cursor-pointer items-start gap-2.5 rounded border border-line bg-surface px-3 py-2.5 text-left hover:bg-wash"
-              onClick={() => void run(() => openLive(sql || 'SELECT 1'))}
-            >
-              <span className="mt-0.5 h-3 w-3 shrink-0 rounded-full border-[1.5px] border-edge" />
-              <span>
-                <span className="font-medium">Leave it live</span>
-                <span className="mt-0.5 block text-[12px] text-muted">Queries run there; anything that does not work is named with the reason.</span>
-              </span>
-            </button>
-          </div>
-          <textarea
-            aria-label="ClickHouse query" value={sql} onChange={(e) => setSql(e.target.value)} spellCheck={false} rows={2}
-            placeholder="SELECT * FROM events WHERE day >= '2024-01-01'"
-            className="mt-2 w-full rounded border border-line bg-panel px-2.5 py-1.5 font-mono text-[12px] outline-none focus:border-ink"
-          />
-          <label className="mt-1.5 flex items-center gap-2 text-[12px] text-ink-2">
-            at most
-            <input aria-label="Most rows to copy" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className={cx('h-7 w-28 rounded border bg-panel px-2 outline-none focus:border-ink', ok ? 'border-line' : 'border-bad')} />
-            rows when copying
-          </label>
-          {failed && <p role="alert" className="mt-1.5 rounded bg-bad-soft px-2.5 py-1.5 text-[12px] text-bad">{failed}</p>}
-        </>
-      )}
     </div>
   );
 }

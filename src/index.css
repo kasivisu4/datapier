@@ -37,6 +37,12 @@
   --color-code-note: light-dark(#3f7d4e, #84c193);
   --color-code-value: light-dark(#b4481a, #eb9a74);
   --color-code-word: light-dark(#2f55b8, #8ea9f0);
+  --color-hint: var(--color-muted);
+  --color-accent-hover: var(--color-ink-2);
+  --color-accent-ring: light-dark(rgb(28 25 21 / 0.18), rgb(243 239 230 / 0.22));
+  --color-button: var(--color-ink);
+  --color-button-hover: var(--color-ink-2);
+  --shadow-menu: light-dark(0 8px 24px rgb(28 25 21 / 0.12), 0 12px 32px rgb(0 0 0 / 0.45));
   --shadow-card: none;
   --shadow-float: light-dark(0 8px 24px rgb(28 25 21 / 0.12), 0 12px 32px rgb(0 0 0 / 0.45));
 }
@@ -89,6 +95,8 @@ body {
 /* Cards: 1px rule, 6px radius, no shadow. */
 .card, .kpi { border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-panel); box-shadow: none; }
 .kpi { padding: 12px; }
+/* Search hits in the ClickHouse explorer: ink, nothing behind them. */
+mark { background: transparent; color: var(--color-ink); }
 
 /* The chart editor sits over the dashboard, which stays visible behind it. */
 .editor::backdrop { background: light-dark(rgb(22 32 43 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }

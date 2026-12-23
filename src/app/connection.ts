@@ -3,8 +3,8 @@
 // a model or an agent. It is kept in this tab (sessionStorage) unless the person asks to remember it.
 import { create } from 'zustand';
 import {
-  COPY_SETTINGS, SERVER_INFO_SQL, chError, chRequest, copyName, copySql, countSql, describeSql, queryBody, serverUrl,
-  unreachable, type ClickHouseAddress, type ServerInfo,
+  COLUMNS_SQL, COPY_SETTINGS, PREVIEW_ROWS, SERVER_INFO_SQL, TABLES_SQL, catalogFrom, chError, chRequest, copyName, copySql,
+  countSql, describeSql, previewSql, queryBody, serverUrl, unreachable, type CatalogTable, type ClickHouseAddress, type ServerInfo,
 } from '../core/clickhouse';
 import { logStart } from './log';
 
@@ -26,6 +26,8 @@ export interface ConnectionState {
   copySql: string;
   /** The last Copy or Open live that failed, shown under the query rather than at the foot of the page. */
   failed: string;
+  /** Where the start page's ClickHouse source is: not chosen, the connect step, or the explorer. In memory only. */
+  step: 'closed' | 'connect' | 'explore';
 }
 
 const storage = (remember: boolean): Storage | null => {
@@ -43,7 +45,7 @@ function saved(): Pick<ConnectionState, 'address' | 'remember'> {
 const start = typeof localStorage === 'undefined' ? { address: null, remember: false } : saved();
 let password = storage(start.remember)?.getItem(PASSWORD_KEY) ?? '';
 
-export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '' }));
+export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '', step: 'closed' }));
 
 /** Whether a password is held, without giving it out. */
 export const hasPassword = () => password !== '';
@@ -80,7 +82,7 @@ export function forget(): void {
   localStorage.removeItem(KEY);
   localStorage.removeItem(PASSWORD_KEY);
   sessionStorage.removeItem(PASSWORD_KEY);
-  useConnection.setState({ address: null, remember: false, status: 'none', info: null, error: '' });
+  useConnection.setState({ address: null, remember: false, status: 'none', info: null, error: '', step: 'closed' });
 }
 
 /** One request, logged without the password. Throws an Error in words when the server can't be reached or refuses. */
@@ -139,6 +141,36 @@ export async function startCopy(sql: string, limit: number): Promise<Copy> {
     stream: res.body,
     countAll: async () => Number((await json<{ n: string | number }>(await send(address, countSql(body), 'Count every row of the query', { readonly: info.readonly })))[0]?.n ?? 0),
   };
+}
+
+/** The connection's address and what the server said about this user, checking first if it hasn't been. */
+async function checked(): Promise<{ address: ClickHouseAddress; info: ServerInfo }> {
+  const { address } = useConnection.getState();
+  if (!address) throw new Error('Connect to ClickHouse first.');
+  const info = useConnection.getState().info ?? await serverInfo(address);
+  if (!useConnection.getState().info) useConnection.setState({ info, status: 'ok', error: '' });
+  return { address, info };
+}
+
+/** The databases, tables and columns this user can see, for the explorer. Two read-only queries of `system`. */
+export async function catalog(): Promise<CatalogTable[]> {
+  const { address, info } = await checked();
+  const [tables, columns] = await Promise.all([
+    send(address, TABLES_SQL, 'List the tables', { readonly: info.readonly }).then((r) => json<Parameters<typeof catalogFrom>[0][number]>(r)),
+    send(address, COLUMNS_SQL, 'List the columns', { readonly: info.readonly }).then((r) => json<Parameters<typeof catalogFrom>[1][number]>(r)),
+  ]);
+  return catalogFrom(tables, columns);
+}
+
+/** The first rows of a query, read-only, to look at before anything is copied. */
+export interface Preview { columns: { name: string; type: string }[]; rows: unknown[][] }
+
+export async function preview(sql: string): Promise<Preview> {
+  const body = queryBody(sql);
+  const { address, info } = await checked();
+  const res = await send(address, previewSql(body), `Preview ${PREVIEW_ROWS} rows`, { readonly: info.readonly });
+  const out = (await res.json()) as { meta: { name: string; type: string }[]; data: unknown[][] };
+  return { columns: out.meta, rows: out.data };
 }
 
 /** Settings for every query of a Live dataset: errors before any rows, Arrow DuckDB-Wasm can read, numbers as numbers. */

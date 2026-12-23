@@ -21,6 +21,10 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { setTheme, THEMES, useTheme, type Theme } from '../app/theme';
 import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
+import { reconnectRunner } from '../app/runner';
+import { resumeTraining } from '../app/training';
+import { Predictions } from './Predictions';
+import { SetupCard, TrainingStrip } from './Setup';
 import { version } from '../../package.json';
 
 /** @guide home 0 Your data, with the working shown
@@ -51,6 +55,7 @@ export function App() {
 
   useEffect(() => {
     void connectModel();
+    void reconnectRunner().then(resumeTraining);
   }, []);
 
   // A share link: opened on load, and when one is pasted into a tab that already has the app.
@@ -95,7 +100,9 @@ export function App() {
                 <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
               </div>
             )}
+            {built && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
             <ErrorBoundary label="Desk"><LoadedDesk /></ErrorBoundary>
+            {built && <ErrorBoundary label="Model setup"><SetupCard /></ErrorBoundary>}
             {built && <ErrorBoundary label="Prompt"><CommandBar /></ErrorBoundary>}
           </main>
           <ErrorBoundary label="History"><HistoryDrawer /></ErrorBoundary>
@@ -290,6 +297,7 @@ function ToolsMenu({ empty }: { empty?: boolean }) {
             </div>
           </div>
           <AgentsRow />
+          <Predictions />
           {canShare && <AccountRow onLinks={() => { setOpen(false); useApp.setState({ shareOpen: true }); }} />}
           <p className="border-t border-line px-3 pt-2 text-[12px] text-muted"><DocsLink>Docs</DocsLink> · <DocsLink at="versions.html">Version {version}</DocsLink></p>
         </div>

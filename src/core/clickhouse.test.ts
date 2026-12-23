@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  ArrowMessages, arrowPiece, basicAuth, chError, chRequest, copyColumn, copyName, copySql, queryBody, serverUrl,
+  ArrowMessages, aboutTable, arrowPiece, basicAuth, catalogFrom, chError, chRequest, copyColumn, copyName, copySql, previewSql,
+  queryBody, searchCatalog, serverUrl, tableQuery,
 } from './clickhouse';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url)));
@@ -142,5 +143,54 @@ describe('ArrowMessages', () => {
     const piece = arrowPiece(schema.bytes, [first.bytes]);
     const again = new ArrowMessages().push(piece);
     expect(again.map((m) => m.kind)).toEqual(['schema', 'batch', 'end']);
+  });
+});
+
+describe('the explorer', () => {
+  const tables = catalogFrom(
+    [
+      { database: 'default', name: 'events', engine: 'MergeTree', rows: '56371', bytes: '4213000' },
+      { database: 'default', name: 'by_day', engine: 'View', rows: null, bytes: null },
+      { database: 'sales', name: 'orders 2024', engine: 'MergeTree', rows: '1', bytes: '800' },
+    ],
+    [
+      { database: 'default', table: 'events', name: 'id', type: 'String' },
+      { database: 'default', table: 'events', name: 'amount', type: 'Float64' },
+      { database: 'sales', table: 'orders 2024', name: 'amount_due', type: 'Decimal(18, 2)' },
+    ],
+  );
+
+  it('gives each table its columns, and numbers where ClickHouse keeps them', () => {
+    expect(tables[0]).toEqual({
+      database: 'default', name: 'events', engine: 'MergeTree', rows: 56371, bytes: 4213000,
+      columns: [{ name: 'id', type: 'String' }, { name: 'amount', type: 'Float64' }],
+    });
+    expect(tables[1]).toMatchObject({ rows: null, bytes: null, columns: [] });
+  });
+
+  it('finds a database, a table or a column, in any case', () => {
+    const names = (text: string) => searchCatalog(tables, text).map((f) => `${f.table.name}:${f.columns.join(',')}`);
+    expect(names('')).toEqual(['events:', 'by_day:', 'orders 2024:']);
+    expect(names('SALES')).toEqual(['orders 2024:']);
+    expect(names('day')).toEqual(['by_day:']);
+    expect(names('amount')).toEqual(['events:amount', 'orders 2024:amount_due']);
+    expect(names('nothing')).toEqual([]);
+  });
+
+  it('writes the query for a table, quoting names that need it', () => {
+    expect(tableQuery(tables[0])).toBe('SELECT * FROM default.events');
+    expect(tableQuery(tables[2])).toBe('SELECT * FROM sales.`orders 2024`');
+    expect(tableQuery({ database: 'a`b', name: 'x' })).toBe('SELECT * FROM `a\\`b`.x');
+  });
+
+  it('says what a table holds in a few words', () => {
+    expect(aboutTable(tables[0])).toBe('56,371 rows · 4.2 MB');
+    expect(aboutTable(tables[1])).toBe('view');
+    expect(aboutTable(tables[2])).toBe('1 row · 800 B');
+    expect(aboutTable({ rows: 0, bytes: 12_500_000_000, engine: 'MergeTree' })).toBe('0 rows · 13 GB');
+  });
+
+  it('previews at most 100 rows, with a comment on the last line kept to it', () => {
+    expect(previewSql('SELECT 1 -- note')).toBe('SELECT * FROM (\nSELECT 1 -- note\n) LIMIT 100 FORMAT JSONCompact');
   });
 });

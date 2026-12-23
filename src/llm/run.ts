@@ -3,7 +3,7 @@
 // measured token budget, and what the model sees of results follows the privacy rule.
 import { databaseName } from '../core/dialect';
 import { partName } from '../core/drill';
-import { asksOnly, earlierText, madeUpLine, measureHint } from './turns';
+import { FORECAST_RULES, MODEL_RULES, asksOnly, earlierText, madeUpLine, measureHint, sameCall } from './turns';
 import { columnsInPrompt, profileText } from './profileText';
 import { describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { searchTools } from '../core/toolIndex';
@@ -85,6 +85,8 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
     }));
   }
   const text = r === undefined ? 'ok' : JSON.stringify(r);
+  // A setup names columns and why they are left out before its counts. Cut short, a model makes the counts up.
+  if (tool.startsWith('model.')) most = Math.max(most, 1600);
   return text.length > most ? `${text.slice(0, most)}… (cut)` : text;
 }
 
@@ -179,6 +181,9 @@ function fixedText(): string {
     `- To answer a question about the data, call answer.show with one ${databaseName()} SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
     '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters in your SQL. When a result says filtered, say so in your message.',
     '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result.',
+    '- answer.show puts a temporary card in the conversation, not on the dashboard: never say you added or put it on the dashboard.',
+    FORECAST_RULES,
+    MODEL_RULES,
     '- When finished, set done to true and say in one or two plain sentences what you did, for a person: chart titles, not tool names or ids. Never claim a change you did not make.',
     '- If no tool can do what is asked, set done to true and say so plainly.',
   ].join('\n');
@@ -281,11 +286,17 @@ export async function runModel(
   const share = trustOf(s) === 'local' || s.shareValues;
   const index = toolIndex();
   const scoped = target || mentions.length ? RUN_TOOLS().filter((t) => t.group === 'tile').map((t) => t.id).concat('chart.update', 'chart.annotate', 'filter.set', 'filter.clear', 'data.tileFacts') : [];
-  let loaded = load([], [...searchTools(index, text, LIMITS.firstRetrieval).reverse(), ...scoped]);
+  const found = searchTools(index, text, LIMITS.firstRetrieval).reverse();
+  // A question about the future often doesn't sound like one ("what could it be in 2026?"), and without this Tool in
+  // sight a model answers it with a query.
+  if (found.includes('answer.show') && !found.includes('answer.forecast')) found.push('answer.forecast');
+  let loaded = load([], [...found, ...scoped]);
   const history: { step: number; calls: RunCall[] }[] = [];
   const all: RunCall[] = [];
   /** Whether the model already had a step to read query results; once is enough. */
   let readBack = false;
+  /** Whether the model was already shown a result it asked for twice; once is enough. */
+  let shownAgain = false;
 
   for (let step = 1; step <= LIMITS.steps; step++) {
     const fixed = fixedText();
@@ -313,14 +324,16 @@ export async function runModel(
     const searched: string[] = [];
     let repeats = 0;
     let failedAgain: RunCall | undefined;
+    const again: RunCall[] = [];
     for (const c of (reply.calls ?? []).slice(0, LIMITS.callsPerStep)) {
       const args = c.args ?? {};
       // A small model can loop on one call. A repeat of a call that already ran is skipped: it would
       // succeed with no effect, or fail again with the same error.
-      const before = all.find((p) => p.tool === c.tool && JSON.stringify(p.args) === JSON.stringify(args));
+      const before = all.find((p) => sameCall(p, { tool: c.tool, args }));
       if (before) {
         repeats++;
         if (!before.ok) failedAgain = before;
+        else again.push(before);
         continue;
       }
       if (c.tool === SEARCH) {
@@ -347,6 +360,13 @@ export async function runModel(
       const r = await exec(c.tool, args);
       calls.push({ tool: c.tool, args, ok: r.ok, result: r.ok ? forModel(c.tool, r.result, share) : measureHint(share ? r.error : withoutValues(r.error, args), pack().measures(currentBrief())) });
     }
+    // Only the latest step's results are kept whole, so a model may ask again for one it can no longer read.
+    // Show it that result instead of ending the run on a half-finished message.
+    if (!reply.done && !calls.length && again.length && !shownAgain && step < LIMITS.steps) {
+      shownAgain = true;
+      history.push({ step, calls: again.map((c) => ({ ...c, result: `${c.result} (You already ran this. Use this result: answer the person now.)` })) });
+      continue;
+    }
     history.push({ step, calls });
     all.push(...calls);
     onStep(step, all);
@@ -357,7 +377,7 @@ export async function runModel(
     const surprised = calls.some((c) => !c.ok || c.result.startsWith('No change'));
     // A reply written in the same step as a query is written blind: the numbers in it are guesses.
     // After any answer or query, the model gets one more step to read the result and say it.
-    const blind = calls.some((c) => c.ok && (c.tool === 'answer.show' || c.tool === 'data.query'));
+    const blind = calls.some((c) => c.ok && (/^(answer|model)\./.test(c.tool) || c.tool === 'data.query'));
     if (reply.done && (surprised || (blind && !readBack)) && step < LIMITS.steps) {
       readBack ||= blind;
       continue;
@@ -365,8 +385,8 @@ export async function runModel(
     // Retrying a call that already failed, unchanged, can only fail again: stop and say why, honestly.
     if (!calls.length && failedAgain) {
       // A question that failed wasn't a change.
-      const asked = failedAgain.tool === 'answer.show' || failedAgain.tool.startsWith('data.');
-      return { calls: all, message: `I couldn't ${asked ? 'answer that' : 'make that change'}. ${failedAgain.result}`, steps: step };
+      const asked = failedAgain.tool.startsWith('answer.') || failedAgain.tool.startsWith('data.');
+      return { calls: all, message: `I couldn't ${asked ? 'answer that' : failedAgain.tool.startsWith('model.') ? 'set that up' : 'make that change'}. ${failedAgain.result}`, steps: step };
     }
     if (reply.done || !calls.length) {
       const message = reply.message?.trim() || (repeats ? 'I stopped: I was repeating myself.' : 'Done.');

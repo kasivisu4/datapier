@@ -90,7 +90,7 @@ export function CommandBar() {
   };
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4">
+    <div className="pointer-events-none absolute inset-x-0 z-10 bottom-0 flex justify-center px-4 pb-4">
       <div className="pointer-events-auto w-full max-w-3xl">
         {showReplies && !showIdeas && (
           <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-2 overflow-y-auto rounded-xl border border-line bg-faint/95 p-2 shadow-lg backdrop-blur', !busy && !waiting && 'pr-7')}>

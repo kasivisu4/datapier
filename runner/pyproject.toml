@@ -1,0 +1,29 @@
+[project]
+name = "datapier-runner"
+version = "0.1.0"
+description = "DataPier's model runner: a local MCP server that trains, tests and predicts on data passed by reference"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "autogluon.tabular[catboost,lightgbm,xgboost]==1.6.4",
+  "autogluon.timeseries==1.6.4",
+  "mcp==2.4.0",
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "pyarrow>=20",
+  "scikit-learn>=1.7",
+  "starlette>=0.40",
+  "uvicorn>=0.30",
+  "xgboost>=3.5",
+]
+
+[project.scripts]
+datapier-runner = "datapier_runner.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# AutoGluon asks for an older XGBoost, whose Mac build needs OpenMP installed separately. The newer one brings
+# its own; the tests train AutoGluon's XGBoost with it.
+override-dependencies = ["xgboost>=3.5"]

@@ -10,6 +10,9 @@ import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
+import { forecast } from '../app/forecast';
+import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
+import { goalsOf } from '../core/setup';
 import { isChanged, type Tile } from '../core/layout';
 import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_NAMES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
@@ -24,7 +27,7 @@ import { columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, p
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, takeDraft, keepBrief, viewFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -103,6 +106,57 @@ const answer = {
       return { ...r, rows: useApp.getState().answers[r.answer]?.rows ?? [] };
     },
   }),
+  'answer.forecast': defineTool<{ question: string; measure: string; periods: number }, ToolContext>({
+    id: 'answer.forecast', group: 'answer', effect: 'read', model: true,
+    keywords: ['predict', 'prediction', 'forecast', 'projection', 'expect', 'will', 'could be', 'would be', 'next month', 'next quarter', 'next year', 'future', 'upcoming'],
+    summary: 'Predict a measure for a time the data does not cover. The person\'s model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future.',
+    args: (c) => s.object({
+      question: s.string({ minLength: 1 }),
+      measure: s.oneOf(c.pack.measures(c.state.history.present.brief).map((m) => m.id)),
+      periods: s.int({ min: 1, max: 36, description: 'How many months past the end of the data (quarters or years if it only has those)' }),
+    }),
+    run: ({ question, measure, periods }) => forecast(question, measure, periods),
+  }),
+};
+
+// ---------- model: predictions for each row ----------
+
+const ALGORITHMS = ['auto', 'linear'] as const;
+const goals = () => (useApp.getState().profile ? goalsOf(setupContext()).map((g) => g.id) : []);
+const inputNames = () => {
+  const { profile } = useApp.getState();
+  return profile ? [...new Set([...profile.columns.map((c) => c.name), ...(pack().targets?.(currentBrief(), profile) ?? []).flatMap((t) => t.extra.map((x) => x.name))])] : [];
+};
+
+const model = {
+  'model.propose': defineTool<Proposed, ToolContext>({
+    id: 'model.propose', group: 'model', effect: 'read', model: true,
+    keywords: ['predict which', 'predict', 'which will', 'likely', 'risk', 'chance', 'probability', 'train', 'model', 'machine learning', 'score each row', 'classify', 'what drives'],
+    summary: 'Open a setup for a model that predicts something for each row (which rows end up as a yes, or a number). The person checks it and starts the training. Not for a total or rate in a future month: that is answer.forecast.',
+    args: () => s.object({
+      target: s.oneOf(goals()),
+      yes: s.string({ description: 'Only for a target with categories: the category to predict' }),
+      inputs: s.array(s.oneOf(inputNames())),
+      algorithm: s.oneOf(ALGORITHMS, 'auto (the default) trains several kinds of model and mixes them; linear is one simple model that is easier to explain'),
+      months: s.int({ min: 1, max: 60, description: 'For an outcome that builds up over time: predict it at this many months, e.g. 12 or 24. The nearest age the data covers is used' }),
+    }, ['yes', 'inputs', 'algorithm', 'months']),
+    run: (args, _c, by) => proposeSetup(args, by === 'user' ? 'user' : 'model'),
+  }),
+  'model.start': defineTool({
+    // Person only: it saves a copy of the chosen columns on their computer.
+    id: 'model.start', group: 'model', effect: 'read', model: false,
+    keywords: ['start training', 'train'],
+    summary: 'Start training the model whose setup is on the dashboard.',
+    args: noArgs,
+    run: () => startSetup(),
+  }),
+  'model.status': defineTool({
+    id: 'model.status', group: 'model', effect: 'read', model: true,
+    keywords: ['training', 'trained', 'how good is the model', 'accuracy', 'is it done', 'result of the model'],
+    summary: 'See whether a model is set up, training or done, and how well it did on rows it never saw.',
+    args: noArgs,
+    run: () => trainingStatus(),
+  }),
 };
 
 // ---------- brief: changes meaning ----------
@@ -126,21 +180,6 @@ const brief = {
     summary: 'Accept the current value of a Brief field.',
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
-  }),
-  'brief.useDraft': defineTool({
-    // Person only: the model would be approving its own draft.
-    id: 'brief.useDraft', group: 'brief', effect: 'meaning', model: false,
-    keywords: ['use draft', 'accept draft', "model's draft"],
-    summary: "Use the Brief the model drafted. What a person chose or confirmed stays.",
-    args: noArgs,
-    run: () => takeDraft(),
-  }),
-  'brief.keep': defineTool({
-    id: 'brief.keep', group: 'brief', effect: 'view', model: false,
-    keywords: ['dismiss draft', 'keep the brief'],
-    summary: "Keep the Brief as it is and put the model's draft away.",
-    args: noArgs,
-    run: () => keepBrief(),
   }),
   'brief.switchPack': defineTool({
     // Person only: switching packs redrafts the whole Brief and resets the Layout, which no Proposal can hold back.
@@ -886,7 +925,7 @@ const sql = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...filters, ...tile, ...sql };
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...filters, ...tile, ...sql };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -898,7 +937,7 @@ export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<u
  * Groups a prompt's run may use. `questions` stays out: the prompt box only appears once the dashboard
  * is built, and skipping or building changes no record a Proposal could hold back.
  */
-export const RUN_GROUPS = ['data', 'answer', 'brief', 'chart', 'filter', 'tile', 'layout', 'sql'] as const;
+export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'filter', 'tile', 'layout', 'sql'] as const;
 /**
  * One-setting Tools that chart.update covers. They stay for the tile menu and the prompt rules (both
  * write spec patches through them), but the model gets one way to change a chart: chart.update.
