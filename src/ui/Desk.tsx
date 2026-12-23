@@ -37,7 +37,7 @@ export function LoadedDesk() {
     !toolPanel;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+    <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-40">
       <Mast />
       {chapter === 'understand' && !toolPanel && <UnderstandChapter />}
       {chapter === 'analyze' && !toolPanel && <AnalyzeChapter />}

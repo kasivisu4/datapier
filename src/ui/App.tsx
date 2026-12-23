@@ -10,6 +10,7 @@ import { trustOf } from '../llm/client';
 import { useLog } from '../app/log';
 import { cx, Tag } from './primitives';
 import { HistoryDrawer } from './Chat';
+import { CommandBar } from './CommandBar';
 import { Settings } from './Settings';
 import { ClickHouseButton, ConnectionDialog } from './Connection';
 import { ShareDialog } from './ShareDialog';
@@ -45,6 +46,7 @@ export function App() {
   const progress = useApp((s) => s.progress);
   const loading = phase === 'loading';
   const showInput = phase === 'empty' || (phase === 'ready' && chapter === 'input');
+  const built = useApp((s) => s.built);
   const [askPersona, setAskPersona] = useState(() => !personaWasAsked());
 
   useEffect(() => {
@@ -94,6 +96,7 @@ export function App() {
               </div>
             )}
             <ErrorBoundary label="Desk"><LoadedDesk /></ErrorBoundary>
+            {built && <ErrorBoundary label="Prompt"><CommandBar /></ErrorBoundary>}
           </main>
           <ErrorBoundary label="History"><HistoryDrawer /></ErrorBoundary>
         </div>

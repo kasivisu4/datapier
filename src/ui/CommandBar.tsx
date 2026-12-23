@@ -126,7 +126,7 @@ export function CommandBar() {
         )}
         <form
           onSubmit={(e) => { e.preventDefault(); send(text); }}
-          className="flex items-center gap-1.5 rounded-xl border border-line bg-panel px-2 py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-edge"
+          className="flex items-center gap-1.5 rounded-[6px] border border-line bg-panel px-2 py-1.5 focus-within:border-ink"
         >
           <select
             value={mode} aria-label="Question mode" title={MODES.find((m) => m.id === mode)?.title}

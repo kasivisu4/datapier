@@ -694,8 +694,12 @@ async function build(to: { panel: PanelId }) {
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
   // Persona routes the chapter once checks exist; Settle stays open while meaning is unsettled.
+  // A tool the person already opened stays open: this landing must not close Show all charts.
   const chapter = landingChapter(get().persona, brief(), get().checks);
-  set({ chapter, toolPanel: null, settleFocus: null });
+  set({
+    chapter: get().toolPanel ? get().chapter : chapter,
+    settleFocus: get().toolPanel ? get().settleFocus : null,
+  });
   for (const fn of afterBuild.values()) await fn();
 }
 
