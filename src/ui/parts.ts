@@ -63,6 +63,8 @@ function clicked(plot: DrawnChart, where?: Zoomable): string | null | undefined 
 /** The handlers of one chart. `now` gives what is on screen: a chart is drawn again while these stay. */
 export function partEvents(now: () => { plot: DrawnChart | null; hands?: PartHands; where?: Zoomable }) {
   let down: { x: number; y: number; was: Part | null } | null = null;
+  /** The click that is about to select something. */
+  let late: ReturnType<typeof setTimeout> | undefined;
   const pickMark = (at: { clientX: number; clientY: number }, was: Part | null) => {
     const { plot, hands, where } = now();
     if (!plot || !hands) return;
@@ -88,7 +90,8 @@ export function partEvents(now: () => { plot: DrawnChart | null; hands?: PartHan
       if (!from || !onSheet(e.target)) return;
       down = null;
       // The brush swallows some clicks, and lets go of what was selected as the mouse comes up. This waits until it has.
-      setTimeout(() => {
+      clearTimeout(late);
+      late = setTimeout(() => {
         const { plot, hands, where } = now();
         if (!plot || !hands) return;
         if (Math.hypot(at.clientX - from.x, at.clientY - from.y) <= 4) return pickMark(at, from.was);
@@ -104,6 +107,13 @@ export function partEvents(now: () => { plot: DrawnChart | null; hands?: PartHan
       if (part && part !== 'marks') return hands.pick(hands.on === part ? null : part);
       if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) return;
       if (part) pickMark(e, from.was); else hands.pick(null);
+    },
+    onDoubleClickCapture(e: React.MouseEvent) {
+      const { plot, hands, where } = now();
+      if (!plot || !hands || !where || !partAt(plot, where, e)) return;
+      // It zooms in (Charts.tsx). Its last click is still waiting, and would select the bar again on the zoomed chart.
+      clearTimeout(late);
+      hands.pick(null);
     },
     onKeyDown(e: React.KeyboardEvent) {
       const { plot, hands, where } = now(), el = e.target as SVGElement;
