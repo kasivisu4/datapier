@@ -7,6 +7,7 @@
 /** @guide data 20 Limits
  * - Small Parquet and JSON files can hold a lot. Once unpacked, the data can be at most {{maxTable}}; DataPier stops and says so.
  * - Times with a time zone are stored in UTC.
+ * - `NaN` and infinity in a column of numbers count as missing.
  * - One file is open at a time.
  */
 
@@ -65,6 +66,16 @@ export function csvProblem(message: string): string {
   const lines = message.replace(/^.*?Error: /, '').split('\n').map((l) => l.trim()).filter(Boolean);
   const short = (l: string) => (l.length > 200 ? `${l.slice(0, 200)}…` : l);
   return `This CSV file can't be read. DuckDB says: ${lines.slice(0, lines[0]?.startsWith('CSV Error') ? 3 : 1).map(short).join(' · ')}`;
+}
+
+/**
+ * A column as it is read from a file. NaN and infinity in a column of numbers are kept as missing: one of them would
+ * make every total and average NaN too. `name` is quoted.
+ */
+export function storedColumn(name: string, type: string): string {
+  const stored = storedType(type), value = stored === type ? name : `CAST(${name} AS ${stored})`;
+  if (stored === 'DOUBLE' || stored === 'FLOAT') return `CASE WHEN isfinite(${value}) THEN ${value} END AS ${name}`;
+  return stored === type ? name : `${value} AS ${name}`;
 }
 
 /**

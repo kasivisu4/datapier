@@ -20,7 +20,7 @@ import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
-import { MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
 import { ArrowMessages, arrowPiece } from '../core/clickhouse';
@@ -387,7 +387,7 @@ async function columnsToRead(con: duckdb.AsyncDuckDBConnection, reader: string) 
   const columns = (await con.query(`DESCRIBE SELECT * FROM ${reader}`)).toArray().map((r) => ({ name: quoteIdent(String(r.column_name)), type: String(r.column_type) }));
   return {
     definitions: columns.map((c) => `${c.name} ${storedType(c.type)}`).join(', '),
-    select: `SELECT ${columns.map((c) => (storedType(c.type) === c.type ? c.name : `CAST(${c.name} AS ${storedType(c.type)}) AS ${c.name}`)).join(', ')} FROM ${reader}`,
+    select: `SELECT ${columns.map((c) => storedColumn(c.name, c.type)).join(', ')} FROM ${reader}`,
   };
 }
 
