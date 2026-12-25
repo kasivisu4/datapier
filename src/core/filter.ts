@@ -4,7 +4,7 @@
 import type { Brief } from './types';
 import type { FieldInfo } from './semantic';
 import { quoteIdent } from './pack';
-import { dateCastSql, textSql } from './dialect';
+import { containsSql, dateCastSql, textSql } from './dialect';
 import { hasNumber } from './chartSpec';
 
 /** @guide filters 0
@@ -18,7 +18,7 @@ import { hasNumber } from './chartSpec';
  */
 
 /** @guide filters 20 Filter
- * In a chart's editor, open [[Filter]]. With a [model](models) connected you can also say it: "only 2024". Filters on the whole dashboard are listed above it.
+ * In a chart's options, open [[Filter]]. With a [model](models) connected you can also say it: "only 2024". Filters on the whole dashboard are listed above it.
  *
  * [Checks](checks) ignore filters and always look at all the data.
  */
@@ -33,6 +33,8 @@ export type Filter = ({ role: string } | { field: string }) & {
   /** A range, both ends included; dates as ISO text. Either end may be left open. */
   min?: FilterValue;
   max?: FilterValue;
+  /** Text that holds this, whatever its capitals. */
+  contains?: string;
   /** Rows with no value: leave them out, or show only them. */
   missing?: 'drop' | 'only';
   /** What the person called it ("East coast"). No numbers, like Notes. */
@@ -72,9 +74,10 @@ export function checkFilter(f: Filter, ctx: FilterContext): string {
   const known = Object.keys(ctx.fields).length > 0;
   const info = ctx.fields[col];
   if (known && !info) throw new FilterError(`This data has no column "${col}".`);
-  const kinds = [f.keep?.length, f.drop?.length, f.min !== undefined || f.max !== undefined, f.missing].filter(Boolean).length;
-  if (kinds === 0) throw new FilterError('A filter needs keep, drop, min/max or missing.');
-  if (kinds > 1) throw new FilterError('Use one of keep, drop, min/max or missing per filter.');
+  const kinds = [f.keep?.length, f.drop?.length, f.min !== undefined || f.max !== undefined, f.contains?.trim(), f.missing].filter(Boolean).length;
+  if (kinds === 0) throw new FilterError('A filter needs keep, drop, min/max, contains or missing.');
+  if (kinds > 1) throw new FilterError('Use one of keep, drop, min/max, contains or missing per filter.');
+  if (f.contains && (info?.type === 'number' || info?.type === 'time')) throw new FilterError(`"${col}" is a ${info.type}: contains needs text. Use min and max.`);
   if ((f.min !== undefined || f.max !== undefined) && info && info.type !== 'number' && info.type !== 'time') {
     throw new FilterError(`"${col}" is a ${info.type}: a range needs numbers or dates. Use keep or drop.`);
   }
@@ -93,8 +96,10 @@ export function filterCondition(f: Filter, ctx: FilterContext): string {
   const v = (x: FilterValue) => (asText ? lit(String(x)) : info?.type === 'time' ? dateCastSql(lit(String(x))) : lit(x));
   if (f.keep?.length) return `${expr} IN (${f.keep.map(v).join(', ')})`;
   if (f.drop?.length) return `(${expr} NOT IN (${f.drop.map(v).join(', ')}) OR ${c} IS NULL)`;
+  if (f.contains) return containsSql(`lower(CAST(${c} AS VARCHAR))`, `lower(${textSql(f.contains.trim())})`);
   if (f.missing) return f.missing === 'only' ? `${c} IS NULL` : `${c} IS NOT NULL`;
-  const parts = [f.min !== undefined && `${c} >= ${v(f.min)}`, f.max !== undefined && `${c} <= ${v(f.max)}`].filter(Boolean);
+  // Ten in the morning on the last day is still that day.
+  const parts = [f.min !== undefined && `${c} >= ${v(f.min)}`, f.max !== undefined && `${info?.clock ? dateCastSql(c) : c} <= ${v(f.max)}`].filter(Boolean);
   return parts.join(' AND ');
 }
 
@@ -129,6 +134,7 @@ export function describeFilter(f: Filter, columnLabel: string): string {
   const named = (list: FilterValue[]) => (f.label ? `${f.label} (${list.length})` : list.length <= 5 ? list.join(', ') : `${list.slice(0, 4).join(', ')} +${list.length - 4}`);
   if (f.keep?.length) return `${columnLabel}: ${named(f.keep)}`;
   if (f.drop?.length) return `${columnLabel}: not ${named(f.drop)}`;
+  if (f.contains) return `${columnLabel}: contains “${f.contains}”`;
   if (f.missing) return `${columnLabel}: ${f.missing === 'only' ? 'only missing' : 'not missing'}`;
   const range = f.min !== undefined && f.max !== undefined ? `${f.min} to ${f.max}` : f.min !== undefined ? `from ${f.min}` : `up to ${f.max}`;
   return `${columnLabel}: ${f.label ? `${f.label} (${range})` : range}`;

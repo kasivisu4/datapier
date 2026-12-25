@@ -24,6 +24,8 @@ export interface FieldInfo {
   distinct?: number;
   /** A flag stored as a number, such as 0 and 1, so it can be added up. Other flags can't. */
   numeric?: true;
+  /** A date with a time of day. */
+  clock?: true;
   /** A date already cut to the start of a period, or a number that is a year: which. */
   grain?: TimeUnit;
 }
@@ -46,7 +48,7 @@ export function semanticTypes(profile: DatasetProfile, derived: DerivedColumn[] 
     else if (base === 'number') type = 'number';
     else if (profile.rows > 20 && c.distinct >= profile.rows * 0.95) type = 'id';
     else type = 'category';
-    out[c.name] = { name: c.name, type, distinct: c.distinct, ...(type === 'flag' && base === 'number' ? { numeric: true as const } : {}), ...(c.grain && base !== 'text' ? { grain: c.grain } : {}) };
+    out[c.name] = { name: c.name, type, distinct: c.distinct, ...(type === 'flag' && base === 'number' ? { numeric: true as const } : {}), ...(base === 'time' && !c.grain && /TIMESTAMP|DATETIME/i.test(c.type) ? { clock: true as const } : {}), ...(c.grain && base !== 'text' ? { grain: c.grain } : {}) };
   }
   for (const d of derived) {
     const base = fromSqlType(d.type);

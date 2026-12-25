@@ -119,3 +119,39 @@ describe('Dashboard filters in the Layout', () => {
     expect(reduceLayout(set, { type: 'move', tile: 'a', to: 0 }, base.tiles).filters).toEqual(set.filters);
   });
 });
+
+describe('Words between the charts', () => {
+  const charts = ['a', 'b'];
+  const heading = (id: string, text: string): Tile => ({ id, source: { kind: 'heading', text }, patch: { look: { width: 100 } } });
+  const apply = (l: Layout, op: Parameters<typeof reduceLayout>[1]) => reduceLayout(l, op, resolveTiles(l, charts));
+
+  it('goes in front of a chart, or last', () => {
+    const l = apply(emptyLayout(), { type: 'add', tile: heading('h', 'Where'), before: 'b' });
+    expect(ids(resolveTiles(l, charts))).toEqual(['a', 'h', 'b']);
+    expect(ids(resolveTiles(apply(emptyLayout(), { type: 'add', tile: heading('h', 'Where') }), charts)).at(-1)).toBe('h');
+  });
+
+  it('changes its words and keeps its place', () => {
+    const l = apply(emptyLayout(), { type: 'add', tile: heading('h', 'Where'), before: 'a' });
+    const next = resolveTiles(apply(l, { type: 'block', tile: 'h', source: { kind: 'heading', text: 'Who' } }), charts);
+    expect(ids(next)).toEqual(['h', 'a', 'b']);
+    expect(next[0].source).toEqual({ kind: 'heading', text: 'Who' });
+  });
+
+  it('puts a takeaway on a chart and takes it off again', () => {
+    const l = apply(emptyLayout(), { type: 'takeaway', tile: 'a', takeaway: { text: 'Up', suggested: true } });
+    expect(resolveTiles(l, charts)[0].takeaway).toEqual({ text: 'Up', suggested: true });
+    expect(resolveTiles(apply(l, { type: 'takeaway', tile: 'a', takeaway: null }), charts)[0].takeaway).toBeUndefined();
+  });
+
+  it('names the dashboard', () => {
+    expect(apply(emptyLayout(), { type: 'header', header: { title: 'Loans', takeaway: { text: 'Fewer' } } }).header).toEqual({ title: 'Loans', takeaway: { text: 'Fewer' } });
+  });
+
+  it('keeps the columns the full dashboard lists to filter by, once each, and an empty choice too', () => {
+    const set = reduceLayout(emptyLayout(), { type: 'rail', columns: ['grade', 'state', 'grade'] }, []);
+    expect(set.rail).toEqual(['grade', 'state']);
+    expect(reduceLayout(set, { type: 'rail', columns: ['grade', 'state'] }, [])).toBe(set);
+    expect(reduceLayout(set, { type: 'rail', columns: [] }, []).rail).toEqual([]);
+  });
+});

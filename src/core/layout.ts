@@ -2,6 +2,8 @@
 // It never changes what a number means. Pure: no DOM, no I/O.
 import { combinePatches, samePatch, type ChartPatch, type Look } from './chartSpec';
 import type { Filter } from './filter';
+import type { ControlKind } from './filterControls';
+import type { KpiChoices } from './kpis';
 
 export type TileSource =
   /** A chart the Domain pack builds from the Brief. Follows the Brief. */
@@ -11,7 +13,26 @@ export type TileSource =
   /** SQL you wrote and pinned. Outside the Brief. */
   | { kind: 'sql'; sql: string }
   /** SQL a model wrote for a question. Reads the Brief's view. */
-  | { kind: 'answer'; sql: string; question: string; uses: string[] };
+  | { kind: 'answer'; sql: string; question: string; uses: string[] }
+  | BlockSource;
+
+/** How a text block looks. A `note` is a scratch note: for the person working here, and never shared or published. */
+export const TEXT_STYLES = ['plain', 'callout', 'note'] as const;
+export type TextStyle = (typeof TEXT_STYLES)[number];
+
+/** The most characters a text block or note holds. */
+export const MAX_TEXT = 4000;
+
+/** Words on the grid, between the charts. */
+export type BlockSource =
+  | { kind: 'heading'; text: string }
+  | { kind: 'text'; text: string; style: TextStyle; /** Written by AI, and nobody has accepted it yet. */ suggested?: true };
+
+/** One line someone wrote about what the data shows. It can go out of date while its chart moves on. */
+export interface Takeaway { text: string; /** Written by AI, and nobody has accepted it yet. */ suggested?: true }
+
+/** What stands above the charts. Without a title, the dashboard is named after its file. */
+export interface Header { title?: string; takeaway?: Takeaway }
 
 export interface Tile {
   id: string;
@@ -20,6 +41,8 @@ export interface Tile {
   patch: ChartPatch;
   /** Suggestions you turned down for this Tile. */
   dismissed?: string[];
+  /** One line under the title: what to take from this chart. */
+  takeaway?: Takeaway;
 }
 
 export interface Layout {
@@ -27,6 +50,13 @@ export interface Layout {
   tiles: Tile[];
   /** Dashboard Filters: every chart and KPI shows only rows that pass them all. */
   filters?: Filter[];
+  header?: Header;
+  /** The columns the dashboard offers to filter by, in order. A person or a model chose them; left out, nobody has. */
+  rail?: string[];
+  /** What some of them are filtered with, where someone chose. The rest follow their column's type (core/filterControls.ts). */
+  controls?: { column: string; as: ControlKind }[];
+  /** How much the headline numbers say, where a person chose (core/kpis.ts). Left out: Auto. */
+  kpis?: KpiChoices;
 }
 
 export type LayoutOp =
@@ -34,13 +64,25 @@ export type LayoutOp =
   | { type: 'dismiss'; tile: string; suggestion: string }
   /** Drop every change to a Tile's Chart spec: back to the pack's chart. */
   | { type: 'reset'; tile: string }
-  | { type: 'add'; tile: Tile }
+  /** `before`: the Tile it goes in front of. Left out, it goes last. */
+  | { type: 'add'; tile: Tile; before?: string }
   | { type: 'remove'; tile: string }
   | { type: 'move'; tile: string; to: number }
   /** Put the shown Tiles in this order, in these boxes (see Look). Hidden Tiles keep their place in the order and give up their box. */
   | { type: 'arrange'; tiles: { id: string; at: NonNullable<Look['at']> }[] }
   /** Replace the dashboard Filters. */
-  | { type: 'filters'; filters: Filter[] };
+  | { type: 'filters'; filters: Filter[] }
+  /** Change what a block says or how it looks. */
+  | { type: 'block'; tile: string; source: BlockSource }
+  | { type: 'takeaway'; tile: string; takeaway: Takeaway | null }
+  /** Replace the dashboard's title and takeaway. */
+  | { type: 'header'; header: Header }
+  /** `controls` left out keeps what was chosen for the columns that stay. */
+  | { type: 'rail'; columns: string[]; controls?: { column: string; as: ControlKind }[] }
+  | { type: 'kpis'; kpis: KpiChoices };
+
+export const isBlock = (t: Tile): t is Tile & { source: BlockSource } => t.source.kind === 'heading' || t.source.kind === 'text';
+export const isNote = (t: Tile) => t.source.kind === 'text' && t.source.style === 'note';
 
 /** Whether a Tile differs from what its Domain pack draws, apart from where it sits. */
 export const isChanged = (t: Tile) => !samePatch(combinePatches(t.patch, { look: { at: null } }), {});
@@ -64,6 +106,13 @@ export function resolveTiles(layout: Layout, chartIds: readonly string[]): Tile[
     placed.add(chartId);
   });
   return out;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function insert(tiles: Tile[], tile: Tile, before?: string): Tile[] {
+  const to = before === undefined ? -1 : tiles.findIndex((t) => t.id === before);
+  return to < 0 ? [...tiles, tile] : [...tiles.slice(0, to), tile, ...tiles.slice(to)];
 }
 
 /** `current` is what `resolveTiles` returns now, so an op can target a pack chart that was never stored. */
@@ -90,7 +139,7 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
       return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, dismissed: [...(t.dismissed ?? []), op.suggestion] } : t)) };
     }
     case 'add':
-      return tiles.some((t) => t.id === op.tile.id) ? layout : { ...layout, tiles: [...tiles, op.tile] };
+      return tiles.some((t) => t.id === op.tile.id) ? layout : { ...layout, tiles: insert(tiles, op.tile, op.before) };
     case 'remove':
       // A pack chart can only be hidden: the Brief builds it, so removing it would bring it straight back.
       return at < 0 || tiles[at].source.kind === 'brief' ? layout : { ...layout, tiles: tiles.filter((t) => t !== tiles[at]) };
@@ -115,6 +164,31 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
       if (JSON.stringify(layout.filters ?? []) === JSON.stringify(op.filters)) return layout;
       const { filters: _, ...rest } = layout;
       return op.filters.length ? { ...rest, filters: op.filters } : rest;
+    }
+    case 'block': {
+      if (at < 0 || !isBlock(tiles[at]) || same(tiles[at].source, op.source)) return layout;
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...t, source: op.source } : t)) };
+    }
+    case 'takeaway': {
+      if (at < 0 || same(tiles[at].takeaway ?? null, op.takeaway)) return layout;
+      const { takeaway: _, ...rest } = tiles[at];
+      return { ...layout, tiles: tiles.map((t, i) => (i === at ? { ...rest, ...(op.takeaway ? { takeaway: op.takeaway } : {}) } : t)) };
+    }
+    case 'header': {
+      const header = JSON.parse(JSON.stringify(op.header)) as Header;
+      if (same(layout.header ?? {}, header)) return layout;
+      const { header: _, ...rest } = layout;
+      return Object.keys(header).length ? { ...rest, header } : rest;
+    }
+    case 'kpis': {
+      const { kpis: was = {}, ...rest } = layout;
+      return same(was, op.kpis) ? layout : Object.keys(op.kpis).length ? { ...rest, kpis: op.kpis } : rest;
+    }
+    case 'rail': {
+      const columns = [...new Set(op.columns)];
+      const { controls: was = [], ...rest } = layout;
+      const controls = (op.controls ?? was).filter((c) => columns.includes(c.column));
+      return same(layout.rail ?? null, columns) && same(was, controls) ? layout : { ...rest, rail: columns, ...(controls.length ? { controls } : {}) };
     }
   }
 }

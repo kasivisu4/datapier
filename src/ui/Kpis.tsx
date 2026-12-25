@@ -1,0 +1,246 @@
+// The headline numbers. Every card has the same parts at the same heights, however much it says: its name, the number,
+// how that compares with all rows, then its line and details, and its controls at the bottom.
+import { useEffect, useMemo, useState } from 'react';
+import { brief as currentBrief, narrowing, useApp } from '../app/store';
+import { optionLabel } from '../core/brief';
+import { dateCastSql, dateTextSql, truncSql } from '../core/dialect';
+import { andWhere } from '../core/filter';
+import { dataThrough, dateColumn } from '../core/freshness';
+import { detailOf, KPI_DETAILS, stepDetail, trendFacts, trendOf, type KpiDetail, type TrendPoint } from '../core/kpis';
+import { readable } from '../core/number';
+import { quoteIdent, type DomainPack, type Kpi } from '../core/pack';
+import { clauseWords, kpiContext } from '../core/selectionWords';
+import { predicateSql, query } from '../engine/duckdb';
+import { kpiDetails } from '../llm/skills';
+import { run } from '../tools';
+import { dashboardFilter } from './Charts';
+import { int, money, pct } from './format';
+import { Icon } from './icons';
+import { cx, Segmented, useDismiss } from './primitives';
+import { Shimmer } from './Sketch';
+import { SqlBlock } from './SqlBlock';
+import { useWidth } from './width';
+
+const formatKpi = (v: unknown, f: Kpi['format']) => (v == null || !Number.isFinite(Number(v)) ? '–' : f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : readable(Number(v)));
+
+export const selectedSql = (): string => {
+  const p = dashboardFilter.predicate(null);
+  const parts = (Array.isArray(p) ? p : [p]).filter((x) => x != null && x !== true && x !== '').map(predicateSql);
+  return parts.map((x) => `(${x})`).join(' AND ');
+};
+const filterWhere = (): string => { const sql = selectedSql(); return sql && `WHERE ${sql}`; };
+/** Each part of the selection in words: the column it narrows and what was picked. */
+export const selectionWords = () => dashboardFilter.clauses.filter((c) => c.predicate != null).map((c) => clauseWords(String(c.predicate), c.value));
+
+export interface Picked { rows: number; all: number; words: string; /** The same as SQL. */ where: string }
+
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Each number by month, along the first date the Brief uses. Nothing when the data has no dates. */
+function useMonths(on: boolean, version: number, kpis: Kpi[], view: string) {
+  const brief = useApp((s) => s.history.present.brief), profile = useApp((s) => s.profile);
+  const column = on ? dateColumn(brief, profile) : null;
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const key = JSON.stringify(kpis);
+  useEffect(() => {
+    if (!column) { setRows([]); return; }
+    let alive = true;
+    const read = async () => {
+      const month = truncSql('month', dateCastSql(quoteIdent(column))), where = filterWhere();
+      const r = await query(`SELECT ${dateTextSql(month, '%Y-%m')} AS m, ${kpis.map((k, i) => `${k.sql} AS k${i}`).join(', ')} FROM "${view}" ${where ? `${where} AND` : 'WHERE'} ${quoteIdent(column)} IS NOT NULL GROUP BY 1 ORDER BY 1`, 'KPIs by month');
+      if (alive) setRows(r);
+    };
+    const go = () => void read().catch(() => { if (alive) setRows([]); });
+    go();
+    dashboardFilter.addEventListener('value', go);
+    return () => { alive = false; dashboardFilter.removeEventListener('value', go); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [column, version, key, view]);
+  return { rows, asOf: column ? String(profile?.columns.find((c) => c.name === column)?.max ?? '') || null : null };
+}
+
+/** What a model chose, asked once per data and set of numbers. */
+const chosen = new Map<string, Promise<Record<string, KpiDetail>>>();
+function useModelDetails(pack: DomainPack, kpis: Kpi[], ask: boolean): Record<string, KpiDetail> | null {
+  const status = useApp((s) => s.llmStatus), llm = useApp((s) => s.llm), print = useApp((s) => s.profile?.fingerprint);
+  const [got, setGot] = useState<{ key: string; details: Record<string, KpiDetail> } | null>(null);
+  const key = `${print} ${llm.model} ${kpis.map((k) => k.id).join()}`;
+  useEffect(() => {
+    if (!ask || status !== 'ok' || !print || !kpis.length) return;
+    let alive = true;
+    const asked = chosen.get(key) ?? kpiDetails(llm, pack, currentBrief());
+    chosen.set(key, asked);
+    asked.then((details) => { if (alive) setGot({ key, details }); }, () => { chosen.delete(key); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, status, ask]);
+  return got?.key === key ? got.details : null;
+}
+
+export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { version: number; pack: DomainPack; kpis: Kpi[]; view: string; /** Brief: larger, and its help has no SQL. */ reading: boolean; /** What is selected on the charts, for the page to say in words. */ onPick: (p: Picked | null) => void; onRows: (n: number | null) => void }) {
+  const brief = useApp((s) => s.history.present.brief);
+  const choices = useApp((s) => s.history.present.layout.kpis);
+  const profile = useApp((s) => s.profile);
+  const model = useModelDetails(pack, kpis, !choices?.all);
+  const details = kpis.map((k) => detailOf(k.id, choices, model));
+  const months = useMonths(details.some((d) => d.as !== 'compact'), version, kpis, view);
+  /** Every row the Brief keeps: what a filtered number is compared with. */
+  const [base, setBase] = useState<Record<string, unknown> | null>(null);
+  /** The rows the saved filters and zooms keep. */
+  const [shown, setShown] = useState<Record<string, unknown> | null>(null);
+  /** The rows selected on a chart, of those. */
+  const [picked, setPicked] = useState<{ row: Record<string, unknown>; words: string } | null>(null);
+  const key = JSON.stringify(kpis);
+  const select = [...kpis.map((k, i) => `${k.sql} AS k${i}`), 'count(*) AS n'].join(', ');
+  const filtered = view !== pack.viewName;
+  useEffect(() => {
+    let alive = true;
+    void query(`SELECT ${select} FROM "${pack.viewName}"`, 'KPIs').then((r) => { if (alive) { setBase(r[0]); if (!filtered) setShown(r[0]); } }, () => {});
+    if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) setShown(r[0]); }, () => {});
+    let last = 0;
+    const read = async () => {
+      const where = filterWhere(), at = ++last;
+      useApp.setState({ filterActive: !!where });
+      if (!where) { setPicked(null); return; }
+      const [row] = await query(`SELECT ${select} FROM "${view}" ${where}`, 'KPIs (selected)');
+      // A quick drag asks many times: only the latest answer counts.
+      if (alive && at === last) setPicked({ row, words: selectionWords().join(' · ') });
+    };
+    const onChange = () => void read().catch(() => {});
+    onChange();
+    dashboardFilter.addEventListener('value', onChange);
+    return () => { alive = false; dashboardFilter.removeEventListener('value', onChange); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, key, view]);
+
+  const now = picked?.row ?? shown;
+  const n = (r: Record<string, unknown> | null, k: string) => (r?.[k] == null ? null : Number(r[k]));
+  const rows = n(now, 'n'), kept = n(shown, 'n'), all = n(base, 'n');
+  useEffect(() => {
+    onRows(kept);
+    onPick(picked && rows != null && kept ? { rows, all: kept, words: picked.words, where: filterWhere() } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked, rows, kept]);
+
+  const matures = useMemo(() => new Map(pack.measures(brief).flatMap((m) => (m.matures ? [[m.sql, m.matures] as const] : []))), [pack, brief]);
+  const narrowed = filtered || !!picked;
+  const says = [...(filtered ? narrowing().says : []), ...(picked ? [picked.words] : [])];
+  const through = dataThrough(brief, profile);
+  const scope = rows == null || all == null ? '' : narrowed ? `${int(rows)} of ${int(all)} rows` : `All ${int(all)} rows`;
+  // By the room there is, not the window: the inspector or the answers beside it take some. A number is never cut short.
+  const [ref, width] = useWidth<HTMLElement>();
+  const across = Math.max(1, Math.min(4, kpis.length)), room = (width - 12 * (across - 1)) / across;
+  const columns = across > 2 && room < (reading ? 210 : 160) ? 2 : across;
+  return (
+    <section ref={ref} aria-label="Headline numbers">
+      <div className="grid items-stretch gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        {kpis.map((k, i) => {
+          const mat = matures.get(k.sql);
+          const points = trendOf(months.rows.map((r) => ({ month: String(r.m), value: r[`k${i}`] })), months.asOf, mat?.after);
+          return (
+            <KpiCard
+              key={k.id} kpi={k} detail={details[i]} points={points} reading={reading} ready={!!now} right={i % columns >= columns / 2}
+              value={now?.[`k${i}`]} base={narrowed ? base?.[`k${i}`] : undefined} narrowed={narrowed} caveat={mat?.note} after={mat?.after}
+              scope={[scope, ...says].filter(Boolean).join(' · ')} through={through} from={pack.viewName}
+            />
+          );
+        })}
+      </div>
+      <p className="mt-2 min-h-4 truncate text-[12px] leading-4 text-muted" title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
+    </section>
+  );
+}
+
+interface CardProps {
+  kpi: Kpi; detail: ReturnType<typeof detailOf>; points: TrendPoint[]; reading: boolean; ready: boolean; /** Near the right edge, so its help opens leftwards. */ right: boolean;
+  value: unknown; /** The number over all rows, while it is narrowed. */ base: unknown; narrowed: boolean; caveat?: string; after?: number;
+  scope: string; through: string | null; from: string;
+}
+
+function KpiCard({ kpi: k, detail, points, reading, ready, value, base, narrowed, ...help }: CardProps) {
+  const context = narrowed ? kpiContext(k.sql, value == null ? null : Number(value), base == null ? null : Number(base)) : null;
+  const line = detail.as !== 'compact' && points.filter((p) => !p.open).length >= 2 && points.length >= 3;
+  const facts = detail.as === 'detailed' ? trendFacts(points) : null;
+  const open = points.filter((p) => p.open).length;
+  const less = stepDetail(detail.as, -1), more = stepDetail(detail.as, 1);
+  const set = (to: KpiDetail | 'auto') => void run('layout.kpis', { kpi: k.id, detail: to });
+  const step = 'flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[14px] leading-none text-ink-2 hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent';
+  return (
+    <div role="group" aria-label={k.label} data-kpi={k.id} data-detail={detail.as} className="kpi group/kpi relative flex h-full min-w-0 flex-col">
+      <div className="flex h-5 items-center gap-1 text-[12px] text-muted"><span className="truncate" title={k.label}>{k.label}</span><KpiHelp kpi={k} reading={reading} {...help} /></div>
+      <div data-value className={cx('mt-1 truncate font-semibold tabular-nums tracking-[-0.02em]', reading ? 'h-11 text-[34px] leading-11' : 'h-9 text-[28px] leading-9')} title={ready ? String(value ?? '') : undefined}>{ready ? formatKpi(value, k.format) : <Shimmer className="w-24" />}</div>
+      <div className="mt-0.5 h-4 truncate text-[12px] leading-4 tabular-nums text-ink-2">
+        {!ready ? null : !context ? <span className="text-muted">{narrowed ? 'Nothing to compare with' : 'All rows'}</span>
+          : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}`
+            : Math.abs(context.change) < 1e-9 ? 'Same as all rows'
+              : <>{context.change > 0 ? '▲' : '▼'} {k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} vs {formatKpi(base, k.format)}</>}
+      </div>
+      {line && <Trend points={points} label={`${k.label} by month`} tall={detail.as === 'detailed'} />}
+      {facts && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-0.5 text-[12px] tabular-nums">
+          {([['Highest', facts.high], ['Lowest', facts.low], ['Latest', facts.last]] as const).map(([name, p]) => <div key={name} className="contents"><dt className="text-muted">{name}</dt><dd className="truncate text-muted">{monthName(p.month)}</dd><dd className="text-right">{formatKpi(p.value, k.format)}</dd></div>)}
+        </dl>
+      )}
+      <div className="mt-auto flex h-7 items-end justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] leading-5 text-muted" title={open ? `The last ${open === 1 ? 'month is' : `${open} months are`} dashed: too new to judge.` : undefined}>{line && (open ? 'Dashed: too new to judge' : `By month since ${monthName(points[0].month)}`)}</span>
+        <span className="kpi-steps flex shrink-0 items-center gap-0.5">
+          {detail.by === 'person' && <button className="mr-1 h-5 cursor-pointer whitespace-nowrap rounded px-1 text-[11px] text-ink-2 hover:bg-wash hover:text-ink" title="Let the model choose how much this says" onClick={() => set('auto')}>Reset to AI</button>}
+          <button className={step} disabled={!less} aria-label={`Show less for ${k.label}`} title="Show less" onClick={() => less && set(less)}>−</button>
+          <button className={step} disabled={!more} aria-label={`Show more for ${k.label}`} title="Show more" onClick={() => more && set(more)}>+</button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Where a number has been heading. Its shape only; months too new to judge are dashed. */
+function Trend({ points, label, tall }: { points: TrendPoint[]; label: string; tall: boolean }) {
+  const values = points.map((p) => p.value), lo = Math.min(...values), hi = Math.max(...values);
+  const h = tall ? 48 : 28;
+  const at = points.map((p, i) => `${((i / (points.length - 1)) * 100).toFixed(2)},${(hi === lo ? h / 2 : h - 2 - ((p.value - lo) / (hi - lo)) * (h - 4)).toFixed(2)}`);
+  const open = points.findIndex((p) => p.open), solid = open < 0 ? at : at.slice(0, open), dashed = open < 0 ? [] : at.slice(Math.max(0, open - 1));
+  const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round', strokeLinecap: 'round', vectorEffect: 'non-scaling-stroke' } as const;
+  return (
+    <svg role="img" aria-label={dashed.length ? `${label}. Its dashed end is too new to judge` : label} viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className="mt-2 block w-full shrink-0 text-ink-2" style={{ height: h }}>
+      <title>{label}</title>
+      {solid.length > 1 && <polyline points={solid.join(' ')} {...line} />}
+      {dashed.length > 1 && <polyline data-open points={dashed.join(' ')} {...line} strokeLinecap="butt" strokeDasharray="3 3" />}
+    </svg>
+  );
+}
+
+/** Everything to know before repeating a number to someone, always in the same order. */
+function KpiHelp({ kpi: k, reading, right, caveat, after, scope, through, from }: Pick<CardProps, 'kpi' | 'reading' | 'right' | 'caveat' | 'after' | 'scope' | 'through' | 'from'>) {
+  const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
+  const brief = useApp((s) => s.history.present.brief);
+  const uses = k.uses.flatMap((id) => (brief.fields[id] ? [brief.fields[id]] : []));
+  const assumed = uses.filter((f) => f.status !== 'confirmed');
+  const where = open ? andWhere(narrowing().where, selectedSql()) : '';
+  const rows: [string, React.ReactNode][] = [
+    ['Means', k.means],
+    ['Formula', k.formula],
+    ['Grain', `${k.grain}, all of them together. Its line is by month.`],
+    ['Scope', <>{scope}{through && `. Data through ${through}`}</>],
+    ['Caveat', caveat ? `${caveat}${after ? ` The last ${after} months are dashed: too new to judge.` : ''}` : 'None known.'],
+    ['Status', <><span className="font-medium text-warn">Draft — not verified</span>{uses.length > 0 && (assumed.length ? ` · ${assumed.length} of its ${uses.length} definitions assumed` : ' · every definition confirmed')}{uses.map((f) => <span key={f.id} className="mt-0.5 block text-ink-2">{f.label}: {optionLabel(f)} <span className={f.status === 'confirmed' ? 'text-good' : 'text-warn'}>({f.status})</span></span>)}</>],
+  ];
+  return (
+    <span ref={box} className="shrink-0">
+      <button type="button" aria-expanded={open} aria-label={`About ${k.label}`} title="What this number means" onClick={() => setOpen(!open)} className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border border-edge text-[10px] font-medium leading-none text-muted hover:border-ink hover:text-ink">?</button>
+      {open && (
+        <span role="note" aria-label={`About ${k.label}`} className={cx('menu absolute top-9 z-40 block max-h-[30rem] w-80 max-w-[calc(100vw-48px)] cursor-default overflow-y-auto p-4 text-left text-[12px] leading-[1.45]', right ? 'right-0' : 'left-0')}>
+          <span className="mb-2 block text-[13px] font-semibold text-ink">{k.label}</span>
+          <span className="grid grid-cols-[60px_1fr] gap-x-3 gap-y-2">{rows.map(([name, text]) => <span key={name} className="contents"><span className="text-muted">{name}</span><span className="text-ink">{text}</span></span>)}</span>
+          {!reading && <span className="mt-3 block"><SqlBlock sql={`SELECT ${k.sql} AS ${quoteIdent(k.label)} FROM ${quoteIdent(from)} ${where}`} /></span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** How much all of them say. Auto leaves it to the model. */
+export function KpiDetailPicker() {
+  const choices = useApp((s) => s.history.present.layout.kpis);
+  return <Segmented<KpiDetail | 'auto'> label="How much the headline numbers say" value={choices?.all ?? 'auto'} onChange={(detail) => void run('layout.kpis', { detail })} options={[{ id: 'auto', label: 'Auto (AI)', title: 'The model chooses how much each number says' }, ...KPI_DETAILS.map((d) => ({ id: d.id, label: d.label, title: d.about }))]} />;
+}
