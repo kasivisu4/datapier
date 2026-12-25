@@ -1,6 +1,6 @@
 // The chart inspector: everything that can be changed about one chart, docked beside the dashboard. The chart itself is
 // the picture. Every control is a Tool call, the same one a prompt makes, so each change shows at once and can be undone.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { asOneStep, brief as currentBrief, fieldTypes, historyNow, inOneStep, letGo, pack, rankQuery, resetHistory, tileShape, tileSpec, undo, useApp, viewFor } from '../app/store';
 import { filterColumn, filterValues } from '../core/filter';
@@ -21,6 +21,9 @@ import { tableKind } from './Charts';
 import { ChartSpecPanel } from './SpecPanel';
 import { schemeColors } from './schemes';
 import { Button, cx } from './primitives';
+import { ChartSource } from './Blocks';
+import { SOURCE_WIDTH, sourcePlace } from './sourcePlace';
+import type { BriefField } from '../core/types';
 
 const HOW: Record<Aggregate, string> = { mean: 'Average', sum: 'Total', median: 'Median', min: 'Lowest', max: 'Highest', count: 'Filled-in rows', distinct: 'Different values' };
 const KINDS: [FieldInfo['type'][], string][] = [[['category', 'flag'], 'Categories'], [['time'], 'Dates'], [['number'], 'Numbers'], [['id'], 'Nearly all different']];
@@ -49,9 +52,9 @@ export function ChartInspector({ dock, ...rest }: { dock: HTMLElement | null } &
   return dock && createPortal(<Inspector key={rest.tile.id} {...rest} />, dock);
 }
 
-interface InspectorProps { tile: Tile; title: string; drawn?: Drawn; before?: string; after?: string }
+interface InspectorProps { tile: Tile; title: string; /** The definitions behind it, for where its numbers come from. */ fields: BriefField[]; drawn?: Drawn; before?: string; after?: string }
 
-function Inspector({ tile, title, drawn, before, after }: InspectorProps) {
+function Inspector({ tile, title, fields, drawn, before, after }: InspectorProps) {
   const [tab, setTab] = useState<InspectorTab>('data');
   const box = useRef<HTMLElement>(null);
   /** The dashboard as it was when this opened: Undo all goes back to it, and closing makes one undo step of the rest. */
@@ -170,6 +173,7 @@ function Inspector({ tile, title, drawn, before, after }: InspectorProps) {
         )}
         {shown === 'style' && <StyleTab {...props} title={title} />}
         {shown === 'filter' && <div className="space-y-3"><AddFilter tile={id} ctx={ctx} tell={tell} /></div>}
+        <div className="mt-6 border-t border-line pt-4"><ChartSource tile={tile} fields={fields} /></div>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center gap-1 border-t border-line px-3 py-2">
         <Button size="sm" variant="ghost" disabled={!changed} title="Take back the last change" onClick={() => void undo()}>Undo</Button>
@@ -181,6 +185,31 @@ function Inspector({ tile, title, drawn, before, after }: InspectorProps) {
           : <Button size="sm" variant="danger" onClick={() => { letGo(); void run('layout.removeTile', { tile: id }); }}>Remove</Button>}
       </footer>
     </aside>
+  );
+}
+
+/**
+ * A selected chart, its options closed: where its numbers come from, on the right. It floats over the page, so selecting
+ * or letting go moves no chart. Selecting a bar or a row to narrow the dashboard doesn't open it; on a phone, the options have it.
+ */
+export function ChartSourcePanel({ dock, tile, title, fields, onEdit }: { dock: HTMLElement | null; tile: Tile; title: string; fields: BriefField[]; onEdit: () => void }) {
+  const [place, setPlace] = useState<ReturnType<typeof sourcePlace> | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => setPlace(sourcePlace(document.querySelector(`[data-tile="${CSS.escape(tile.id)}"]`)?.getBoundingClientRect() ?? null, { width: window.innerWidth, height: window.innerHeight }));
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [tile.id]);
+  return dock && createPortal(
+    <aside style={{ width: SOURCE_WIDTH, ...place }} aria-label={`Where "${title}" comes from`} data-source-for={tile.id} className="fixed right-4 z-30 flex flex-col rounded-xl border border-line bg-panel text-xs text-ink shadow-lg max-md:hidden">
+      <header className="flex shrink-0 items-center gap-2 px-4 pb-1 pt-3">
+        <h2 className="min-w-0 flex-1 truncate text-[13px] font-semibold" title={title}>{title}</h2>
+        <Button size="sm" variant="ghost" title="Open this chart's options" onClick={onEdit}>Edit</Button>
+        <button onClick={letGo} aria-label="Let go of this chart" title="Let go (Esc)" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink">✕</button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4"><ChartSource tile={tile} fields={fields} /></div>
+    </aside>,
+    dock,
   );
 }
 

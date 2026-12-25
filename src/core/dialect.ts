@@ -97,6 +97,8 @@ export function readableSql(v: string, small: string): string {
   const huge = ch()
     ? `splitByChar('e', printf('%.2e', CAST(${v} AS Float64)))[1] || ' × 10' || translateUTF8(toString(toInt32(splitByChar('e', printf('%.2e', CAST(${v} AS Float64)))[2])), '0123456789', '${SUPER}')`
     : `split_part(format('{:.2e}', CAST(${v} AS DOUBLE)), 'e', 1) || ' × 10' || translate(CAST(CAST(split_part(format('{:.2e}', CAST(${v} AS DOUBLE)), 'e', 2) AS INTEGER) AS VARCHAR), '0123456789', '${SUPER}')`;
-  return `CASE WHEN abs(${v}) >= 1e15 THEN ${huge}`
+  // Nothing to write a power of ten from: a sum over infinity or NaN.
+  const finite = ch() ? `isFinite(toFloat64(${v}))` : `isfinite(CAST(${v} AS DOUBLE))`;
+  return `CASE WHEN NOT ${finite} THEN '–' WHEN abs(${v}) >= 1e15 THEN ${huge}`
     + ` WHEN abs(${v}) >= 1e12 THEN ${fixed(`${v} / 1e12`, 2)} || 'T' WHEN abs(${v}) >= 1e9 THEN ${fixed(`${v} / 1e9`, 2)} || 'B' ELSE ${small} END`;
 }

@@ -109,6 +109,18 @@ export function rangeOf(a: Pick<Axis, 'scale' | 'min' | 'max' | 'fits'>): [numbe
   return min == null ? [round(Math.floor(low / nice) * nice), high] : [low, round(Math.ceil(high / nice) * nice)];
 }
 
+/**
+ * A domain for an axis whose values are all one number, which Plot can't spread: it writes "0.000000" halfway up and
+ * a bar of zero fills the plot. Zero goes at the bottom, as a bar of it is flat. Another number is centred, on an
+ * axis that fits the data; one that reaches zero has a span already. Null when the values differ or aren't known.
+ */
+function oneValue(a: Pick<Axis, 'min' | 'max' | 'fits'>): { domain: [number, number]; at: number } | null {
+  if (a.min == null || a.max == null || a.min !== a.max) return null;
+  const v = a.max;
+  if (v === 0) return { domain: [0, 1], at: 0 };
+  return a.fits ? { domain: [v - Math.abs(v) / 2, v + Math.abs(v) / 2], at: v } : null;
+}
+
 /** Plot options for one axis, prefixed with its channel: `yScale`, `yTicks`, `yTickFormat`… */
 export function axis(ch: 'x' | 'y', a: Axis): Spec {
   const o: Spec = {};
@@ -137,6 +149,14 @@ export function axis(ch: 'x' | 'y', a: Axis): Spec {
 
   const big = a.max != null && Math.abs(a.max) >= COMPACT_FROM;
   const range = rangeOf(a), within = (ticks: number[]) => (range ? ticks.filter((t) => t >= range[0] && t <= range[1]) : ticks);
+  const one = oneValue(a);
+  if (!range && one) {
+    set('Domain', one.domain);
+    set('Ticks', [one.at]);
+    // One tick has no step to take its decimals from: "0", not "0.0" or "0.000000".
+    set('TickFormat', '~s');
+    return o;
+  }
   if (range) set('Domain', range);
   const from = range?.[0] ?? a.min, to = range?.[1] ?? a.max;
   if (a.scale?.type === 'log' && (a.fits || range) && from != null && to != null && from > 0) {

@@ -11,12 +11,12 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
-- **Brief** is the dashboard, with the full width and larger type. Your first question opens the answers beside it. Drag the line between them, move the answers below, or fold them with **Hide answers** or Esc. They never cover a chart.
+- **Brief** is the dashboard, with the full width and larger type. Your first question opens the answers beside it. Drag the line between them, or fold them with **Hide answers** or Esc. On a narrow screen they open below the dashboard. They never cover a chart. Folded, the box to ask in floats over the bottom of the dashboard, and before the first question it sits in the middle of the answers with the questions to start with.
 - A chart's options open beside the dashboard, not in a window over it: **Data**, **Mark**, **Style** and **Filter**, with the chart changing as you choose. One **Undo** takes back everything done there. To change a chart in words, use the prompt box; **Edit as spec…** is in the chart's ⋯ menu.
 - **Settings** is at the bottom of the menu on the left and unfolds into its sections, each on one page: model, data, ClickHouse, privacy, appearance, AI agents, sharing and logs. The menu at the top right is gone.
-- Headline numbers are compared with all rows under any filter, not only while a chart is clicked. **?** beside each opens what it means, its formula, which rows are in it, what to watch out for and, in Explore, its SQL. Months too new to judge, or not over yet, are dashed.
+- Headline numbers are compared with all rows under any filter, not only while a chart is clicked. **?** beside each opens what it means, its formula, which rows are in it, what to watch out for and, in Explore, its SQL. Months too new to judge, or not over yet, are dashed. The ▲ or ▼ and the change beside it are a soft green going up and a soft red going down; the number itself stays ink.
 - Three workspaces replace the row of tabs and **View as**. A menu on the left goes to **Brief** (read the dashboard, ask about it), **Build** (Review, Schema, SQL, Spec) and **Explore** (the dashboard), and folds to icons. The Summary and Profile tabs are now **Review** and **Schema**. The Brief beside the dashboard is now called **Definitions**. Theme is in the menu, and **Share** is at the top of the dashboard.
-- Explore shows the charts and little else. One line over the numbers says how far to trust them, and what is selected when something is. The definitions open from it, and what was a row of buttons is in one **⋯** menu. Each chart's source is beside its title; how to move or zoom it shows when you point at it. The question mode is in **Settings**.
+- Explore shows the charts and little else. One line over the numbers says how far to trust them, and what is selected when something is. The definitions open from it, and what was a row of buttons is in one **⋯** menu. Select a chart and where its numbers come from shows on the right: the file and its rows, the definitions behind it and the query. How to move or zoom it shows when you point at it. The question mode is in **Settings**.
 - Build opens on **Review**: the dataset and what it feeds, how many rows are in the file and in the charts, the definitions, and what needs a look. **Show the rows left out** and **Open in SQL** open the query behind each. **Schema** also has the columns the numbers use, to change or confirm. Privacy is in **Settings**, under **Where your data goes**.
 - The Tool `layout.setPersona` is now `layout.openWorkspace`, with `workspace`: `brief`, `build` or `explore`.
 - The prompt box is the same everywhere: it grows with what you type, Shift+Enter starts a new line, and **+** opens other data from a file, a link or ClickHouse.
@@ -39,6 +39,13 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Filters picked quickly one after another are all kept. Before, the second click could replace the first. The filters in force are now in the line under Explore's headline numbers, so the filters and charts no longer move down when the first one is set.
+- Charts with no rows left by the filters say so, instead of staying blank.
+- A column holding `NaN` or infinity no longer breaks its charts and numbers: those values count as missing. Totals above 9 quadrillion show, instead of loading forever.
+- A file with column names but no rows is refused with the reason, and so is a text file that isn't UTF-8, with how to save it again.
+- In **Edit as spec**, a mistake made right after a change was applied shows its error again.
+- The **Predict…** window is no longer partly covered by the filters.
+- On a phone, the **Draft** menu and what a chart's numbers mean no longer run off the screen.
 - Clicking a bar again works when its tooltip covers it. Before, the click hit the tooltip, so the bar could not be picked again.
 - A chart of the default rate over time in an answer, and the line beside that number on the dashboard, now say that newer loans have had less time to default. DataPier says it itself, whatever the model writes.
 - The row count beside the file name and on each chart is the number of rows the charts use, "56,371 of 57,282 rows", so it agrees with the numbers under it.
@@ -61,8 +68,11 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
-- Filters that fit their data: a toggle for yes or no, chips for a few values, a searchable list for many, a slider over a small histogram for numbers, presets for dates and a search box for text. In a list beside the charts in Explore, in one line in Brief. A connected model chooses the columns and controls; without one, the column's type does. `layout.filterRail` takes `controls`.
-- Choose how much the headline numbers say: **Auto** leaves it to the model, or pick Compact, Standard or Detailed for all of them, or − and + on one. **Reset to AI** hands it back. New Tool: `layout.kpis`.
+- Explore starts with one line instead of two: the file, **Draft**, and any check that failed. Click **Draft** for the assumed definitions, the questions, the checks and the rows used. The headline numbers are less than half as tall, with the trend beside the number; point at one for − and +. Brief is as it was.
+- **Full screen**, beside **Share** in Explore, puts the menus away and leaves the dashboard. It was **Focus** in the ⋯ menu. Charts in Explore are shorter, so more of them fit; a height you chose stays, and Brief is as it was.
+- **Expand this chart**, in Explore and Brief, shows one chart full screen, drawn again at that size. **Exit full screen** or Esc puts it back; nothing on the dashboard moves, and it isn't undone or shared. In Explore, chart cards now read like Brief's: larger titles, more room, the takeaway beside a rule, and badges only when you point at or select a chart. The line with the file and its rows is off the cards: it is in the pane on the right, with the definitions and the query, once a chart is selected.
+- Filters that fit their data: a toggle for yes or no, chips for a few values, a searchable list for many, a slider over a small histogram for numbers, presets for dates and a search box for text. In a list beside the charts in Explore, in one line in Brief. Hidden in Explore, they fold to a **Filters** button on the line between the numbers and the charts, with how many are on, and the charts get the full width. A connected model chooses the columns and controls; without one, the column's type does. `layout.filterRail` takes `controls`.
+- Choose how much the headline numbers say: **Auto** leaves it to the model, or pick Compact (with its line by month) or Detailed for all of them, or − and + on one. **Reset to AI** hands it back. New Tool: `layout.kpis`.
 - Click any part of a chart to select it: a bar, a point, a line, an axis, the legend or the average line. A bar still filters the other charts. With the chart's options open, they go to that part. Tab and the arrow keys work too.
 - **Present** in Brief puts everything away but the dashboard, in type for a shared screen. ← and → light up one chart at a time; Esc leaves.
 - **Palette**, under Appearance in **Settings**: Minimal, Vibrant, Distinct or Editorial colors for every chart. This browser remembers it. New Tool: `theme.palette`, so you can also ask for one. `look.hue` takes `palette`, now the default, for a chart that follows it.

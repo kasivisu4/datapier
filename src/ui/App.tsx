@@ -26,7 +26,7 @@ import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
-import { BuildTabs, Rail, TopBar } from './Shell';
+import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
 
 /** @guide home 0 Your data, with the working shown
@@ -48,7 +48,7 @@ import { SetupCard, TrainingStrip } from './Setup';
  */
 
 /** @guide start 42 Show only the charts
- * [[Focus]], in the dashboard's ⋯ menu in Explore, puts every menu and bar away, for thinking or for sharing your screen on a call. What is assumed or a draft still says so. Press Esc to leave.
+ * [[Full screen]], at the top of Explore, puts every menu and bar away, for thinking or for sharing your screen on a call. What is assumed or a draft still says so. Press Esc to leave.
  *
  * In Brief, [[Present]] does the same in larger type. Click a chart, or press → and ←, to light up one at a time.
  */
@@ -60,6 +60,8 @@ export function App() {
   const panel = useApp((s) => s.panel);
   const settings = useApp((s) => s.settings);
   const [dock, setDock] = useState<HTMLElement | null>(null);
+  /** Where Explore puts its trust and its ⋯ menu: on the workspace's own line. */
+  const [status, setStatus] = useState<HTMLElement | null>(null), [more, setMore] = useState<HTMLElement | null>(null);
   const focus = useApp((s) => s.focus);
   const built = useApp((s) => s.built);
   const progress = useApp((s) => s.progress);
@@ -112,10 +114,17 @@ export function App() {
         <div className="flex min-h-0 flex-1">
           {!hidden && <ErrorBoundary label="Menu"><Rail picking={picking} over={menu} onClose={() => setMenu(false)} /></ErrorBoundary>}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {!hidden && <TopBar picking={picking} onMenu={() => setMenu(true)} />}
+            {/* No data to name yet: only a phone needs a line, for the menu the rail is folded into. */}
+            {!hidden && (picking || loading || settings) && (
+              <div className="flex h-11 shrink-0 items-center gap-2 px-4 sm:hidden">
+                <MenuButton onMenu={() => setMenu(true)} />
+                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : 'Explore'}</span>
+                {picking && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
+              </div>
+            )}
             {hidden && (
-              <button onClick={() => void run('layout.focus', { on: false })} title="Leave Focus mode (Esc)" className="fixed right-4 top-3 z-30 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-[12px] text-ink-2 hover:text-ink">
-                <Icon name="leave" size={14} />{reading ? 'Stop presenting' : 'Leave focus'}
+              <button onClick={() => void run('layout.focus', { on: false })} title="Back to the menus (Esc)" className="fixed right-4 top-3 z-30 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-[12px] text-ink-2 hover:text-ink">
+                <Icon name="leave" size={14} />{reading ? 'Stop presenting' : 'Leave full screen'}
               </button>
             )}
             {settings && !loading ? (
@@ -128,6 +137,7 @@ export function App() {
               <div className="flex min-h-0 flex-1">
                 {!focus && definitions && workspace === 'explore' && <DefinitionsAside onClose={() => setDefinitions(false)} />}
                 <main className={cx('relative flex min-h-0 min-w-0 flex-1 flex-col', reading && 'bg-reading')}>
+                  {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
                   {openedShare && !focus && (
                     <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
                       <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
@@ -135,11 +145,11 @@ export function App() {
                   )}
                   {built && !focus && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
                   {reading ? <ErrorBoundary label="Brief"><Brief /></ErrorBoundary> : (
-                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 pt-3 max-sm:px-4', built && 'pb-40') : 'px-6 pb-10 pt-3 max-sm:px-4')}>
+                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 pt-1 max-sm:px-4', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
                       {workspace === 'build' && <BuildTabs />}
                       <ErrorBoundary key={panel} label="This panel">
                         {panel === 'summary' && <ReviewPanel />}
-                        {panel === 'dashboard' && <Dashboard dock={dock} onDefinitions={() => setDefinitions(!definitions)} />}
+                        {panel === 'dashboard' && <Dashboard dock={dock} status={status} more={more} onDefinitions={() => setDefinitions(!definitions)} />}
                         {panel === 'sql' && <SqlExplorer />}
                         {panel === 'spec' && <SpecPanel />}
                         {panel === 'profile' && <SchemaPanel />}
@@ -165,7 +175,7 @@ export function App() {
   );
 }
 
-/** What the numbers mean, beside Explore's canvas. It opens from the line over the numbers. In Build, the review has them. */
+/** What the numbers mean, beside Explore's canvas. It opens from Draft, on the line at the top. In Build, the review has them. */
 function DefinitionsAside({ onClose }: { onClose: () => void }) {
   return (
     <aside aria-label="Definitions" className="relative w-[300px] shrink-0 overflow-y-auto border-r border-line bg-panel max-sm:fixed max-sm:inset-0 max-sm:z-40 max-sm:w-full">

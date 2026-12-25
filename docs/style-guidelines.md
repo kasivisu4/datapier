@@ -23,10 +23,11 @@ One set of colors for the whole app, each named once in `src/index.css`.
 | Verified | `#15803D` | `#4ADE80` |
 | Warning, out of date | `#B45309` | `#FBBF24` |
 | Blocking error | `#DC2626` | `#F87171` |
+| A headline number moved up / down | `#257A46` / `#C43234` | `#5BD288` / `#E77B7C` |
 
 - **Controls have no color.** Main buttons are solid ink. Links and actions are ink too, underlined on hover, or always when they sit inside a sentence.
 - **Blue means "selected here", and nothing else.** Not links, badges or decoration. Inside a chart, the palette says what is selected.
-- **Green is a small tick and its line of text.** Never a banner, button or background.
+- **Green is a small tick and its line of text,** or a headline number's ▲ and its change. Never a banner, button or background.
 - **Color never carries meaning alone.** A word or icon always goes with it.
 - **Charts take their colors from the palette** (see Charts below), never from this table.
 - **Contrast:** at least 4.5:1 for text, and 3:1 for chart marks and focus rings, in both themes. The palette colors that fall short are listed under Charts.
@@ -124,7 +125,7 @@ Blocks sit on the same grid as charts and are moved, resized and removed the sam
 | Control bar | Date range buttons, segment pills and Reset, in one row | The few filters people use most |
 
 - **Notes and text are one block with two states.** A scratch note has a dashed border and says "Note". "Use on dashboard" turns it into text. Only text is ever published.
-- **A change is not good or bad by its color.** Show ▲ or ▼ in ink, because a rise in defaults isn't good news.
+- **A change is colored by its direction, not by whether it is good news.** ▲ and the change beside it are a soft green, ▼ and its change a soft red (good and bad mixed 80/20 with secondary text), even where a rise is bad, like defaults. The baseline after "vs", the number itself, its name and the card stay as they are.
 - **Selected controls are blue,** like any selection.
 
 ### Chart cards

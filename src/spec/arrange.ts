@@ -47,6 +47,8 @@ export interface Slot extends Placed {
   chrome?: number;
   /** A block of words: exactly this many rows, whatever is beside it. */
   rows?: number;
+  /** On a page to work on (Explore), where more charts in sight matter more than size: a height nobody chose is shorter. */
+  dense?: boolean;
   /** Hidden. It gives its place away while it is, and gets it back after. */
   gone?: boolean;
 }
@@ -84,6 +86,8 @@ export const PLOT = { normal: 190, large: 300, most: 560 };
 /** The box of an ordinary chart, for what stands in for one before its data is in. */
 export const PLOT_FRAME: Frame = { height: TOP + PLOT.normal + BELOW, marginTop: TOP, marginBottom: BELOW };
 const PER_BAR = { normal: 18, large: 22, least: 11 };
+/** The same where charts are dense. 144 fits an ordinary card into whole rows, with nothing left over under the plot. */
+const DENSE = { plot: { normal: 144, large: 240 }, bar: { normal: 14, large: 18 } };
 /** A card's header, padding and border, until it has been measured. */
 export const CHROME = 62;
 /** The line of words under a chart. Every chart leaves room for one, so a chart looks the same whatever is beside it. */
@@ -104,7 +108,8 @@ export const plotOf = (h: number, chrome = CHROME, below = BELOW) => Math.max(60
 function wants(s: Slot, large: boolean): number {
   if (s.rows) return s.rows;
   const k = large ? 'large' : 'normal';
-  const plot = s.height || (s.bars == null ? PLOT[k] : Math.min(PLOT.most, Math.max(PLOT[k], s.bars * PER_BAR[k])));
+  const plots = s.dense ? DENSE.plot : PLOT, perBar = s.dense ? DENSE.bar : PER_BAR;
+  const plot = s.height || (s.bars == null ? plots[k] : Math.min(PLOT.most, Math.max(plots[k], s.bars * perBar[k])));
   return Math.max(needs(s), rowsFor(plot, s.chrome, s.below));
 }
 /** The fewest rows it can be read at. */

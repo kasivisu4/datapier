@@ -20,7 +20,8 @@ import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
-import { MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { NO_ROWS, storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { plainNumber } from '../core/number';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
 import { ArrowMessages, arrowPiece } from '../core/clickhouse';
@@ -244,10 +245,8 @@ export async function exec(sql: string, source = 'DataPier'): Promise<void> {
 function normalise(row: Row): Row {
   const out: Row = {};
   for (const [k, v] of Object.entries(row)) {
-    if (typeof v === 'bigint') out[k] = Number(v);
-    else if (v instanceof Date) out[k] = v.toISOString().slice(0, 10);
-    else if (v && typeof v === 'object' && 'valueOf' in v && typeof (v as { valueOf(): unknown }).valueOf() === 'number') out[k] = Number(v);
-    else out[k] = v;
+    if (v instanceof Date) out[k] = v.toISOString().slice(0, 10);
+    else out[k] = plainNumber(v);
   }
   return out;
 }
@@ -387,7 +386,7 @@ async function columnsToRead(con: duckdb.AsyncDuckDBConnection, reader: string) 
   const columns = (await con.query(`DESCRIBE SELECT * FROM ${reader}`)).toArray().map((r) => ({ name: quoteIdent(String(r.column_name)), type: String(r.column_type) }));
   return {
     definitions: columns.map((c) => `${c.name} ${storedType(c.type)}`).join(', '),
-    select: `SELECT ${columns.map((c) => (storedType(c.type) === c.type ? c.name : `CAST(${c.name} AS ${storedType(c.type)}) AS ${c.name}`)).join(', ')} FROM ${reader}`,
+    select: `SELECT ${columns.map((c) => storedColumn(c.name, c.type)).join(', ')} FROM ${reader}`,
   };
 }
 
@@ -398,8 +397,10 @@ async function loadCsv(file: File): Promise<void> {
   try {
     const rows = csvRowsToCheck(file.size, new Uint8Array(await file.slice(0, 1024 ** 2).arrayBuffer()));
     const { select } = await columnsToRead(con, `read_csv('${registered}', sample_size = ${rows})`);
+    if (!(await con.query(`SELECT 1 FROM (${select}) LIMIT 1`)).numRows) throw new Error(NO_ROWS);
     await exec(`CREATE OR REPLACE TABLE ${RAW_TABLE} AS ${select}`, `Load ${file.name}`);
   } catch (e) {
+    if (e instanceof Error && e.message === NO_ROWS) throw e;
     // Checking every row says only that some row doesn't fit. Reading on from a short look at the start says which.
     const named = /when sniffing/.test(String(e)) && await con.query(findBrokenRowSql(registered)).then(() => null, (found) => found);
     throw new Error(csvProblem(String((named || e).message ?? e).replaceAll(registered, file.name)));
@@ -513,6 +514,7 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
       await into.flush();
       moved = into.moved;
     });
+    if (!(await con.query(`SELECT 1 FROM ${RAW_TABLE} LIMIT 1`)).numRows) throw new Error(NO_ROWS);
     await con.query('COMMIT');
     done({ response: { columns: definitions, unpackedBytes: moved } });
   } catch (e) {

@@ -3,7 +3,7 @@ import { emptyBrief, reduceBrief } from './brief';
 import { semanticTypes } from './semantic';
 import type { DatasetProfile } from './types';
 import { genericPack } from '../domain/generic';
-import { describeFilter, filterHash, filterWhere, readsAround, scopeSql, setFilter, type Filter } from './filter';
+import { checkFilter, describeFilter, filterEnd, filterHash, filterWhere, readsAround, scopeSql, setFilter, type Filter } from './filter';
 
 const profile: DatasetProfile = {
   table: 'raw', fileName: 'models.csv', rows: 2700, fingerprint: 'm',
@@ -45,6 +45,28 @@ describe('Filters', () => {
     expect(describeFilter({ role: 'state', drop: ['ME', 'NH', 'MA'], label: 'East coast' }, 'State')).toBe('State: not East coast (3)');
     expect(describeFilter({ field: 'Domain', keep: ['Language', 'Vision', 'Audio', 'Games', 'Robots', 'Maps'] }, 'Domain')).toBe('Domain: Language, Vision, Audio, Games +2');
     expect(describeFilter({ field: 'Citations', min: 10 }, 'Citations')).toBe('Citations: from 10');
+  });
+
+  it('groups the figures of a range the same way, whether its ends came as numbers or typed as text', () => {
+    expect(describeFilter({ field: 'Amount', min: 10000 }, 'Amount')).toBe('Amount: from 10,000');
+    expect(describeFilter({ field: 'Amount', min: '10000' }, 'Amount')).toBe('Amount: from 10,000');
+    expect(describeFilter({ field: 'Amount', min: '2500.5', max: 125000 }, 'Amount')).toBe('Amount: 2,500.5 to 125,000');
+    expect(describeFilter({ field: 'Amount', max: '-1200' }, 'Amount')).toBe('Amount: up to -1,200');
+    expect(filterEnd('2024-01-01')).toBe('2024-01-01');
+    expect(filterEnd('10000')).toBe(filterEnd(10000));
+  });
+
+  it('never rounds an end, and writes a year as a year', () => {
+    expect(describeFilter({ field: 'Rate', min: 0.1256 }, 'Rate')).toBe('Rate: from 0.1256');
+    expect(describeFilter({ field: 'Amount', min: 1234567890 }, 'Amount')).toBe('Amount: from 1,234,567,890');
+    expect(describeFilter({ field: 'Year', min: 2020, max: '2024' }, 'Year', 'year')).toBe('Year: 2020 to 2024');
+  });
+
+  it('gives a model the figures as it can send them back, and refuses a grouped one', () => {
+    expect(describeFilter({ field: 'Amount', min: 10000 }, 'Amount', 'exact')).toBe('Amount: from 10000');
+    const info = { brief: emptyBrief(), fields: { Amount: { name: 'Amount', type: 'number' as const, distinct: 9 } } };
+    expect(() => checkFilter({ field: 'Amount', min: '10,000' }, info)).toThrow('not a plain number');
+    for (const min of ['10000', 10000, '-0.5', '1e6']) expect(() => checkFilter({ field: 'Amount', min }, info)).not.toThrow();
   });
 
   it('hashes filters into short, stable names', () => {

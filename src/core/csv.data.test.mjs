@@ -1,7 +1,9 @@
 // CSV files whose first rows don't show what is further down, read by DuckDB itself.
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { csvProblem, csvRowsToCheck, findBrokenRowSql } from './dataFormat';
+import { csvProblem, csvRowsToCheck, findBrokenRowSql, storedColumn } from './dataFormat';
+import { readableSql } from './dialect';
+import { plainNumber } from './number';
 
 const require = createRequire(import.meta.url);
 let db, query;
@@ -59,4 +61,26 @@ it.each([['too few', 'Korea', 1], ['too many', 'Korea,1,2', 3]])('names the row 
   const bytes = new TextEncoder().encode(['Country,Confirmed', ...Array(5000).fill('France,1'), '"Korea, South",1', broken, 'France,1'].join('\n'));
   db.registerFileBuffer(`broken${found}.csv`, bytes);
   expect(() => query(findBrokenRowSql(`broken${found}.csv`))).toThrow(new RegExp(`CSV Error on Line: 5003\nOriginal Line: ${broken}\nExpected Number of Columns: 2 Found: ${found}`));
+});
+
+describe('Numbers that would spoil every total', () => {
+  it('reads NaN and infinity as missing, and leaves text and whole numbers as they are', () => {
+    db.registerFileBuffer('gaps.csv', new TextEncoder().encode('place,size,n\nNaN,1.5,1\nNorth,NaN,2\nSouth,inf,3\nEast,2.5,4\n'));
+    const columns = query(`DESCRIBE SELECT * FROM read_csv('gaps.csv')`).map((c) => storedColumn(`"${c.column_name}"`, c.column_type));
+    const rows = query(`SELECT sum(size) AS total, count(size)::DOUBLE AS with_size, count(place)::DOUBLE AS places, sum(n)::DOUBLE AS n FROM (SELECT ${columns.join(', ')} FROM read_csv('gaps.csv'))`);
+    expect({ ...rows[0] }).toEqual({ total: 4, with_size: 2, places: 4, n: 10 });
+  });
+  it('writes a label for a value that is not finite instead of failing the chart', () => {
+    const label = (v) => query(`SELECT ${readableSql('x', "'small'")} AS t FROM (SELECT ${v} AS x)`)[0].t;
+    expect(["'NaN'::DOUBLE", "'inf'::DOUBLE", '2e15', '3'].map(label)).toEqual(['–', '–', '2.00 × 10¹⁵', 'small']);
+  });
+  it('reads a total too large to be exact as the nearest number', () => {
+    db.registerFileBuffer('large.csv', new TextEncoder().encode('id\n9007199254740993\n9007199254740995\n'));
+    expect(plainNumber(query(`SELECT sum(id) AS s FROM read_csv('large.csv')`)[0].s)).toBeCloseTo(18014398509481988, -2);
+    expect(plainNumber(12n)).toBe(12);
+    expect(plainNumber('text')).toBe('text');
+  });
+  it('says plainly what to do with a file that is not UTF-8', () => {
+    expect(csvProblem('Invalid Input Error: CSV Error on Line: 2\nThis file is not utf-8 encoded.')).toContain('Save it again as UTF-8');
+  });
 });

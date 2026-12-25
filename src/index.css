@@ -34,6 +34,10 @@
   --color-mark: var(--color-warn);
   --color-bad: light-dark(#dc2626, #f87171);
   --color-bad-soft: light-dark(#fef6f6, #382527);
+  /* Which way a headline number moved, on its arrow and the change beside it only: good and bad, each 80% with 20%
+     ink-2 (srgb), so they read calmer than a tick or an error. Up is up and down is down, whatever the number means. */
+  --color-up: light-dark(#257a46, #5bd288);
+  --color-down: light-dark(#c43234, #e77b7c);
   --color-aside: light-dark(#6a4fb0, #b7a2f0);
   --color-aside-soft: light-dark(#efeaf8, #2d273b);
   --color-teal: light-dark(#1f7a6c, #6cc5b0);
@@ -174,6 +178,10 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 /* Cards: a hairline, no shadow. Only the prompt box, menus and dialogs float. */
 .card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
 .kpi { padding: 12px 16px; }
+/* Explore's strip of numbers: how much each says shows under the pointer or the keyboard, over the end of its name. */
+.kpi-slim { padding: 9px 14px; }
+.kpi-slim > .kpi-steps { position: absolute; top: 7px; right: 8px; padding-left: 6px; background: var(--color-panel); opacity: 0; transition: opacity 120ms ease-out; }
+.kpi-slim:hover > .kpi-steps, .kpi-slim > .kpi-steps:focus-within { opacity: 1; }
 
 /* What floats: the prompt box and menus. */
 .prompt-box { border: 1px solid var(--color-line); border-radius: 24px; background: var(--color-panel); box-shadow: 0 4px 16px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.35)); transition: border-color 120ms ease-out; }
@@ -188,18 +196,28 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 /* With a part of the chart selected they stay: its name is there, and what can be done with it. */
 .quiet:has([data-part-name]) { opacity: 1; }
 [data-lifted] > .quiet { visibility: hidden; }
-/* How to move or zoom a chart: there when the pointer is on it, and out of the way when reading. */
-.grip, .hint { opacity: 0; transition: opacity 120ms ease-out; }
-.group\/card:hover .grip, .group\/card:hover .hint, .group\/card:focus-within .grip, .group\/card:focus-within .hint, [data-lifted] .grip { opacity: 1; }
-@media (hover: none) { .grip, .hint { opacity: 1; } }
+/* How to move or zoom a chart, and where its numbers come from: there when the pointer or the keyboard is on it, or it is
+   selected, and out of the way at rest. On touch they always show. */
+.grip, .hint, .calm { opacity: 0; transition: opacity 120ms ease-out; }
+.group\/card:hover :is(.grip, .hint, .calm), .group\/card:focus-within :is(.grip, .hint, .calm), .group\/card.ring-select .calm, [data-full] .calm, .calm:has([aria-expanded="true"]), [data-lifted] .grip { opacity: 1; }
+@media (hover: none) { .grip, .hint, .calm { opacity: 1; } }
+
+/* One chart filling the window (ui/fullView.ts), over a veil. Its actions stay in sight, inside its top edge. */
+[data-tile][data-full] { position: fixed; inset: 24px; z-index: 70; overflow: auto; overscroll-behavior: contain; box-shadow: 0 24px 64px -12px light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.6)); animation: menu-in 150ms ease-out; }
+[data-tile][data-full] > header { padding-right: 168px; }
+[data-tile][data-full] > .quiet { top: 14px; right: 14px; opacity: 1; visibility: visible; }
+/* The same room as fullInset() in ui/fullView.ts, which the chart is drawn for. */
+@media (max-width: 639px) { [data-tile][data-full] { inset: 8px; } [data-tile][data-full] > header { padding-right: 16px; padding-top: 52px; } }
+.full-veil { position: fixed; inset: 0; z-index: 69; background: light-dark(rgb(24 24 27 / 0.32), rgb(0 0 0 / 0.6)); backdrop-filter: blur(2px); animation: answers-in 150ms ease-out; }
 
 /* A range with two ends: two sliders on one track. Only their thumbs take the pointer, so either can be reached. */
-.range2 { position: relative; height: 16px; }
+/* The track sits half a thumb in from each side, so the round ends never stand past the card. */
+.range2 { position: relative; height: 16px; margin-inline: 7px; }
 .range2::before, .range2-on { content: ""; position: absolute; inset-inline: 0; top: 7px; height: 2px; border-radius: 2px; background: var(--color-line); }
 .range2-on { background: var(--color-ink); }
 .range2 input { position: absolute; inset: 0; width: calc(100% + 14px); height: 16px; margin: 0 -7px; appearance: none; background: none; pointer-events: none; outline: none; }
-.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; cursor: grab; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
-.range2 input::-moz-range-thumb { pointer-events: auto; cursor: grab; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; cursor: grab; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input::-moz-range-thumb { pointer-events: auto; cursor: grab; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
 .range2 input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
 .range2 input:focus-visible::-moz-range-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
 
@@ -231,12 +249,23 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 .presenting .dimmed { opacity: 0.25; }
 @media (max-width: 639px) { .reading [data-title] { font-size: 26px; line-height: 32px; } .reading [data-lead] { font-size: 16px; line-height: 24px; } .reading .kpi { padding: 14px 16px; } .reading .kpi [data-value] { font-size: 28px; } }
 
-/* The line between the dashboard and the answers: 9 pixels to grab, one to see. */
-.divider { position: relative; z-index: 21; flex: none; touch-action: none; background: var(--color-line); outline-offset: 3px; }
-.divider::after { content: ""; position: absolute; inset: -4px; }
+/* The line between the dashboard and the answers: a hairline to see, 11 pixels to grab, and a small grip that shows
+   only on hover, focus and while dragging, so it never reads as a second scrollbar beside the dashboard's. */
+.divider { position: relative; z-index: 21; flex: none; touch-action: none; background: var(--color-line); outline: none; transition: background-color 120ms ease-out; }
+.divider::after { content: ""; position: absolute; inset: -5px; }
 .divider[aria-orientation="vertical"] { width: 1px; cursor: col-resize; }
 .divider[aria-orientation="horizontal"] { height: 1px; cursor: row-resize; }
-.divider:hover, .divider:focus-visible { background: var(--color-ink); }
+.divider:hover, .divider:focus-visible, .divider[data-dragging] { background: var(--color-edge); }
+.divider-grip { position: absolute; z-index: 1; top: 50%; left: 50%; translate: -50% -50%; border-radius: 999px; background: var(--color-panel); border: 1px solid var(--color-edge); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+.divider[aria-orientation="vertical"] .divider-grip { width: 6px; height: 28px; }
+.divider[aria-orientation="horizontal"] .divider-grip { width: 28px; height: 6px; }
+.divider:hover .divider-grip, .divider[data-dragging] .divider-grip { opacity: 1; }
+.divider:focus-visible .divider-grip { opacity: 1; border-color: var(--color-select); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-select) 30%, transparent); }
+
+/* Brief's ask box with the answers folded: a card floating over the bottom of the dashboard, which keeps room under its end to scroll clear of it. */
+.ask-float { box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 28px -6px rgb(0 0 0 / 0.16); }
+@media (prefers-reduced-motion: no-preference) { [data-answers] { animation: answers-in 180ms ease-out; } }
+@keyframes answers-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* The chart spec dialog sits over the dashboard, which stays visible behind it. */
 .editor::backdrop { background: light-dark(rgb(24 24 27 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }

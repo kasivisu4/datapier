@@ -46,7 +46,7 @@ export function SetupCard() {
   return (
     <section
       ref={card} tabIndex={-1} aria-labelledby="setup-title" onKeyDown={(e) => { if (e.key === 'Escape') closeSetup(); }}
-      className="absolute inset-x-4 top-4 z-[5] mx-auto flex max-h-[calc(100%-7.5rem)] max-w-[600px] flex-col rounded-xl border border-line bg-panel shadow-xl outline-none"
+      className="absolute inset-x-4 top-4 z-[24] mx-auto flex max-h-[calc(100%-7.5rem)] max-w-[600px] flex-col rounded-xl border border-line bg-panel shadow-xl outline-none"
     >
       <header className="border-b border-line px-4 pb-3 pt-4">
         <div className="flex items-center gap-2">

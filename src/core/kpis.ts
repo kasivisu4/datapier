@@ -6,13 +6,12 @@
  *
  * {{kpiDetails}}
  *
- * **Auto** leaves it to the [model](models): the number that needs the most explaining says the most. Without a model they are all Standard. Choose one for all of them in the dashboard's ⋯ menu, or use − and + on a single one. [[Reset to AI]] hands it back.
+ * **Auto** leaves it to the [model](models): the number that needs the most explaining says the most. Without a model they are all Compact. Choose one for all of them in the dashboard's ⋯ menu, or use − and + on a single one. [[Reset to AI]] hands it back.
  *
  * **?** beside a number opens what it means, how it is worked out, which rows are in it and what to watch out for. A dashed end of a line marks months that are too new to judge, or not over yet.
  */
 export const KPI_DETAILS = [
-  { id: 'compact', label: 'Compact', about: 'The number, and how it compares with all rows' },
-  { id: 'standard', label: 'Standard', about: 'Also its line by month' },
+  { id: 'compact', label: 'Compact', about: 'The number, how it compares with all rows, and its line by month' },
   { id: 'detailed', label: 'Detailed', about: 'Also its highest, lowest and latest month' },
 ] as const;
 export type KpiDetail = (typeof KPI_DETAILS)[number]['id'];
@@ -26,12 +25,15 @@ export interface KpiChoices {
   each?: { kpi: string; as: KpiDetail }[];
 }
 
+/** Dashboards saved before there were two choices can still say 'standard', which is what Compact shows now. */
+export const knownDetail = (as: string): KpiDetail => KPI_DETAIL_IDS.find((id) => id === as) ?? 'compact';
+
 /** What one number shows, and who decided. */
 export function detailOf(kpi: string, chosen: KpiChoices | undefined, model: Record<string, KpiDetail> | null): { as: KpiDetail; by: 'person' | 'all' | 'model' | 'default' } {
   const own = chosen?.each?.find((c) => c.kpi === kpi);
-  if (own) return { as: own.as, by: 'person' };
-  if (chosen?.all) return { as: chosen.all, by: 'all' };
-  return model?.[kpi] ? { as: model[kpi], by: 'model' } : { as: 'standard', by: 'default' };
+  if (own) return { as: knownDetail(own.as), by: 'person' };
+  if (chosen?.all) return { as: knownDetail(chosen.all), by: 'all' };
+  return model?.[kpi] ? { as: model[kpi], by: 'model' } : { as: 'compact', by: 'default' };
 }
 
 /** One step more or less, or null at the end. */
@@ -70,4 +72,18 @@ export function trendFacts(points: readonly TrendPoint[]): { high: TrendPoint; l
   const ok = points.filter((p) => !p.open);
   if (ok.length < 3) return null;
   return { high: ok.reduce((a, b) => (b.value > a.value ? b : a)), low: ok.reduce((a, b) => (b.value < a.value ? b : a)), last: ok.at(-1)! };
+}
+
+/** Headline numbers as they came back, with the view they were read from and the words for what narrowed it then. */
+export interface KpiReading<R> { view: string; key: string; row: R; says: string[] }
+
+/**
+ * What the headline numbers show: the last reading that came back, with the words it was read under. While a new
+ * filter is still being read, the old numbers keep their old words (marked pending), so new words never sit over old numbers.
+ * `key`: which numbers are asked for; a reading of other numbers shows nothing. `all`: the view of every row.
+ */
+export function settledKpis<R>(reading: KpiReading<R> | null, now: { view: string; key: string }, all: string): { row: R | null; says: string[]; filtered: boolean; pending: boolean } {
+  const ok = reading && reading.key === now.key ? reading : null;
+  if (!ok) return { row: null, says: [], filtered: now.view !== all, pending: true };
+  return { row: ok.row, says: ok.says, filtered: ok.view !== all, pending: ok.view !== now.view };
 }

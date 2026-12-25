@@ -120,7 +120,7 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
 }
 
 /** A filter in words. A model that may not see values is told only which column is filtered. */
-const filterText = (f: Filter, share: boolean) => (share ? describeFilter(f, filterColumnLabel(f)) : `${'role' in f ? f.role : f.field}: filtered (you may not see the values)`);
+const filterText = (f: Filter, share: boolean) => (share ? describeFilter(f, filterColumnLabel(f), 'exact') : `${'role' in f ? f.role : f.field}: filtered (you may not see the values)`);
 
 /** A filter's column for the model, with every value it names, so it can add to the list. */
 function filterColumnLabel(f: Filter): string {

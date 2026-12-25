@@ -44,7 +44,7 @@ export interface Place {
   answersOpen: boolean;
   /** The settings page is open, at this section, over whichever workspace it was opened from. */
   settings: SettingsId | null;
-  /** Only the charts, with the rail and the top bar away. In Brief this is Present. */
+  /** Only the charts, with the rail and the workspace line away. In Brief this is Present. */
   focus: boolean;
 }
 
