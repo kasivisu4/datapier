@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rangeOf, axis, logTicks, powerTicks } from './axes';
+import { tick } from '../core/number';
 
 describe('Axes', () => {
   it('puts log ticks at powers of ten, from zero to the first power at or above the maximum', () => {
@@ -56,6 +57,31 @@ describe('Axes', () => {
   it('draws category axes with names only', () => {
     expect(axis('y', { kind: 'category', length: 400, label: null })).toEqual({ yLabel: null, yTickSize: 0, yTickPadding: 6 });
     expect(axis('x', { kind: 'category', length: 400, hide: true })).toEqual({ xAxis: null });
+  });
+});
+
+describe('An axis whose values are all the same', () => {
+  // Plot can't spread [0, 0]: it writes "0.000000" halfway up, draws a line there, and a bar of zero fills the plot.
+  it('puts zero at the bottom, with one tick, when every value is zero', () => {
+    for (const kind of ['quantity', 'count'] as const) {
+      expect(axis('y', { kind, min: 0, max: 0, length: 200 })).toMatchObject({ yDomain: [0, 1], yTicks: [0], yTickFormat: '~s' });
+    }
+    // The format dressAxes gives '~s' writes the one tick plainly.
+    expect(tick(0)).toBe('0');
+    expect(axis('x', { kind: 'quantity', min: 0, max: 0, fits: true, length: 300 })).toMatchObject({ xDomain: [0, 1], xTicks: [0] });
+  });
+  it('centres one value that isn\'t zero on an axis that fits the data', () => {
+    expect(axis('x', { kind: 'quantity', min: 4, max: 4, fits: true, length: 300 })).toMatchObject({ xDomain: [2, 6], xTicks: [4] });
+    expect(axis('x', { kind: 'quantity', min: -4, max: -4, fits: true, length: 300 })).toMatchObject({ xDomain: [-6, -2], xTicks: [-4] });
+  });
+  it('leaves an axis that reaches zero alone: bars of one length are fine', () => {
+    expect(axis('y', { kind: 'quantity', min: 4, max: 4, length: 200 }).yDomain).toBeUndefined();
+  });
+  it('leaves an end chosen by hand alone', () => {
+    expect(axis('y', { kind: 'quantity', min: 0, max: 0, scale: { max: 10 }, length: 200 }).yDomain).toEqual([0, 10]);
+  });
+  it('gives a log axis of zeros the same flat floor', () => {
+    expect(axis('y', { kind: 'quantity', min: 0, max: 0, scale: { type: 'log' }, length: 200 })).toMatchObject({ yDomain: [0, 1], yTicks: [0] });
   });
 });
 
