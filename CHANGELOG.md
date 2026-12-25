@@ -11,7 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
-- **Brief** is the dashboard, with the full width and larger type. Your first question opens the answers beside it. Drag the line between them, move the answers below, or fold them with **Hide answers** or Esc. They never cover a chart.
+- **Brief** is the dashboard, with the full width and larger type. Your first question opens the answers beside it. Drag the line between them, or fold them with **Hide answers** or Esc. On a narrow screen they open below the dashboard. They never cover a chart. Folded, the box to ask in floats over the bottom of the dashboard, and before the first question it sits in the middle of the answers with the questions to start with.
 - A chart's options open beside the dashboard, not in a window over it: **Data**, **Mark**, **Style** and **Filter**, with the chart changing as you choose. One **Undo** takes back everything done there. To change a chart in words, use the prompt box; **Edit as spec…** is in the chart's ⋯ menu.
 - **Settings** is at the bottom of the menu on the left and unfolds into its sections, each on one page: model, data, ClickHouse, privacy, appearance, AI agents, sharing and logs. The menu at the top right is gone.
 - Headline numbers are compared with all rows under any filter, not only while a chart is clicked. **?** beside each opens what it means, its formula, which rows are in it, what to watch out for and, in Explore, its SQL. Months too new to judge, or not over yet, are dashed. The ▲ or ▼ and the change beside it are a soft green going up and a soft red going down; the number itself stays ink.

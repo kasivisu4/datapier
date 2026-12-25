@@ -236,12 +236,23 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 .presenting .dimmed { opacity: 0.25; }
 @media (max-width: 639px) { .reading [data-title] { font-size: 26px; line-height: 32px; } .reading [data-lead] { font-size: 16px; line-height: 24px; } .reading .kpi { padding: 14px 16px; } .reading .kpi [data-value] { font-size: 28px; } }
 
-/* The line between the dashboard and the answers: 9 pixels to grab, one to see. */
-.divider { position: relative; z-index: 21; flex: none; touch-action: none; background: var(--color-line); outline-offset: 3px; }
-.divider::after { content: ""; position: absolute; inset: -4px; }
+/* The line between the dashboard and the answers: a hairline to see, 11 pixels to grab, and a small grip that shows
+   only on hover, focus and while dragging, so it never reads as a second scrollbar beside the dashboard's. */
+.divider { position: relative; z-index: 21; flex: none; touch-action: none; background: var(--color-line); outline: none; transition: background-color 120ms ease-out; }
+.divider::after { content: ""; position: absolute; inset: -5px; }
 .divider[aria-orientation="vertical"] { width: 1px; cursor: col-resize; }
 .divider[aria-orientation="horizontal"] { height: 1px; cursor: row-resize; }
-.divider:hover, .divider:focus-visible { background: var(--color-ink); }
+.divider:hover, .divider:focus-visible, .divider[data-dragging] { background: var(--color-edge); }
+.divider-grip { position: absolute; z-index: 1; top: 50%; left: 50%; translate: -50% -50%; border-radius: 999px; background: var(--color-panel); border: 1px solid var(--color-edge); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); opacity: 0; pointer-events: none; transition: opacity 120ms ease-out; }
+.divider[aria-orientation="vertical"] .divider-grip { width: 6px; height: 28px; }
+.divider[aria-orientation="horizontal"] .divider-grip { width: 28px; height: 6px; }
+.divider:hover .divider-grip, .divider[data-dragging] .divider-grip { opacity: 1; }
+.divider:focus-visible .divider-grip { opacity: 1; border-color: var(--color-select); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-select) 30%, transparent); }
+
+/* Brief's ask box with the answers folded: a card floating over the bottom of the dashboard, which keeps room under its end to scroll clear of it. */
+.ask-float { box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 28px -6px rgb(0 0 0 / 0.16); }
+@media (prefers-reduced-motion: no-preference) { [data-answers] { animation: answers-in 180ms ease-out; } }
+@keyframes answers-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* The chart spec dialog sits over the dashboard, which stays visible behind it. */
 .editor::backdrop { background: light-dark(rgb(24 24 27 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }

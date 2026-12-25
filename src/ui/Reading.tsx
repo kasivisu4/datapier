@@ -50,7 +50,10 @@ export function WhatsRunning({ tiles, titleOf, rows }: { tiles: Tile[]; titleOf:
   );
 }
 
-/** Always in view: how far to trust the page, and what is selected. "Draft" stays whatever else it says. */
+/**
+ * At the end of the page: how far to trust it, and what is selected. "Draft" stays whatever else it says. In the flow,
+ * not stuck to the bottom: it would make a second bar against the ask box and the answers.
+ */
 export function ReadingFoot({ assumed, failed, selection }: { assumed: { label: string; value: string }[]; failed: number; selection: { rows: number; all: number; words: string } | null }) {
   const brief = useApp((s) => s.history.present.brief);
   const profile = useApp((s) => s.profile);
@@ -59,7 +62,7 @@ export function ReadingFoot({ assumed, failed, selection }: { assumed: { label: 
   const through = dataThrough(brief, profile);
   const link = 'cursor-pointer underline decoration-edge underline-offset-2 hover:text-ink';
   return (
-    <footer className="sticky bottom-0 z-20 -mx-(--pad) mt-auto flex min-h-9 items-center border-t border-line bg-reading px-(--pad) py-1.5">
+    <footer data-reading-foot className="mt-auto flex min-h-9 items-center border-t border-line py-2">
       <div ref={box} className="relative min-w-0 text-[12px] text-muted" role="status">
         {selection ? (
           <p className="truncate text-ink-2"><span className="font-medium text-warn">Draft — not verified</span> · <b className="font-medium tabular-nums text-ink">{int(selection.rows)}</b> of {int(selection.all)} rows · {selection.words} · <button aria-label="Clear the selection" className={link} onClick={() => dashboardFilter.reset()}>Clear</button></p>

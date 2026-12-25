@@ -1,7 +1,6 @@
 // Brief: the dashboard to read, and a question asked about it. The answer comes with its own chart, beside the dashboard
-// or below it, never over it. Everything behind an answer is one click away, folded.
+// (below it, as a sheet, only on a narrow screen), never over it. Everything behind an answer is one click away, folded.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { Side } from '../core/split';
 import { answerTileId, ask, brief as currentBrief, openAnswers, stopWork, usePack, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
 import { prompt } from '../app/prompt';
 import { run } from '../tools';
@@ -13,7 +12,6 @@ import { AutoChart, ForecastChart } from './Charts';
 import { AimedAt, markRead, useChartNames } from './CommandBar';
 import { Dashboard, FilterBar } from './Dashboard';
 import { ErrorBoundary } from './ErrorBoundary';
-import { Icon } from './icons';
 import { Mark, MyAvatar } from './People';
 import { PromptBox } from './PromptBox';
 import { SqlBlock } from './SqlBlock';
@@ -23,7 +21,7 @@ import { Button, cx } from './primitives';
 import { useWidth } from './width';
 
 /** @guide start 35 Just ask
- * In [[Brief]], type a question in the box under the dashboard. The answers open beside it: a few words with one chart. Drag the line between them to share the room, or move them below. [[Hide answers]], or Esc, gives the dashboard the full width again.
+ * In [[Brief]], type a question in the box floating at the bottom of the dashboard. The answers open beside it: a few words with one chart. Drag the line between them to share the room. On a narrow screen they open below the dashboard instead. [[Hide answers]], or Esc, gives the dashboard the full width again.
  *
  * **Worked on** under the question opens the steps, the SQL and what the model was sent. If something didn't work, [[Why]] opens the exact reason. While it works, the send button is **Stop**: it puts back anything half done.
  *
@@ -52,7 +50,7 @@ const isBusy = (t: Turn | undefined, answers: Record<string, Answer>) =>
 /** Something that stops until a person answers it. */
 const isWaiting = (c: ChatItem) => (c.kind === 'run' && c.status === 'proposed') || (c.kind === 'choice' && !c.chosen) || (c.kind === 'open' && c.status === 'waiting');
 
-/** The dashboard, to read, with the whole width. A question opens the answers beside it, or below; they fold away again. */
+/** The dashboard, to read, with the whole width. A question opens the answers beside it (below on a narrow screen); they fold away again. */
 export function Brief() {
   const chat = useApp((s) => s.chat);
   const answers = useApp((s) => s.answers);
@@ -71,21 +69,37 @@ export function Brief() {
   }, [turns.length]);
   const send = (text: string) => { const aimed = useApp.getState().selectedTile ?? undefined; openAnswers(true); void prompt(text, aimed); };
   const beside = open && split.side === 'right';
+  const floating = !open && !focus;
+  // The floating ask box covers the bottom of the dashboard: the page keeps that much room under its end.
+  const [bar, barHeight] = useHeight<HTMLDivElement>(floating);
   return (
-    <div ref={frame} className={cx('flex min-h-0 min-w-0 flex-1', beside ? 'flex-row' : 'flex-col')}>
-      <div data-brief-page className="min-h-0 min-w-0 flex-1 overflow-y-auto px-(--pad) pt-(--pad)" style={{ '--pad': width < 640 ? '16px' : width < 1000 || beside ? '28px' : '48px' } as CSSProperties}>
+    <div ref={frame} className={cx('relative flex min-h-0 min-w-0 flex-1', beside ? 'flex-row' : 'flex-col')}>
+      <div data-brief-page className="min-h-0 min-w-0 flex-1 overflow-y-auto px-(--pad) pt-(--pad)" style={{ '--pad': width < 640 ? '16px' : width < 1000 || beside ? '28px' : '48px', paddingBottom: floating ? barHeight + 16 : undefined } as CSSProperties}>
         <ErrorBoundary label="The dashboard"><Dashboard reading /></ErrorBoundary>
       </div>
       {open ? (
         <>
           <Divider side={split.side} share={split.share} resize={split.resize} />
           <aside data-answers={split.side} aria-label="Questions and answers" className="@container flex min-h-0 min-w-0 shrink-0 flex-col bg-reading" style={{ flexBasis: `${split.share * 100}%` }}>
-            <ErrorBoundary label="Questions and answers"><Answers turns={turns} busy={busy} onSend={send} side={split.side} onFlip={split.fixed ? undefined : split.flip} /></ErrorBoundary>
+            <ErrorBoundary label="Questions and answers"><Answers turns={turns} busy={busy} onSend={send} /></ErrorBoundary>
           </aside>
         </>
-      ) : !focus && <AskBar empty={!turns.length} busy={busy} waiting={chat.some(isWaiting)} onSend={send} />}
+      ) : floating && <AskBar ref={bar} empty={!turns.length} busy={busy} waiting={chat.some(isWaiting)} onSend={send} />}
     </div>
   );
+}
+
+/** An element's height, followed as it changes. 0 while `on` is false or it isn't drawn. */
+function useHeight<T extends HTMLElement>(on: boolean): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!on || !el) { setHeight(0); return; }
+    const seen = new ResizeObserver(() => setHeight(el.offsetHeight));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [el, on]);
+  return [setEl, height];
 }
 
 /** The prompt box, the same whether it stands under the dashboard or under the answers. */
@@ -96,12 +110,12 @@ function Ask({ busy, onSend, autoFocus }: { busy: boolean; onSend: (q: string) =
   return <PromptBox onSend={onSend} onStop={busy ? stopWork : undefined} busy={busy || !built} charts={charts} autoFocus={autoFocus} start={aimed && <AimedAt title={aimed.title} />} placeholder={aimed ? 'Ask about this chart…' : `Ask ${fileName || 'this data'}…`} />;
 }
 
-/** The answers folded away: only the box to ask in, under the dashboard and in its own room. */
-function AskBar({ empty, busy, waiting, onSend }: { empty: boolean; busy: boolean; waiting: boolean; onSend: (q: string) => void }) {
+/** The answers folded away: only the box to ask in, a card floating over the bottom of the dashboard. */
+function AskBar({ ref, empty, busy, waiting, onSend }: { ref: (el: HTMLDivElement | null) => void; empty: boolean; busy: boolean; waiting: boolean; onSend: (q: string) => void }) {
   const built = useApp((s) => s.built);
   return (
-    <div data-ask-bar className="shrink-0 border-t border-line bg-reading px-4 py-3">
-      <div className="mx-auto w-full max-w-[760px] space-y-2.5">
+    <div ref={ref} data-ask-bar className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pb-4">
+      <div className="ask-float pointer-events-auto mx-auto w-full max-w-[760px] space-y-2.5 rounded-[20px] border border-line bg-reading/95 p-3 backdrop-blur-sm">
         {(waiting || busy) && <p className="text-center text-[13px] text-ink-2">{waiting ? 'Something waits for your answer.' : 'Working on your question…'} <button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => openAnswers(true)}>Show</button></p>}
         {empty && built && <Starters onAsk={onSend} line />}
         <Ask busy={busy} onSend={onSend} />
@@ -110,7 +124,7 @@ function AskBar({ empty, busy, waiting, onSend }: { empty: boolean; busy: boolea
   );
 }
 
-function Answers({ turns, busy, onSend: send, side, onFlip }: { turns: Turn[]; busy: boolean; onSend: (q: string) => void; side: Side; /** Left out where they can only be below. */ onFlip?: () => void }) {
+function Answers({ turns, busy, onSend: send }: { turns: Turn[]; busy: boolean; onSend: (q: string) => void }) {
   const chat = useApp((s) => s.chat);
   const profile = useApp((s) => s.profile);
   const built = useApp((s) => s.built);
@@ -141,19 +155,20 @@ function Answers({ turns, busy, onSend: send, side, onFlip }: { turns: Turn[]; b
     <>
       <header className="flex h-10 shrink-0 items-center gap-1 pl-4 pr-2">
         <h2 className="flex-1 truncate text-[13px] font-medium">Questions and answers</h2>
-        {onFlip && <button className={icon} onClick={onFlip} aria-label={side === 'right' ? 'Move below the dashboard' : 'Move beside the dashboard'} title={side === 'right' ? 'Move below the dashboard' : 'Move beside the dashboard'}><Icon name={side === 'right' ? 'bottom' : 'right'} /></button>}
         <button className={icon} onClick={() => openAnswers(false)} aria-label="Fold the answers" title="Fold the answers (Esc)">✕</button>
       </header>
       <div
-        ref={scroller} className="min-h-0 flex-1 overflow-y-auto"
+        ref={scroller} className={cx('min-h-0 flex-1 overflow-y-auto', empty && 'flex flex-col')}
         onScroll={(e) => { const x = e.currentTarget; follow.current = x.scrollHeight - x.scrollTop - x.clientHeight < 80; }}
       >
-        <div ref={column} className="mx-auto w-full max-w-[760px] px-4 @md:px-6">
+        <div ref={column} className={cx('mx-auto w-full max-w-[760px] px-4 @md:px-6', empty && 'my-auto')}>
           {empty ? (
-            <div className="pb-4 pt-6 text-center">
+            // Nothing asked yet: the question, the box and where to start, together in the middle of the pane.
+            <div data-answers-empty className="py-6 text-center">
               <p className="text-balance text-[20px] font-semibold leading-tight tracking-[-0.02em]">What do you want to know?</p>
               {through && <p className="mt-2 text-[13px] text-muted">Data through {through}</p>}
-              {built && <div className="mt-5"><Starters onAsk={send} /></div>}
+              <div className="mt-5 space-y-3 text-left"><FilterBar tiles={[]} asked /><Ask busy={busy} onSend={send} autoFocus /></div>
+              {built && <div className="mt-4"><Starters onAsk={send} /></div>}
             </div>
           ) : (
             <div className="space-y-10 pb-8 pt-4">
@@ -162,10 +177,12 @@ function Answers({ turns, busy, onSend: send, side, onFlip }: { turns: Turn[]; b
           )}
         </div>
       </div>
-      <div className="mx-auto w-full max-w-[760px] shrink-0 space-y-3 px-4 pb-4 pt-1 @md:px-6">
-        <FilterBar tiles={[]} asked />
-        <Ask busy={busy} onSend={send} autoFocus />
-      </div>
+      {!empty && (
+        <div className="mx-auto w-full max-w-[760px] shrink-0 space-y-3 px-4 pb-4 pt-1 @md:px-6">
+          <FilterBar tiles={[]} asked />
+          <Ask busy={busy} onSend={send} autoFocus />
+        </div>
+      )}
     </>
   );
 }
