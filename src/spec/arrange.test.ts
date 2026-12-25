@@ -17,6 +17,16 @@ const sound = (g: Grid) => {
 // Two to a row: A B / C D / E over the whole width.
 const FIVE: Grid = [t('a', 0, 0, 6, 9), t('b', 6, 0, 6, 9), t('c', 0, 9, 6, 9), t('d', 6, 9, 6, 9), t('e', 0, 18, 12, 9)];
 
+describe('shorter charts in Explore', () => {
+  const height = (s: Partial<Slot>) => arrange([{ id: 'a', chrome: 136, ...s }], 1200)[0].box.h;
+  it('fits more on the page, and leaves a height someone chose alone', () => {
+    expect(height({ dense: true })).toBeLessThan(height({}));
+    expect(height({ dense: true, bars: 21 })).toBeLessThan(height({ bars: 21 }));
+    expect(height({ dense: true, height: 300 })).toBe(height({ height: 300 }));
+    expect(height({ dense: true, at: { x: 0, y: 0, w: 6, h: 12 } })).toBe(12);
+  });
+});
+
 describe('growing one chart', () => {
   it('changes that chart alone: what is under it moves down, what is beside it stays', () => {
     const g = pullBottom(FIVE, 'a', 14);

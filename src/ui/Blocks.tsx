@@ -256,7 +256,7 @@ export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile
   );
 }
 
-/** Its name and what to remember, once someone has written them: the data's own name is in the top bar. */
+/** Its name and what to remember, once someone has written them: the data's own name is on the workspace line. */
 export function DashboardTitle({ narrowed, writing, done }: { narrowed: boolean; /** The line being written for the first time. */ writing: 'title' | 'takeaway' | null; done: () => void }) {
   const header = useApp((s) => s.history.present.layout.header);
   if (!header?.title && !header?.takeaway && !writing) return null;
@@ -277,37 +277,36 @@ export function DashboardTitle({ narrowed, writing, done }: { narrowed: boolean;
 }
 
 /**
- * One quiet line over the numbers: how far to trust them, or what is selected. It is always there and always as high,
- * so making a selection never pushes the charts out from under the pointer.
+ * How far to trust the dashboard: "Draft", always in sight, with what is behind it one click away. A check that failed
+ * is said beside it, never only inside.
  */
-export function StatusLine({ checks, assumed, onDefinitions, questions, selection, onClear, children }: { checks: ReactNode; assumed: number; onDefinitions: () => void; questions: ReactNode; selection: { rows: number; all: number; words: string; where: string } | null; onClear: () => void; children: ReactNode }) {
-  const profile = useApp((s) => s.profile);
-  const brief = useApp((s) => s.history.present.brief);
-  const focus = useApp((s) => s.focus);
+export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; onChecks: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
+  const { profile, brief, kept, focus } = { profile: useApp((s) => s.profile), brief: useApp((s) => s.history.present.brief), kept: useApp((s) => s.keptRows), focus: useApp((s) => s.focus) };
   const through = dataThrough(brief, profile);
-  const link = 'cursor-pointer underline decoration-edge underline-offset-2 hover:text-ink';
+  const pick = (go: () => void) => () => { setOpen(false); go(); };
+  const row = 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-ink hover:bg-wash';
+  const next = <span aria-hidden className="text-muted">›</span>;
   return (
-    <div className={cx('flex min-h-7 items-center gap-3 text-[12px] text-muted max-sm:min-h-10', focus && 'pr-32')}>
-      <p className={cx('min-w-0 flex-1', selection && 'truncate')} role="status" title={selection ? `Selected on a chart, not saved: ${selection.where}` : undefined}>
-        <span className="font-medium text-warn">Draft — not verified</span>
-        {selection ? (
-          <> · <b className="font-medium tabular-nums text-ink">{int(selection.rows)}</b> <span className="text-ink-2">of {int(selection.all)} rows · {selection.words}</span> · <button aria-label="Clear the selection" className={link} onClick={onClear}>Clear selection</button></>
-        ) : (
-          <>
-            {!focus && <> · <button className={link} title="What the numbers mean" onClick={onDefinitions}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}</button></>}
-            {!focus && questions}
-            <> · {checks}</>
-            {through && <span className="max-sm:hidden"> · Data through {through}</span>}
-          </>
-        )}
-      </p>
-      {!focus && children}
-    </div>
+    <span ref={box} className="relative flex shrink-0 items-center gap-2 text-[12px]" role="status">
+      <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={() => setOpen(!open)} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
+      {failed && <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button>}
+      {open && (
+        <span className="menu absolute left-0 top-7 z-40 block w-72 max-w-[calc(100vw-32px)] p-1 text-[12px]">
+          <span className="block px-2 pb-1 pt-1.5 font-medium text-warn">Draft — not verified</span>
+          {!focus && <button className={row} title="What the numbers mean" onClick={pick(onDefinitions)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}{next}</button>}
+          {!focus && (asking || questions > 0) && <button className={row} onClick={pick(onQuestions)}>{asking ? 'Close the questions' : `Answer ${questions} question${questions > 1 ? 's' : ''}`}{next}</button>}
+          <button className={row} title="See every check" onClick={pick(onChecks)}>{checks}{next}</button>
+          {profile && <span className="mt-1 block border-t border-line px-2 py-1.5 leading-5 text-muted">{int(kept ?? profile.rows)}{kept != null && kept < profile.rows ? ` of ${int(profile.rows)}` : ''} rows used{through && <><br />Data through {through}</>}</span>}
+        </span>
+      )}
+    </span>
   );
 }
 
 /** @guide arrange 50 Everything else for the dashboard
- * The ⋯ at the top right of the dashboard adds a chart, a title or a text, sets up a prediction, and opens [[Focus]].
+ * The ⋯ at the top right of the dashboard adds a chart, a title or a text, sets up a prediction.
  */
 
 /** What is used now and then, in one menu: add something, predict something, or put the menus away. */
@@ -327,7 +326,6 @@ export function DashboardMenu({ onAdd, onChart, onLine, onPredict, live, fixes }
   const rest: Item[] = [
     ...(onPredict ? [{ label: 'Predict…', about: live ? 'Copy the rows into this browser first' : 'A model that predicts something for each row', go: onPredict, off: live }] : []),
     ...(fixes ? [{ label: 'Apply suggested fixes', about: `Makes ${fixes} ${fixes === 1 ? 'chart' : 'charts'} easier to read`, go: () => void run('tile.applySuggestions', {}) }] : []),
-    { label: 'Focus', about: 'Only the charts. Esc leaves', go: () => void run('layout.focus', { on: true }) },
   ];
   const row = (x: Item) => (
     <button key={x.label} aria-label={x.name ?? x.label} disabled={x.off} className="flex w-full cursor-pointer items-baseline gap-3 rounded-md px-2 py-1.5 text-left hover:bg-wash disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent" onClick={() => { setOpen(false); x.go(); }}>
@@ -336,7 +334,7 @@ export function DashboardMenu({ onAdd, onChart, onLine, onPredict, live, fixes }
   );
   return (
     <div ref={box} className="relative shrink-0">
-      <button aria-label="More for this dashboard" title="Add, predict, focus" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-wash hover:text-ink"><Icon name="more" /></button>
+      <button aria-label="More for this dashboard" title="Add, predict, headline numbers" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-wash hover:text-ink"><Icon name="more" /></button>
       {open && (
         <div className="menu absolute right-0 top-8 z-30 w-80 max-w-[calc(100vw-32px)] p-1">
           <p className="px-2 pb-0.5 pt-1.5 text-[11px] text-muted">Add</p>

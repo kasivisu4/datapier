@@ -1,15 +1,17 @@
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, sourceShownFor, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
 import { partWords } from '../core/chartParts';
 import { optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { isBlock, isChanged, reduceLayout, type Takeaway, type Tile } from '../core/layout';
-import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, StatusLine, IconButton, NewBlock } from './Blocks';
+import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
-import { FilterRail, FilterStrip } from './Filters';
+import { FilterRail, FilterStrip, FilterTab } from './Filters';
+import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
 import { run, shortWords, suggestionsFor } from '../tools';
@@ -98,9 +100,6 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
   }, [grid, ids, set]);
 }
 
-const FILTERS_KEY = 'datapier.filters';
-/** Beside the charts where there is room for both, until the person closes or opens them. */
-const railStart = () => { const kept = localStorage.getItem(FILTERS_KEY); return kept ? kept === 'open' : window.innerWidth >= 1280; };
 
 const placeOf = (b: Box) => ({ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}` });
 
@@ -108,11 +107,12 @@ const placeOf = (b: Box) => ({ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: 
  * [[Hide this chart]] is in the chart's ⋯ menu. Hidden charts are listed under the dashboard; click one to show it again.
  */
 
-export function Dashboard({ reading = false, dock = null, onDefinitions = () => {} }: { onDefinitions?: () => void; /** Where a chart's options open, beside the page. */ dock?: HTMLElement | null; /** In Brief, to read: nothing here moves, edits or adds a chart. */ reading?: boolean }) {
+export function Dashboard({ reading = false, dock = null, status = null, more = null, onDefinitions = () => {} }: { /** On the workspace's line: where the trust and the ⋯ menu go. */ status?: HTMLElement | null; more?: HTMLElement | null; onDefinitions?: () => void; /** Where a chart's options open, beside the page. */ dock?: HTMLElement | null; /** In Brief, to read: nothing here moves, edits or adds a chart. */ reading?: boolean }) {
   const brief = useApp((s) => s.history.present.brief);
   const built = useApp((s) => s.built);
   const version = useApp((s) => s.viewVersion);
   const checks = useApp((s) => s.checks);
+  const questions = useQuestions();
   const measuring = useApp((s) => s.measuring);
   const tiles = useTiles();
   const tileData = useApp((s) => s.tileData);
@@ -136,8 +136,8 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
   const filterActive = useApp((s) => s.filterActive);
   const zooms = useMemo(() => zoomsOf([...specs].map(([id, spec]) => ({ id, spec })), { brief, fields: fieldTypes() }), [specs, brief]);
   const pack = usePack();
-  const [railOpen, setRailOpen] = useState(railStart);
-  const showRail = () => { localStorage.setItem(FILTERS_KEY, railOpen ? 'closed' : 'open'); setRailOpen(!railOpen); };
+  // The filters beside the charts, open or folded in the same place (rail.ts).
+  const [railState, setRailState] = useState<Rail>(() => ({ open: railStart(localStorage.getItem(FILTERS_KEY), window.innerWidth), peek: false }));
   const [ref, width] = useWidth<HTMLDivElement>();
   // Round the width so small resizes don't redraw every chart.
   const w = Math.floor(width / 20) * 20;
@@ -183,6 +183,8 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
     const wait = setTimeout(() => cardOf(inspected)?.scrollIntoView({ block: window.innerWidth < 768 ? 'start' : 'nearest' }), 80);
     return () => clearTimeout(wait);
   }, [inspected]);
+  // Filters opened over a chart's options stay open while they are; once the options close, the saved choice holds again.
+  useEffect(() => { if (!inspected) setRailState((r) => (r.peek ? { ...r, peek: false } : r)); }, [inspected]);
   const overalls = useApp((s) => s.overalls) ?? NO_OVERALLS;
   // While a chart is dragged or resized, the dashboard is drawn as it would be after letting go.
   const [preview, setPreview] = useState<Grid | null>(null);
@@ -191,9 +193,9 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
   const [used, setUsed] = useState<number | null>(null);
   // What each card needs besides its plot: the rest of its height is the chart's.
   const [chrome, setChrome] = useState<Record<string, number>>({});
-  const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome),
+  const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome, undefined, !reading),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pack, brief, placed, w, drawFacts, fields, views, chrome]);
+    [pack, brief, placed, w, drawFacts, fields, views, chrome, reading]);
   const failedById = useMemo(() => new Map(broken.map((f) => [f.id, f])), [broken]);
   const chartById = useMemo(() => new Map(charts.map((c) => [c.id, c])), [charts]);
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
@@ -244,7 +246,8 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
   // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
   const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
 
-  const numbers = <Kpis version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
+  /** `lead` starts the line under them, `tail` ends it. */
+  const numbers = (lead?: ReactNode, tail?: ReactNode) => <Kpis lead={lead} tail={tail} version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
   const titleFor = (id: string) => chartById.get(id)?.title ?? failedById.get(id)?.title ?? settings({ id }).title ?? titles.get(id) ?? 'Chart';
   /** The definitions behind a chart. Your own SQL and answers have none. */
   const usesOf = (id: string) => chartById.get(id)?.uses.flatMap((u) => (brief.fields[u] ? [brief.fields[u]] : [])) ?? NO_FIELDS;
@@ -347,7 +350,7 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
       <div className={cx('reading flex min-h-full flex-col gap-7', presenting && 'presenting')}>
         <ReadingTitle narrowed={narrowed} />
         {!presenting && <FilterStrip />}
-        <div className={cx(lit && 'dimmed')}>{numbers}</div>
+        <div className={cx(lit && 'dimmed')}>{numbers()}</div>
         <div ref={ref} className="min-w-0 space-y-4">
           {zooms.length > 0 && <div className="flex flex-wrap gap-2">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={titleFor(z.tile)} />)}</div>}
           {grid}
@@ -358,20 +361,31 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
     );
   }
 
-  // A chart's options need the room the filters take, unless the window has room for both.
-  const rail = railOpen && !(inspected && window.innerWidth < 1600);
+  // A chart's options need the room the filters take, unless the window has room for both: then they fold to their tab.
+  const crowd = crowded(!!inspected, window.innerWidth);
+  const rail = railShown(railState, crowd);
+  const toggleFilters = () => {
+    const next = toggleRail(railState, crowd);
+    if (next.save) localStorage.setItem(FILTERS_KEY, next.save);
+    setRailState({ open: next.open, peek: next.peek });
+    // The keyboard goes from one toggle to the other: hide and show are the same place.
+    if (document.activeElement?.matches('[data-rail-toggle]')) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-rail-toggle]')?.focus());
+  };
+  const seeChecks = () => void run('layout.openPanel', { panel: 'summary' });
+  const failures = failed > 0 ? `${failed} of ${checks.length} checks failed` : '';
+  const trust = <TrustStatus
+    assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}
+    failed={failures} checks={checks.length === 0 || unchecked > 0 ? 'Checks running…' : failures || `${checks.length} checks passed`}
+  />;
+  const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
   return (
-    <div className="space-y-4">
+    // Close to Brief's rhythm between the parts of the page; the charts keep the grid's own gap.
+    <div className="space-y-6">
+      {/* On the workspace's own line. At full screen that line is away, so the trust is on the page. */}
+      {focus ? <div className="flex min-h-7 items-center pr-40">{trust}</div> : <>{status && createPortal(trust, status)}{more && createPortal(menuOf, more)}</>}
       <DashboardTitle narrowed={narrowed} writing={line} done={() => setLine(null)} />
-      <div className="space-y-2">
-        <StatusLine
-          assumed={unsettled.length} onDefinitions={onDefinitions} selection={picked} onClear={() => dashboardFilter.reset()}
-          questions={<AskedLink open={asking} onToggle={() => setAsking(!asking)} />}
-          checks={<button className="cursor-pointer hover:text-ink hover:underline hover:underline-offset-2" title="See every check" onClick={() => void run('layout.openPanel', { panel: 'summary' })}>{checks.length === 0 || unchecked > 0 ? 'Checks running…' : failed > 0 ? <span className="text-bad">{failed} of {checks.length} checks failed</span> : `${checks.length} checks passed`}</button>}
-        >
-          {!railOpen && <Button size="sm" variant="ghost" aria-label="Show the filters" onClick={showRail}>Filters</Button>}
-          <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />
-        </StatusLine>
+      {/* Nothing in it, no room for it. */}
+      <div className="space-y-2 empty:hidden">
         {asking && <Questions />}
         {zooms.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}</div>}
         <FilterBar
@@ -379,12 +393,13 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
         />
       </div>
 
-      {numbers}
+      {numbers(!rail && <FilterTab onOpen={toggleFilters} />, picked && <button aria-label="Clear the selection" title={`Selected on a chart, not saved: ${picked.where}`} className="shrink-0 cursor-pointer text-[12px] text-ink-2 underline decoration-edge underline-offset-2 hover:text-ink" onClick={() => dashboardFilter.reset()}>Clear selection</button>)}
 
       {writing && <NewBlock key={writing} kind={writing} above={shownIds[0]} close={() => setWriting(null)} />}
 
-      <div className={cx('grid items-start gap-4', rail && 'lg:grid-cols-[232px_minmax(0,1fr)]')}>
-        {rail &&<div className="relative z-20"><FilterRail onClose={showRail} /></div>}
+      {/* Close under the line that says which rows these are, and holds the filters while they are folded. */}
+      <div className={cx('-mt-3 grid items-start gap-4', rail && 'lg:grid-cols-[232px_minmax(0,1fr)]')}>
+        {rail && <div className="relative z-20"><FilterRail onClose={toggleFilters} /></div>}
         {/* Places, widths and heights all come from `arrange`. */}
         <div ref={ref} className="min-w-0">{grid}</div>
       </div>
@@ -416,16 +431,14 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
   );
 }
 
-/** The few questions that would settle what matters most. Answering is never required. */
-function AskedLink({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+/** How many questions are worth asking now. Which ones matter is known only once each has been tried on the data. */
+function useQuestions(): number {
   const brief = useApp((s) => s.history.present.brief);
   const mode = useApp((s) => s.mode);
   const skipped = useApp((s) => s.skipped);
   const weighing = useApp((s) => s.weighing);
   const n = useMemo(() => pickQuestions(brief, mode, new Set(skipped)).length, [brief, mode, skipped]);
-  // Which ones matter is known only once each has been tried on the data.
-  if (!n || (weighing && !open)) return null;
-  return <> · <button aria-expanded={open} className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={onToggle}>{open ? 'Close the questions' : `Answer ${n} question${n > 1 ? 's' : ''}`}</button></>;
+  return weighing ? 0 : n;
 }
 
 const cardOf = (id: string) => document.querySelector(`[data-tile="${CSS.escape(id)}"]`);

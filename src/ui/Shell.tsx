@@ -1,4 +1,5 @@
-// The frame around every workspace: the rail on the left, with the settings at its foot, and the bar on top.
+// The frame around every workspace: the rail on the left, with the settings at its foot, and each workspace's first line,
+// with the data's name and the actions on it. No band across the top: one shell.
 import { useState } from 'react';
 import { copyFromClickHouse, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
@@ -111,48 +112,51 @@ function SettingsNav({ wide, onGo }: { wide: boolean; onGo: () => void }) {
   );
 }
 
-const TOP_BUTTON = 'flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-[13px] text-ink hover:bg-wash';
+/** Quiet actions on the workspace's own line: no box until pointed at. */
+const ACTION = 'flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] text-ink-2 transition-colors duration-[120ms] hover:bg-wash hover:text-ink';
 
-/** Where you are, and what acts on the page. The rail already says which workspace it is, so only the data's name shows. */
-export function TopBar({ picking, onMenu }: { picking: boolean; onMenu: () => void }) {
-  const { phase, workspace, answersOpen: answers, settings, fileName, built, profile } = useApp();
-  const loading = phase === 'loading';
-  const bar = 'flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-4';
-  const menu = <button className="-ml-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-wash sm:hidden" aria-label="Open the menu" onClick={onMenu}><Icon name="menu" /></button>;
-  if (picking) return (
-    <header className={bar}>
-      {menu}
-      <span className="font-medium">{settings ? 'Settings' : 'Explore'}</span>
-      <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>
-    </header>
-  );
-  const here = !loading && !settings;
+/** On a phone the rail is put away: this opens it. Elsewhere it isn't drawn. */
+export const MenuButton = ({ onMenu }: { onMenu: () => void }) => (
+  <button className="-ml-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-wash sm:hidden" aria-label="Open the menu" onClick={onMenu}><Icon name="menu" /></button>
+);
+
+/**
+ * The first line of a workspace, on its own background with no border: the data's name and where its rows are, and what
+ * acts on the page. Part of the page, not a band over it. The rail already says which workspace it is.
+ */
+export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /** Explore's trust goes here, and its ⋯ menu at the end. */ status: (el: HTMLElement | null) => void; more: (el: HTMLElement | null) => void }) {
+  const { phase, workspace, answersOpen: answers, fileName, built, profile } = useApp();
   return (
-    <header className={bar}>
-      {menu}
-      <div className="flex min-w-0 items-center gap-2">
-        {!loading && <span className="min-w-0 max-w-48 truncate text-[13px] font-medium" title={fileName}>{fileName}</span>}
-        {!loading && (workspace === 'build' ? <DraftPill /> : <span className="shrink-0 max-md:hidden"><SourceBadge /></span>)}
-        {profile?.totalRows && !loading && workspace !== 'build' && (
+    <div data-workspace-line className="flex h-11 shrink-0 items-center gap-3 px-6 max-sm:px-4">
+      <MenuButton onMenu={onMenu} />
+      <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
+        <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{fileName}</span>
+        {workspace === 'build' ? <DraftPill /> : (workspace === 'brief' || profile?.live) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
+        {profile?.totalRows && workspace !== 'build' && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
             First {profile.rows.toLocaleString('en-US')} of {profile.totalRows.toLocaleString('en-US')} rows
           </span>
         )}
+        {workspace === 'explore' && <span ref={status} className="contents" />}
       </div>
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        {phase === 'ready' && workspace !== 'brief' && here && <UndoButton />}
-        {workspace === 'explore' && built && here && canShare && !profile?.live && (
-          <button onClick={() => useApp.setState({ shareOpen: true })} title="Make a link to this dashboard and its data" className={TOP_BUTTON}>Share</button>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
+        {workspace === 'explore' && built && canShare && !profile?.live && (
+          <button onClick={() => useApp.setState({ shareOpen: true })} title="Make a link to this dashboard and its data" aria-label="Share" className={ACTION}><Icon name="link" size={14} /><span className="max-sm:hidden">Share</span></button>
         )}
-        {workspace === 'brief' && built && here && (
+        {workspace === 'explore' && built && (
+          <button onClick={() => void run('layout.focus', { on: true })} title="Only the dashboard, with the menus away. Esc leaves" aria-label="Full screen" className={ACTION}><Icon name="expand" size={14} /><span className="max-sm:hidden">Full screen</span></button>
+        )}
+        {workspace === 'brief' && built && (
           <>
-            <button onClick={() => void run('layout.focus', { on: true })} title="Only the dashboard, in larger type. ← and → go from chart to chart, Esc leaves" aria-label="Present" className={TOP_BUTTON}><Icon name="present" size={14} /><span className="max-sm:hidden">Present</span></button>
+            <button onClick={() => void run('layout.focus', { on: true })} title="Only the dashboard, in larger type. ← and → go from chart to chart, Esc leaves" aria-label="Present" className={ACTION}><Icon name="present" size={14} /><span className="max-sm:hidden">Present</span></button>
             {/* One control with two states: the dashboard alone, or the answers beside it. */}
-            <button onClick={() => void run('layout.openAnswers', { open: !answers })} aria-expanded={answers} aria-label={answers ? 'Hide answers' : 'Show answers'} title={answers ? 'Fold the answers: the dashboard gets the full width (Esc)' : 'Questions and answers, beside the dashboard'} className={cx(TOP_BUTTON, answers && 'bg-wash!')}><Icon name="ask" size={14} /><span className="max-sm:hidden">{answers ? 'Hide answers' : 'Show answers'}</span></button>
+            <button onClick={() => void run('layout.openAnswers', { open: !answers })} aria-expanded={answers} aria-label={answers ? 'Hide answers' : 'Show answers'} title={answers ? 'Fold the answers: the dashboard gets the full width (Esc)' : 'Questions and answers, beside the dashboard'} className={cx(ACTION, answers && 'bg-wash text-ink')}><Icon name="ask" size={14} /><span className="max-sm:hidden">{answers ? 'Hide answers' : 'Show answers'}</span></button>
           </>
         )}
+        {workspace === 'explore' && <span ref={more} className="contents" />}
       </div>
-    </header>
+    </div>
   );
 }
 
@@ -231,7 +235,7 @@ export function UndoButton() {
     <button
       onClick={() => void run('history.undo', {})}
       title="Undo the last change to the definitions or the dashboard"
-      className="h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-[13px] text-ink-2 hover:bg-wash hover:text-ink"
+      className={ACTION}
     >
       ↶ Undo
     </button>

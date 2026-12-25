@@ -26,6 +26,7 @@ const PATHS = {
   bottom: 'M2.5 3.5h11v9h-11zM2.5 9h11',
   present: 'M2.5 3h11v7.5h-11zM8 10.5v3M5.5 13.5h5',
   server:'M2.5 3h11v4h-11zM2.5 9h11v4h-11zM5 5h.01M5 11h.01',
+  filter: 'M2.5 4.5h11M4.5 8h7M6.5 11.5h3',
   expand: 'M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9',
   compress: 'M13.5 2.5 9.5 6.5M9.5 3v3.5H13M2.5 13.5l4-4M6.5 13V9.5H3',
 } as const;

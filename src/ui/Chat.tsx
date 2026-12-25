@@ -17,7 +17,7 @@ import { usageOf, usageWords } from '../app/usage';
 import { Button, cx, StatusBadge, Tag } from './primitives';
 
 /** @guide start 20 2. Answer a question or two
- * The line over the numbers says how many definitions are only assumed. Click **Answer questions** beside it and choose: each choice shows what it does to the number first. You can skip them all; they stay marked as [assumed](brief).
+ * Click **Draft** at the top of Explore to see how many definitions are only assumed. Click **Answer questions** there and choose: each choice shows what it does to the number first. You can skip them all; they stay marked as [assumed](brief).
  */
 
 /** One conversation item. `compact` is the version shown above the prompt bar. */

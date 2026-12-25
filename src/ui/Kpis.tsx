@@ -1,7 +1,7 @@
 // The headline numbers. Every card has the same parts at the same heights, however much it says: its name, the number,
 // how that compares with all rows, then its line and details, and its controls at the bottom.
 import { KpiChange } from './KpiChange';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { brief as currentBrief, narrowing, useApp } from '../app/store';
 import { optionLabel } from '../core/brief';
 import { dateCastSql, dateTextSql, truncSql } from '../core/dialect';
@@ -81,7 +81,7 @@ function useModelDetails(pack: DomainPack, kpis: Kpi[], ask: boolean): Record<st
   return got?.key === key ? got.details : null;
 }
 
-export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { version: number; pack: DomainPack; kpis: Kpi[]; view: string; /** Brief: larger, and its help has no SQL. */ reading: boolean; /** What is selected on the charts, for the page to say in words. */ onPick: (p: Picked | null) => void; onRows: (n: number | null) => void }) {
+export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, onRows }: { tail?: ReactNode; /** What starts the line under the numbers: Explore's filters, while they are folded. */ lead?: ReactNode; version: number; pack: DomainPack; kpis: Kpi[]; view: string; /** Brief: larger, and its help has no SQL. */ reading: boolean; /** What is selected on the charts, for the page to say in words. */ onPick: (p: Picked | null) => void; onRows: (n: number | null) => void }) {
   const brief = useApp((s) => s.history.present.brief);
   const choices = useApp((s) => s.history.present.layout.kpis);
   const profile = useApp((s) => s.profile);
@@ -152,25 +152,30 @@ export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { v
           const points = trendOf(months.rows.map((r) => ({ month: String(r.m), value: r[`k${i}`] })), months.asOf, mat?.after);
           return (
             <KpiCard
-              key={k.id} kpi={k} detail={details[i]} points={points} reading={reading} ready={!!now} right={i % columns >= columns / 2}
+              key={k.id} kpi={k} detail={details[i]} points={points} reading={reading} tight={room < 260 && columns === across || columns < across && width < 540} ready={!!now} right={i % columns >= columns / 2}
               value={now?.[`k${i}`]} base={narrowed ? base?.[`k${i}`] : undefined} narrowed={narrowed} caveat={mat?.note} after={mat?.after}
               scope={[scope, ...says].filter(Boolean).join(' · ')} through={through} from={pack.viewName}
             />
           );
         })}
       </div>
-      <p className={cx('mt-2 min-h-4 truncate text-[12px] leading-4 text-muted transition-opacity duration-150', settled.pending && now && 'opacity-60')} title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
+      {/* As high with the filters on it as without, so the charts stay put when they fold. */}
+      <div className={cx('mt-2 flex items-center gap-3', !reading && 'min-h-7')}>
+        {lead}
+        <p className={cx('min-h-4 min-w-0 truncate text-[12px] leading-4 text-muted transition-opacity duration-150', settled.pending && now && 'opacity-60')} title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
+        {tail}
+      </div>
     </section>
   );
 }
 
 interface CardProps {
-  kpi: Kpi; detail: ReturnType<typeof detailOf>; points: TrendPoint[]; reading: boolean; ready: boolean; /** Near the right edge, so its help opens leftwards. */ right: boolean;
+  kpi: Kpi; detail: ReturnType<typeof detailOf>; points: TrendPoint[]; reading: boolean; /** In Explore: too narrow for the comparison beside the number, so it has a line under it. */ tight: boolean; ready: boolean; /** Near the right edge, so its help opens leftwards. */ right: boolean;
   value: unknown; /** The number over all rows, while it is narrowed. */ base: unknown; narrowed: boolean; caveat?: string; after?: number;
   scope: string; through: string | null; from: string;
 }
 
-function KpiCard({ kpi: k, detail, points, reading, ready, value, base, narrowed, ...help }: CardProps) {
+function KpiCard({ kpi: k, detail, points, reading, tight, ready, value, base, narrowed, ...help }: CardProps) {
   const context = narrowed ? kpiContext(k.sql, value == null ? null : Number(value), base == null ? null : Number(base)) : null;
   const line = detail.as !== 'compact' && points.filter((p) => !p.open).length >= 2 && points.length >= 3;
   const facts = detail.as === 'detailed' ? trendFacts(points) : null;
@@ -178,43 +183,68 @@ function KpiCard({ kpi: k, detail, points, reading, ready, value, base, narrowed
   const less = stepDetail(detail.as, -1), more = stepDetail(detail.as, 1);
   const set = (to: KpiDetail | 'auto') => void run('layout.kpis', { kpi: k.id, detail: to });
   const step = 'flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[14px] leading-none text-ink-2 hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent';
+  const compared = !ready ? null : !context ? (narrowed ? <span className="text-muted">Nothing to compare with</span> : null)
+          : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}`
+            : Math.abs(context.change) < 1e-9 ? 'Same as all rows'
+              : <KpiChange change={context.change} amount={k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} base={formatKpi(base, k.format)} />;
+  const steps = (
+    <span className="kpi-steps flex shrink-0 items-center gap-0.5">
+      {detail.by === 'person' && <button className="mr-1 h-5 cursor-pointer whitespace-nowrap rounded px-1 text-[11px] text-ink-2 hover:bg-wash hover:text-ink" title="Let the model choose how much this says" onClick={() => set('auto')}>Reset to AI</button>}
+      <button className={step} disabled={!less} aria-label={`Show less for ${k.label}`} title="Show less" onClick={() => less && set(less)}>−</button>
+      <button className={step} disabled={!more} aria-label={`Show more for ${k.label}`} title="Show more" onClick={() => more && set(more)}>+</button>
+    </span>
+  );
+  // Explore: the numbers are a strip over the charts. What Brief writes out is on hover here, and a filter changes no height.
+  if (!reading) return (
+    <div role="group" aria-label={k.label} data-kpi={k.id} data-detail={detail.as} className="kpi kpi-slim group/kpi relative flex h-full min-w-0 flex-col">
+      <div className="flex h-5 items-center gap-1 text-[12px] text-muted"><span className="truncate" title={k.label}>{k.label}</span><KpiHelp kpi={k} reading={reading} {...help} /></div>
+      <div className={cx('flex items-center gap-3', tight ? 'h-7' : 'h-9')}>
+        <div data-value className="shrink-0 text-[22px] font-semibold leading-7 tabular-nums tracking-[-0.02em]" title={ready ? String(value ?? '') : undefined}>{ready ? formatKpi(value, k.format) : <Shimmer className="w-20" />}</div>
+        <div className="flex min-w-0 flex-1 flex-col items-end">
+          {line && !facts && <div className="w-full max-w-36" title={`By month since ${monthName(points[0].month)}${open ? '. Dashed: too new to judge' : ''}`}><Trend points={points} label={`${k.label} by month`} height={18} /></div>}
+          {!tight && compared && <div className="max-w-full truncate text-[11px] leading-4 tabular-nums text-ink-2">{compared}</div>}
+        </div>
+      </div>
+      {tight && <div className="h-4 truncate text-[11px] leading-4 tabular-nums text-ink-2">{compared}</div>}
+      {facts && <Trend points={points} label={`${k.label} by month`} height={40} />}
+      {facts && <Facts facts={facts} format={k.format} />}
+      {steps}
+    </div>
+  );
   return (
     <div role="group" aria-label={k.label} data-kpi={k.id} data-detail={detail.as} className="kpi group/kpi relative flex h-full min-w-0 flex-col">
       <div className="flex h-5 items-center gap-1 text-[12px] text-muted"><span className="truncate" title={k.label}>{k.label}</span><KpiHelp kpi={k} reading={reading} {...help} /></div>
       <div data-value className={cx('mt-1 truncate font-semibold tabular-nums tracking-[-0.02em]', reading ? 'h-11 text-[34px] leading-11' : 'h-9 text-[28px] leading-9')} title={ready ? String(value ?? '') : undefined}>{ready ? formatKpi(value, k.format) : <Shimmer className="w-24" />}</div>
       <div className="mt-0.5 h-4 truncate text-[12px] leading-4 tabular-nums text-ink-2">
-        {!ready ? null : !context ? <span className="text-muted">{narrowed ? 'Nothing to compare with' : 'All rows'}</span>
-          : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}`
-            : Math.abs(context.change) < 1e-9 ? 'Same as all rows'
-              : <KpiChange change={context.change} amount={k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} base={formatKpi(base, k.format)} />}
+        {compared ?? (ready && <span className="text-muted">All rows</span>)}
       </div>
-      {line && <Trend points={points} label={`${k.label} by month`} tall={detail.as === 'detailed'} />}
-      {facts && (
-        <dl className="mt-2 grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-0.5 text-[12px] tabular-nums">
-          {([['Highest', facts.high], ['Lowest', facts.low], ['Latest', facts.last]] as const).map(([name, p]) => <div key={name} className="contents"><dt className="text-muted">{name}</dt><dd className="truncate text-muted">{monthName(p.month)}</dd><dd className="text-right">{formatKpi(p.value, k.format)}</dd></div>)}
-        </dl>
-      )}
+      {line && <Trend points={points} label={`${k.label} by month`} height={detail.as === 'detailed' ? 48 : 28} className="mt-2" />}
+      {facts && <Facts facts={facts} format={k.format} />}
       <div className="mt-auto flex h-7 items-end justify-between gap-2">
         <span className="min-w-0 truncate text-[11px] leading-5 text-muted" title={open ? `The last ${open === 1 ? 'month is' : `${open} months are`} dashed: too new to judge.` : undefined}>{line && (open ? 'Dashed: too new to judge' : `By month since ${monthName(points[0].month)}`)}</span>
-        <span className="kpi-steps flex shrink-0 items-center gap-0.5">
-          {detail.by === 'person' && <button className="mr-1 h-5 cursor-pointer whitespace-nowrap rounded px-1 text-[11px] text-ink-2 hover:bg-wash hover:text-ink" title="Let the model choose how much this says" onClick={() => set('auto')}>Reset to AI</button>}
-          <button className={step} disabled={!less} aria-label={`Show less for ${k.label}`} title="Show less" onClick={() => less && set(less)}>−</button>
-          <button className={step} disabled={!more} aria-label={`Show more for ${k.label}`} title="Show more" onClick={() => more && set(more)}>+</button>
-        </span>
+        {steps}
       </div>
     </div>
   );
 }
 
+/** The highest, lowest and latest month. */
+function Facts({ facts, format }: { facts: NonNullable<ReturnType<typeof trendFacts>>; format: Kpi['format'] }) {
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-0.5 text-[12px] tabular-nums">
+      {([['Highest', facts.high], ['Lowest', facts.low], ['Latest', facts.last]] as const).map(([name, p]) => <div key={name} className="contents"><dt className="text-muted">{name}</dt><dd className="truncate text-muted">{monthName(p.month)}</dd><dd className="text-right">{formatKpi(p.value, format)}</dd></div>)}
+    </dl>
+  );
+}
+
 /** Where a number has been heading. Its shape only; months too new to judge are dashed. */
-function Trend({ points, label, tall }: { points: TrendPoint[]; label: string; tall: boolean }) {
+function Trend({ points, label, height: h, className }: { points: TrendPoint[]; label: string; height: number; className?: string }) {
   const values = points.map((p) => p.value), lo = Math.min(...values), hi = Math.max(...values);
-  const h = tall ? 48 : 28;
   const at = points.map((p, i) => `${((i / (points.length - 1)) * 100).toFixed(2)},${(hi === lo ? h / 2 : h - 2 - ((p.value - lo) / (hi - lo)) * (h - 4)).toFixed(2)}`);
   const open = points.findIndex((p) => p.open), solid = open < 0 ? at : at.slice(0, open), dashed = open < 0 ? [] : at.slice(Math.max(0, open - 1));
   const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round', strokeLinecap: 'round', vectorEffect: 'non-scaling-stroke' } as const;
   return (
-    <svg role="img" aria-label={dashed.length ? `${label}. Its dashed end is too new to judge` : label} viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className="mt-2 block w-full shrink-0 text-ink-2" style={{ height: h }}>
+    <svg role="img" aria-label={dashed.length ? `${label}. Its dashed end is too new to judge` : label} viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className={cx('block w-full shrink-0 text-ink-2', className)} style={{ height: h }}>
       <title>{label}</title>
       {solid.length > 1 && <polyline points={solid.join(' ')} {...line} />}
       {dashed.length > 1 && <polyline data-open points={dashed.join(' ')} {...line} strokeLinecap="butt" strokeDasharray="3 3" />}

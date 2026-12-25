@@ -14,6 +14,7 @@ import { and, column as sqlColumn, gte, literal, lte } from '@uwdata/mosaic-sql'
 import { dashboardFilter } from './Charts';
 import { dragging } from './Kpis';
 import { liveRange, type LiveRange } from './liveRange';
+import { Icon } from './icons';
 import { cx, useDismiss } from './primitives';
 import { int, pct } from './format';
 
@@ -112,12 +113,12 @@ export function FilterRail({ onClose }: { onClose: () => void }) {
   if (!of.offered.length) return null;
   const others = filters.filter((f) => !of.list.some((c) => c.column === columnIn(f)));
   return (
-    <aside aria-label="Filters" className="card p-4">
+    <aside id="filter-rail" aria-label="Filters" className="card p-4">
       <div className="flex h-6 items-center gap-3">
         <h2 className="mr-auto text-[13px] font-semibold">Filters</h2>
         {(filters.length > 0 || selecting) && <button className={link} onClick={() => clearAll(filters)}>Clear</button>}
         {of.list.length > 0 && <Choose of={of} />}
-        <button className="cursor-pointer text-muted hover:text-ink" aria-label="Hide the filters" title="Hide the filters. The ones in use stay." onClick={onClose}>⟨</button>
+        <button data-rail-toggle aria-expanded="true" aria-controls="filter-rail" className="cursor-pointer text-muted hover:text-ink" aria-label="Hide the filters" title="Hide the filters. The ones in use stay." onClick={onClose}>⟨</button>
       </div>
       {of.list.length === 0 && <div className="mt-2"><p className="mb-1.5 text-[12px] text-muted">What do you want to filter by?</p><Choices {...of} /></div>}
       {others.length > 0 && <ul className="mt-3 space-y-1">{others.map((f, i) => <li key={i}><Kept filter={f} /></li>)}</ul>}
@@ -128,6 +129,28 @@ export function FilterRail({ onClose }: { onClose: () => void }) {
         </section>
       ))}
     </aside>
+  );
+}
+
+/**
+ * Explore's filters folded: a button on the line between the numbers and the charts, just over where they were open, so
+ * it takes no room of its own. It says how many are on, and whether a selection narrows the dashboard.
+ */
+export function FilterTab({ onOpen }: { onOpen: () => void }) {
+  const on = useFilters().length;
+  const selecting = useApp((s) => s.filterActive);
+  const words = useApp((s) => s.selection?.words);
+  const what = [on ? `${on} on` : '', selecting ? 'a selection' : ''].filter(Boolean).join(', ');
+  return (
+    <button
+      data-rail-toggle aria-expanded="false" aria-controls="filter-rail" aria-label={`Show the filters${what ? ` (${what})` : ''}`}
+      title={words ? `Show the filters. Selected: ${words}` : 'Show the filters'} onClick={onOpen}
+      className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 text-[12px] font-medium text-ink-2 hover:bg-wash hover:text-ink"
+    >
+      <Icon name="filter" size={13} />Filters
+      {on > 0 && <span className="rounded-full bg-ink px-1.5 text-[11px] leading-[18px] text-on-ink">{on}</span>}
+      {selecting && <span className="h-1.5 w-1.5 rounded-full bg-select" title="A selection narrows the dashboard" />}
+    </button>
   );
 }
 

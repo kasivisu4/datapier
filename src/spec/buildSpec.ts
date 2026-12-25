@@ -477,6 +477,8 @@ export function buildSpec(
   chrome: Record<string, number> = {},
   /** Only to look at one chart, at this size, wherever it sits on the dashboard. */
   alone?: { width: number; plot: number },
+  /** Shorter charts, for a page to work on rather than read. */
+  dense = false,
 ): { spec: Spec; charts: ChartInfo[]; cells: Cell[]; slots: Slot[]; failed?: ChartFailure[] } {
   const byId = new Map<string, PackChart>(pack.charts(brief).map((c) => [c.id, c]));
   const base = { brief, measures: pack.measures(brief), fields };
@@ -484,7 +486,7 @@ export function buildSpec(
   const failed: ChartFailure[] = [];
   const slots: Slot[] = [];
   const draw = new Map<string, (width: number, frame: Frame) => Spec>();
-  const placeOf = (id: string, look: Look = {}): Slot => ({ id, at: look.at, width: look.width, height: look.height, chrome: chrome[id] });
+  const placeOf = (id: string, look: Look = {}): Slot => ({ id, at: look.at, width: look.width, height: look.height, chrome: chrome[id], ...(dense ? { dense } : {}) });
   for (const t of tiles) {
     if (t.patch.look?.hidden) {
       slots.push({ ...placeOf(t.id, t.patch.look), gone: true });

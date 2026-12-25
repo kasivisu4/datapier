@@ -178,6 +178,10 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 /* Cards: a hairline, no shadow. Only the prompt box, menus and dialogs float. */
 .card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
 .kpi { padding: 12px 16px; }
+/* Explore's strip of numbers: how much each says shows under the pointer or the keyboard, over the end of its name. */
+.kpi-slim { padding: 9px 14px; }
+.kpi-slim > .kpi-steps { position: absolute; top: 7px; right: 8px; padding-left: 6px; background: var(--color-panel); opacity: 0; transition: opacity 120ms ease-out; }
+.kpi-slim:hover > .kpi-steps, .kpi-slim > .kpi-steps:focus-within { opacity: 1; }
 
 /* What floats: the prompt box and menus. */
 .prompt-box { border: 1px solid var(--color-line); border-radius: 24px; background: var(--color-panel); box-shadow: 0 4px 16px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.35)); transition: border-color 120ms ease-out; }
