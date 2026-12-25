@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-`Docs` on the start page, and in the menu at the top right. `Version` there opens the versions, and `How to connect one` the page about agents. `Open the app` leads back.
+`Docs` in the menu at the top right. `Version` there opens the versions, and `How to connect one` the page about agents. `Open the app` leads back.
 
 ## Driving it with drive.mjs
 

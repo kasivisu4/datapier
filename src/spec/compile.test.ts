@@ -42,9 +42,9 @@ describe('Semantic types', () => {
 describe('The compiler', () => {
   it('turns "average citations by domain" into upright bars, and sideways when the category is on y', () => {
     expect(ok({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Citations', aggregate: 'mean' } }).shape)
-      .toEqual({ type: 'bar-by-category', x: 'Domain', y: 'avg("Citations")', yLabel: 'Average Citations', overall: { sql: 'avg("Citations")', view: '"data"' } });
+      .toEqual({ type: 'bar-by-category', x: 'Domain', y: 'avg("Citations")', yLabel: 'Average Citations', named: 'Domain', overall: { sql: 'avg("Citations")', view: '"data"' } });
     expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'rows' } }).shape)
-      .toEqual({ type: 'ranked-bars', y: 'Domain', x: 'count(*)', xLabel: 'Rows', count: true, overall: { sql: 'avg(v)', view: '(SELECT count(*) AS v FROM "data" WHERE "Domain" IS NOT NULL GROUP BY "Domain")', per: 'Domain' } });
+      .toEqual({ type: 'ranked-bars', y: 'Domain', x: 'count(*)', xLabel: 'Rows', count: true, named: 'Domain', overall: { sql: 'avg(v)', view: '(SELECT count(*) AS v FROM "data" WHERE "Domain" IS NOT NULL GROUP BY "Domain")', per: 'Domain' } });
   });
 
   it('follows the Brief through roles, and lists the role among what the chart uses', () => {
@@ -162,7 +162,7 @@ describe('Helping the model fix a spec', () => {
 describe('Close values', () => {
   it('a dot plot puts categories down the left, dots on a zoomed axis, compared with the overall value', () => {
     expect(ok({ mark: 'point', x: { field: 'Domain' }, y: { field: 'Citations', aggregate: 'mean' } }).shape).toEqual({
-      type: 'dot-plot', y: 'Domain', x: 'avg("Citations")', xLabel: 'Average Citations',
+      type: 'dot-plot', y: 'Domain', named: 'Domain', x: 'avg("Citations")', xLabel: 'Average Citations',
       overall: { sql: 'avg("Citations")', view: '"data"' },
     });
   });

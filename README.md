@@ -56,7 +56,7 @@ Links are stored in a Supabase project. To use your own, see [supabase/README.md
 ## Layout
 
 ```
-src/core/      Brief, questions, SQL guard, privacy, personas, the Domain pack contract (pure TypeScript)
+src/core/      Brief, questions, SQL guard, privacy, workspaces, the Domain pack contract (pure TypeScript)
 src/domain/    Domain packs: lending and generic. All domain terms live here.
 src/engine/    DuckDB-Wasm: loading, profiling, guarded queries
 src/spec/      Brief → Mosaic spec

@@ -8,7 +8,8 @@ import type { ListQuery } from '../spec/buildSpec';
 import type { Frame } from '../spec/arrange';
 import { predicateSql, query } from '../engine/duckdb';
 import { periodName } from '../core/period';
-import type { Hue } from '../core/chartSpec';
+import type { Look } from '../core/chartSpec';
+import { useApp } from '../app/store';
 import { dashboardFilter } from './Charts';
 import { cell, int, pct } from './format';
 import { cx } from './primitives';
@@ -35,21 +36,32 @@ const whereOf = (filter: unknown) => {
 
 const grouped = (l: ListQuery, where = '') => `SELECT ${l.key} AS key, ${l.value} AS value, count(*) AS rows FROM ${l.from} ${where} GROUP BY 1`;
 
-export function ListChart({ list, frame, hue = 'blue', version }: { list: ListQuery; frame: Frame; hue?: Hue; version: number }) {
+/** What a list's clauses come from, kept by Tile: a dashboard that is closed and opened again finds its ticks. */
+interface Source { reset(): void; picked: unknown[]; /** The query of the list on screen now, if there is one. */ on: string | null }
+const sources = new Map<string, Source>();
+const sourceOf = (keep: string) => { const s = sources.get(keep) ?? { reset: () => {}, picked: [], on: null }; sources.set(keep, s); return s; };
+/** The dashboard is not on screen, so its lists are away, not gone. */
+const away = () => { const s = useApp.getState(); return s.panel !== 'dashboard' || !!s.settings; };
+
+export function ListChart({ keep, list, frame, hue = 'palette', version, onPick }: { /** The names of the rows ticked now, or null when the last one was let go of. */ onPick?: (names: string | null) => void; /** The Tile it is on the dashboard. */ keep?: string; list: ListQuery; frame: Frame; hue?: Look['hue']; version: number }) {
   const dated = !!list.period;
   const [items, setItems] = useState<Item[] | null>(null);
   const [all, setAll] = useState<Map<string, Item>>(new Map());
-  const [picked, setPicked] = useState<unknown[]>([]);
+  const own = useMemo<Source>(() => ({ reset: () => {}, picked: [], on: null }), []);
+  const source = keep ? sourceOf(keep) : own;
+  const [picked, setTicks] = useState<unknown[]>(() => (dashboardFilter.valueFor(source) != null ? source.picked : []));
+  const setPicked = (next: unknown[]) => { source.picked = next; setTicks(next); };
   const [error, setError] = useState<string | null>(null);
   const client = useRef<MosaicClient | null>(null);
-  // What its clauses come from. Clearing the selection calls `reset`, which unticks every row.
-  const source = useMemo(() => ({ reset: () => setPicked([]) }), []);
   const field = useMemo(() => verbatim(list.key), [list.key]);
   const ask = JSON.stringify([list.from, list.key, list.value]);
 
   useEffect(() => {
     let alive = true;
     setError(null);
+    source.on = ask;
+    // Clearing the selection calls this: it unticks every row.
+    source.reset = () => setPicked([]);
     const made = makeClient({
       selection: dashboardFilter,
       // Its groups are its categories, which a filter can empty: Mosaic's ready-made sums would miss that.
@@ -59,6 +71,9 @@ export function ListChart({ list, frame, hue = 'blue', version }: { list: ListQu
       queryError: (e) => { if (alive) setError(e.message); },
     });
     client.current = made;
+    // Its own ticks, from before it was away, don't narrow its own numbers.
+    const mine = dashboardFilter.clauses.find((c) => c.source === source);
+    if (mine) { Object.assign(mine, { clients: new Set([made]) }); void made.requestQuery(); }
     // Every row, once: what the bars of totals are measured against.
     query(grouped(list), 'List (all rows)').then(
       (rows) => { if (alive) setAll(new Map(itemsOf(rows, dated).map((i) => [idOf(i.key), i]))); },
@@ -68,18 +83,24 @@ export function ListChart({ list, frame, hue = 'blue', version }: { list: ListQu
       alive = false;
       made.destroy();
       client.current = null;
-      // A list that is gone selects nothing.
-      if (dashboardFilter.valueFor(source) != null) dashboardFilter.update(clausePoints([field], null, { source }));
-      setPicked([]);
+      source.on = null;
+      // A list that is gone selects nothing. One drawn again at once, or away with its dashboard, isn't gone.
+      setTimeout(() => {
+        if (source.on === ask || away() || dashboardFilter.valueFor(source) == null) return;
+        dashboardFilter.update(clausePoints([field], null, { source }));
+        source.reset();
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask, version]);
 
+  const name = (k: unknown) => (k == null ? 'No value' : k instanceof Date && list.period ? periodName(k, list.period) : String(k));
   const toggle = (key: unknown) => {
     const id = idOf(key);
     const next = picked.some((p) => idOf(p) === id) ? picked.filter((p) => idOf(p) !== id) : [...picked, key];
     setPicked(next);
     dashboardFilter.update(clausePoints([field], next.length ? next.map((v) => [v]) : null, { source, clients: new Set(client.current ? [client.current] : []) }));
+    onPick?.(next.length ? next.map(name).join(', ') : null);
   };
 
   if (error) return <p className="text-xs text-bad">This list could not be drawn: {error}</p>;
@@ -92,7 +113,6 @@ export function ListChart({ list, frame, hue = 'blue', version }: { list: ListQu
   const rowsInAll = items.reduce((t, i) => t + i.rows, 0) || 1;
   const longest = Math.max(0, ...shown.map((i) => Math.abs(i.value ?? 0)), ...(total ? shown.map((i) => Math.abs(all.get(idOf(i.key))?.value ?? 0)) : []));
   const width = (v: number | null | undefined) => `${longest ? Math.max(0, (100 * Math.abs(v ?? 0)) / longest) : 0}%`;
-  const name = (k: unknown) => (k == null ? 'No value' : k instanceof Date && list.period ? periodName(k, list.period) : String(k));
   const show = (v: number | null) => (v == null ? '–' : list.percent ? pct(v) : cell(v));
   const any = picked.length > 0;
 
@@ -116,7 +136,7 @@ export function ListChart({ list, frame, hue = 'blue', version }: { list: ListQu
             </span>
             <span className="relative col-span-2 col-start-2 mt-0.5 h-1 overflow-hidden rounded-full bg-wash">
               {total && whole && <span className="absolute inset-y-0 left-0 rounded-full bg-edge" style={{ width: width(whole.value) }} />}
-              <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: width(i.value), background: `var(--hue-${hue})` }} />
+              <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: width(i.value), background: hue !== 'palette' ? `var(--hue-${hue})` : on ? 'var(--chart-selected)' : any ? 'var(--chart-muted)' : 'var(--chart-primary)' }} />
             </span>
           </label>
         );

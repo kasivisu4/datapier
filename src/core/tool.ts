@@ -6,7 +6,7 @@ import type { Schema } from './schema';
 export type Effect = 'read' | 'view' | 'meaning' | 'data';
 
 /** @guide agent-access 20 What it can never do
- * Confirm a definition, undo, change the question mode, open a file from your computer, make a link to share, or change settings. The [tools](tools#only-you-can) page has the list.
+ * Confirm a definition, undo, change the question mode, open a file from your computer, make a link to share, or change settings, apart from the chart colors. The [tools](tools#only-you-can) page has the list.
  */
 
 /** `rule` is DataPier's own fixed rules, such as applying readability fixes in Auto. It may do what the model may. */

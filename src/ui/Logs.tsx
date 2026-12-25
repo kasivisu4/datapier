@@ -120,7 +120,7 @@ export function LogsDrawer() {
             </button>
           ))}
         </div>
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search source, title or request…" className="h-6 w-56 rounded border border-line px-2 text-[11px] outline-none focus:border-accent" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search source, title or request…" className="h-6 w-56 rounded border border-line px-2 text-[11px] outline-none focus:border-select" />
         <label className="flex items-center gap-1 text-[11px] text-ink-2"><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} /> Errors and blocks only</label>
         <div className="ml-auto flex items-center gap-1">
           <span className="mr-2 text-[10px] text-muted">In memory only. Never sent anywhere. API keys are not logged.</span>

@@ -1,7 +1,9 @@
 // The conversation: each kind of item, shown compact above the prompt bar or in full in the history drawer.
 import { readable } from '../core/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { answerTileId, ask, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
+import { answerTileId, ask, useApp, usePack, useTiles, type Answer, type ChatItem } from '../app/store';
+import type { Row } from '../engine/duckdb';
+import { maturingNote } from '../core/maturing';
 import { run } from '../tools';
 import { answerOpen, approve, choose, discard } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
@@ -10,25 +12,27 @@ import { AutoChart, ForecastChart, ImpactBars } from './Charts';
 import { SqlBlock } from './SqlBlock';
 import { ModelDetail, ThinkingBlock } from './Logs';
 import { useLog } from '../app/log';
+import { useWidth } from './width';
 import { usageOf, usageWords } from '../app/usage';
 import { Button, cx, StatusBadge, Tag } from './primitives';
 
 /** @guide start 20 2. Answer a question or two
- * The yellow bar says which definitions are only assumed. Open its questions and choose: each choice shows what it does to the number first. You can skip them all; they stay marked as [assumed](brief).
+ * The line over the numbers says how many definitions are only assumed. Click **Answer questions** beside it and choose: each choice shows what it does to the number first. You can skip them all; they stay marked as [assumed](brief).
  */
 
 /** One conversation item. `compact` is the version shown above the prompt bar. */
-export function ChatItemView({ item: c, compact = false }: { item: ChatItem; compact?: boolean }) {
+export function ChatItemView({ item: c, compact = false, said = false }: { item: ChatItem; compact?: boolean; /** A reply already says what the answer is. Its own explanation was written before the query ran. */ said?: boolean }) {
   const answers = useApp((s) => s.answers);
   if (c.kind === 'note') {
     return (
-      <p className={cx('px-1 text-xs leading-relaxed text-ink-2', compact && 'line-clamp-3', c.undone && 'text-muted')}>
+      <p className={cx(compact ? 'text-[13px] leading-5 text-ink line-clamp-3' : 'px-1 text-xs leading-relaxed text-ink-2', c.undone && 'text-muted')}>
         {c.undone ? withoutUndoHint(c.text) : c.text}{c.undone && <UndoneMark />}
       </p>
     );
   }
+  if (c.kind === 'user' && compact) return <div className="flex justify-end pl-10"><p className="max-w-[85%] whitespace-pre-wrap break-words rounded-[18px] bg-wash px-3.5 py-2 text-[13px] leading-5">{c.text}</p></div>;
   if (c.kind === 'user') return <p className="ml-10 rounded-lg bg-wash px-3 py-2 text-[12.5px] leading-relaxed text-ink">{c.text}</p>;
-  if (c.kind === 'run') return <RunCard item={c} />;
+  if (c.kind === 'run') return <RunCard item={c} compact={compact} />;
   if (c.kind === 'open') return <OpenCard item={c} />;
   if (c.kind === 'choice') {
     return (
@@ -42,8 +46,14 @@ export function ChatItemView({ item: c, compact = false }: { item: ChatItem; com
       </div>
     );
   }
-  return <AnswerCard answer={answers[c.answerId]} compact={compact} />;
+  return answers[c.answerId]?.status === 'done' && compact ? <CompactAnswer answer={answers[c.answerId]} said={said} /> : <AnswerCard answer={answers[c.answerId]} compact={compact} said={said} />;
 }
+
+/** Whether the model replied in words to the question this item came from. */
+const repliedTo = (chat: ChatItem[], i: number) => {
+  const from = chat.findLastIndex((c, k) => k <= i && c.kind === 'user'), next = chat.findIndex((c, k) => k > i && c.kind === 'user');
+  return chat.slice(Math.max(0, from), next < 0 ? undefined : next).some((c) => c.kind === 'run' && !!c.message);
+};
 
 /** The whole conversation, on demand: a panel that slides over the right edge. */
 export function HistoryDrawer() {
@@ -56,14 +66,14 @@ export function HistoryDrawer() {
   if (!open) return null;
   // Docked beside the canvas, not over it: the canvas and its prompt bar make room.
   return (
-    <aside className="flex w-[340px] shrink-0 flex-col border-l border-line bg-panel">
+    <aside className="flex w-[340px] shrink-0 max-sm:fixed max-sm:inset-0 max-sm:z-40 max-sm:w-full flex-col border-l border-line bg-panel">
       <header className="flex items-center justify-between px-4 pb-1 pt-3">
         <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Conversation</h2>
         <button className="cursor-pointer px-1 text-muted hover:text-ink" aria-label="Close conversation" onClick={() => useApp.setState({ historyOpen: false })}>✕</button>
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6 pt-2">
         {chat.length === 0 && <p className="text-xs text-muted">Nothing yet.</p>}
-        {chat.map((c) => <ChatItemView key={c.id} item={c} />)}
+        {chat.map((c, i) => <ChatItemView key={c.id} item={c} said={repliedTo(chat, i)} />)}
         <div ref={end} />
       </div>
     </aside>
@@ -116,7 +126,34 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
   );
 }
 
-function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: boolean }) {
+/** An answer over the dashboard: what it says, its chart, how far to trust it, and keeping it. The rest is in the conversation. */
+function CompactAnswer({ answer: a, said }: { answer: Answer; said: boolean }) {
+  const [ref, width] = useWidth<HTMLDivElement>(700);
+  const pinned = useTiles().some((t) => t.id === answerTileId(a.id));
+  const [showSql, setShowSql] = useState(false);
+  const writing = useApp((s) => s.chat.at(-1)?.kind !== 'user' && s.chat.some((c) => c.kind === 'run' && c.status === 'running') && s.chat.findLast((c) => c.kind === 'answer')?.answerId === a.id);
+  const plan = a.plan!;
+  const assumed = (a.uses ?? []).filter((u) => u.status !== 'confirmed');
+  const link = 'cursor-pointer text-[13px] font-medium text-ink hover:underline hover:underline-offset-2';
+  return (
+    <div className="space-y-2">
+      {(!said || a.forecast) && plan.explanation && <p className="text-[13px] leading-5">{plan.explanation}</p>}
+      <p className="text-[12px] font-medium">{plan.title || a.question}{a.forecast && <span className="ml-2 rounded border border-dashed border-ink px-1.5 text-[11px]">Predicted</span>}</p>
+      <div ref={ref}>{a.forecast ? <ForecastChart forecast={a.forecast} height={130} /> : <AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} width={width} height={150} />}</div>
+      {a.forecast && <p className="text-[12px] text-muted">{a.forecast.test}</p>}
+      {!a.forecast && <Maturing sql={plan.sql} rows={a.rows} columns={a.columns} />}
+      {a.filtered && <p className={cx('text-[12px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')}>{a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}</p>}
+      <p className="text-[12px] text-muted" title={assumed.map((u) => `${u.label}: ${u.value}`).join('\n') || undefined}><span className="font-medium text-warn">Draft — not verified</span>{assumed.length > 0 && ` · ${assumed.length} assumed ${assumed.length === 1 ? 'definition' : 'definitions'}`}</p>
+      {showSql && <SqlBlock sql={plan.sql} />}
+      <div className="flex items-center justify-between pt-1">
+        {a.forecast || writing ? <span /> : pinned ? <span className="text-[13px] text-muted">Pinned to dashboard</span> : <button className={link} onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</button>}
+        <button className={cx(link, 'font-normal! text-ink-2')} onClick={() => setShowSql(!showSql)}>{showSql ? 'Hide SQL' : 'Show SQL'}</button>
+      </div>
+    </div>
+  );
+}
+
+function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answer; compact?: boolean; said?: boolean }) {
   const tiles = useTiles();
   // A prediction's SQL only read the past, so its chart and method come first.
   const [showSql, setShowSql] = useState(!compact && !a?.forecast);
@@ -134,6 +171,7 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
     return (
       <div className="rounded-lg bg-bad-soft p-3 text-xs">
         <p className="text-bad">{a.error}</p>
+        <Why text={a.why} />
         <Thoughts run={a.id} className="mt-1.5" />
         <SentPrompts run={a.id} className="mt-1.5" />
       </div>
@@ -164,7 +202,7 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
         </p>
       )}
       <div className="mt-2">{a.forecast ? <ForecastChart forecast={a.forecast} height={compact ? 130 : 170} /> : <AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} />}</div>
-      {plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
+      {(!said || a.forecast) && plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
       {a.forecast && <p className="mt-1 text-[11px] text-muted">{a.forecast.test}</p>}
       <Thoughts run={a.id} className="mt-2" />
       {a.uses && a.uses.length > 0 && (a.forecast ? (
@@ -191,17 +229,36 @@ function AnswerCard({ answer: a, compact = false }: { answer: Answer; compact?: 
   );
 }
 
-type RunItem = Extract<ChatItem, { kind: 'run' }>;
+export type RunItem = Extract<ChatItem, { kind: 'run' }>;
 
 /** A prompt the model worked on: progress, what it called, its reply, and any Proposal. */
 /** A message whose change was reverted: the "Undo reverts it." hint no longer applies. */
-const withoutUndoHint = (text: string) => text.replace(/\s*Undo reverts it\.\s*/g, ' ').trim();
+export const withoutUndoHint = (text: string) => text.replace(/\s*Undo reverts it\.\s*/g, ' ').trim();
 
-function UndoneMark() {
+/** Why something didn't work, in the exact words: written for a model or by a server, so it waits to be opened. */
+export function Why({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <details className="group/why mt-1 text-[12px] text-muted">
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 hover:text-ink-2"><span aria-hidden className="transition-transform duration-150 group-open/why:rotate-90">▸</span>Why</summary>
+      <p className="mt-1 whitespace-pre-wrap break-words border-l border-line pl-3 leading-5">{text}</p>
+    </details>
+  );
+}
+
+/** Under a result over time whose newest periods haven't had time to fill in. The app says it: a model may forget to. */
+export function Maturing({ sql, rows, columns, className }: { sql: string; rows?: Row[]; columns?: string[]; className?: string }) {
+  const pack = usePack();
+  const brief = useApp((s) => s.history.present.brief);
+  const text = useMemo(() => maturingNote(sql, rows ?? [], columns ?? [], pack.measures(brief)), [sql, rows, columns, pack, brief]);
+  return text ? <p className={cx('mt-1 text-[12px] leading-[1.4] text-muted', className)}>{text}</p> : null;
+}
+
+export function UndoneMark() {
   return <span className="ml-1.5 rounded border border-line px-1 py-px text-[10px] text-muted" title="This change was reverted with Undo">Undone</span>;
 }
 
-function RunCard({ item: c }: { item: RunItem }) {
+function RunCard({ item: c, compact = false }: { item: RunItem; /** Only the reply: its steps are one click away. */ compact?: boolean }) {
   const [details, setDetails] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const changed = c.calls.filter((x) => x.tool !== 'tools.search');
@@ -209,19 +266,19 @@ function RunCard({ item: c }: { item: RunItem }) {
   // Every tool the reply used, always visible: what the model did is never hidden.
   const trail = c.calls.length > 0 && (
     <div className="mt-1.5 flex flex-wrap items-center gap-1">
-      {c.calls.map((x, i) => (
+      {(!compact || details) && c.calls.map((x, i) => (
         <span key={i} title={x.label ?? x.tool} className={cx('rounded border px-1.5 py-px font-mono text-[10px]', !x.ok ? 'border-bad/40 text-bad' : x.note ? 'border-line text-muted line-through' : 'border-line text-ink-2')}>
           {x.tool}
         </span>
       ))}
       <button className="cursor-pointer text-[10px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setDetails(!details)} aria-expanded={details}>
-        {details ? 'Hide details' : 'Details'}
+        {details ? 'Hide details' : compact ? `${done || changed.length} step${(done || changed.length) === 1 ? '' : 's'}` : 'Details'}
       </button>
-      <SentPrompts.Toggle run={c.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} />
+      {(!compact || details) && <SentPrompts.Toggle run={c.id} open={showPrompt} onToggle={() => setShowPrompt(!showPrompt)} />}
     </div>
   );
   return (
-    <div className={cx('text-xs leading-relaxed', c.status === 'error' ? 'rounded-lg bg-bad-soft px-3 py-2' : c.status === 'proposed' ? 'rounded-lg border border-line bg-panel px-3 py-2' : 'px-1')}>
+    <div className={cx(compact ? 'text-[13px] leading-5' : 'text-xs leading-relaxed', c.status === 'error' ? 'rounded-lg bg-bad-soft px-3 py-2' : compact ? '' : c.status === 'proposed' ? 'rounded-lg border border-line bg-panel px-3 py-2' : 'px-1')}>
       {c.status === 'running' ? (
         <div className="flex items-center gap-2 text-ink-2">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-ink-2 border-t-transparent" />
@@ -232,6 +289,7 @@ function RunCard({ item: c }: { item: RunItem }) {
           {c.undone ? withoutUndoHint(c.message ?? '') : c.message}{c.undone && <UndoneMark />}
         </p>
       )}
+      {c.status !== 'running' && <Why text={c.why} />}
       {c.status !== 'running' && <Thoughts run={c.id} className="mt-1.5" />}
       {trail}
       {/* A run that failed before any Tool call has no trail; its prompt still shows. */}
@@ -257,7 +315,7 @@ function RunCard({ item: c }: { item: RunItem }) {
 const fmtHeadline = (v: number, unit: string) => (!Number.isFinite(v) ? '–' : unit === '%' ? `${v.toFixed(2)}%` : readable(Math.round(v)));
 
 /** A file an agent opened from a link, or wants to. The whole link shows, since opening it contacts that website. */
-function OpenCard({ item: c }: { item: Extract<ChatItem, { kind: 'open' }> }) {
+export function OpenCard({ item: c }: { item: Extract<ChatItem, { kind: 'open' }> }) {
   const file = <><b className="font-medium">{c.name}</b> from {c.from}</>;
   return (
     <div className={cx('text-xs leading-relaxed', c.status === 'waiting' ? 'rounded-lg border border-line bg-panel px-3 py-2' : c.status === 'failed' ? 'rounded-lg bg-bad-soft px-3 py-2' : 'px-1')}>
@@ -277,7 +335,7 @@ function OpenCard({ item: c }: { item: Extract<ChatItem, { kind: 'open' }> }) {
 }
 
 /** The changes a run would make, each with a box to leave it out. Applying them is the person's own action. */
-function Proposal({ item: c }: { item: RunItem }) {
+export function Proposal({ item: c }: { item: RunItem }) {
   const items = c.proposal ?? [];
   // What is left out, not what is kept: an agent can add to its Proposal while it waits.
   const [left, setLeft] = useState<string[]>([]);
@@ -308,7 +366,7 @@ function Proposal({ item: c }: { item: RunItem }) {
       </ul>
       {open ? (
         <div className="flex items-center gap-1.5">
-          <span className="flex-1 text-[11px] text-warn">{meaning ? 'Applying confirms the Brief changes you keep.' : 'Question mode asks before changing the dashboard.'}</span>
+          <span className="flex-1 text-[11px] text-warn">{meaning ? 'Applying confirms the definitions you keep.' : 'Question mode asks before changing the dashboard.'}</span>
           <Button size="sm" variant="primary" disabled={!chosen.length} onClick={() => void approve(c.id, chosen)}>Apply {chosen.length < items.length ? `${chosen.length} of ${items.length}` : ''}</Button>
           <Button size="sm" variant="ghost" onClick={() => discard(c.id)}>Discard</Button>
         </div>
@@ -330,7 +388,7 @@ const useSent = (run: string) => {
  */
 
 /** What the model thought on the way to one reply, folded away. Nothing at all when it didn't think. */
-function Thoughts({ run, className }: { run: string; className?: string }) {
+export function Thoughts({ run, className }: { run: string; className?: string }) {
   const sent = useSent(run);
   const thought = sent.filter((e) => e.thinking);
   if (thought.length === 0) return null;
@@ -356,7 +414,7 @@ function Thoughts({ run, className }: { run: string; className?: string }) {
 }
 
 /** What was sent to the model for one reply, and what came back: the prompt behind the answer. */
-function SentPrompts({ run, className }: { run: string; className?: string }) {
+export function SentPrompts({ run, className }: { run: string; className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className={className}>

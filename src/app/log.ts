@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 
 /** @guide privacy 10 See for yourself
- * [[Show logs]], in the menu at the top right, has every request to a model and to the database, word for word. The [[Privacy]] tab sums it up. Logs are kept in memory only, and are gone when you close the tab.
+ * [[Show logs]], in [[Settings]] under [[Logs]], has every request to a model and to the database, word for word. [[Privacy]], on the same page, sums it up. Logs are kept in memory only, and are gone when you close the tab.
  */
 
 export type LogKind = 'model' | 'sql' | 'chart' | 'guard' | 'brief' | 'tool' | 'app';

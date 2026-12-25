@@ -2,7 +2,7 @@
 // rows into the browser. Pure: no fetch, no storage. app/connection.ts sends the requests.
 
 /** @guide data 14 From ClickHouse
- * Copy the result of one query from your own ClickHouse into the browser. On the start page, choose **ClickHouse** and give the server's address, a user and a password; the settings menu keeps the connection, to change or forget it. Then pick a table or write a query and choose **Copy into the browser**. Its rows, a million at most unless you change it, become the dataset, and from then on everything runs in your tab, as with a file.
+ * Copy the result of one query from your own ClickHouse into the browser. On the start page, choose **ClickHouse** and give the server's address, a user and a password; [[Settings]] keeps the connection, to change or forget it. Then pick a table or write a query and choose **Copy into the browser**. Its rows, a million at most unless you change it, become the dataset, and from then on everything runs in your tab, as with a file.
  *
  * - **Your password** is kept in this tab only, until you close it, unless you tick **Remember the password on this computer**. It never goes into the Logs, a share link or a model, and an agent can't see it.
  * - **Every query only reads.** DataPier asks ClickHouse to refuse changes (`readonly=1`) on every request, unless the user is read-only already.

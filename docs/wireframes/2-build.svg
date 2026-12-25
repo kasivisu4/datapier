@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-label="Build: the engineer reviews and publishes" font-family="Geist, Inter, -apple-system, 'Segoe UI', Arial, sans-serif"><title>Build: the engineer reviews and publishes</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#63636B"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="719" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="719" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Brief</text>
+<rect x="10" y="96" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Build</text>
+<text x="24" y="152" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="674" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="698" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio</text>
+<rect x="359.8" y="16" width="169" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="444.3" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">Draft v3 · 2 warnings</text>
+<text x="222" y="84.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Executives still see v2</text>
+<rect x="1040" y="64" width="140" height="30" rx="7" fill="#18181B" stroke="#18181B"/>
+<text x="1110.0" y="84.0" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Verify &amp; Publish</text>
+<rect x="900" y="64" width="128" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="964.0" y="84.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Version details</text>
+<circle cx="1180" cy="64" r="11" fill="#2563EB"/>
+<text x="1180" y="68.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<rect x="1010" y="11" width="174" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1097" y="31" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Preview as executive</text>
+<circle cx="1008" cy="11" r="11" fill="#2563EB"/>
+<text x="1008" y="15.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<text x="222" y="126" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Review &amp; Publish</text>
+<text x="362" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Connections &amp; Schema</text>
+<text x="530" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">SQL &amp; What&#x27;s running</text>
+<text x="700" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Reviewed questions</text>
+<line x1="222" y1="138" x2="1180" y2="138" stroke="#C9C9CE" stroke-width="1"/>
+<line x1="222" y1="138" x2="334" y2="138" stroke="#18181B" stroke-width="2"/>
+<rect x="222" y="154" width="958" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Datasets</text>
+<text x="238" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">1 main, 1 lookup</text>
+<rect x="390" y="164" width="380" height="52" rx="8" fill="#fff" stroke="#18181B"/>
+<text x="404" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">applications · main</text>
+<text x="756" y="185" font-size="12" fill="#B45309" font-weight="600" text-anchor="end">2 warnings</text>
+<text x="404" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Feeds all 6 charts and 4 reviewed questions</text>
+<rect x="784" y="164" width="380" height="52" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="798" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">branches · lookup</text>
+<text x="1150" y="185" font-size="12" fill="#15803D" font-weight="600" text-anchor="end">✓ Ready</text>
+<text x="798" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Joined on branch_id · used in 2 of the charts</text>
+<circle cx="1180" cy="154" r="11" fill="#2563EB"/>
+<text x="1180" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<g transform="translate(0 86)">
+<rect x="222" y="154" width="470" height="206" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="180" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">1. Rows kept at each step · applications</text>
+<circle cx="692" cy="154" r="11" fill="#2563EB"/>
+<text x="692" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">4</text>
+<text x="238" y="213" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Raw</text>
+<rect x="300" y="198" width="280" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="213" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">43,820</text>
+<text x="238" y="247" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Silver</text>
+<rect x="300" y="232" width="270" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="247" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">42,240</text>
+<text x="238" y="281" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Gold</text>
+<rect x="300" y="266" width="270" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="281" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">42,240</text>
+<text x="238" y="324.0" font-size="12.5" fill="#B45309" font-weight="600" text-anchor="start">1,580 rows dropped (3.6%), no definition explains it</text>
+<text x="238" y="350.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="start">Show the dropped rows</text>
+<rect x="708" y="154" width="472" height="206" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="724" y="180" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">2. Definitions, v2 → v3 · applications</text>
+<circle cx="1180" cy="154" r="11" fill="#2563EB"/>
+<text x="1180" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">5</text>
+<text x="724" y="208" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Originations</text>
+<text x="724" y="228.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">include refinances  →  leave out refinances</text>
+<rect x="1010" y="196" width="76" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1048.0" y="215.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Confirm</text>
+<rect x="1094" y="196" width="70" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1129.0" y="215.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Flag</text>
+<line x1="724" y1="240" x2="1164" y2="240" stroke="#C9C9CE" stroke-width="1"/>
+<text x="724" y="260" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Risk tiers</text>
+<text x="724" y="280.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">2 tiers  →  3 tiers</text>
+<rect x="1010" y="248" width="76" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1048.0" y="267.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Confirm</text>
+<rect x="1094" y="248" width="70" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1129.0" y="267.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Flag</text>
+<line x1="724" y1="292" x2="1164" y2="292" stroke="#C9C9CE" stroke-width="1"/>
+<text x="724" y="312" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Default</text>
+<text x="724" y="332.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">90 days late (unchanged)</text>
+</g>
+<g transform="translate(0 68)">
+<rect x="222" y="392" width="958" height="192" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="418" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">3. Flags · all datasets</text>
+<circle cx="1180" cy="392" r="11" fill="#2563EB"/>
+<text x="1180" y="396.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">6</text>
+<rect x="238" y="434" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="434" width="4" height="40" rx="2" fill="#B45309" stroke="none"/>
+<text x="256" y="459" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Warning · check</text>
+<text x="440" y="459" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">1,580 rows dropped between Raw and Silver</text>
+<rect x="1072" y="439" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="459.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Resolve</text>
+<rect x="238" y="482" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="482" width="4" height="40" rx="2" fill="#B45309" stroke="none"/>
+<text x="256" y="507" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Warning · suggested by AI</text>
+<text x="440" y="507" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Mortgage amounts are only 44% measured</text>
+<rect x="1072" y="487" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="507.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Resolve</text>
+<rect x="238" y="530" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="530" width="4" height="40" rx="2" fill="#2563EB" stroke="none"/>
+<text x="256" y="555" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Question from a reader</text>
+<text x="440" y="555" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">“What is the default risk next year?”</text>
+<rect x="1072" y="535" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="555.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Answer</text>
+</g>
+<text x="222" y="676" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">An error in any dataset, such as over 5% of rows dropped without a reason, blocks the whole version.</text>
+<text x="222" y="695" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">An owner can override one with a note that readers can see.</text>
+</svg>

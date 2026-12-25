@@ -10,7 +10,7 @@ What the first version commits to. Terms are defined in [CONTEXT.md](../CONTEXT.
 - **Prompts.** Every action in the app is a Tool, and one prompt box lets the model call any of them except the few only a person may use, such as confirming a field. Question mode decides what a model's changes do: Grill proposes everything, Hybrid applies presentation changes and proposes meaning changes, Auto applies both but keeps meaning changes assumed. Everything can be undone. A question becomes a Temporary answer, shown as a temporary Tile that can be pinned. Before each model call, the Tools likely to matter are found in the browser and only their schemas are sent; the model can search for more. Every step has a measured token budget, so prompts stay small for local models however many Tools there are. See [architecture](./architecture.md#changing-anything-with-a-prompt).
 - **Tile suggestions.** After a build, Tools (no model) check each Tile for readability, such as too many categories, multi-value columns or skewed values, and offer a fix that can be applied or dismissed. In Auto, presentation fixes are applied and described in one note, and one Undo reverts them.
 - **SQL.** Users can write their own. Pinned results become SQL tiles, marked as outside the Brief.
-- **Personas.** Provide starting Layouts of Panels. They never restrict users or change calculations.
+- **Workspaces** (they replaced Personas). Brief, Build and Explore show the same data in three ways. They never restrict users or change calculations.
 - **Charts.** The model works from the Mosaic spec and the Chart catalog.
 
 ## Trust rules

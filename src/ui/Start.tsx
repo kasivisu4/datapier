@@ -2,25 +2,19 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { LINK_SERVICES } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
-import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, useApp, type DatasetChoice } from '../app/store';
-import { Button, cx } from './primitives';
+import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, openLive, useApp, type DatasetChoice } from '../app/store';
+import { cx } from './primitives';
 import { PACKS } from '../domain';
-import { ChooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
+import { chooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
 import { field, link as linkStyle, linkMuted, primary } from './startStyle';
 import { useConnection } from '../app/connection';
+import { clearSaved, useAutosave } from '../app/autosave';
 
-/** Public Hugging Face datasets to try: one small, one with several parts, one far larger than a tab holds. */
-const EXAMPLE_DATASETS = [
+/** Public Hugging Face datasets to try a link with: one small, one with several parts, one far larger than a tab holds. */
+const EXAMPLES = [
   { label: 'Census income', about: '32,561 people: age, work, education, income', link: 'https://huggingface.co/datasets/scikit-learn/adult-census-income' },
   { label: 'California housing', about: 'house prices by district, in 3 parts', link: 'https://huggingface.co/datasets/gvlassis/california_housing' },
   { label: 'Bank complaints', about: '16.5 million complaints about US banks and lenders', link: 'https://huggingface.co/datasets/Mouwiya/cfpb-consumer-complaints' },
-];
-
-/** Public files to try a link with. */
-const EXAMPLE_LINKS = [
-  { label: 'Apple stock, 2014', about: 'daily prices', link: 'https://github.com/plotly/datasets/blob/master/2014_apple_stock.csv' },
-  { label: 'Gapminder', about: 'countries by year', link: 'https://github.com/plotly/datasets/blob/master/gapminder_unfiltered.csv' },
-  { label: 'COVID-19 by country', about: 'daily cases', link: 'https://github.com/datasets/covid-19/blob/main/data/countries-aggregated.csv' },
 ];
 
 /** A Hugging Face dataset's parts, and how many rows to load. */
@@ -31,8 +25,8 @@ function DatasetPicker({ choice }: { choice: DatasetChoice }) {
   const ok = Number.isInteger(most) && most > 0;
   const rows = choice.parts.find((p) => p.id === part)?.rows ?? 0;
   return (
-    <section aria-label="Choose what to load" className="mt-6 border-t border-line pt-6">
-      <h2 className="text-[15px] font-medium tracking-[-0.011em]">{choice.repo} on Hugging Face</h2>
+    <section aria-label="Choose what to load" className="card mt-3 px-4 py-4">
+      <h2 className="text-[13px] font-semibold">{choice.repo} on Hugging Face</h2>
       {choice.parts.length > 1 && (
         <fieldset className="mt-2">
           <legend className="text-xs text-ink-2">It has {choice.parts.length} parts. Which one?</legend>
@@ -62,56 +56,24 @@ function DatasetPicker({ choice }: { choice: DatasetChoice }) {
   );
 }
 
-/** One of the four ways in, a row between rules: title, a line on what it does, then its control. */
-function Way({ title, about, children, dragging, ...drop }: {
-  title: string; about: ReactNode; children: ReactNode; dragging?: boolean;
-  onDragOver?: (e: React.DragEvent) => void; onDragLeave?: () => void; onDrop?: (e: React.DragEvent) => void;
+/** One source, a card. Its first line is the button; what it asks for, if anything, opens under it. */
+function Source({ title, about, aside, onClick, open, active, children }: {
+  title: string; about: string; aside?: ReactNode; onClick: () => void; open?: boolean; active?: boolean; children?: ReactNode;
 }) {
   return (
-    <section aria-label={title} {...drop} className={cx('border-b border-line py-6', dragging && 'bg-faint')}>
-      <h2 className="text-[15px] font-medium leading-[1.3] tracking-[-0.011em]">{title}</h2>
-      <div className="mt-1 text-[14px] leading-[1.5] text-muted">{about}</div>
-      <div className="mt-3">{children}</div>
+    <section aria-label={title} className={cx('card transition-colors duration-[120ms]', active ? 'border-select!' : !open && 'hover:border-edge!')}>
+      <button
+        type="button" onClick={onClick} aria-expanded={open} aria-label={title} aria-description={about}
+        className="flex w-full cursor-pointer items-center gap-4 rounded-xl px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-select"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-ink">{title}</span>
+          <span className="mt-0.5 block text-[12px] leading-[1.4] text-muted">{about}</span>
+        </span>
+        {aside}
+      </button>
+      {open && <div className="px-4 pb-4">{children}</div>}
     </section>
-  );
-}
-
-/** The product, in its own words. While ClickHouse is open it steps back to the tagline. */
-function Hero({ compact }: { compact: boolean }) {
-  if (compact) return <h1 className="mb-6 pt-8 text-[20px] font-medium leading-[1.3] tracking-[-0.015em]">Every number, with the working shown.</h1>;
-  return (
-    <header className="pt-12">
-      <p className="mb-3 text-[12px] font-medium uppercase tracking-[0.04em] text-muted">DataBrief</p>
-      <h1 className="text-[32px] font-medium leading-[1.2] tracking-[-0.022em]">Every number, with the working shown.</h1>
-      <p className="mt-2 text-[16px] leading-[1.5] tracking-[-0.011em] text-ink-2">Your data, your definitions, your agent.</p>
-      <p className="mt-3 text-[15px] leading-[1.6] text-muted">
-        DataBrief turns a file into a live dashboard in this tab and keeps every definition, check and query visible. DuckDB reads it here, so nothing is uploaded and no account is needed. An agent can help. Only you confirm what the numbers mean.
-      </p>
-    </header>
-  );
-}
-
-/** Fixed along the bottom, so it stays on screen through every step: which model is connected, and what it may do. */
-function ModelBar() {
-  const llmStatus = useApp((s) => s.llmStatus);
-  const model = useApp((s) => s.llm.model);
-  const wide = useClickHouseStep() === 'explore';
-  const dot = llmStatus === 'ok' ? 'bg-good' : llmStatus === 'checking' ? 'bg-muted animate-pulse' : 'bg-warn';
-  return (
-    <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface">
-      <div className={cx('mx-auto flex min-h-10 items-center gap-2 px-6 py-2 text-[13px] text-muted', wide ? 'max-w-[1008px]' : 'max-w-[688px]')}>
-        <span aria-hidden className={cx('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
-        {llmStatus === 'ok' ? (
-          <p><span className="font-medium text-ink">Model connected</span> <span className="font-mono text-[12px]">{model}</span> · It can check the Brief and answer questions. It cannot confirm a definition.</p>
-        ) : llmStatus === 'checking' ? (
-          <p>Looking for a local model…</p>
-        ) : (
-          <p>
-            <span className="font-medium text-ink">No model connected.</span> You can still load data and explore the dashboard; the Brief will come from column names. For Q&A, start LM Studio with <code className="font-mono text-[12px] text-ink-2">lms server start --cors</code> or run Ollama, then open Model settings.
-          </p>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -121,113 +83,105 @@ function ModelBar() {
  * ![A dashboard, seconds after opening a file](/dashboard.webp)
  */
 
+/** Over data that is open: the way back to it. After a reload whose data wasn't kept: how to go on. */
+function Resume() {
+  const open = useApp((s) => (s.profile ? s.fileName : ''));
+  const waiting = useAutosave((s) => s.waiting);
+  const connected = useConnection((s) => s.status === 'ok');
+  if (open) return (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-l-2 border-edge pl-3 text-[13px] text-ink-2">
+      <span><b className="font-medium text-ink">{open}</b> is still open. Opening other data replaces it.</span>
+      <button type="button" className={linkStyle} onClick={() => { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null }); }}>Back to {open}</button>
+    </div>
+  );
+  if (!waiting) return null;
+  return (
+    <section aria-label="Pick up where you left off" className="mb-4 border-l-2 border-edge pl-3 text-[13px] text-ink-2">
+      <p className="font-medium text-ink">Pick up where you left off</p>
+      <p className="mt-0.5">{waiting.liveSql ? 'Your dashboard reads ClickHouse live. Connect again, and it comes back.' : <>Open <b className="font-medium text-ink">{waiting.fileName}</b> again and your dashboard comes back. It was too large to keep in this browser.</>}</p>
+      <div className="flex gap-4">
+        {waiting.liveSql && (connected
+          ? <button type="button" className={linkStyle} onClick={() => void openLive(waiting.liveSql)}>Open it live again</button>
+          : <button type="button" className={linkStyle} onClick={() => useConnection.setState({ step: 'connect', failed: '' })}>Connect to ClickHouse</button>)}
+        <button type="button" className={linkMuted} onClick={() => void clearSaved()}>Forget it</button>
+      </div>
+    </section>
+  );
+}
+
+/** Explore before any data is open: where to read it from. Data shared by a workspace will be listed under "Your data". */
 export function Start() {
   const error = useApp((s) => s.error);
   const clickHouseFailed = useConnection((s) => s.failed);
+  const address = useConnection((s) => s.address);
   const choice = useApp((s) => s.datasetChoice);
   const ch = useClickHouseStep();
   const [drag, setDrag] = useState(false);
-  const [other, setOther] = useState<'link' | 'sample' | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   // Kept while the file is fetched, so a link that didn't work can be corrected.
   const [link, setLink] = useState(() => useApp.getState().link);
+  const [linking, setLinking] = useState(!!link);
 
   const onFiles = (files: FileList | null) => {
     const f = files?.[0];
     if (f) void loadDataset(f);
   };
   const open = (x: string) => { setLink(x); void loadLink(x); };
-  const closeClickHouse = () => useConnection.setState({ step: 'closed' });
-
-  const fileInput = <input ref={picker} type="file" aria-label="Data file" accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => onFiles(e.target.files)} />;
-  const linkForm = (
-    <>
-      <form className="flex items-center gap-3" onSubmit={(e) => { e.preventDefault(); void loadLink(link); }}>
-        <input
-          aria-label="Link to a data file" value={link} onChange={(e) => setLink(e.target.value)} spellCheck={false}
-          placeholder="A Hugging Face dataset, GitHub, Google Sheets or Drive, S3…" className={cx(field, 'min-w-0 flex-1')}
-        />
-        <button type="submit" className={linkStyle} disabled={!link.trim()}>Open link</button>
-      </form>
-      <details className="mt-2">
-        <summary className={cx(linkStyle, 'list-none')}>Which links work?</summary>
-        <dl className="mt-3 space-y-3 text-[13px] leading-[1.5] text-muted">
-          {LINK_SERVICES.map((s) => (
-            <div key={s.name}>
-              <dt className="font-medium text-ink">{s.name}</dt>
-              <dd>{s.howTo}</dd>
-              <dd><code className="break-all font-mono text-[12px] text-ink-2">{s.example}</code></dd>
-            </div>
-          ))}
-        </dl>
-      </details>
-    </>
-  );
-  const samples = PACKS.flatMap((p) => p.samples.map((sample) => ({ p, sample })));
-  const sampleControls = (
-    <>
-      {samples.map(({ p, sample }) => (
-        <button key={sample.url} type="button" className={linkStyle} onClick={() => void loadDataset({ name: sample.fileName, url: sample.url }, p.id)}>
-          Use {sample.label.toLowerCase()}
-        </button>
-      ))}
-      <p className="mt-4 text-[12px] font-medium text-muted">Hugging Face</p>
-      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-        {EXAMPLE_DATASETS.map((x) => <button key={x.link} type="button" className={linkStyle} title={`${x.about} · ${x.link}`} onClick={() => open(x.link)}>{x.label}</button>)}
-      </div>
-      <p className="mt-4 text-[12px] font-medium text-muted">GitHub</p>
-      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-        {EXAMPLE_LINKS.map((x) => <button key={x.link} type="button" className={linkStyle} title={`${x.about} · ${x.link}`} onClick={() => open(x.link)}>{x.label}</button>)}
-      </div>
-    </>
-  );
-  const otherWay = (which: 'link' | 'sample', label: string) => (
-    <button type="button" className={cx(linkStyle, other === which && 'underline underline-offset-[3px]')} onClick={() => setOther(other === which ? null : which)}>{label}</button>
-  );
 
   return (
-    <div className={cx('mx-auto w-full flex-1 px-6 pb-16', ch === 'explore' ? 'max-w-[1008px]' : 'max-w-[688px]')}>
-      <Hero compact={ch !== 'closed'} />
-      {ch === 'closed' ? (
-        <div className="mt-8 border-t border-line">
-          <Way
-            title="From your computer" about="CSV, TSV, JSON, JSON Lines or Parquet, up to about 1 GB."
-            dragging={drag} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
-          >
-            <label className={cx(primary, 'focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent')}>Choose a file{fileInput}</label>
-            <p className="mt-2 text-[12px] text-muted">or drop a file on this card</p>
-          </Way>
-          <Way title="From a link" about="The file comes straight from that website to this tab. It must be open to anyone with the link.">
-            {linkForm}
-          </Way>
-          <Way title="From ClickHouse" about="Browse its tables, then copy a query's rows into this tab or open it live.">
-            <ChooseClickHouse />
-          </Way>
-          <Way title="Try a sample" about={samples.map(({ p, sample }) => <p key={sample.url}>{sample.description} · {p.label} Domain pack.</p>)}>
-            {sampleControls}
-          </Way>
+    <div
+      className={cx('mx-auto w-full px-6 pb-16 pt-10 max-sm:px-4 max-sm:pt-6', ch === 'explore' ? 'max-w-[1008px]' : 'max-w-[640px]')}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false); }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
+    >
+      <div className="mb-4 flex items-baseline justify-between gap-4">
+        <h1 className="text-[16px] font-semibold">Your data</h1>
+        <p className="text-[12px] text-muted">Only you can see it</p>
+      </div>
+      <Resume />
+      {ch !== 'closed' ? <ClickHousePanel /> : (
+        <div className="space-y-3">
+          <input ref={picker} type="file" aria-label="Data file" tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => onFiles(e.target.files)} />
+          <Source title="File" about={drag ? 'Drop it to open it' : 'CSV, Parquet or JSON. Choose one, or drop it here'} active={drag} onClick={() => picker.current?.click()} />
+          <Source title="Link" about="A web address or Hugging Face dataset" open={linking} onClick={() => setLinking(!linking)}>
+            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void loadLink(link); }}>
+              <input
+                aria-label="Link to a data file" value={link} onChange={(e) => setLink(e.target.value)} spellCheck={false} autoFocus
+                placeholder="https://" className={cx(field, 'min-w-0 flex-1')}
+              />
+              <button type="submit" className={primary} disabled={!link.trim()}>Open link</button>
+            </form>
+            <p className="mt-3 text-[12px] leading-[1.6] text-muted">
+              Try {EXAMPLES.map((x, i) => <span key={x.link}>{i > 0 && ', '}<button type="button" className="cursor-pointer text-ink-2 underline decoration-line underline-offset-[3px] hover:text-ink" title={`${x.about} · ${x.link}`} onClick={() => open(x.link)}>{x.label}</button></span>)}
+            </p>
+            <details className="mt-1">
+              <summary className="inline-block cursor-pointer list-none text-[12px] text-muted hover:text-ink hover:underline hover:underline-offset-[3px]">Which links work?</summary>
+              <dl className="mt-3 space-y-3 text-[12px] leading-[1.5] text-muted">
+                {LINK_SERVICES.map((s) => (
+                  <div key={s.name}>
+                    <dt className="font-medium text-ink">{s.name}</dt>
+                    <dd>{s.howTo}</dd>
+                    <dd><code className="break-all font-mono text-ink-2">{s.example}</code></dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          </Source>
+          <Source
+            title="Your own ClickHouse" about="Your address and sign-in, read-only" onClick={chooseClickHouse}
+            aside={address && <span className="min-w-0 truncate font-mono text-[12px] text-muted max-sm:hidden">{address.user}@{new URL(address.url).host}</span>}
+          />
         </div>
-      ) : (
-        <>
-          <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]">
-            <span className="text-muted">Other ways</span>
-            <label className={linkStyle}>From your computer{fileInput}</label>
-            {otherWay('link', 'From a link')}
-            {otherWay('sample', 'Try a sample')}
-          </div>
-          {other && (
-            <div className="mb-6 border-y border-line py-4">
-              {other === 'link' ? <><p className="mb-3 text-[14px] leading-[1.5] text-muted">The file comes straight from that website to this tab. It must be open to anyone with the link.</p>{linkForm}</> : sampleControls}
-              <div><button type="button" className={cx(linkMuted, 'mt-4')} onClick={() => { setOther(null); closeClickHouse(); }}>Back to all four ways</button></div>
-            </div>
-          )}
-          <ClickHousePanel />
-        </>
       )}
       {choice && <DatasetPicker key={choice.repo} choice={choice} />}
       {error && error !== clickHouseFailed && <p role="alert" className="mt-4 border-l-2 border-bad pl-3 text-[13px] text-bad">{error}</p>}
-      <ModelBar />
+      {ch === 'closed' && (
+        <p className="mt-6 text-[12px] text-muted">
+          No data at hand? {PACKS.flatMap((p) => p.samples.map((x) => (
+            <button key={x.url} type="button" className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title={x.description} onClick={() => void loadDataset({ name: x.fileName, url: x.url }, p.id)}>Use {x.label.toLowerCase()}</button>
+          )))}
+        </p>
+      )}
     </div>
   );
 }

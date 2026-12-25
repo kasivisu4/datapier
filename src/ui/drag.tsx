@@ -233,7 +233,7 @@ export function useArranging(o: { slots: Slot[]; cells: Cell[]; width: number; s
   };
 
   /** The edges of one card that can be pulled. Arrow keys work too. */
-  const edges = (id: string) => {
+  const edges = (id: string, only: { height: boolean } = { height: true }) => {
     const mine = o.cells.find((c) => c.id === id)?.box;
     if (!mine) return null;
     const by = (make: (g: Grid) => Grid) => { const g = shown(); commit(g, make(g), id); };
@@ -254,7 +254,8 @@ export function useArranging(o: { slots: Slot[]; cells: Cell[]; width: number; s
             <span className={cx('h-10 w-1', bar, active('width') && 'bg-ink! opacity-100!')} />
           </div>
         )}
-        <div
+        {/* Words are as tall as they need. */}
+        {only.height && <div
           role="separator" aria-orientation="horizontal" tabIndex={0} aria-label="Resize height" aria-valuenow={mine.h}
           title="Drag to make only this chart taller or shorter. Double-click for automatic"
           className="group/edge absolute -bottom-[17px] left-3 right-4 z-10 flex h-4 cursor-row-resize touch-none items-center justify-center outline-none"
@@ -262,8 +263,8 @@ export function useArranging(o: { slots: Slot[]; cells: Cell[]; width: number; s
           onKeyDown={keys({ ArrowUp: () => by((g) => pullBottom(g, id, mine.h - 1)), ArrowDown: () => by((g) => pullBottom(g, id, mine.h + 1)) })}
         >
           <span className={cx('h-1 w-10', bar, active('height') && 'bg-ink! opacity-100!')} />
-        </div>
-        {!single && (
+        </div>}
+        {!single && only.height && (
           <div data-corner aria-hidden title="Drag to change the width and the height" className="group/corner absolute -bottom-1 -right-1 z-20 flex h-5 w-5 cursor-nwse-resize touch-none items-center justify-center" onPointerDown={stretch(id, 'both')}>
             <svg width="9" height="9" viewBox="0 0 9 9" className="text-edge opacity-0 transition-opacity group-hover/card:opacity-100 group-hover/corner:text-ink pointer-coarse:opacity-100"><path d="M8 1v5a2 2 0 0 1-2 2H1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
           </div>

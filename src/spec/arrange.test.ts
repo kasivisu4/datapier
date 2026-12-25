@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, boxOf, COLUMNS, endOf, fillHole, fromRows, gridFor, gridOnScreen, holesIn, nest, percentOf, placesOf, pullBottom, pullSide, put, remove, setColumns, settle, sharesEdge, toIndex, type Grid, type Slot } from './arrange';
+import { acrossPage, arrange, boxOf, COLUMNS, endOf, fillHole, fromRows, gridFor, gridOnScreen, holesIn, nest, percentOf, rowsForWords, placesOf, pullBottom, pullSide, put, remove, setColumns, settle, sharesEdge, toIndex, type Grid, type Slot } from './arrange';
 
 const t = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
 /** Each Tile as "id x,y wxh". */
@@ -188,5 +188,18 @@ describe('the dashboard as one spec', () => {
     for (const g of [settle(FIVE), pullBottom(FIVE, 'a', 14), pullSide(pullBottom(FIVE, 'a', 14), 'c', 9), settle([t('a', 0, 0, 8, 5), t('b', 8, 0, 4, 10), t('c', 0, 5, 4, 10), t('d', 4, 10, 8, 5), t('e', 4, 5, 4, 5)])]) {
       expect(nest(cells(g)).flatMap(ids).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
     }
+  });
+});
+
+describe('words between charts', () => {
+  it('are as tall as they need and no taller', () => {
+    expect(rowsForWords(24)).toBe(1);
+    expect(rowsForWords(25)).toBe(2);
+    expect(rowsForWords(64)).toBe(2);
+  });
+  it('start a section across the page: what is under it moves down, what is over it stays', () => {
+    const g = acrossPage([...FIVE, t('h', 0, 27, 12, 1)], 'h', 'c');
+    sound(g);
+    expect(said(g).filter((x) => /^[ahcd] /.test(x))).toEqual(['a 0,0 6x9', 'h 0,9 12x1', 'c 0,10 6x9', 'd 6,10 6x9']);
   });
 });

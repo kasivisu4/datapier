@@ -9,12 +9,6 @@ import { ResultTable } from './Charts';
 import { CODE_COLORS } from './codeColors';
 import { Button, Card, CheckBadge } from './primitives';
 
-// Domain-neutral examples that show what the guard blocks.
-const GUARD_EXAMPLES = [
-  { label: 'Try: delete rows', sql: `DELETE FROM ${RAW_TABLE}` },
-  { label: 'Try: read another file', sql: "SELECT * FROM read_csv('/etc/passwd')" },
-];
-
 /** @guide sql 20 Put a result on the dashboard
  * [[Pin as SQL tile]] adds it. SQL tiles are marked, because your query, not the Brief, says what they mean.
  */
@@ -25,7 +19,7 @@ export function SqlExplorer() {
   const profile = useApp((s) => s.profile);
   const brief = useApp((s) => s.history.present.brief);
   const pack = usePack();
-  const examples = [...pack.sqlExamples(brief), ...GUARD_EXAMPLES];
+  const examples = pack.sqlExamples(brief);
   const derived = pack.derivedColumns;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -66,13 +60,13 @@ export function SqlExplorer() {
   }, [sqlText]);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
-      <div className="space-y-3">
-        <div className="overflow-hidden rounded-lg border border-line bg-panel">
+    <div className="grid items-start gap-4 lg:grid-cols-[1fr_220px]">
+      <div className="min-w-0 space-y-3">
+        <div className="overflow-hidden card">
           <div ref={host} className="h-48" />
           <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
             <Button variant="primary" size="sm" onClick={() => void execute()} disabled={busy}>Run</Button>
-            <span className="text-[11px] text-muted">⌘/Ctrl + Enter · read-only · loaded tables only</span>
+            <span className="text-[11px] text-muted">⌘/Ctrl + Enter · read-only</span>
             <div className="ml-auto flex flex-wrap gap-1">
               {examples.map((e) => <Button key={e.label} size="sm" variant="ghost" onClick={() => setDoc(e.sql)}>{e.label}</Button>)}
             </div>

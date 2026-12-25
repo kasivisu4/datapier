@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelMargin, rotates, shownCategories } from './buildSpec';
+import { drawnCategories, labelMargin, rotates, shownCategories } from './buildSpec';
 
 describe('Category labels', () => {
   it('gives long category labels room, within reason', () => {
@@ -14,6 +14,13 @@ describe('Category labels', () => {
     expect(shownCategories({}, 12)).toBeUndefined();
     expect(shownCategories({ topN: 10 }, 151)).toBe(10);
     expect(shownCategories({ topN: 0 }, 151)).toBeUndefined();
+  });
+
+  it('counts the categories there are, not the ones asked for', () => {
+    expect(drawnCategories({ topN: 25 }, 5)).toBe(5);
+    expect(drawnCategories({ topN: 10 }, 151)).toBe(10);
+    expect(drawnCategories({}, 151)).toBe(25);
+    expect(drawnCategories({ topN: 0 }, 40)).toBe(40);
   });
 
   it('turns many long labels along the bottom, unless you chose otherwise', () => {

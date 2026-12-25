@@ -2,10 +2,12 @@
 // Anyone can write a share, so opening one trusts nothing in it. The Brief is drafted again from the data
 // and only choices it offers are taken over; the Layout must match the schema below exactly. Pure: no DOM, no I/O.
 import { emptyBrief, reduceBrief } from './brief';
-import { AGGREGATES, MARKS, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, HUE_NAMES, GROUP_SCHEMES, RAMP_SCHEMES, SCALE_TYPES, applyPatch, fromOldLook } from './chartSpec';
+import { AGGREGATES, MARKS, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, HUE_CHOICES, GROUP_SCHEMES, RAMP_SCHEMES, SCALE_TYPES, applyPatch, fromOldLook } from './chartSpec';
 import type { Doc } from './edit';
 import type { Filter, FilterValue } from './filter';
-import type { Layout, Tile, TileSource } from './layout';
+import { CONTROL_IDS, MAX_CONTROLS } from './filterControls';
+import { KPI_DETAIL_IDS } from './kpis';
+import { isNote, MAX_TEXT, TEXT_STYLES, type Layout, type Tile, type TileSource } from './layout';
 import { quoteIdent, type DomainPack } from './pack';
 import { s, type Schema } from './schema';
 import { columnOf } from './chartEdit';
@@ -43,7 +45,7 @@ export interface SharedDoc {
 
 export class ShareError extends Error {}
 
-/** The share of a dashboard. Evidence, reasons and the conversation stay behind. */
+/** The share of a dashboard. Evidence, reasons, the conversation and scratch notes stay behind. */
 export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): SharedDoc {
   return {
     v: 1,
@@ -53,7 +55,7 @@ export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): Shar
       const f = doc.brief.fields[id];
       return { id, value: f.value, confirmed: f.status === 'confirmed', by: f.source ?? 'rule' };
     }),
-    layout: doc.layout,
+    layout: { ...doc.layout, tiles: doc.layout.tiles.filter((t) => !isNote(t)) },
   };
 }
 
@@ -116,8 +118,8 @@ function only<const T extends string | boolean>(value: T): Schema<T> {
 const filterValue = either<FilterValue>(s.string({ maxLength: 1000 }), s.number(), s.bool());
 const filter = oneRef<Filter>(s.object({
   role: text(), field: text(), keep: s.array(filterValue, { maxItems: 2000 }), drop: s.array(filterValue, { maxItems: 2000 }),
-  min: filterValue, max: filterValue, missing: s.oneOf(['drop', 'only'] as const), label: text(),
-}, ['role', 'field', 'keep', 'drop', 'min', 'max', 'missing', 'label']), ['role', 'field']);
+  min: filterValue, max: filterValue, contains: text(), missing: s.oneOf(['drop', 'only'] as const), label: text(),
+}, ['role', 'field', 'keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']), ['role', 'field']);
 
 const note = either<Note>(
   s.object({ kind: only('highlight'), top: s.int({ min: 0, max: 1000 }), bottom: s.int({ min: 0, max: 1000 }), categories: s.array(text(1000), { maxItems: 200 }) }, ['top', 'bottom', 'categories']),
@@ -127,7 +129,7 @@ const note = either<Note>(
 
 const patch = s.object({
   mark: s.oneOf(MARKS), x: s.nullable(channel), y: s.nullable(channel), color: s.nullable(channel), title: s.nullable(text()),
-  look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_NAMES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool(), as: s.nullable(s.oneOf(['list'] as const)) }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden', 'as']),
+  look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_CHOICES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool(), as: s.nullable(s.oneOf(['list'] as const)) }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden', 'as']),
   scales: s.object({
     value: s.object({ type: s.oneOf(SCALE_TYPES), min: s.number(), max: s.number(), zero: s.bool() }, ['type', 'min', 'max', 'zero']),
     rows: s.object({ type: s.oneOf(SCALE_TYPES), max: s.number() }, ['type', 'max']),
@@ -144,9 +146,12 @@ const source = either<TileSource>(
   s.object({ kind: only('chart') }),
   s.object({ kind: only('sql'), sql }),
   s.object({ kind: only('answer'), sql, question: text(4000), uses: s.array(text(), { maxItems: 100 }) }),
+  s.object({ kind: only('heading'), text: text() }),
+  s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES), suggested: only(true) }, ['suggested']),
 );
+const takeaway = s.object({ text: text(), suggested: only(true) }, ['suggested']);
 
-const tile = s.object({ id: text(), source, patch, dismissed: s.array(text(), { maxItems: 50 }) }, ['dismissed']) as Schema<Tile>;
+const tile = s.object({ id: text(), source, patch, dismissed: s.array(text(), { maxItems: 50 }), takeaway }, ['dismissed', 'takeaway']) as Schema<Tile>;
 
 const columnType: Schema<string> = { json: { type: 'string' }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
 
@@ -155,7 +160,7 @@ const shared = s.object({
   columns: s.array(s.object({ name: text(1000), type: columnType }), { maxItems: 5000 }),
   pack: text(),
   brief: s.array(s.object({ id: text(), value: s.nullable(text(1000)), confirmed: s.bool(), by: s.oneOf(['user', 'model', 'rule'] as const) }), { maxItems: 200 }),
-  layout: s.object({ tiles: s.array(tile, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }) }, ['filters']),
+  layout: s.object({ tiles: s.array(tile, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'kpis']),
 });
 
 export function readShare(json: unknown, packIds: readonly string[]): SharedDoc {

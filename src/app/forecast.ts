@@ -41,7 +41,7 @@ export async function forecast(question: string, id: string, periods: number) {
 /** Continue the measure month by month (or by quarter or year, when that is all the data has). */
 async function ahead(question: string, m: Measure, month: string, day: string, periods: number) {
   const sql = `SELECT ${dateTextSql(month, DAY)} AS period, ${m.sql} AS value, ${dateTextSql(`max(${day})`, DAY)} AS last_day\nFROM ${p()}\nWHERE ${month} IS NOT NULL\nGROUP BY 1\nORDER BY 1`;
-  const scope = answerScope(sql), percent = m.unit === '%';
+  const scope = answerScope(sql, true), percent = m.unit === '%';
   const read = await rowsOf(sql, m.label, scope.wrap);
   const s = evenSeries(read.map((r) => ({ month: String(r.period), value: num(r.value), last: r.last_day == null ? null : String(r.last_day) })), !!m.additive);
   const r = await callRunner<SeriesResult>('forecast', { data: await numbers(['value'], s.values.map((v) => [v])), periods, season: s.season, ...limitsOf(s.values, percent) });
@@ -81,7 +81,7 @@ const AGES = [3, 6, 9, 12, 18, 24, 36, 48, 60];
 /** A measure that grows as rows get older: what a new group will show at each age, never "the next month's value". */
 async function byAge(question: string, m: Measure, { base, hits, asOf, since }: NonNullable<Measure['matures']>, month: string) {
   const sql = `SELECT ${dateTextSql(month, DAY)} AS period, ${base} AS base, ${hits} AS hits\nFROM ${p()}\nWHERE ${month} IS NOT NULL\nGROUP BY 1\nORDER BY 1`;
-  const scope = answerScope(sql);
+  const scope = answerScope(sql, true);
   const [read, [made]] = await Promise.all([rowsOf(sql, m.label, scope.wrap), rowsOf(`SELECT ${dateTextSql(asOf.of, DAY)} AS day FROM ${asOf.from}`, 'the day the data was made')]);
   if (made?.day == null) throw new Error('The day this data was made is unknown, so its ages are too.');
   const ages = agesOn(String(made.day), read.map((r) => String(r.period)));

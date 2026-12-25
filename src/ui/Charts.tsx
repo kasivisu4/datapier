@@ -2,23 +2,27 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { Selection } from '@uwdata/vgplot';
 import { onDatabaseChange, type Row } from '../engine/duckdb';
-import type { ChartKind } from '../app/store';
+import { useApp, type ChartKind } from '../app/store';
 import { valueText, type Forecast } from '../core/forecast';
-import { BLUE } from '../spec/buildSpec';
 import { dressAxes } from '../spec/dress';
 import type { Frame } from '../spec/arrange';
 import { readable, tick } from '../core/number';
 import { cell, pct } from './format';
 import { cx } from './primitives';
 import { Sketch, sketchOf } from './Sketch';
-import { followOn, smooth, type SmoothPlot } from './smooth';
-import { dropPicked, partAt, partPicked, type DrawnChart } from './zoom';
+import { followOn, ROUND_FROM, smooth, type SmoothPlot } from './smooth';
+import { clearable, dropPicked, handOver, letGoOf, markPicked, partAt, partPicked, type DrawnChart } from './zoom';
+import { partEvents, showParts, type PartHands } from './parts';
 import type { Part, Zoomable } from '../core/drill';
 
 /** One cross-filter selection shared by every chart on the dashboard. */
 export const dashboardFilter = Selection.crossfilter();
 // A selection belongs to the charts that made it, and those are drawn again on the other database.
 onDatabaseChange(() => dashboardFilter.reset());
+/** Each dashboard chart's last drawing: closed and opened again, a chart still knows what was selected on it. */
+const lastDrawn = new Map<string, DrawnPlot>();
+// Other data: nothing selected before means anything there.
+useApp.subscribe((s, was) => { if (s.profile !== was.profile && was.profile) { lastDrawn.clear(); dashboardFilter.reset(); } });
 const sharedParams = () => new Map<string, unknown>([['filter', dashboardFilter]]);
 
 /** What can change on a drawn chart without building it again: its size, and the ticks that follow from it. */
@@ -27,13 +31,13 @@ const split = (spec: Record<string, unknown>) => ({
   size: Object.fromEntries(SIZING.map((k) => [k, spec[k]])),
   rest: JSON.stringify(Object.fromEntries(Object.entries(spec).filter(([k]) => !SIZING.includes(k)))),
 });
-interface DrawnPlot extends DrawnChart, Pick<SmoothPlot, 'getAttribute'> { marks: (DrawnChart['marks'][number] & { destroy?(): void; queryError?(e: Error): unknown })[]; setAttribute(name: string, value: unknown, options?: { silent: boolean }): boolean; render(): Promise<void> }
+interface DrawnPlot extends DrawnChart, Pick<SmoothPlot, 'getAttribute'> { marks: (DrawnChart['marks'][number] & { destroy?(): void; queryError?(e: Error): unknown; requestQuery?(): unknown })[]; setAttribute(name: string, value: unknown, options?: { silent: boolean }): boolean; render(): Promise<void> }
 
 /** Zooming by hand: a double-click zooms in, and `onPick` hears what a click or a drag selected, with a way to let go of it. */
 export interface ZoomHands { where: Zoomable; onPick(part: Part | null, drop?: () => void): void; zoom(part: Part): void }
 
 /** Until its first picture arrives, a sketch of it stands in. `wait`: what it needs to know about its data isn't in yet. */
-export function MosaicChart({ spec, version, wait = false, width, frame, hands }: { spec: Record<string, unknown>; version: number; wait?: boolean; width: number; frame: Frame; hands?: ZoomHands }) {
+export function MosaicChart({ spec, version, wait = false, width, frame, hands, parts, keep }: { /** The Tile it is on the dashboard. */ keep?: string; /** Its parts can be selected: an axis, a bar, its average line. */ parts?: PartHands; spec: Record<string, unknown>; version: number; wait?: boolean; width: number; frame: Frame; hands?: ZoomHands }) {
   const ref = useRef<HTMLDivElement>(null);
   /** The sketch is there, fading as the chart appears, or gone. */
   const [sketch, setSketch] = useState<'on' | 'fading' | 'off'>('on');
@@ -44,10 +48,25 @@ export function MosaicChart({ spec, version, wait = false, width, frame, hands }
   const wanted = useRef(size);
   wanted.current = size;
   const drawn = useRef<{ plot: DrawnPlot; at: string } | null>(null);
+  /** The drawing before this one, for what was selected on it. */
+  const last = useRef<DrawnPlot | null>(null);
   const reach = useRef(hands);
   reach.current = hands;
+  const partHands = useRef(parts);
+  partHands.current = parts;
+  const [events] = useState(() => partEvents(() => ({ plot: drawn.current?.plot ?? null, hands: partHands.current, where: reach.current?.where })));
+  const on = parts?.on ?? null, selectable = !!parts;
   useEffect(() => {
-    const onChange = () => { const h = reach.current, d = drawn.current; if (h) h.onPick(d && partPicked(d.plot, h.where), d ? () => dropPicked(d.plot) : undefined); };
+    if (!selectable || !ref.current) return;
+    const root = ref.current, show = () => showParts(root, partHands.current?.on ?? null);
+    show();
+    // Drawn again at another size, or with other rows, its parts are new ones.
+    const seen = new MutationObserver(show);
+    seen.observe(root, { childList: true, subtree: true });
+    return () => seen.disconnect();
+  }, [on, selectable]);
+  useEffect(() => {
+    const onChange = () => { const h = reach.current, d = drawn.current; if (d) markPicked(d.plot); if (h) h.onPick(d && partPicked(d.plot, h.where), d ? letGoOf(d.plot) : undefined); };
     dashboardFilter.addEventListener('value', onChange);
     return () => dashboardFilter.removeEventListener('value', onChange);
   }, []);
@@ -81,7 +100,15 @@ export function MosaicChart({ spec, version, wait = false, width, frame, hands }
         dressAxes(element);
         el = element as Element;
         plot = made;
-        if (plot) smooth(plot as unknown as SmoothPlot);
+        if (plot) {
+          smooth(plot as unknown as SmoothPlot);
+          clearable(plot);
+          // It may have asked for its data already, filtered by its own selection.
+          const before = last.current ?? (keep ? lastDrawn.get(keep) : undefined);
+          if (before && handOver(before, plot)) for (const m of plot.marks) m.requestQuery?.();
+          last.current = plot;
+          if (keep) lastDrawn.set(keep, plot);
+        }
         drawn.current = plot ? { plot, at } : null;
         // The chart drawn before stays up until this one has its picture, then this one moves on from it.
         const show = () => {
@@ -124,7 +151,7 @@ export function MosaicChart({ spec, version, wait = false, width, frame, hands }
 
   return (
     <div
-      data-plot className="mosaic-chart relative" style={{ minHeight: frame.height }} aria-busy={sketch === 'on'}
+      data-plot className="mosaic-chart relative" style={{ minHeight: frame.height }} aria-busy={sketch === 'on'} {...(parts && events)}
       onDoubleClick={(e) => {
         const plot = drawn.current?.plot;
         const part = hands && plot ? partAt(plot, hands.where, e) : null;
@@ -142,6 +169,9 @@ export function MosaicChart({ spec, version, wait = false, width, frame, hands }
 }
 
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+
+/** The most bars an answer's chart draws. */
+const BARS = 60;
 
 /** Small chart for answers and pinned tiles: line, bar, number or table. On the dashboard, `width` and `frame` come from its place in the row, so it lines up with the charts beside it. */
 export function AutoChart({ rows, columns, kind, width = 420, height = 170, frame = { height, marginTop: 10, marginBottom: 24 } }: { rows: Row[]; columns: string[]; kind: ChartKind; width?: number; height?: number; frame?: Frame }) {
@@ -163,8 +193,15 @@ export function AutoChart({ rows, columns, kind, width = 420, height = 170, fram
   }
   if (kind === 'table' || !numCol || columns.length < 2) return <ResultTable rows={rows} columns={columns} max={8} />;
   const xCol = columns[0] === numCol ? columns[1] : columns[0];
-  const data = rows.slice(0, 60).map((r) => ({ x: String(r[xCol]), y: Number(r[numCol]) }));
-  return <MiniChart data={data} kind={kind === 'line' ? 'line' : 'bar'} yLabel={numCol} width={width} frame={frame} />;
+  // A line reads the same with many points. More bars than this are too thin to tell apart, so the rest are left out, and it says so.
+  const line = kind === 'line';
+  const data = (line ? rows : rows.slice(0, BARS)).map((r) => ({ x: String(r[xCol]), y: Number(r[numCol]) }));
+  return (
+    <>
+      <MiniChart data={data} kind={line ? 'line' : 'bar'} yLabel={numCol} width={width} frame={frame} />
+      {data.length < rows.length && <p className="mt-1 text-[12px] text-muted">The first {data.length} of {rows.length.toLocaleString('en-US')} are drawn.</p>}
+    </>
+  );
 }
 
 /** What happened as a solid line, what the model runner predicts as a dashed one with hollow points inside its range. */
@@ -188,12 +225,12 @@ export function ForecastChart({ forecast: { points, xLabel, yLabel, percent }, h
         <defs><pattern id={hatch} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line y2="4" stroke="var(--color-muted)" strokeWidth="1.5" /></pattern></defs>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+            <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--chart-grid)" />
             <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="var(--color-muted)">{percent ? `${+t.toFixed(1)}%` : tick(Number(t.toPrecision(3)))}</text>
           </g>
         ))}
         {low.length > 0 && <path d={`${path(high)}${path([...low].reverse()).replace('M', 'L')}Z`} fill={`url(#${hatch})`} />}
-        <path d={path(actual)} fill="none" stroke="var(--hue-blue)" strokeWidth={2} />
+        <path d={path(actual)} fill="none" stroke="var(--chart-line)" strokeWidth={2} />
         <path d={path(joined)} fill="none" stroke="var(--color-ink)" strokeWidth={1.5} strokeDasharray="4 3" />
         {predicted.map(({ i, v }) => <circle key={i} cx={x(i)} cy={y(v)} r={2.5} fill="var(--color-panel)" stroke="var(--color-ink)" strokeWidth={1.5} />)}
         {points.map((p, i) => (
@@ -204,7 +241,7 @@ export function ForecastChart({ forecast: { points, xLabel, yLabel, percent }, h
         {points.map((p, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 16} textAnchor="middle" fontSize="10" fill="var(--color-muted)">{p.x}</text> : null))}
       </svg>
       <figcaption className="mt-0.5 flex gap-3 text-[10px] text-muted">
-        <span><span aria-hidden className="text-[var(--hue-blue)]">━</span> Actual</span><span>╌○ Predicted</span><span><svg aria-hidden width="14" height="8" className="mr-1 inline-block"><rect width="14" height="8" fill={`url(#${hatch})`} /></svg>Likely range</span>
+        <span><span aria-hidden className="text-chart-line">━</span> Actual</span><span>╌○ Predicted</span><span><svg aria-hidden width="14" height="8" className="mr-1 inline-block"><rect width="14" height="8" fill={`url(#${hatch})`} /></svg>Likely range</span>
       </figcaption>
     </figure>
   );
@@ -219,26 +256,29 @@ function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string;
   const y = (v: number) => m.t + (H - m.t - m.b) * (1 - (v - min) / (yMax - min || 1));
   const x = (i: number) => m.l + xw * i + xw / 2;
   const ticks = [0, 0.5, 1].map((t) => min + (yMax - min) * t);
-  const every = Math.ceil(data.length / 8);
+  // As many labels as fit beside each other.
+  const monthly = data.every((d) => /^\d{4}-\d\d-01/.test(d.x));
+  const label = (s: string) => (monthly || s.length > 10 ? s.slice(0, 7) : s);
+  const every = Math.max(1, Math.ceil((Math.max(...data.map((d) => label(d.x).length)) * 6 + 8) / xw));
   const isPct = /pct|rate|percent/i.test(yLabel);
   const fmtY = (v: number) => (isPct ? `${+v.toFixed(1)}%` : Math.abs(v) >= 1e6 ? tick(Number(v.toPrecision(3))) : Math.abs(v) >= 1e3 ? `${+(v / 1e3).toFixed(0)}K` : `${+v.toFixed(1)}`);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${kind} chart of ${yLabel}`}>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--color-line)" />
+          <line x1={m.l} x2={W - m.r} y1={y(t)} y2={y(t)} stroke="var(--chart-grid)" />
           <text x={m.l - 6} y={y(t) + 3} textAnchor="end" fontSize="10" fill="var(--color-muted)">{fmtY(t)}</text>
         </g>
       ))}
       {kind === 'bar'
         ? data.map((d, i) => (
-            <rect key={i} x={x(i) - Math.max(1, xw * 0.36)} width={Math.max(2, xw * 0.72)} y={Math.min(y(d.y), y(0))} height={Math.abs(y(0) - y(d.y))} rx={2} fill={BLUE}>
+            <rect key={i} x={x(i) - Math.max(1, xw * 0.36)} width={Math.max(2, xw * 0.72)} y={Math.min(y(d.y), y(0))} height={Math.abs(y(0) - y(d.y))} data-end={xw * 0.72 < ROUND_FROM ? undefined : d.y < 0 ? 'bottom' : 'top'} fill="var(--chart-primary)">
               <title>{`${d.x}: ${fmtY(d.y)}`}</title>
             </rect>
           ))
         : (
           <>
-            <path d={data.map((d, i) => `${i ? 'L' : 'M'}${x(i)},${y(d.y)}`).join('')} fill="none" stroke="var(--hue-blue)" strokeWidth={2} />
+            <path d={data.map((d, i) => `${i ? 'L' : 'M'}${x(i)},${y(d.y)}`).join('')} fill="none" stroke="var(--chart-line)" strokeWidth={2} />
             {data.map((d, i) => (
               <circle key={i} cx={x(i)} cy={y(d.y)} r={6} fill="transparent">
                 <title>{`${d.x}: ${fmtY(d.y)}`}</title>
@@ -246,7 +286,7 @@ function MiniChart({ data, kind, yLabel, width: W, frame }: { data: { x: string;
             ))}
           </>
         )}
-      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 18} textAnchor="middle" fontSize="10" fill="var(--color-muted)">{d.x.length > 10 ? d.x.slice(0, 7) : d.x}</text> : null))}
+      {data.map((d, i) => (i % every === 0 ? <text key={i} x={x(i)} y={H - m.b + 18} textAnchor="middle" fontSize="10" fill="var(--color-muted)">{label(d.x)}</text> : null))}
     </svg>
   );
 }
@@ -289,7 +329,7 @@ export function ImpactBars({ values, labels, current, unit = '%' }: { values: Re
           <div>
             <div className="text-[11px] text-ink-2 truncate">{labels[id] ?? id}{id === current && <span className="text-muted"> · drafted</span>}</div>
             <div className="h-2 rounded-r-sm bg-wash">
-              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? 'var(--hue-blue)' : 'var(--color-edge)' }} />
+              <div className="h-2 rounded-r-sm" style={{ width: `${(v / max) * 100}%`, background: id === current ? 'var(--chart-primary)' : 'var(--chart-muted)' }} />
             </div>
           </div>
           <div className="text-xs font-semibold tabular-nums w-14 text-right">{unit === '%' ? pct(v) : readable(Math.round(v))}</div>

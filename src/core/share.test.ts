@@ -27,6 +27,17 @@ describe('share links', () => {
     expect(back.fields[role].confirmedOn).toBe('now');
   });
 
+  it('takes the headings, text and takeaways along, and leaves notes behind', () => {
+    const block = (id: string, source: unknown) => ({ id, source, patch: {} });
+    const layout = { tiles: [block('h', { kind: 'heading', text: 'Where' }), block('w', { kind: 'text', text: 'How', style: 'callout', suggested: true }), block('n', { kind: 'text', text: 'Ask Priya', style: 'note' }), { ...tile({}), takeaway: { text: 'Up' } }], header: { title: 'Loans', takeaway: { text: 'Fewer', suggested: true } }, rail: ['grade'] };
+    const out = sent(toShare('generic', { brief: drafted(), layout: layout as never }, profile.columns));
+    expect(JSON.stringify(out)).not.toContain('Priya');
+    const back = readShare(out, ids).layout;
+    expect(back.tiles.map((t) => t.id)).toEqual(['h', 'w', 't']);
+    expect(back.header).toEqual(layout.header);
+    expect(back.rail).toEqual(['grade']);
+  });
+
   it('brings back the Layout as it was', () => {
     const layout = {
       tiles: [

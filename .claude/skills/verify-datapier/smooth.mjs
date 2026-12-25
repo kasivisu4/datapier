@@ -16,7 +16,7 @@ export async function checkSmooth({ page, out, csv }, drive) {
   const start = await clients();
   for (const scale of ['Log', 'Linear', 'Log', 'Linear']) {
     await openMenu(page, 'Default rate by grade');
-    await clickOn(page, scale, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === '${scale}')`);
+    await drive.openTab(page, 'Style'); await clickOn(page, scale, `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === '${scale}')`);
     await sleep(500);
   }
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -66,7 +66,7 @@ export async function checkSmooth({ page, out, csv }, drive) {
   // What is on screen at the end is right: the amount lent in the biggest state, for the selected rates.
   const [head, ...lines] = readFileSync(csv, 'utf8').trim().split('\n').map((l) => l.split(','));
   const col = (n) => head.indexOf(n);
-  const rows = Number((await ev(`document.body.innerText.match(/(?:Loans|Rows)\\s+([\\d,]+)/)[1]`)).replaceAll(',', ''));
+  const rows = Number((await ev(`document.body.innerText.match(/(?:Loans|Rows)\\s+\\?\\s+([\\d,]+)/)[1]`)).replaceAll(',', ''));
   const where = await ev(`document.querySelector('[title^="Selected on a chart"]').title`);
   const [, lo, hi] = where.match(/BETWEEN ([\d.]+) AND ([\d.]+)/).map(Number);
   // The Brief leaves out the latest month, which isn't complete.
@@ -80,12 +80,12 @@ export async function checkSmooth({ page, out, csv }, drive) {
 
   // An axis with a set end cuts its bars off there. The card says so, and a click on a bar still selects it.
   await openMenu(page, 'Default rate by grade');
-  const end = `document.querySelector('[role=dialog] [aria-label="Axis ends at"]')`;
-  await clickOn(page, 'the end of the axis', end);
+  const end = `document.querySelector('aside[data-for] [aria-label="Axis ends at"]')`;
+  await drive.openTab(page, 'Style'); await clickOn(page, 'the end of the axis', end);
   await page.send('Input.insertText', { text: '8' });
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
   await sleep(800);
-  await clickOn(page, 'Done', button('Done'));
+  await openMenu(page, 'Default rate by grade', false);
   await sleep(800);
   const grade = `document.querySelector('[data-tile="rate_by_grade"]')`;
   must('a card says when values are cut off', await ev(`${grade}.innerText.includes('Values above 8 are cut off.')`));

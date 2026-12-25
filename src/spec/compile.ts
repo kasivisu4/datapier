@@ -35,7 +35,7 @@ export type Compiled =
 
 type Resolved =
   | { kind: 'dim'; expr: Dim; column: string; info?: FieldInfo; label: string; uses: string[]; period?: Period }
-  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; percent?: true; relative?: boolean; overall?: Overall };
+  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; percent?: true; written?: Overall['written']; relative?: boolean; overall?: Overall };
 
 class SpecError extends Error {
   constructor(message: string, public missing?: string) { super(message); }
@@ -64,9 +64,10 @@ function resolve(ch: Channel, ctx: CompileContext, where: string, spec: ChartSpe
   }
   // The same SQL over the whole view is the overall value. A sum or count compares with its average per
   // category instead. Either way it is one value: the average line, or the zero of a difference.
-  const overall: Overall | undefined = ctx.view ? { sql: r.sql, view: quoteIdent(ctx.view), ...(r.percent ? { percent: r.percent } : {}) } : undefined;
+  const overall: Overall | undefined = ctx.view ? { sql: r.sql, view: quoteIdent(ctx.view), ...(r.percent ? { percent: r.percent } : {}), ...(r.written ? { written: r.written } : {}) } : undefined;
   if (ch.relative && !overall) throw new SpecError(`${where}: relative needs the view's name.`);
-  const average = overall && r.perCategory ? averagePerCategory(r.sql, overall.view, spec, ctx, !!ch.relative) : undefined;
+  const each = overall && r.perCategory ? averagePerCategory(r.sql, overall.view, spec, ctx, !!ch.relative) : undefined;
+  const average = each && r.written ? { ...each, written: r.written } : each;
   if (!ch.relative) return { ...r, overall: average ?? overall };
   const zero = (average ?? overall)!;
   return {
@@ -101,7 +102,7 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   if (kind === 'measure') {
     const m = ctx.measures.find((x) => x.id === name);
     if (!m) throw new SpecError(`${where} uses the measure "${name}", which isn't available. Measures: ${ctx.measures.map((x) => x.id).join(', ') || 'none'}.`, name);
-    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', perCategory: m.additive, ...(m.unit === '%' ? { percent: true as const } : {}), uses: m.uses };
+    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', perCategory: m.additive, ...(m.unit === '%' ? { percent: true as const } : {}), ...(m.written ? { written: m.written } : {}), uses: m.uses };
   }
   let column: string;
   const uses: string[] = [];
@@ -207,13 +208,22 @@ function resolveNotes(notes: Note[], shape: ChartShape): ShapeNotes {
   return out;
 }
 
+/** What a person calls a category or a date: its name in the Brief, or its column's, written as words. */
+function nameOf(ch: Channel, dim: { column: string; info?: FieldInfo }, ctx: CompileContext): string {
+  // The dashboard's own month column has a longer name than what it holds.
+  const unit = dim.info?.type === 'time' && /_(year|quarter|month|week|day)$/.exec(dim.column)?.[1];
+  const name = ch.label ?? (refKind(ch) === 'role' ? ctx.brief.fields[refName(ch)]?.label : undefined) ?? (unit || dim.column.replace(/_/g, ' ').trim());
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
   try {
     const x = spec.x && resolve(spec.x, ctx, 'x', spec);
     const y = spec.y && resolve(spec.y, ctx, 'y', spec);
     const c = spec.color && resolve(spec.color, ctx, 'color', spec);
     const when = [x, y].find((r) => r?.kind === 'dim' && r.info?.type === 'time') as Extract<Resolved, { kind: 'dim' }> | undefined;
-    const group = { ...(c ? colorGroup(c, spec.mark) : {}), ...(when ? { period: when.period } : {}) };
+    const along = spec.mark === 'histogram' ? undefined : [x, y].find((r) => r?.kind === 'dim');
+    const group = { ...(c ? colorGroup(c, spec.mark) : {}), ...(when ? { period: when.period } : {}), ...(along?.kind === 'dim' ? { named: nameOf(spec.x === undefined || along !== x ? spec.y! : spec.x, along, ctx) } : {}) };
     // What the values are compared with: the chart's average line, or its zero line.
     const val = y?.kind === 'value' ? y : x?.kind === 'value' ? x : undefined;
     const ov = val?.kind === 'value' && val.overall ? { overall: val.overall } : {};

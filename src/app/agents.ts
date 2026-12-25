@@ -91,9 +91,9 @@ function listen(port: number) {
  */
 
 /** @guide agents 20 2. Let it in
- * In DataPier, turn on [[Let AI agents use this tab]] in the menu at the top right. You can open a file first, or let the agent open a link. If the browser asks to reach your local network, allow it. The menu shows who is connected.
+ * In DataPier, open [[Settings]] at the bottom left, then [[AI agents]], and turn on [[Let AI agents use this tab]]. You can open a file first, or let the agent open a link. If the browser asks to reach your local network, allow it. The page shows who is connected.
  *
- * ![The menu, with Claude connected](/agents.webp)
+ * ![The settings, with Claude connected](/agents.webp)
  *
  * Reloading the page turns it off again.
  */

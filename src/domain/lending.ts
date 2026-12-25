@@ -2,9 +2,9 @@
 // Pure: it produces SQL text and reads plain rows. The engine runs it.
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
-import { argMaxSql, argMinSql, dateCastSql, nullDateSql, truncSql } from '../core/dialect';
+import { dateCastSql, nullDateSql, truncSql } from '../core/dialect';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
-import { draftRoles, fmt, money, n, pct, roleFit } from './shared';
+import { draftRoles, fmt, n, roleFit } from './shared';
 
 const VIEW = 'loans';
 
@@ -153,6 +153,9 @@ function checks(brief: Brief): CheckSpec[] {
   return list;
 }
 
+/** Months before a loan can be in default: a first payment is due after one, and 90 days late takes three more. */
+const TOO_NEW = 4;
+
 /** The governed numbers. Charts, answers and the model use these instead of rewriting the formulas. */
 function measures(brief: Brief): Measure[] {
   const v = (id: string) => valueOf(brief, id);
@@ -162,11 +165,11 @@ function measures(brief: Brief): Measure[] {
       id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'],
       // The newest loan's date stands for the day the file was made: no column says it.
       ...(issued ? { matures: { base: 'sum(rate_weight)', hits: 'sum(default_weight)', asOf: { of: `max(${dateCastSql(q(issued))})`, from: RAW_TABLE },
-        since: 'months since the loan was issued', note: 'Newer months look lower because their loans have had less time to default, not because lending got better.' } } : {}),
+        after: TOO_NEW, since:'months since the loan was issued', note: 'Newer months look lower because their loans have had less time to default, not because lending got better.' } } : {}),
     },
     { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', additive: true, uses: [] },
     ...(amount ? [
-      { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, additive: true, uses: ['amount'] },
+      { id: 'amount_lent', label: 'Amount lent', axis: 'Millions of dollars', sql: `sum(${q(amount)}) / 1e6`, unit: 'number' as const, written: { before: '$', after: 'M' }, additive: true, uses: ['amount'] },
     ] : []),
     ...(intRate ? [
       { id: 'avg_int_rate', label: 'Average interest rate', axis: 'Average interest rate (%)', sql: `avg(${q(intRate)})`, unit: '%' as const, uses: [] },
@@ -221,8 +224,7 @@ function targets(brief: Brief, profile: DatasetProfile, asked?: number): Predict
     extra: [{ name: 'loan_age', label: 'Time since it was issued', sql: `ln(greatest(date_diff('day', ${issue}, ${newest}), 1))` }],
     time: issued,
     horizon: { months, choices, after: 'after being issued', input: 'loan_age', at: Math.log(months * MONTH), low: Math.log((months - 3) * MONTH), high: Math.log((months + 3) * MONTH) },
-    // A first payment is due after a month, and 90 days late takes three more.
-    enough: { sql: `${issue} <= ${newest} - INTERVAL 4 MONTH`, what: 'loans', why: 'issued in the last 4 months, too new to be in default' },
+    enough: { sql: `${issue} <= ${newest} - INTERVAL ${TOO_NEW} MONTH`, what: 'loans', why: `issued in the last ${TOO_NEW} months, too new to be in default` },
     assumes: 'It assumes new loans will behave like past ones. If lending has become stricter or looser, it will be off, and this file can\'t show that.',
   }];
 }
@@ -282,38 +284,18 @@ export const lendingPack: DomainPack = {
   targets,
   kpis(brief) {
     const amount = valueOf(brief, 'amount'), intRate = valueOf(brief, 'int_rate');
+    const byAmount = valueOf(brief, 'rate_basis') === 'amount', grain = 'One loan';
+    const def = brief.fields.default_def, bad = def?.options.find((o) => o.id === def.value)?.label;
     return [
-      { label: 'Loans', sql: 'count(*)', format: 'int' },
-      ...(amount ? [{ label: 'Amount lent', sql: `sum(${q(amount)})`, format: 'money' as const }] : []),
-      { label: `Default rate (${valueOf(brief, 'rate_basis') === 'amount' ? 'by amount' : 'by count'})`, sql: `${RATE} * 100`, format: 'pct' },
-      ...(intRate ? [{ label: 'Avg interest rate', sql: `avg(${q(intRate)})`, format: 'pct' as const }] : []),
+      { id: 'loans', label: 'Loans', sql: 'count(*)', format: 'int', means: 'How many loans there are.', formula: 'Count of loans', grain, uses: brief.fields.partial_month ? ['partial_month'] : [] },
+      ...(amount ? [{ id: 'amount_lent', label: 'Amount lent', sql: `sum(${q(amount)})`, format: 'money' as const, means: 'How much was lent, in total.', formula: 'Sum of every loan\'s amount', grain, uses: ['amount'] }] : []),
+      {
+        id: 'default_rate', label: `Default rate (${byAmount ? 'by amount' : 'by count'})`, sql: `${RATE} * 100`, format: 'pct', grain, uses: ['default_def', 'rate_basis'],
+        means: `The share of ${byAmount ? 'the money lent' : 'loans'} that went bad${bad ? `. A loan counts as in default when it is: ${bad}` : ''}.`,
+        formula: byAmount ? 'Amount of loans in default ÷ amount of all loans' : 'Loans in default ÷ all loans',
+      },
+      ...(intRate ? [{ id: 'avg_int_rate', label: 'Avg interest rate', sql: `avg(${q(intRate)})`, format: 'pct' as const, means: 'The interest rate of a typical loan. Every loan counts the same, whatever its size.', formula: 'Sum of interest rates ÷ number of loans', grain, uses: ['int_rate'] }] : []),
     ];
-  },
-  summary(brief) {
-    const amount = valueOf(brief, 'amount');
-    const grade = valueOf(brief, 'grade');
-    const def = brief.fields.default_def;
-    const defLabel = def?.options.find((o) => o.id === def.value)?.label.toLowerCase() ?? '–';
-    const sql = `
-      WITH m AS (SELECT max(cohort_month) AS last FROM ${VIEW})
-      ${grade ? `, g AS (SELECT ${q(grade)} AS g, ${RATE} * 100 AS rate FROM ${VIEW} GROUP BY 1)` : ''}
-      SELECT count(*) AS rows, ${amount ? `sum(${q(amount)})` : 'NULL'} AS lent,
-        min(cohort_month) AS first_month, max(cohort_month) AS last_month, ${RATE} * 100 AS rate,
-        (SELECT ${RATE} * 100 FROM ${VIEW}, m WHERE cohort_month > m.last - INTERVAL 6 MONTH) AS recent,
-        (SELECT ${RATE} * 100 FROM ${VIEW}, m WHERE cohort_month <= m.last - INTERVAL 6 MONTH AND cohort_month > m.last - INTERVAL 12 MONTH) AS before
-        ${grade ? `, (SELECT ${argMaxSql('g', 'rate')} FROM g) AS worst_g, (SELECT max(rate) FROM g) AS worst_r, (SELECT ${argMinSql('g', 'rate')} FROM g) AS best_g, (SELECT min(rate) FROM g) AS best_r` : ''}
-      FROM ${VIEW}`;
-    return {
-      sql,
-      sentences: (r) => [
-        `${fmt(n(r.rows))} loans${amount ? `, ${money(r.lent)} lent` : ''}, grouped by month from ${String(r.first_month).slice(0, 7)} to ${String(r.last_month).slice(0, 7)}.`,
-        `${pct(r.rate)} of ${valueOf(brief, 'rate_basis') === 'amount' ? 'the amount lent' : 'loans'} defaulted, counting a default as “${defLabel}”.`,
-        ...(r.recent != null && r.before != null
-          ? [`Loans from the latest 6 months default at ${pct(r.recent)}, against ${pct(r.before)} for the 6 months before. Newer loans have had less time to default, so this gap is expected to shrink.`]
-          : []),
-        ...(grade && r.worst_g != null ? [`Grade ${r.worst_g} has the highest default rate (${pct(r.worst_r)}); grade ${r.best_g} the lowest (${pct(r.best_r)}).`] : []),
-      ],
-    };
   },
   suggestedQuestions: (brief) => [
     'Is the default rate rising?',

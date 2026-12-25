@@ -28,6 +28,8 @@ export type ChartShape = (
 ) & ColorGroup & {
   /** Its categories are dates, grouped so: they keep their order and are named as dates. */
   period?: Period;
+  /** What its categories or dates are, for a tooltip: its axis has no title. */
+  named?: string;
 } & { notes?: ShapeNotes; overall?: Overall };
 
 /**
@@ -43,6 +45,8 @@ export interface Overall {
   per?: string;
   /** Set when the value is a percentage, so its label says so. */
   percent?: true;
+  /** What goes around the value when it is written. */
+  written?: { before?: string; after?: string };
 }
 
 /** Notes, resolved: which categories to emphasize, what to write where, and where lines sit (as SQL).

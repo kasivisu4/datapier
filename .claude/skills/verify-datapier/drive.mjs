@@ -17,6 +17,7 @@ import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
 import { checkDatasets } from './datasets.mjs';
 import { checkSmooth } from './smooth.mjs';
+import { checkPalettes } from './palettes.mjs';
 import { checkAgents } from './agents.mjs';
 import { checkDocs, takePictures } from './docs.mjs';
 
@@ -40,6 +41,9 @@ const ROWS = {
   Chart: ['Bars', 'Dots'], Values: ['As is', 'vs average'], Scale: ['Linear', 'Square root', 'Log'],
   Show: ['All', 'Top 10', '15', '25'], Sort: ['Label', 'Value'], Labels: ['Auto', 'Rotate', 'Hide'],
 };
+
+/** A chart's number as it is written on it. */
+const withUnit = (id, n) => (id === 'lent_by_state' ? `$${n}M` : id.startsWith('rate_') ? `${n}%` : n);
 
 // ---------- Launch and teardown ----------
 
@@ -99,7 +103,7 @@ async function launch() {
   }).catch((e) => { throw new Error(`${e.message}\n${log}`); });
 
   profile = mkdtempSync(join(tmpdir(), 'verify-datapier-chrome-'));
-  const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--window-size=1280,1000', 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(findChrome(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-features=BackForwardCache', '--window-size=1280,1000', 'about:blank'], { stdio: 'ignore' });
   children.push(chrome);
   const cdpPort = await until('Chrome', () => readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
   const target = await until('a Chrome tab', async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json()).find((t) => t.type === 'page'));
@@ -110,7 +114,8 @@ async function launch() {
   await page.send('Runtime.enable');
   await page.send('Network.enable');
   // No model: the Brief is drafted by fixed rules, so every run starts from the same numbers.
-  await page.send('Network.setBlockedURLs', { urls: MODELS });
+  // `--model` lets it use the one running on this computer, to see what a real model does.
+  if (!process.argv.includes('--model')) await page.send('Network.setBlockedURLs', { urls: MODELS });
   await page.send('Emulation.setDeviceMetricsOverride', { width: Number(opt('width') ?? 1280), height: Number(opt('height') ?? 1000), deviceScaleFactor: 1, mobile: false });
   await page.send('Page.navigate', { url });
   await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Use sample lending data')`));
@@ -142,8 +147,18 @@ async function connect(wsUrl) {
     await send('Network.enable', {}, sessionId);
     await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId);
   };
+  // The app keeps its work in the browser. Every visit starts without it, so each check begins at the start page; a
+  // reload (location.reload) keeps it. Left first, because the open page saves once more as it goes.
+  const visit = async (params) => {
+    const { origin, protocol } = new URL(params.url);
+    if (!protocol.startsWith('http')) return send('Page.navigate', params);
+    await send('Page.navigate', { url: 'about:blank' });
+    await sleep(150);
+    await send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb' });
+    return send('Page.navigate', params);
+  };
   return {
-    send, errors, seen, watchHosts: () => watch(),
+    send: (method, params, sessionId) => (method === 'Page.navigate' ? visit(params) : send(method, params, sessionId)), errors, seen, watchHosts: () => watch(),
     async eval(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -168,7 +183,7 @@ const IN_PAGE = `
     const top = document.elementFromPoint(x, y);
     return { x, y, covered: !(el === top || el.contains(top)) };
   };
-  window.__editor = (title) => [...document.querySelectorAll('[role=dialog][data-for]')].find((d) => !title || d.dataset.for === window.__card(title)?.dataset.tile);
+  window.__editor = (title) => [...document.querySelectorAll('aside[data-for]')].find((d) => !title || d.dataset.for === window.__card(title)?.dataset.tile);
   // A histogram has a Scale for its numbers and one for its rows; the last is the one its bars are drawn on.
   window.__row = (title, row) => [...(window.__editor(title)?.querySelectorAll('span') ?? [])].findLast((s) => s.textContent === row)?.parentElement;
   window.__menu = (title) => Object.fromEntries(${JSON.stringify(Object.keys(ROWS))}.flatMap((row) => {
@@ -180,8 +195,8 @@ async function clickOn(page, what, expr) {
   const p = await until(what, async () => { const q = await page.eval(`window.__at(${expr})`); return q && !q.covered && q; }, 8000);
   await page.click(p.x, p.y);
 }
-/** A button by its words. A leading symbol ("↶ Undo") doesn't count. */
-const button = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.replace(/^[^\\p{L}\\p{N}]+/u, '').trim() === ${JSON.stringify(text)})`;
+/** A button by its words, one on screen before a hidden twin. A leading symbol ("↶ Undo") doesn't count. */
+const button = (text) => `(() => { const all = [...document.querySelectorAll('button, summary')].filter((b) => b.textContent.replace(/^[^\\p{L}\\p{N}]+/u, '').trim() === ${JSON.stringify(text)}); return all.find((b) => b.getClientRects().length) ?? all[0]; })()`;
 
 /** Choose from a drop-down by its label and the words in it. */
 const pickFrom = (page, label, choice) => page.eval(`(() => {
@@ -221,7 +236,7 @@ async function loadSample(page) {
 }
 
 /** Open a chart's editor on one tab, or close it. It covers the dashboard, so another chart's is closed first. */
-async function openMenu(page, title, open = true, tab = 'Axes & color') {
+async function openMenu(page, title, open = true, tab = 'Data') {
   const mine = `!!window.__editor(${JSON.stringify(title)})`, any = '!!window.__editor()';
   if ((await page.eval(any)) && !(open && (await page.eval(mine)))) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -235,7 +250,7 @@ async function openMenu(page, title, open = true, tab = 'Axes & color') {
   await openTab(page, tab);
 }
 
-const TAB = (name) => `[...document.querySelectorAll('[role=dialog][data-for] [role=tab]')].find((t) => t.textContent.startsWith(${JSON.stringify(name)}))`;
+const TAB = (name) => `[...document.querySelectorAll('aside[data-for] [role=tab]')].find((t) => t.textContent.startsWith(${JSON.stringify(name)}))`;
 async function openTab(page, name) {
   if (!(await page.eval(`!!${TAB(name)}`)) || (await page.eval(`${TAB(name)}.getAttribute('aria-selected') === 'true'`))) return;
   await clickOn(page, `the ${name} tab`, TAB(name));
@@ -243,10 +258,18 @@ async function openTab(page, name) {
 }
 /** Turn to the tab of the open editor that has this control. */
 async function reveal(page, expr) {
-  for (const name of ['', 'Axes & color', 'Columns', 'Filter', 'Marks']) {
+  for (const name of ['', 'Data', 'Mark', 'Style', 'Filter']) {
     if (name) await openTab(page, name);
     if (await page.eval(`!!(${expr})`)) return;
   }
+}
+
+const ROW_TAB = { Chart: 'Mark', Values: 'Data', Show: 'Data', Sort: 'Data', Scale: 'Style', Labels: 'Style' };
+/** What every tab of the options shows as picked. */
+async function readMenu(page, title) {
+  const all = {};
+  for (const tab of ['Mark', 'Data', 'Style']) { await openTab(page, tab); const m = await page.eval(`window.__menu(${JSON.stringify(title)})`); for (const [r, v] of Object.entries(m)) if (ROW_TAB[r] === tab) all[r] = v; }
+  return all;
 }
 
 /** Pick options until the menu shows them. Rows a chart doesn't offer are reported, not skipped silently. */
@@ -255,6 +278,7 @@ async function choose(page, title, want) {
   const t = JSON.stringify(title);
   const missing = [];
   for (const [row, option] of Object.entries(want)) {
+    await openTab(page, ROW_TAB[row]);
     const menu = await page.eval(`window.__menu(${t})`);
     if (!(row in menu)) { missing.push(row); continue; }
     if (menu[row] === option) continue;
@@ -396,7 +420,7 @@ function problems(title, want, seen, menu, truth) {
   if (category) {
     const num = (x) => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
     if (!relative) {
-      const at = `┄ Average ${num(t.zero)}${id === 'rate_by_grade' ? '%' : ''}`;
+      const at = `┄ Average ${withUnit(id, num(t.zero))}`;
       const line = seen.labels.find((l) => l.text === at);
       if (!line) out.push(`no line labelled "${at}" on the chart (found: ${seen.labels.map((l) => l.text).join(', ') || 'none'})`);
       else if (line.x0 < -1 || line.x1 > seen.width + 1 || line.y0 < -1) out.push('the average label runs outside the chart');
@@ -406,7 +430,7 @@ function problems(title, want, seen, menu, truth) {
       const where = mp + fit.k * (x - mv);
       if (rl && Math.abs((sideways ? rl.x0 : rl.y0) - where) > 2.5) out.push(`the average line is ${Math.abs((sideways ? rl.x0 : rl.y0) - where).toFixed(1)}px from its value`);
     }
-    const legend = relative ? `Zero is the ${id === 'lent_by_state' ? 'average per addr_state' : 'overall value'} · ${num(t.zero)}` : null;
+    const legend = relative ? `Zero is the ${id === 'lent_by_state' ? 'average per addr_state' : 'overall value'} · ${withUnit(id, num(t.zero))}` : null;
     if (legend && !seen.text.includes(legend)) out.push(`the legend doesn't say "${legend}"`);
     const total = ranked.length;
     const note = limit && limit < total ? `The ${limit} largest of ${total} categories.` : null;
@@ -453,7 +477,7 @@ async function check(page, title, want, truth) {
   let seen, menu, bad;
   // Charts redraw after a query: keep looking until the picture is right, or time is up.
   for (const end = Date.now() + 4000; ;) {
-    [seen, menu] = [await page.eval(READ(title)), await page.eval(`window.__menu(${t})`)];
+    [seen, menu] = [await page.eval(READ(title)), await readMenu(page, title)];
     const allowed = want.Chart === 'Dots' ? ['Scale', 'Sort'] : [];
     const gone = missing.filter((r) => !allowed.includes(r));
     bad = [...problems(title, want, seen, menu, truth), ...(await page.eval(ARRANGED)), ...(gone.length ? [`the menu has no ${gone.join(', ')} row`] : [])];
@@ -611,7 +635,7 @@ const commands = {
         await page.send('Page.navigate', { url });
         await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`));
         await page.eval(IN_PAGE);
-        await clickOn(page, 'the settings menu', `document.querySelector('[title^="Settings"]')`);
+        await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'Sharing', `document.querySelector('nav[aria-label="Settings"] button[aria-label="Sharing"]')`);
         await click('Sign in');
         await see('Continue with GitHub');
         await click('Continue with GitHub');
@@ -713,9 +737,9 @@ const commands = {
       }
     });
   },
-  /** From choosing a file to the last chart, and the model's late draft. The checks are in loading.mjs. */
+  /** From choosing a file to the last chart, drafted by a slow model, and Stop halfway through a change. The checks are in loading.mjs. */
   async loading() {
-    const model = await fakeModel({ issue_date: 'first_payment_date' });
+    const model = await fakeModel();
     closers.push(model.close);
     await withApp(async ({ page, out }) => {
       try {
@@ -727,11 +751,20 @@ const commands = {
       }
     });
   },
+  /** The four chart palettes, in both themes, with a picture of each. The checks are in palettes.mjs. */
+  async palettes() {
+    await withApp(async ({ page, out }) => {
+      await loadSample(page);
+      await checkPalettes({ page, out }, { until, clickOn, button, sleep, openMenu, openTab, IN_PAGE });
+      if (page.errors.length) throw new Error(`console error: ${page.errors[0].slice(0, 300)}`);
+      console.log(`\nPassed. Evidence: ${out}`);
+    });
+  },
   /** Whether the other charts move smoothly while someone drags across one. The checks are in smooth.mjs. */
   async smooth() {
     await withApp(async ({ page, out }) => {
       await loadSample(page);
-      await checkSmooth({ page, out, csv: CSV }, { until, clickOn, button, sleep, openMenu });
+      await checkSmooth({ page, out, csv: CSV }, { until, clickOn, button, sleep, openMenu, openTab });
       console.log(`\nPassed. Evidence: ${out}`);
     });
   },
@@ -756,10 +789,11 @@ const commands = {
   },
   /** A script of user actions after the sample is loaded. Each "see" is a check; the first failure stops it. */
   async steps() {
-    const list = rest.filter((x, i) => !x.startsWith('--') && !rest[i - 1]?.startsWith('--'));
+    const list = rest.filter((x, i) => !x.startsWith('--') && (!rest[i - 1]?.startsWith('--') || ['--empty', '--model'].includes(rest[i - 1])));
     if (!list.length) throw new Error('Give at least one step. See help.');
     await withApp(async ({ page, out }) => {
-      await (opt('file') ? loadFile(page, opt('file')) : loadSample(page));
+      // --empty: start where a person does, with no data open.
+      await (rest.includes('--empty') ? page.eval(IN_PAGE) : opt('file') ? loadFile(page, opt('file')) : loadSample(page));
       const card = (t) => `window.__card(${JSON.stringify(t)})`;
       const says = (t) => page.eval(`document.body.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(t)})`);
       const log = [];
@@ -769,10 +803,21 @@ const commands = {
           if (verb === 'click') await clickOn(page, `the button "${arg}"`, button(arg));
           else if (verb === 'menu') { await until(`the chart "${arg}"`, () => page.eval(`!!${card(arg)}`), 5000); await openMenu(page, arg); }
           else if (verb === 'tab') await openTab(page, arg);
+          // "go Build": a workspace, in the menu on the left. "label Fold the menu": a button known by its label.
+          else if (verb === 'go') {
+            // On a phone the workspaces are behind the menu button.
+            const nav = `[...document.querySelectorAll('nav[aria-label="Workspaces"] [aria-label="${arg}"]')].find((b) => b.getClientRects().length)`, menu = `[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Open the menu' && b.getClientRects().length)`;
+            if (!(await page.eval(`!!${nav}`)) && (await page.eval(`!!${menu}`))) { await clickOn(page, 'the menu button', menu); await sleep(400); }
+            await clickOn(page, `the workspace ${arg}`, nav);
+          }
+          else if (verb === 'label') await clickOn(page, `the button "${arg}"`, `[...document.querySelectorAll('button, input')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(arg)} && b.getClientRects().length)`);
+          else if (verb === 'type') await page.send('Input.insertText', { text: arg });
+          else if (verb === 'press') { const code = { Enter: 13, Escape: 27 }[arg]; await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: arg, code: arg, windowsVirtualKeyCode: code, ...(arg === 'Enter' ? { text: '\r' } : {}) }); await sleep(300); }
+          else if (verb === 'reload') { await sleep(1500); await page.eval('location.reload()'); await sleep(500); await until('the saved work', () => page.eval(`document.querySelector('nav[aria-label="Workspaces"] [aria-label="Build"]')?.disabled === false && !document.querySelector('.sketch')`), 60_000); await page.eval(IN_PAGE); await sleep(1500); }
           else if (verb === 'wait') await sleep(Number(arg));
           else if (verb === 'set') {
             // "set Axis ends at | 5": types into a box of the open editor.
-            const [label, value] = arg.split('|').map((x) => x.trim()), box = `document.querySelector('[role=dialog] [aria-label="${label}"]')`;
+            const [label, value] = arg.split('|').map((x) => x.trim()), box = `document.querySelector('aside[data-for] [aria-label="${label}"]')`;
             await clickOn(page, label, box);
             await page.eval(`${box}.select()`);
             await page.send('Input.insertText', { text: value });
@@ -782,7 +827,7 @@ const commands = {
           else if (verb === 'prompt') {
             await clickOn(page, 'the prompt box', `document.querySelector('[aria-label="Prompt"]')`);
             await page.send('Input.insertText', { text: arg });
-            await clickOn(page, 'Send', button('Send'));
+            await clickOn(page, 'Send', `document.querySelector('button[aria-label="Send"]')`);
           } else if (verb === 'drag' || verb === 'hold') {
             // "drag A | left | B": by A's title, onto that part of B. "hold" doesn't let go.
             const [from, side, to] = arg.split('|').map((x) => x.trim());
@@ -818,7 +863,9 @@ const commands = {
             for (let i = 1; i <= 10; i++) { await mouse(page, 'mouseMoved', to(i / 10), true); await sleep(30); }
             if (verb !== 'tug') { await mouse(page, 'mouseReleased', to(1), false); await sleep(600); }
             if (verb === 'alone') {
-              const now = await page.eval(SIZES), changed = Object.keys(sizes).filter((k) => now[k] !== sizes[k]);
+              // Cards only: charts side by side share the room around their plots, and pulling one of them lets the other have its own.
+              const cardOf = (x) => x?.split('x').slice(0, 2).join('x');
+              const now = await page.eval(SIZES), changed = Object.keys(sizes).filter((k) => cardOf(now[k]) !== cardOf(sizes[k]));
               if (changed.join() !== title) throw new Error(`only "${title}" should change size, but these did: ${changed.map((k) => `${k} (${sizes[k]} to ${now[k]})`).join(', ') || 'none'}`);
             }
           } else if (verb === 'brush') {
@@ -828,9 +875,9 @@ const commands = {
             for (const k of [0.5, 0.6, 0.65]) { await mouse(page, 'mouseMoved', { x: b.x + b.w * k, y: b.y }, true); await sleep(60); }
             await mouse(page, 'mouseReleased', { x: b.x + b.w * 0.65, y: b.y }, false);
           } else if (verb === 'bar') {
-            // "bar A | 2": click the second bar of a chart.
+            // "bar A | 2": click the second bar of a chart, in the order they are seen: left to right, or top to bottom.
             const [title, n] = arg.split('|').map((x) => x.trim());
-            const b = await page.eval(`(() => { const r = ${card(title)}.querySelectorAll('.mosaic-chart g[aria-label=bar] rect')[${n - 1}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+            const b = await page.eval(`(() => { const all = [...${card(title)}.querySelectorAll('.mosaic-chart g[aria-label=bar] rect')].map((e) => ({ e, r: e.getBoundingClientRect() })); const flat = all.every((a) => Math.abs(a.r.left - all[0].r.left) < 1); all.sort((a, b) => (flat ? a.r.top - b.r.top : a.r.left - b.r.left)); const { e } = all[${n - 1}]; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
             await page.click(b.x, b.y);
           } else if (verb === 'tick') {
             // "tick A | CA": tick (or untick) the row named CA of a chart drawn as a list.
@@ -895,9 +942,17 @@ const commands = {
             const n = () => page.eval(`document.querySelectorAll('[data-hole]').length`);
             await until(`${arg} empty spaces`, async () => (await n()) === Number(arg), 4000).catch(async (e) => { throw new Error(`${e.message} There are ${await n()}.`); });
           } else if (verb === 'see') await until(`"${arg}" on the page`, () => says(arg), 8000);
+          else if (verb === 'answered') await until('the reply', () => page.eval(`!document.querySelector('[aria-busy="true"], .working')`), 90_000);
+          // "cut": the model stops answering, to see what a person reads then.
+          else if (verb === 'cut') await page.send('Network.setBlockedURLs', { urls: ['*/chat/completions'] });
+          else if (verb === 'drawn') {
+            // Every chart on the dashboard has marks in it, not only a frame.
+            const blank = `[...document.querySelectorAll('section[data-tile]')].filter((c) => c.querySelector('.mosaic-chart') && !c.querySelector('.mosaic-chart svg:not(.sketch) :is(rect, path, circle, line)')).map((c) => c.querySelector('h3')?.textContent ?? c.dataset.tile)`;
+            await until('every chart to be drawn', async () => (await page.eval(`document.querySelectorAll('.mosaic-chart').length`)) > 0 && !(await page.eval(blank)).length, 8000).catch(async (e) => { throw new Error(`${e.message} Blank: ${(await page.eval(blank)).join(', ')}`); });
+          }
           else if (verb === 'gone') await until(`"${arg}" to go`, async () => !(await says(arg)), 8000);
           else if (verb === 'shot') { await sleep(400); writeFileSync(join(out, `${slug(arg)}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
-          else throw new Error(`Unknown step "${step}". Steps: click, menu, tab, set, theme, wait, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, pick, retype, key, rows, widths, see, gone, shot.`);
+          else throw new Error(`Unknown step "${step}". Steps: click, menu, tab, set, theme, wait, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, pick, retype, key, rows, widths, see, gone, drawn, answered, cut, shot.`);
           log.push({ step, ok: true });
           console.log(`ok    ${step}`);
         }
@@ -920,14 +975,15 @@ const commands = {
   edit                                     every control of the chart editor
   layout                                   grow, fill, drag and pull charts by hand, and check where every card ends up
   zoom                                     dates on bars, and zooming in and out of dates and numbers
-  loading                                  from choosing a file to the last chart, and the model's late draft
+  loading                                  from choosing a file to the last chart with a slow model, and Stop halfway through a change
   agents                                   two AI agents over MCP: what they see, change and may not
   docs [--pictures]                        every page of the docs site; --pictures takes its pictures again
   smooth                                   drag across one chart and watch how the others move, frame by frame
+  palettes                                 the four chart palettes in light and dark: colors, a clicked bar, reload, with a picture of each
   files                                    load Parquet, JSON, CSV and links, in both engines
   datasets                                 Hugging Face datasets from their page: parts, row cap, refusals, agents (needs the internet)
   steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"
-                                           a script of actions: click, menu, prompt, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, tick, pick, retype, key, rows, widths, see, gone, shot
+                                           a script of actions: click, menu, prompt, go, label, type, press, reload, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, tick, pick, retype, key, rows, widths, see, gone, drawn, answered, cut, shot
   steps "drag Default rate by month | left | Loans by interest rate" "rows A + B / C"   move a chart, check the rows
   --width <px> --height <px>                window size (default 1280 × 1000); a tall one pictures the whole dashboard
   --out <dir>                              where evidence goes (default: a new folder under the system temp folder)`);

@@ -1,7 +1,23 @@
-import type { ButtonHTMLAttributes, CSSProperties, PointerEvent, ReactNode } from 'react';
+import { useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import type { CheckStatus, FieldStatus } from '../core/types';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+
+/** Closes a menu on a click outside it or Esc. Esc then does only that: what is under the menu stays open. */
+export function useDismiss<T extends HTMLElement>(open: boolean, close: () => void) {
+  const box = useRef<T>(null);
+  const now = useRef(close);
+  now.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const press = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) now.current(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); now.current(); } };
+    document.addEventListener('mousedown', press);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('mousedown', press); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  return box;
+}
 
 export function Button({ variant = 'default', size = 'md', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; size?: 'sm' | 'md' }) {
   return (
@@ -20,25 +36,36 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bu
   );
 }
 
-/** A card on the dashboard: which Tile it is, its place in the grid, what a press on its header starts (a drag), and the edges to pull. */
-export interface CardTile { id: string; place?: CSSProperties; grab: (e: PointerEvent) => void; edges: ReactNode }
+/** A card on the dashboard: which Tile it is, its place in the grid, what a press on its header starts (a drag), and the edges to pull. Without those two it stays where it is. */
+export interface CardTile { id: string; place?: CSSProperties; grab?: (e: PointerEvent) => void; edges?: ReactNode }
 
-export function Card({ title, right, children, className, tone, tile }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; tone?: 'dashed'; tile?: CardTile }) {
+/**
+ * A card. On the dashboard its header has the title, `info` beside it and the one-line `takeaway` under it; `actions`
+ * float on its top edge while the pointer or the keyboard is on the card, so they take no room.
+ */
+export function Card({ title, right, children, className, tone, tile, info, takeaway, actions }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; tone?: 'dashed'; tile?: CardTile; info?: ReactNode; takeaway?: ReactNode; actions?: ReactNode }) {
   return (
     <section data-tile={tile?.id} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-edge!', className)}>
       {(title || right) && (
-        <header className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
+        <header className="flex items-start justify-between gap-2 px-4 pt-3 pb-1">
           {tile ? (
-            <div className="group flex min-w-0 flex-1 cursor-grab items-center gap-1" onPointerDown={tile.grab} title="Drag to move this chart">
-              <span data-grip aria-hidden className="-ml-2.5 flex h-6 w-3 shrink-0 touch-none items-center justify-center text-edge group-hover:text-ink-2">
+            <div className={cx('relative min-w-0 max-w-full shrink-0 grow', tile.grab && 'cursor-grab')} onPointerDown={tile.grab} title={tile.grab && 'Drag to move this chart'}>
+              {tile.grab && <span data-grip aria-hidden className="grip absolute -left-3 top-0 flex h-6 w-3 touch-none items-center justify-center text-hint">
                 <svg width="6" height="12" fill="currentColor">{[1, 5, 9].flatMap((y) => [0, 4].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="2" height="2" rx="1" />))}</svg>
-              </span>
-              <h3 className="line-clamp-2 min-w-0 text-[13px] font-semibold text-ink">{title}</h3>
+              </span>}
+              <div className="min-w-0 pt-0.5">
+                <div className="flex items-start gap-1">
+                  <h3 className="line-clamp-2 min-w-0 text-[13px] font-semibold text-ink">{title}</h3>
+                  {info}
+                </div>
+                {takeaway}
+              </div>
             </div>
           ) : <h3 className="text-[13px] font-semibold text-ink">{title}</h3>}
-          <div className="flex shrink-0 items-center gap-1.5">{right}</div>
+          <div className={cx('flex min-h-6 items-center justify-end gap-1.5', tile ? 'min-w-0' : 'shrink-0')}>{right}</div>
         </header>
       )}
+      {actions && <div className="quiet">{actions}</div>}
       <div className="px-4 pb-3 pt-1" data-body>{children}</div>
       {tile?.edges}
     </section>
@@ -60,7 +87,7 @@ const CHECK: Record<CheckStatus | 'nobrief', { label: string; cls: string; icon:
   unchecked: { label: 'Unchecked', cls: 'bg-wash text-ink-2', icon: '…' },
   passed: { label: 'Passed', cls: 'bg-good-soft text-good', icon: '✓' },
   failed: { label: 'Failed', cls: 'bg-bad-soft text-bad', icon: '✕' },
-  nobrief: { label: 'Outside the Brief', cls: 'bg-aside-soft text-aside', icon: '◇' },
+  nobrief: { label: 'Outside the Brief', cls: 'bg-wash text-ink-2', icon: '◇' },
 };
 
 export function CheckBadge({ status }: { status: CheckStatus | 'nobrief' }) {
@@ -86,7 +113,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           aria-checked={value === o.id}
           title={o.title}
           onClick={() => onChange(o.id)}
-          className={cx('h-6 rounded px-2.5 text-xs font-medium cursor-pointer', value === o.id ? 'bg-panel text-ink shadow-sm' : 'text-ink-2 hover:text-ink')}
+          className={cx('h-6 whitespace-nowrap rounded px-2.5 text-xs font-medium cursor-pointer', value === o.id ? 'bg-panel text-ink shadow-sm' : 'text-ink-2 hover:text-ink')}
         >
           {o.label}
         </button>

@@ -23,7 +23,7 @@ const ALL = 'all';
 const drafts = new Map<string, string>();
 
 /**
- * A chart's own spec as text, for the chart editor: change it and apply, and the chart is what it says. The Mosaic
+ * A chart's own spec as text, from its ⋯ menu: change it and apply, and the chart is what it says. The Mosaic
  * spec DataPier makes from it is one click away, to copy, export or try things in.
  */
 export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }) {
@@ -65,7 +65,7 @@ export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }
   );
 }
 
-/** `tile`: only that chart's spec, for the chart editor. */
+/** `tile`: only that chart's spec, for its own dialog. */
 export function SpecPanel({ tile }: { tile?: string }) {
   const brief = useApp((s) => s.history.present.brief);
   const file = useApp((s) => s.profile?.fingerprint);
@@ -96,7 +96,7 @@ export function SpecPanel({ tile }: { tile?: string }) {
   const key = `${file}:${source.id}`;
   const text = drafts.get(key) ?? source.yaml;
   const edited = text !== source.yaml;
-  // In the chart editor the chart is already beside the text: a second one shows up only for an edited text.
+  // One chart's own is already on the dashboard: a second one shows up only for an edited text.
   const draws = !tile || edited;
   const edit = (t: string) => {
     if (t === source.yaml) drafts.delete(key);
@@ -133,7 +133,7 @@ export function SpecPanel({ tile }: { tile?: string }) {
           <Button size="sm" onClick={exportJson} disabled={!readSpec(text).ok}>Export JSON</Button>
         </div>
       </div>
-      <div className="grid overflow-hidden rounded-lg border border-line bg-panel @2xl:h-[max(26rem,calc(100vh-15.5rem))] @2xl:grid-cols-2">
+      <div className="grid overflow-hidden card @2xl:h-[max(26rem,calc(100vh-15.5rem))] @2xl:grid-cols-2">
         <section aria-label="Spec" className="flex h-96 min-h-0 min-w-0 flex-col border-b border-line @2xl:h-auto @2xl:border-b-0 @2xl:border-r">
           <PaneTitle>Spec</PaneTitle>
           <div className="min-h-0 flex-1"><YamlEditor key={key} text={text} onChange={edit} problem={problem} label={`Spec of ${source.title}`} /></div>

@@ -9,7 +9,7 @@ export const PACKS: DomainPack[] = [lendingPack, genericPack];
 export const packById = (id: string): DomainPack => PACKS.find((p) => p.id === id) ?? genericPack;
 
 /** @guide data 30 What happens when it opens
- * DataPier looks at the column names and types and picks a **data pack**: ready-made definitions, charts and checks for one field. There is one for lending; any other table gets the general one. Change it under [[Data pack]] in the menu at the top right.
+ * DataPier looks at the column names and types and picks a **data pack**: ready-made definitions, charts and checks for one field. There is one for lending; any other table gets the general one. Change it next to [[Data pack]], in [[Settings]] under [[Data]].
  */
 
 /** The pack that fits the data best. A pack needs at least half its roles matched. */

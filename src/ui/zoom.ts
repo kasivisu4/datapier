@@ -6,7 +6,9 @@ import { dashboardFilter } from './Charts';
 
 interface Scale { domain?: unknown[]; bandwidth?: number; apply(v: unknown): number; invert?(p: number): unknown }
 interface PlotMark { data?: { columns?: Record<string, ArrayLike<unknown>> }; channelField(c: string): { as: string } | null }
-export interface DrawnChart { marks: PlotMark[]; element: Element }
+/** What turns a click or a drag on a chart into a selection. */
+export interface Picker { value?: unknown; field?: unknown; fields?: unknown[]; reset?(): void }
+export interface DrawnChart { marks: PlotMark[]; element: Element; interactors?: Picker[]; markSet?: Set<unknown> }
 
 const clean = (v: number) => Number(v.toPrecision(12));
 
@@ -65,7 +67,82 @@ export function partPicked(plot: DrawnChart, { unit }: Zoomable): Part | null {
   return from < to ? { min: isoDay(from), max: isoDay(to) } : null;
 }
 
+/** What Mosaic's drag picker has, for a click to do what a drag would. */
+interface Dragger extends Picker { clause(value?: [unknown, unknown]): unknown; scale?: Scale; g?: { call(f: unknown, ...a: unknown[]): unknown }; brush?: { moveSilent: unknown } }
+
+/**
+ * Selects a part of a chart that is drawn along a scale, or lets go of it. The end isn't in the part, so the range stops
+ * just before it: a value on the border belongs to the next bar.
+ */
+export function pickPart(plot: DrawnChart, part: Part | null) {
+  const picker = plot.interactors?.find((p) => 'clause' in p && !p.fields) as Dragger | undefined;
+  if (!picker?.scale) return;
+  const dated = part && typeof part.min === 'string';
+  const from = part && (dated ? new Date(part.min) : Number(part.min)), end = part && Number(dated ? new Date(part.max) : part.max);
+  const to = part && (dated ? new Date(end! - 1) : end! - (end! - Number(from)) * 1e-9);
+  picker.value = part ? [from, to] : undefined;
+  picker.g?.call(picker.brush?.moveSilent, part ? [picker.scale.apply(from), picker.scale.apply(to)] : null);
+  dashboardFilter.update(picker.clause(part ? [from, to] : undefined) as never);
+}
+
+const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? Number(a) === Number(b) : a === b);
+/**
+ * Marks the bars or dots someone clicked, and the ones they didn't, for index.css to show. The chart keeps them all: a click
+ * filters the other charts, not its own. Not Mosaic's `highlight`, which breaks cross-filtered charts (see spec/buildSpec.ts).
+ */
+export function markPicked(plot: DrawnChart) {
+  const clause = mine(plot).find((c) => !gone.has(c) && Array.isArray(c.value) && Array.isArray((c.value as unknown[])[0]));
+  const picker = clause?.source as { as?: string[]; mark?: { index: number; data?: PlotMark['data'] } } | undefined;
+  for (const el of plot.element.querySelectorAll('[data-picked]')) el.removeAttribute('data-picked');
+  const columns = picker?.mark?.data?.columns, as = picker?.as;
+  if (!columns || !as) return;
+  const picked = clause!.value as unknown as unknown[][];
+  for (const el of plot.element.querySelectorAll(`[data-index="${picker!.mark!.index}"] > :is(rect, circle):not([data-leaving])`)) {
+    const bound = (el as unknown as { __data__?: number | number[] }).__data__, row = Array.isArray(bound) ? bound[0] : bound;
+    if (row !== undefined) el.setAttribute('data-picked', picked.some((p) => as.every((name, i) => same(columns[name]?.[row], p[i]))) ? 'yes' : 'no');
+  }
+}
+
+/** Let go of already, though Mosaic may still list it until its charts have answered. */
+const gone = new WeakSet<object>();
+
 /** Let go of what is selected on this chart: zoomed, it draws something else. */
-export function dropPicked(plot: DrawnChart) {
-  for (const c of mine(plot)) dashboardFilter.update({ ...c, value: null, predicate: null } as never);
+export const dropPicked = (plot: DrawnChart) => letGoOf(plot)();
+
+/** The same, for later: it lets go of what is selected now, even if the chart has been drawn again since (see `handOver`). */
+export function letGoOf(plot: DrawnChart): () => void {
+  const picked = mine(plot);
+  return () => {
+    for (const c of picked) {
+      (c.source as Picker).reset?.();
+      dashboardFilter.update({ ...c, value: null, predicate: null } as never);
+      gone.add(c);
+    }
+  };
+}
+
+/** Mosaic's click picker keeps its last value when a selection is cleared, so the next click on the same bar would do nothing. */
+function forget(picker: Picker) { if (picker.fields) picker.value = null; }
+export function clearable(plot: DrawnChart) {
+  for (const p of plot.interactors ?? []) if (p.fields) p.reset ??= () => forget(p);
+}
+
+const reads = (p: Picker) => JSON.stringify((p.fields ?? [p.field]).map(String));
+/**
+ * A chart drawn again keeps what was selected on it. The selection belongs to the drawing it was made on: left there,
+ * it would filter the new one down to the picked bar, and a click on another bar would add to it, not replace it.
+ * False if there was nothing to hand over, or the new drawing has nothing that selects the same thing.
+ */
+export function handOver(from: DrawnChart, to: DrawnChart): boolean {
+  let handed = false;
+  for (const c of mine(from).filter((x) => !gone.has(x))) {
+    const source = c.source as Picker;
+    const next = to.interactors?.find((p) => p.constructor === source.constructor && reads(p) === reads(source));
+    if (!next) continue;
+    next.value = c.value;
+    // The same clause, not a new one: what is selected hasn't changed, so the other charts needn't ask again.
+    Object.assign(c, { source: next, clients: to.markSet });
+    handed = true;
+  }
+  return handed;
 }

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 608" width="1200" height="608" role="img" aria-label="Owner: people and versions" font-family="Geist, Inter, -apple-system, 'Segoe UI', Arial, sans-serif"><title>Owner: people and versions</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#63636B"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="607" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="607" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Brief</text>
+<rect x="10" y="96" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Build</text>
+<text x="24" y="152" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="562" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="586" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Risk Analytics</text>
+<rect x="337.6" y="16" width="85" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="380.1" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">Workspace</text>
+<rect x="222" y="72" width="958" height="260" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="98" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">People</text>
+<rect x="1064" y="82" width="100" height="30" rx="7" fill="#18181B" stroke="#18181B"/>
+<text x="1114.0" y="102.0" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Invite</text>
+<circle cx="1180" cy="72" r="11" fill="#2563EB"/>
+<text x="1180" y="76.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<line x1="238" y1="120" x2="1164" y2="120" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="150" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Priya N.</text>
+<rect x="430" y="132" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="151.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Owner, Engineer  ▾</text>
+<text x="630" y="150.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Everything, including people and overrides</text>
+<text x="1164" y="150.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<line x1="238" y1="168" x2="1164" y2="168" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="198" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Sam K.</text>
+<rect x="430" y="180" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="199.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Engineer  ▾</text>
+<text x="630" y="198.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Drafts, review and publishing</text>
+<text x="1164" y="198.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<line x1="238" y1="216" x2="1164" y2="216" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lee M.</text>
+<rect x="430" y="228" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="247" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Analyst  ▾</text>
+<text x="630" y="246" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Explores and promotes drafts; can&#x27;t publish</text>
+<text x="1164" y="246" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<g transform="translate(0 48)">
+<line x1="238" y1="216" x2="1164" y2="216" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Dana R.</text>
+<rect x="430" y="228" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="247.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Viewer  ▾</text>
+<text x="630" y="246.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Published versions only</text>
+<text x="1164" y="246.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<rect x="222" y="300" width="958" height="226" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="326" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio: versions</text>
+<circle cx="1180" cy="300" r="11" fill="#2563EB"/>
+<text x="1180" y="304.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<line x1="238" y1="346" x2="1164" y2="346" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="376" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v4</text>
+<text x="300" y="376" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Draft</text>
+<text x="430" y="376.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Edited by Sam K. today</text>
+<line x1="238" y1="394" x2="1164" y2="394" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="424" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v3</text>
+<text x="300" y="424" font-size="13" fill="#15803D" font-weight="600" text-anchor="start">Live</text>
+<text x="430" y="424.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Verified by Priya N. on Dec 20</text>
+<text x="1164" y="424.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Withdraw</text>
+<line x1="238" y1="442" x2="1164" y2="442" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="472" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v2</text>
+<text x="300" y="472" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Replaced</text>
+<text x="430" y="472.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Verified by Sam K., who also wrote it · 1 error overridden by Priya N.: “Bank confirmed the missing dates”</text>
+<text x="238" y="508.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Withdraw v3 and readers go back to v2, with a notice.</text>
+</g>
+</svg>

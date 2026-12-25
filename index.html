@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark" />
     <title>DataPier</title>
     <script>
-      // Before the first paint, so a chosen theme never flashes the other one. See src/app/theme.ts.
-      try { const t = localStorage.getItem('vitepress-theme-appearance'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+      // Before the first paint, so a chosen theme or palette never flashes another one. See src/app/theme.ts.
+      try { const t = localStorage.getItem('vitepress-theme-appearance'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; document.documentElement.dataset.palette = localStorage.getItem('datapier.palette') || 'minimal'; } catch {}
     </script>
   </head>
   <body>

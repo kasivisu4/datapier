@@ -1,7 +1,7 @@
 import type { Brief, BriefField, Impact, Source } from './types';
 
 /** @guide brief 0
- * Two people can read the same file and get different numbers, because they define them differently. The **Brief** writes those definitions down, and every chart is built from it. Open it from the strip at the left of the dashboard.
+ * Two people can read the same file and get different numbers, because they define them differently. The **Brief** writes those definitions down, and every chart is built from it. Open it from the line at the top of the dashboard, or under [[Review]] in Build.
  *
  * Each definition is:
  *
