@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { chooseOne, detailOf, settledKpis, stepDetail, tooNew, trendFacts, trendOf } from './kpis';
 
 describe('how much a headline number says', () => {
-  it('is what a person chose for it, then for all, then the model, then Standard', () => {
+  it('is what a person chose for it, then for all, then the model, then Compact', () => {
     const model = { a: 'detailed' as const };
-    expect(detailOf('a', { all: 'compact', each: [{ kpi: 'a', as: 'standard' }] }, model)).toEqual({ as: 'standard', by: 'person' });
-    expect(detailOf('b', { all: 'compact', each: [{ kpi: 'a', as: 'standard' }] }, model)).toEqual({ as: 'compact', by: 'all' });
+    expect(detailOf('a', { all: 'detailed', each: [{ kpi: 'a', as: 'compact' }] }, model)).toEqual({ as: 'compact', by: 'person' });
+    expect(detailOf('b', { all: 'detailed', each: [{ kpi: 'a', as: 'compact' }] }, model)).toEqual({ as: 'detailed', by: 'all' });
     expect(detailOf('a', undefined, model)).toEqual({ as: 'detailed', by: 'model' });
-    expect(detailOf('b', undefined, model)).toEqual({ as: 'standard', by: 'default' });
+    expect(detailOf('b', undefined, model)).toEqual({ as: 'compact', by: 'default' });
+  });
+
+  it('reads the old Standard, in a saved dashboard, as Compact', () => {
+    const saved = JSON.parse('{"all":"standard","each":[{"kpi":"a","as":"standard"}]}');
+    expect(detailOf('a', saved, null)).toEqual({ as: 'compact', by: 'person' });
+    expect(detailOf('b', saved, null)).toEqual({ as: 'compact', by: 'all' });
   });
 
   it('goes a step up or down and stops at the ends', () => {
-    expect([stepDetail('compact', 1), stepDetail('standard', 1), stepDetail('detailed', 1), stepDetail('compact', -1)]).toEqual(['standard', 'detailed', null, null]);
+    expect([stepDetail('compact', 1), stepDetail('detailed', -1), stepDetail('detailed', 1), stepDetail('compact', -1)]).toEqual(['detailed', 'compact', null, null]);
   });
 
   it('is handed back without a trace', () => {

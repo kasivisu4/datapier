@@ -115,7 +115,7 @@ export async function filterControls(s: LlmSettings, pack: DomainPack, brief: Br
   }).slice(0, 4);
 }
 
-/** How much each headline number should say. Throws when the model fails: they are all Standard then. */
+/** How much each headline number should say. Throws when the model fails: they are all Compact then. */
 export async function kpiDetails(s: LlmSettings, pack: DomainPack, brief: Brief): Promise<Record<string, KpiDetail>> {
   const kpis = pack.kpis(brief), measures = pack.measures(brief);
   const lines = kpis.map((k) => { const note = measures.find((m) => m.sql === k.sql)?.matures?.note; return `- ${k.id}: ${k.label}. ${k.means}${note ? ` ${note}` : ''}`; }).join('\n');

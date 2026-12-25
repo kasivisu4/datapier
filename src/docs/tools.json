@@ -623,7 +623,7 @@
     {
       "id": "layout.kpis",
       "group": "layout",
-      "summary": "Choose how much the headline numbers on top say: compact (the number, and how it compares with all rows), standard (also its line by month), detailed (also its highest, lowest and latest month), or auto, which leaves it to the model. With kpi, only that number. Without it all of them, dropping what was chosen for single ones. Changes no number.",
+      "summary": "Choose how much the headline numbers on top say: compact (the number, how it compares with all rows, and its line by month), detailed (also its highest, lowest and latest month), or auto, which leaves it to the model. With kpi, only that number. Without it all of them, dropping what was chosen for single ones. Changes no number.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -646,7 +646,6 @@
             "enum": [
               "auto",
               "compact",
-              "standard",
               "detailed"
             ]
           },

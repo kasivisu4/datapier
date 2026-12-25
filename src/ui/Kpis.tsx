@@ -7,7 +7,7 @@ import { optionLabel } from '../core/brief';
 import { dateCastSql, dateTextSql, truncSql } from '../core/dialect';
 import { andWhere } from '../core/filter';
 import { dataThrough, dateColumn } from '../core/freshness';
-import { detailOf, KPI_DETAILS, settledKpis, stepDetail, trendFacts, trendOf, type KpiDetail, type KpiReading, type TrendPoint } from '../core/kpis';
+import { detailOf, knownDetail, KPI_DETAILS, settledKpis, stepDetail, trendFacts, trendOf, type KpiDetail, type KpiReading, type TrendPoint } from '../core/kpis';
 import { readable } from '../core/number';
 import { quoteIdent, type DomainPack, type Kpi } from '../core/pack';
 import { clauseWords, kpiContext } from '../core/selectionWords';
@@ -87,7 +87,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, o
   const profile = useApp((s) => s.profile);
   const model = useModelDetails(pack, kpis, !choices?.all);
   const details = kpis.map((k) => detailOf(k.id, choices, model));
-  const months = useMonths(details.some((d) => d.as !== 'compact'), version, kpis, view);
+  const months = useMonths(kpis.length > 0, version, kpis, view);
   /** Every row the Brief keeps: what a filtered number is compared with. */
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
   /** The rows the saved filters and zooms keep, read with the words for them at the time: the two change together. */
@@ -177,7 +177,7 @@ interface CardProps {
 
 function KpiCard({ kpi: k, detail, points, reading, tight, ready, value, base, narrowed, ...help }: CardProps) {
   const context = narrowed ? kpiContext(k.sql, value == null ? null : Number(value), base == null ? null : Number(base)) : null;
-  const line = detail.as !== 'compact' && points.filter((p) => !p.open).length >= 2 && points.length >= 3;
+  const line = points.filter((p) => !p.open).length >= 2 && points.length >= 3;
   const facts = detail.as === 'detailed' ? trendFacts(points) : null;
   const open = points.filter((p) => p.open).length;
   const less = stepDetail(detail.as, -1), more = stepDetail(detail.as, 1);
@@ -285,5 +285,5 @@ function KpiHelp({ kpi: k, reading, right, caveat, after, scope, through, from }
 /** How much all of them say. Auto leaves it to the model. */
 export function KpiDetailPicker() {
   const choices = useApp((s) => s.history.present.layout.kpis);
-  return <Segmented<KpiDetail | 'auto'> label="How much the headline numbers say" value={choices?.all ?? 'auto'} onChange={(detail) => void run('layout.kpis', { detail })} options={[{ id: 'auto', label: 'Auto (AI)', title: 'The model chooses how much each number says' }, ...KPI_DETAILS.map((d) => ({ id: d.id, label: d.label, title: d.about }))]} />;
+  return <Segmented<KpiDetail | 'auto'> label="How much the headline numbers say" value={choices?.all ? knownDetail(choices.all) : 'auto'} onChange={(detail) => void run('layout.kpis', { detail })} options={[{ id: 'auto', label: 'Auto (AI)', title: 'The model chooses how much each number says' }, ...KPI_DETAILS.map((d) => ({ id: d.id, label: d.label, title: d.about }))]} />;
 }
