@@ -150,7 +150,7 @@ A sentence can go out of date while its chart moves on.
 
 ## Signing in
 
-The first screen, before any workspace. One centered column: the mark, one sentence on what DataPier does, the sign-in buttons, and one quiet line saying what is saved to the account and that data stays in the browser until it is promoted or shared. Someone new with no invitation then names their **organization**, and nothing else. Always write organization for the team; workspace means Explore, Build or Brief.
+The first screen, before Explore, Build or Brief. One centered column: the mark, one sentence on what DataPier does, the sign-in buttons, and one quiet line saying what is saved to the account and that data stays in the browser until it is promoted or shared. Someone new with no invitation then names their **workspace**, and nothing else. On screen, workspace always means the team; Explore, Build and Brief go by their names.
 
 ## Chat
 
@@ -173,12 +173,12 @@ Every person has an avatar, so it is clear who asked, who checked and who replie
 
 - **Where:** questions, the trust line ("Verified by Priya N."), People and versions, threads and @mentions.
 - **Photo or initials:** a photo the person has chosen, or else their initials on a color picked from their account ID. The color stays the same everywhere, even if the name changes.
-- **Photos are stored with the organization,** not loaded from Google or GitHub, so reading a page tells no outside site.
+- **Photos are stored with the workspace,** not loaded from Google or GitHub, so reading a page tells no outside site.
 - **Everyone is signed in,** so everyone has a name and an avatar. Until the name has loaded, a plain gray "You" badge.
 - **Someone who has left** keeps their name and initials on what they verified.
 - **Sizes:** 28px in chat, 24px in lists and threads, 18px in the trust line. Always round, with the name beside it or in its label.
 - **The assistant is never a person.** It uses the DataPier mark. The mark never appears in a "Verified by" line.
-- **Roles** are written as words, Viewer, Analyst, Engineer, Admin or Owner, never as a color or an icon alone.
+- **Roles** are written as words, Viewer, Analyst, Engineer or Owner, never as a color or an icon alone.
 - **A public product says so:** the word "Public" stands beside the version in its header, for everyone who opens it.
 
 | Initials color | Background | Text |

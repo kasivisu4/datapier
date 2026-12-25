@@ -135,20 +135,20 @@ _Avoid_: Plugin, add-on
 An optional bundle of metric templates, Layouts, charts and Enrichments for one field, such as lending. The core works without any.
 _Avoid_: Template pack, vertical, plugin
 
-**Workspace**:
-One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated. It never means the team: that is an Organization.
-_Avoid_: Persona, role, mode, view, team
+**Mode**:
+One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated. Question mode and Focus mode are settings, not places. The code still calls a Mode a workspace.
+_Avoid_: Workspace, persona, role, view
 
-**Organization**:
-The team that owns Data Products: its members, their Roles, the products, listed Connections and settings. Someone who signs in without an invitation creates one.
-_Avoid_: Workspace, team workspace, tenant, account
+**Workspace**:
+The team that owns Data Products: its members, their Roles, the products, listed Connections and settings. Someone who signs in without an invitation creates one. It never means Explore, Build or Brief: those are Modes.
+_Avoid_: Team, tenant, account
 
 **Role**:
-What a member may do in an Organization: Viewer, Analyst, Engineer, Admin or Owner, each with everything the one before it can do. The database checks it on every request.
-_Avoid_: Persona, permission, workspace
+What a member may do in a Workspace: Viewer, Analyst, Engineer or Owner, each with everything the one before it can do. The database checks it on every request.
+_Avoid_: Persona, permission, mode
 
 **Data Product**:
-A dashboard an Organization publishes for others to read, with its data, definitions and Reviewed questions. It is private to the Organization unless an Admin or Owner publishes it to the public.
+A dashboard a Workspace publishes for others to read, with its data, definitions and Reviewed questions. It is private to the Workspace unless an Owner publishes it to the public.
 _Avoid_: Report, share link, dataset
 
 **Draft**:
@@ -164,11 +164,11 @@ The data of a Version: a frozen, compressed file of the columns chosen in Promot
 _Avoid_: Share link, extract, backup
 
 **Promote**:
-To send chosen columns, charts, questions and notes from Explore to the Organization, as a Draft. It is the first time data leaves the browser for a Data Product, and only a person can do it.
+To send chosen columns, charts, questions and notes from Explore to the Workspace, as a Draft. It is the first time data leaves the browser for a Data Product, and only a person can do it.
 _Avoid_: Publish, share, upload
 
 **Publish**:
-To verify a Draft and make it the Version readers see, under the name of the person who checked it. Never done by an Agent. **Publish to public** is a separate act, by an Admin or Owner, that lets people outside the Organization read a Data Product.
+To verify a Draft and make it the Version readers see, under the name of the person who checked it. Never done by an Agent. **Publish to public** is a separate act, by an Owner, that lets people outside the Workspace read a Data Product.
 _Avoid_: Promote, share, deploy
 
 **Question spec**:
@@ -180,7 +180,7 @@ A Question spec an engineer has checked, with the SQL compiled from it, and publ
 _Avoid_: Saved question, FAQ
 
 **Audit event**:
-The record of one action in an Organization: who did it (a person, an agent or the system), their Role then, what it was done to, and when. It is written with the action, and never changed or deleted afterwards. It holds no rows, SQL or secrets.
+The record of one action in a Workspace: who did it (a person, an agent or the system), their Role then, what it was done to, and when. It is written with the action, and never changed or deleted afterwards. It holds no rows, SQL or secrets.
 _Avoid_: Log entry (the Log is this browser's own list of requests), history, activity
 
 **Block**:
