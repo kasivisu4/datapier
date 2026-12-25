@@ -1,6 +1,6 @@
 # Plan: MVP 1.0, from one person's dashboard to a published Data Product
 
-Status: **main decisions locked** (24 December 2026); the rest stand as recommendations. Nothing here is built or filed as an issue yet.
+Status: **main decisions locked** (24 December 2026), and **phase 2's on 25 December 2026** ([ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md)); the rest stand as recommendations. Phases 1 and 1.5 are built. Phase 2 is [filed as issues](#how-phase-2-is-sliced).
 
 Sources: the MVP 1.0 design doc and the v3 chat-first mock (both 22 December 2026), compared with the code at `b093d6c`.
 
@@ -14,6 +14,7 @@ Much of what the doc describes on screen exists in some form. What doesn't exist
 | --- | --- | --- |
 | 1. Shell and chat-first Brief | The new look and the executive's screen, on your own data | Phase 1 |
 | 2. Publish and read | An engineer publishes v1; an executive opens it and types any question | Part of phase 3; the hosted model is new |
+| 2.5. Usability fixes | The nine places where today's screens break the UX principles | New |
 | 3. Review | Row-count funnel, definitions diff, flags that block publishing; shared measures, data contracts and refresh; then lookup tables joined in Silver, and discussion threads | Rest of phase 3; measures, contracts, refresh, joins and discussion are new |
 | 4. Full dashboard | Headline numbers with trends, control bar, filter rail, links that keep filters, "What's running" | Phase 2 |
 | 5. Forecasts, then acceptance | Published forecasts; all eight criteria checked | End of phase 3 |
@@ -42,19 +43,19 @@ Four personas. The first three come from the design doc; the owner is implied by
 
 ### Analyst: has a source and a question
 
-- **Situation:** works with data, or is trying the app for the first time. Has a file, link or ClickHouse table, or wants to start from something the workspace already has.
-- **Goal:** a useful dashboard in minutes, with nothing uploaded.
+- **Situation:** works with data, or is trying the app for the first time. Has a file, link or ClickHouse table, or wants to start from something the organization already has.
+- **Goal:** a useful dashboard in minutes, with no data uploaded.
 - **Today:** the best served of the four. The gap is what comes after: good work can't become a team's product.
-- **MVP gives them:** the app they have now, a source picker that also lists the workspace's data, and "Promote to Data Product". They choose which columns, charts and questions go, and the draft says where the data came from.
-- **Must never happen:** they need an account to explore, or data leaves the browser without them choosing it.
+- **MVP gives them:** the app they have now, a source picker that also lists the organization's data, and "Promote to Data Product". They choose which columns, charts and questions go, and the draft says where the data came from.
+- **Must never happen:** their data leaves the browser without them choosing it, or work they haven't promoted is shown to anyone else.
 
 ### Owner: answers for who sees what
 
-- **Situation:** leads the data team, or is the engineer in a small one.
+- **Situation:** leads the data team, or is the engineer in a small one. In a larger one, hands the daily work to an **Admin**.
 - **Goal:** the right people see the right products, and every exception has a name and a reason.
 - **Today:** not served at all. Anyone with a share link can read every row.
-- **MVP gives them:** members and roles, override notes, and a way to withdraw a version.
-- **Must never happen:** a published product can be opened by someone outside the workspace.
+- **MVP gives them:** members and roles, override notes, a way to withdraw a version, and a record of who did what.
+- **Must never happen:** a published product can be opened by someone outside the organization, unless an Admin or Owner made it public on purpose.
 
 An **AI agent** isn't a persona. It works for one of these people, and it can never confirm a definition, verify, publish or invite.
 
@@ -62,19 +63,22 @@ An **AI agent** isn't a persona. It works for one of these people, and it can ne
 | --- | --- | --- | --- |
 | Executive | Brief | Viewer | Exec, and Risk when reading |
 | Engineer | Build | Engineer | Data, and Risk when checking |
-| Analyst | Explore | None for their own data; Analyst to promote | Analyst |
-| Owner | Build | Owner | New |
+| Analyst | Explore | Any member for their own data; Analyst to promote | Analyst |
+| Owner | Build | Owner, or Admin for the daily work | New |
 
-A persona says where someone starts. A **role** says what they may do in a shared workspace. Keeping them apart keeps the promise in the pillars that personas never restrict anyone.
+A persona says where someone starts. A **role** says what they may do in a shared **organization**, the team that owns the products. (The word workspace is kept for Explore, Build and Brief.) Keeping persona and role apart keeps the promise in the pillars that personas never restrict anyone.
 
-**The four roles (locked).** Each can do everything the one above it can:
+**The five roles (locked 25 December).** Each can do everything the one above it can:
 
 | Role | Adds |
 | --- | --- |
-| Viewer | Read published versions, ask questions, send one to the engineer |
-| Analyst | Promote a draft to Build, and edit or delete their own drafts. Can't publish to executives |
-| Engineer | Review any draft, confirm definitions, verify and publish |
-| Owner | Manage members and roles, override an error with a note, withdraw a version |
+| Viewer | Read published versions, run reviewed questions, ask the hosted model. Never sees Build or a draft |
+| Analyst | Promote a draft to Build, and edit, submit or delete their own drafts. Can't publish to executives |
+| Engineer | Review any draft, preview it as an executive, confirm definitions, review questions, verify and publish |
+| Admin | Withdraw a version, delete any draft, manage the listed connections, the settings and the model limit, view the audit log, invite and remove people and set roles up to Engineer, and publish to the public |
+| Owner | Manage Admins and Owners, override a blocking error with a note, purge a version's data, delete the organization |
+
+An organization always has at least one Owner: the last one can't leave, be removed or be given a lower role. Someone who signs in without an invitation creates an organization and becomes its Owner.
 
 ## Goals
 
@@ -84,8 +88,8 @@ The MVP succeeds when all four hold. The targets are proposals to adjust.
 | --- | --- | --- | --- |
 | G1 | A trusted answer without help | Executive | From opening a link, a new reader gets a reviewed answer in under a minute after signing in, and can say who checked it |
 | G2 | Publish once, safely | Engineer | A draft never changes the live version; every error flag is fixed or overridden with a note before publishing |
-| G3 | Explore as freely as today | Analyst | No account and no upload before "Promote"; every current `verify-datapier` journey still passes |
-| G4 | Nothing shared by accident | Owner | Database tests show viewers can't read drafts, analysts can't publish, outsiders can't read anything, and a removed member loses access at once |
+| G3 | Explore as freely as today, once signed in | Analyst | After signing in, nothing asks for more before "Promote". No rows are uploaded until then, only the settings of the work ([decision 12](#12-how-is-saved-work-stored)). Every current `verify-datapier` journey still passes, with a sign-in first |
+| G4 | Nothing shared by accident | Owner | Database tests show viewers can't read drafts, analysts can't publish, outsiders can't read anything that wasn't made public, a removed member loses access at once, and every shared action is in the audit log |
 
 **When two goals conflict:** G4 first, then G2, G1 and G3. This follows the pillars, which put privacy first and trust second.
 
@@ -106,12 +110,14 @@ Walking each persona through the design doc turned up steps it leaves out. They 
 | Owner | A wrong version is already live | Withdraw it; readers get the version before, or a notice | 2 |
 | Engineer | Can't see what executives will see before publishing | "Preview as executive" in Build | 2 |
 | Analyst | What "Promote" uploads isn't said | Show what will be uploaded and who can read it, before it happens | 2 |
-| Analyst | No way to start from the workspace's data | A source picker with "Your data" and "From your workspace" | 2 |
+| Analyst | No way to start from the organization's data | A source picker with "Your data" and "From your organization" | 2 |
 | Analyst | Every column is uploaded, sensitive ones too | Choose the columns, charts and questions that go into the draft | 2 |
 | Engineer | A draft doesn't say where its data came from | Promote records the source, the query and when it was pulled | 2 |
 | Executive | Has no model to answer a typed question | A small hosted model service (decision 2) | 2 |
-| Analyst | Work is lost on reload until it is promoted | Autosave in the browser, with nothing uploaded | 1 |
+| Analyst | Work is lost on reload until it is promoted | Autosave in the browser, with nothing uploaded. From phase 2, its settings are saved to the account too, never its data | 1, 2 |
 | Analyst | Only an engineer could promote | An Analyst role that can promote but not publish | 2 |
+| Owner | Nobody can look up who did what | An audit log that can only be added to | 2 |
+| Owner | A report meant for everyone has no safe way out | "Publish to public", for Admins and Owners | 2 |
 | Engineer | The same measure is defined again in every product | Measures the team defines once and reuses | 3 |
 | Engineer | Nothing says what a product's data must look like | A data contract per product, checked on every new version | 3 |
 | Executive | Old numbers look current | An expiry date, and one-click refresh for the engineer | 3 |
@@ -124,7 +130,7 @@ These parts of the project change with it:
 | --- | --- |
 | `src/core/personas.ts` | Four "View as" choices become the three workspaces |
 | `layout.setPersona` Tool, its prompt words, the Catalog and docs | Replaced by one that switches workspace |
-| `CONTEXT.md` | Persona reworded; **Data Product**, **Version**, **Role**, **Reviewed question**, **Flag**, **Measure**, **Data contract**, **Lookup table**, **Join**, **Thread**, **Chart card**, **Block**, **Note**, **Takeaway** and **Focus mode** added |
+| `CONTEXT.md` | Persona reworded; **Data Product**, **Version**, **Organization**, **Role**, **Audit event**, **Snapshot**, **Reviewed question**, **Flag**, **Measure**, **Data contract**, **Lookup table**, **Join**, **Thread**, **Chart card**, **Block**, **Note**, **Takeaway** and **Focus mode** added |
 | `src/core` | `MetadataStore` and `SnapshotStore` interfaces (decision 12) |
 | Start page | Says DataPier again, not DataBrief (decision 3) |
 | `docs/pillars.md` | Pillar 1 covers publishing and the hosted model as well as share links. Pillar 5 stays as it is |
@@ -132,7 +138,7 @@ These parts of the project change with it:
 
 ## Wireframes
 
-These show what is on each screen and where, not how it looks. Colors and type come from the [style guidelines](./style-guidelines.md) and Grok's review of the built screens. Names and numbers are made up.
+These show what is on each screen and where, not how it looks. Colors and type come from the [style guidelines](./style-guidelines.md) and Grok's review of the built screens. Names and numbers are made up. They were drawn before the decisions of 25 December: where they say workspace for the team, read organization; there is an Admin role too; and an Admin lists the connections, not an engineer.
 
 ### The flow
 
@@ -142,11 +148,11 @@ Each screen follows at full size, in the same order.
 
 ### Step 1: Explore and Promote (Analyst, phases 1 and 2)
 
-![Explore in three steps: a source picker with your data and workspace sources, a dashboard with a chat, and a Promote dialog with the data's origin and what to include](./wireframes/1-explore.svg)
+![Explore in three steps: a source picker with your data and your organization's sources, a dashboard with a chat, and a Promote dialog with the data's origin and what to include](./wireframes/1-explore.svg)
 
-1. **Pick a source.** "Your data" is a file, a link or their own ClickHouse, and needs no account. "From your workspace" needs signing in. It lists published Data Products, whose verified definitions come along, and connections an engineer has listed. A listed connection shares its address only; each analyst uses their own sign-in.
+1. **Pick a source.** "Your data" is a file, a link or their own ClickHouse, and stays in the browser. "From your organization" lists published Data Products, whose verified definitions come along, and connections an Admin has listed. Signing in comes before both. A listed connection shares its address only; each analyst uses their own sign-in.
 2. **Build and ask.** Today's canvas, with the prompt bar at the bottom. Answers can be pinned to the dashboard or saved as questions. Everything here is a draft. Each chart card has a one-line source badge, such as `applications · 43,820 rows`; a click peeks at the definitions it uses and its SQL. Anything deeper stays in Build.
-3. **Promote.** The source, query and pull time go with the draft, so an engineer can check them. The analyst picks the columns, charts and questions. Columns that may identify a person start unticked, and a chart that needs a left-out column is left out too. Nothing is uploaded until this is accepted.
+3. **Promote.** The source, query and pull time go with the draft, so an engineer can check them. The analyst picks the columns, charts and questions. Columns that may identify a person start unticked, and a chart that needs a left-out column is left out too. No data is uploaded until this is accepted.
 
 The rail isn't drawn here. It is the same as in Build.
 
@@ -204,21 +210,22 @@ Viewers don't see Build in the rail.
 | Raw → Silver → Gold | `raw` → one view compiled from the Brief | A Silver step |
 | Several tables | One dataset at a time, always the table `raw` | Lookup tables, and joins with declared keys |
 | Versions, publishing | Undo history in memory; share links are frozen copies | All of it |
-| Postgres with row-level security | Supabase, used only for share links | Workspaces, members, products, versions, reviews, flags, measures |
+| Postgres with row-level security | Supabase, used only for share links | Organizations, members, products, versions, reviews, audit events, flags, measures |
 | Unfinished work | In memory only; lost on reload | Autosave in the browser |
-| Roles | None. "View as" only changes what opens first | Viewer, analyst, engineer, owner |
+| Roles | None. "View as" only changes what opens first | Viewer, analyst, engineer, admin, owner |
+| Charts from a spec | Charts are Chart specs, compiled to SQL. Answers, pinned answers and SQL tiles hold SQL text | Questions as specs too, and a version for the compiler |
 | AutoGluon runner | Works: forecasts and row-level models, data by hashed reference | A forecast can't be pinned or published yet |
 | Light and dark themes | Works, every color named once in `src/index.css` | New values; some text is 10px, below the doc's 11px minimum |
 
 Three facts shape the work:
 
-- **Explore is mostly today's app.** It can keep its canvas and bottom prompt bar. Workspace sources and the choices in Promote are new.
+- **Explore is mostly today's app.** It can keep its canvas and bottom prompt bar. The organization's sources and the choices in Promote are new.
 - **There is no server today.** The browser talks to the model, ClickHouse and Supabase directly. Phase 2 adds one small function for the hosted model, and nothing else.
 - **The data's fingerprint isn't a content hash.** It is made from the name, row count and column maximums, so an edited file could keep the same one. Versions need a real SHA-256.
 
 ## Decisions
 
-**Locked on 24 December:** 2, 3, 8 and 12, the footers in 1, and the four roles above. The others are recommendations, which the phases below assume.
+**Locked on 24 December:** 2, 3, 8 and 12, and the footers in 1. **Locked on 25 December, for phase 2:** 4, 9, 13, 14 and 15, the five roles above, and changes to 2 and 12. [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md) has the reasons. The others are recommendations, which the phases below assume.
 
 ### 1. When may an answer say "Verified"?
 
@@ -228,8 +235,8 @@ The doc puts "✓ Verified by Priya N." under every answer from a published prod
 
 | Footer | When |
 | --- | --- |
-| `✓ Verified by Priya N. · Data through Dec 20 · v3` | An engineer reviewed this question and its SQL, and it was published with the product |
-| `Verified data v3 · this answer was not reviewed` | A model wrote the SQL, using only the published view and confirmed definitions |
+| `✓ Verified by Priya N. · Data through Dec 20 · v3` | An engineer reviewed this question's spec and the SQL compiled from it, and it was published with the product |
+| `Verified data v3 · this answer was not reviewed` | A model wrote the question's spec, using only the published view and confirmed definitions |
 | `Draft — not verified` | Anything else; it goes to the engineer's queue |
 
 ### 2. Which model answers an executive?
@@ -240,17 +247,19 @@ Today each person connects their own model. An executive won't run LM Studio, an
 
 | Question | How it is answered | Footer |
 | --- | --- | --- |
-| Reviewed by an engineer | Its saved SQL runs at once, with no model | `✓ Verified by [Name]` |
-| Typed freely | The hosted model writes the SQL; the browser runs it on the published snapshot | `Verified data vX · this answer was not reviewed` |
+| Reviewed by an engineer | Its saved spec is compiled and run at once, with no model | `✓ Verified by [Name]` |
+| Typed freely | The hosted model writes a question spec; the browser compiles it and runs the SQL on the published snapshot | `Verified data vX · this answer was not reviewed` |
 
 The hosted model sits behind one thin Supabase Edge Function:
 
-- **It receives** the question and chat so far, the schema, confirmed definitions and aggregate results. Never raw rows. Aggregates can still give someone away, so results are capped in size and very small groups are left out.
-- **It checks** that the caller is a member of the workspace, and applies a request limit per workspace.
-- **It holds** the provider's key, which never reaches the browser. It runs no SQL and stores no questions.
+- **It receives** the question, the chat so far, which version is open, and aggregate results. Never raw rows. Aggregates can still give someone away, so results are capped in size and very small groups are left out.
+- **It loads** the schema and the confirmed definitions itself, from the published version, so a browser can't send others.
+- **It checks** that the caller is a member of the organization, and applies a request limit per organization, which an Admin sets.
+- **It works with any provider** that speaks the OpenAI-compatible protocol: open-source models now, and any cloud provider later, by changing its configuration and not the code.
+- **It holds** the provider's key, which never reaches the browser. It runs no SQL and stores no questions; the audit log gets only counts.
 - **If it is down or over the limit,** Brief says so, and reviewed questions still work.
 
-Explore and Build keep using each person's own model. Still to pick: the provider, the limit and the smallest group size.
+Explore and Build keep using each person's own model. Still to pick: the first provider and model, the limit and the smallest group size.
 
 ### 3. What is each thing called?
 
@@ -258,11 +267,12 @@ Explore and Build keep using each person's own model. Still to pick: the provide
 
 - **The platform is DataPier.** This matches the repo and doesn't clash with the Brief workspace. It replaces DataBrief, chosen on 16 December and still shown on the start page.
 - **The workspaces are Explore · Build · Brief.** The person in Explore is an **Analyst**.
+- **The team is an Organization** (25 December). It has the members, products and settings. "Workspace" never means the team.
 - **The record of definitions is shown as Definitions.** The code keeps its names.
 
 ### 4. Where does published data live?
 
-**Recommended:** a frozen snapshot in Supabase. Live ClickHouse products wait, since readers would need credentials held on a server. Share links are capped at 10 MB compressed on the free plan, so publishing at that size suits rollups, not large raw tables. A higher cap means a paid plan.
+**Locked on 25 December:** a frozen snapshot in private Supabase Storage, behind `SnapshotStore`. It holds only the columns chosen in Promote, compressed, in a file named by its SHA-256. ClickHouse stays live in Explore and is copied into a snapshot on Promote. Live ClickHouse products wait, since readers would need credentials held on a server. Share links are capped at 10 MB compressed on the free plan, so publishing at that size suits rollups, not large raw tables. A higher cap means a paid plan.
 
 A reader gets the whole snapshot, so access is per product, not per row. Anything some readers mustn't see is left out before publishing.
 
@@ -286,7 +296,7 @@ The mock opens it at 350px. You earlier turned down an always-open side chat bec
 
 ### 9. Can an engineer verify their own work?
 
-The doc doesn't say. **Recommended:** yes, since small teams have no second person. The details behind the footer say when the author and the reviewer are the same. Requiring two people can come later as a workspace setting.
+The doc doesn't say. **Locked on 25 December:** yes, since small teams have no second person. The details behind the footer say when the author and the reviewer are the same, and so does the audit log. Requiring two people can come later as a setting of the organization.
 
 ### 10. Pull request 32
 
@@ -310,11 +320,36 @@ This is stricter than the doc's 1% fan-out limit. With a declared many-to-one jo
 **Locked:** two small interfaces in `src/core`, so the storage can change later without touching the app.
 
 - **`MetadataStore`** is written as actions, not tables: `saveDraft`, `submitForReview`, `recordReview`, `publish`, `withdraw`, `getPublished`, `listProducts`. Each write fully succeeds or changes nothing, and is refused if someone else changed the draft first. Who is acting comes from the sign-in, never from the caller.
+- **It holds metadata only, never rows** (25 December): chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews and audit events. A strict schema lists every field allowed in; anything else is refused, not dropped quietly.
 - **`SnapshotStore`** saves, opens and deletes the data files, each named by its SHA-256.
 - **Two versions of each:** Supabase in `src/app`, and in-memory for tests.
 - **Reviews and flags have their own tables.** Reviewed questions are part of the version they were published with.
 - **Roles are read from the members table on every request,** not from the sign-in token. Removing someone takes effect at once, though data they already downloaded can't be recalled.
-- **Work not yet promoted stays in the browser,** saved in IndexedDB and never uploaded.
+- **Work not yet promoted is saved in two places** (changed on 25 December). Its metadata goes to the person's account, where only they can open it. The data, query results, column statistics, chat and scratch notes stay in the browser, in IndexedDB. The browser's saved copy (`autosave.ts`) is never sent, because it holds results and column statistics; what is sent is built from the allowed fields.
+
+### 13. How are charts and questions stored?
+
+**Locked on 25 December:** one way for both. A chart and a question are each a declarative spec, and the compiler writes the SQL when it runs. There is no second path that stores SQL to run.
+
+- **An engineer reviews the compiled SQL,** beside the spec it came from.
+- **The compiler has a version,** and each published version records the one it was made with. A published version always gives the same numbers, even after the compiler changes.
+- **What has no spec can't be promoted.** SQL tiles stay in Explore, and Promote says which were left out.
+
+### 14. Who did what?
+
+**Locked on 25 December:** an audit log that can only be added to. Each action writes one event in the same transaction, so neither exists without the other, and nobody can change or delete an event through the app.
+
+- **An event says** who acted (a person, an agent or the system), their role at the time, the request, its number in the organization's sequence, what it was about, and a few safe details: IDs, counts, hashes and fixed words.
+- **It never holds** rows, SQL or secrets.
+- **Admins and Owners can read it.**
+
+### 15. Who can open it?
+
+**Locked on 25 December:**
+
+- **Everyone signs in first,** with Supabase, from the first screen and in every workspace. This replaces the promise that exploring needs no account.
+- **A Data Product is private to its organization.** A share link can't be used to get around that: nobody below Admin can make a product, or data that came from one, public.
+- **"Publish to public"** is for an Admin or Owner. It is off by default, says what will be seen and by whom, and is recorded in the audit log.
 
 ## Phases
 
@@ -331,12 +366,12 @@ Every new action in phases 1–5 is a Tool in `src/tools/`, called through `invo
 | Phase | Actions that become Tools |
 | --- | --- |
 | 1 | Switch workspace, Focus mode, open and close the full dashboard, set the dashboard's title and takeaway, add or edit a heading, text or note (`block.heading`, `block.text`), set a chart's takeaway |
-| 2 | Promote, verify and publish, withdraw, invite, set a role |
+| 2 | Promote, verify and publish, withdraw, publish to public, invite, set a role |
 | 3 | Confirm or flag a definition in review, resolve or override a flag, refresh, declare a join, post a comment or chart card, react |
 | 4–5 | Add a headline number or control bar (`block.number`, `block.controls`), set filters from the rail, export, add a forecast to a version |
 
 - **Roles:** each Tool names the role it needs, and is refused without it. The database rules check again, because the browser can't be trusted alone.
-- **Person-only Tools stay person-only.** Confirming, promoting, verifying, publishing, withdrawing, overriding and inviting are Tools with `model: false`, which `invoke` already refuses to an agent. They are listed in the docs, but never offered to a model. An agent may draft a comment; a person posts it.
+- **Person-only Tools stay person-only.** Confirming, promoting, verifying, publishing, publishing to public, withdrawing, overriding and inviting are Tools with `model: false`, which `invoke` already refuses to an agent. They are listed in the docs, but never offered to a model. An agent may draft a comment; a person posts it.
 - **Undo:** anything that changes only this browser can be undone. Shared actions can't; they have their own way back, such as withdrawing a version.
 - **Listed automatically:** `pnpm catalog` adds each Tool to the docs and the MCP server.
 - **Ready for live co-editing:** arguments and results are plain data, so the same calls can later be sent to other people and replayed.
@@ -413,7 +448,7 @@ What the checklist above came to, with what was added while using it:
 
 #### Deferred from Phase 1.5 to Phase 2
 
-- Signing in before using DataPier, with Supabase, and saving work automatically as metadata in Postgres. Today signing in is only for share links, and work is saved in the browser ([decision 12](#12-how-is-saved-work-stored) has the storage)
+- Signing in before using DataPier, with Supabase, and saving work automatically as metadata in Postgres. Today signing in is only for share links, and work is saved in the browser ([decision 12](#12-how-is-saved-work-stored) has the storage, and [decision 15](#15-who-can-open-it) the sign-in)
 - Text boxes and notes written on a chart ("Text written on a chart" above)
 - Starting in Brief before any data is open ("What Brief should show before any data is open" above)
 - Any enhancement asked for after the freeze
@@ -437,9 +472,9 @@ Every screen from phase 2 on must meet these. They are requirements, not advice:
 - **Charts:** the whole shape first, then zoom or select a part, then exact values and where they come from.
 - **Explore and Brief:** both open on the dashboard. Explore goes further into filters and options; Brief keeps the detail behind a question or a click.
 
-#### Current UI areas that partially violate these rules (tracked for Phase 2)
+#### Current UI areas that partially violate these rules (tracked for Phase 2.5)
 
-From the [usability report](./reports/2026-12-25-usability-report.md) and a read of the code on Dec 25, 2026. None is fixed yet.
+From the [usability report](./reports/2026-12-25-usability-report.md) and a read of the code on Dec 25, 2026. None is fixed yet. They are [phase 2.5](#phase-25-usability-fixes), so that phase 2 stays on publishing and reading. A new screen in phase 2 still has to meet the principles.
 
 - **Clear saved work** in Settings acts on one click, with no confirmation and no way back. Saving also stays off until other data is opened (rules 5 and 6)
 - **Undo** has no button in Brief, though filters can be changed there (rules 1 and 6)
@@ -455,22 +490,26 @@ From the [usability report](./reports/2026-12-25-usability-report.md) and a read
 
 Phase 2 also takes what was [deferred from phase 1.5](#deferred-from-phase-15-to-phase-2), and every screen follows the [standing UX design principles](#phase-2-standing-ux-design-principles).
 
-For: all four (G1, G2, G4). Build publishing and reading first, then the hosted model on top.
+For: all four (G1, G2, G4). Build publishing and reading first, then the hosted model on top. The decisions are in [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md).
 
-- [ ] Decision record: publishing, snapshots, the hosted model and what leaves the browser. The first pillar says data is uploaded only for a share link, so it needs new wording
-- [ ] `MetadataStore` and `SnapshotStore` in `src/core`, with Supabase and in-memory versions (decision 12)
-- [ ] Supabase tables with row-level security: workspaces, members, products, versions, reviews. Every rule looks up the members table
-- [ ] The four roles: Viewer, Analyst, Engineer, Owner
+- [x] Decision record: publishing, snapshots, the hosted model and what leaves the browser, with new wording for the first pillar ([ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md))
+- [ ] **(new)** Questions stored as specs, like charts, and a version for the compiler (decision 13)
+- [ ] `MetadataStore` and `SnapshotStore` in `src/core`, with Supabase and in-memory versions, and a schema that lists every field allowed in (decision 12)
+- [ ] Supabase tables with row-level security: organizations, members, products, versions, reviews, audit events. Every rule looks up the members table
+- [ ] **(new)** Audit log: one event in the same transaction as each action, with no way to change or delete one (decision 14)
+- [ ] The five roles: Viewer, Analyst, Engineer, Admin, Owner
+- [ ] **(new)** Signing in from the first screen, in every workspace, and creating an organization the first time (decision 15)
+- [ ] **(new)** Autosave of the work's metadata to the person's account. Its data stays in the browser
 - [ ] SHA-256 of each snapshot
 - [ ] Versions never change once published. Editing one starts a draft of the next
 - [ ] **(new)** A version holds a list, `datasets[]`, and every chart and reviewed question names its `datasetId`. The MVP allows one main dataset, plus its lookup tables from phase 3b
-- [ ] **(new)** The source badge in Explore reads the chart's `datasetId`, and names the product and version when the data came from the workspace
+- [ ] **(new)** The source badge in Explore reads the chart's `datasetId`, and names the product and version when the data came from the organization
 - [ ] **(new)** "Preview as executive" in Build: Brief and the full dashboard on the exact snapshot to be published, with a viewer's permissions and the "Draft — not verified" footer
-- [ ] "Promote to Data Product" in Explore, for Analysts and above; the draft is saved to the workspace and appears in Build
-- [ ] **(new)** "From your workspace" in the source picker: published Data Products, and connections an engineer lists in Build. Only the address is stored, never a password
+- [ ] "Promote to Data Product" in Explore, for Analysts and above; the draft is saved to the organization and appears in Build
+- [ ] **(new)** "From your organization" in the source picker: published Data Products, and connections an Admin lists. Only the address is stored, never a password
 - [ ] **(new)** Promote records the source, the query and when the data was pulled
 - [ ] **(new)** Choose columns, charts, questions and notes in Promote. Left-out columns never leave the browser
-- [ ] Reviewed questions: the engineer keeps an answer, checks its SQL and publishes it
+- [ ] Reviewed questions: the engineer keeps an answer, checks its spec and the SQL compiled from it, and publishes it
 - [ ] "Verify & Publish", recording who and when. Only a person can do it, never an agent
 - [ ] Readers open the published version by signing in, and can't open drafts
 - [ ] The three footers, with details on click
@@ -479,12 +518,41 @@ For: all four (G1, G2, G4). Build publishing and reading first, then the hosted 
 - [ ] **(new)** Before "Promote" uploads anything, show what is uploaded and who can read it
 - [ ] **(new)** Publish new data under the same definitions, as a new version
 - [ ] **(new)** Invite someone, set their role, remove them
-- [ ] **(new)** Withdraw a version
-- [ ] **(new)** Delete a draft and its uploaded data
+- [ ] **(new)** Withdraw a version (Admin), and purge its data (Owner)
+- [ ] **(new)** Delete a draft and its uploaded data: your own as an Analyst, any as an Admin
+- [ ] **(new)** "Publish to public", for Admins and Owners, recorded in the audit log (decision 15)
+- [ ] **(new)** Text boxes and notes written on a chart (deferred from phase 1.5)
+- [ ] **(new)** What Brief shows before any data is open (deferred from phase 1.5)
 - [ ] Viewers don't see Build
-- [ ] **(new)** Hosted model for typed questions in Brief: one Edge Function with a membership check, a limit per workspace, and no raw rows (decision 2)
+- [ ] **(new)** Hosted model for typed questions in Brief: one Edge Function for any OpenAI-compatible provider, with a membership check, a limit per organization, and no raw rows (decision 2)
 
 **Done when:** an analyst promotes a draft, an engineer previews it and publishes it as v1, the reader sees the same numbers as the preview, and an executive with no model of their own reads it and types a question. The answer says it was not reviewed; a reviewed question runs with no model call. A v2 draft changes nothing for the reader until it is published. Tests show that a viewer can't read a draft, an analyst can't publish, a removed member is refused at once, and no raw rows reach the function.
+
+#### How phase 2 is sliced
+
+Milestone: [Phase 2: Publish and read](https://github.com/kasivisu4/datapier/milestone/6). Each slice is one pull request, and works on its own.
+
+| Slice | What | Needs | Issue |
+| --- | --- | --- | --- |
+| PR 0 | The decisions: this plan, the pillars, the glossary and [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md) | – | – |
+| PR 1 | Questions as specs, a versioned compiler, and text on charts | PR 0 | [#52](https://github.com/kasivisu4/datapier/issues/52) |
+| PR 2 | MetadataStore, SnapshotStore, five roles and the audit log, in memory | PR 1 | [#53](https://github.com/kasivisu4/datapier/issues/53) |
+| PR 3 | Supabase tables, access rules and private snapshot storage | PR 2 | [#54](https://github.com/kasivisu4/datapier/issues/54) |
+| PR 4 | Sign in first, create an organization, people and roles, saved work | PR 3 | [#55](https://github.com/kasivisu4/datapier/issues/55) |
+| PR 5 | Promote to Data Product, and sources from your organization | PR 4 | [#56](https://github.com/kasivisu4/datapier/issues/56) |
+| PR 6 | Review and Verify & Publish in Build | PR 5 | [#57](https://github.com/kasivisu4/datapier/issues/57) |
+| PR 7 | Reading a published version in Brief | PR 6 | [#58](https://github.com/kasivisu4/datapier/issues/58) |
+| PR 8 | Admin and Owner controls: withdraw, publish to public, purge, audit log | PR 7 | [#59](https://github.com/kasivisu4/datapier/issues/59) |
+| PR 9 | Hosted model for typed questions in Brief | PR 7, PR 8 | [#60](https://github.com/kasivisu4/datapier/issues/60) |
+| PR 10 | Security review, and the whole flow checked | PR 9 | [#61](https://github.com/kasivisu4/datapier/issues/61) |
+
+### Phase 2.5: Usability fixes
+
+For: everyone.
+
+- [ ] The nine areas listed under [Current UI areas that partially violate these rules](#current-ui-areas-that-partially-violate-these-rules-tracked-for-phase-25) ([#62](https://github.com/kasivisu4/datapier/issues/62))
+
+**Done when:** each of the nine is fixed and checked in the app, or the reason for leaving it is written there.
 
 ### Phase 3: Review
 
@@ -530,12 +598,12 @@ Starts once the funnel, flags, measures and contracts above work, because joins 
 
 People can talk about the numbers where the numbers are. It needs only the products and roles from phase 2, so it can ship before or after the joins.
 
-- [ ] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of workspace members. The same thread shows in Explore, Build and Brief
+- [ ] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the organization's members. The same thread shows in Explore, Build and Brief
 - [ ] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
 - [ ] **(new)** A card stores the chart's settings and filters, never its rows. It opens with the reader's own access, so someone who can't open the draft sees only that a draft was attached
 - [ ] **(new)** A bell with an unread count, for @mentions, replies, drafts promoted to Build and new versions published
 - [ ] **(new)** Supabase tables for threads, comments and notifications, with Realtime for live updates. The same members-table rules apply: viewers see threads on published versions only
-- [ ] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only workspace members see it, and it isn't recorded
+- [ ] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only the organization's members see it, and it isn't recorded
 - [ ] **(new)** Online dots, emoji reactions, instant replies and a toast for new versions, as the [style guidelines](./style-guidelines.md#liveness-between-people) describe
 - [ ] **(new)** Work not yet promoted has no thread, because it never leaves the browser
 
@@ -598,5 +666,6 @@ Existing work: Predictions [#38](https://github.com/kasivisu4/datapier/issues/38
 
 1. **"Verified" on a wrong answer.** One would cost more trust than the footer earns. Decision 1 is the guard.
 2. **Phase 2 is now the largest phase.** The hosted model adds cost, limits and a privacy promise to keep. Publishing works without it, so it comes last in the phase. Try phase 2 with a real executive before building phase 3.
-3. **Access rules.** Published company data needs stricter rules than share links, which anyone with the link can open. Phase 2 needs its own security review, covering the hosted model's function too.
+3. **Access rules.** Published company data needs stricter rules than share links, which anyone with the link can open. "Publish to public" opens a door on purpose, so it needs the same care. Phase 2 needs its own security review, covering the hosted model's function too.
 4. **Joins growing into a modelling tool.** Looker and Power BI already do that well. Decision 11 keeps joins to what a reviewer can check at a glance.
+5. **Signing in first.** Every visit now depends on the sign-in service, and people trying the app for the first time meet a sign-in before a chart. Keep that screen short, and say what is saved and what never leaves the browser.

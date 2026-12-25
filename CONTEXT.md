@@ -13,7 +13,7 @@ The declarative description of a dashboard that is generated from the Brief. It 
 _Avoid_: Spec (unqualified)
 
 **SQL tile**:
-A dashboard tile pinned from hand-written SQL. It is visibly marked as outside the Brief, so the Brief's definitions do not apply to it.
+A dashboard tile pinned from hand-written SQL. It is visibly marked as outside the Brief, so the Brief's definitions do not apply to it. It has no spec, so it can't be promoted.
 _Avoid_: Custom tile, query tile
 
 **Field status**:
@@ -77,8 +77,8 @@ Which rows a view shows: keep or drop some values of one column, or a range. A d
 _Avoid_: Slicer, where clause, segment
 
 **Share link**:
-A link that opens a copy of a dashboard, with its data, for anyone who has it. It is a snapshot: changes on either side don't reach the other. Only a person can make one.
-_Avoid_: Publish, export, invite
+A link that opens a copy of a dashboard, with its data, for anyone who has it. It is a frozen copy: changes on either side don't reach the other. Only a person can make one. It is not a way to publish a Data Product, and has no reviewer.
+_Avoid_: Publish, export, invite, Snapshot
 
 **Mention**:
 A chart named in a prompt with @, as @"Chart title". One mention aims the prompt at that chart; several are passed to the model.
@@ -136,15 +136,59 @@ An optional bundle of metric templates, Layouts, charts and Enrichments for one 
 _Avoid_: Template pack, vertical, plugin
 
 **Workspace**:
-One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated.
-_Avoid_: Persona, role, mode, view
+One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated. It never means the team: that is an Organization.
+_Avoid_: Persona, role, mode, view, team
+
+**Organization**:
+The team that owns Data Products: its members, their Roles, the products, listed Connections and settings. Someone who signs in without an invitation creates one.
+_Avoid_: Workspace, team workspace, tenant, account
+
+**Role**:
+What a member may do in an Organization: Viewer, Analyst, Engineer, Admin or Owner, each with everything the one before it can do. The database checks it on every request.
+_Avoid_: Persona, permission, workspace
+
+**Data Product**:
+A dashboard an Organization publishes for others to read, with its data, definitions and Reviewed questions. It is private to the Organization unless an Admin or Owner publishes it to the public.
+_Avoid_: Report, share link, dataset
+
+**Draft**:
+A Version that hasn't been published yet. Promoting work from Explore makes one. Work that hasn't been promoted is not a Draft.
+_Avoid_: Preview, proposal
+
+**Version**:
+One published state of a Data Product, numbered v1, v2 and so on. It never changes; editing it starts a Draft of the next. It names its Snapshots and the versions of the spec compiler and Domain pack it was made with, so its numbers stay the same.
+_Avoid_: Revision, release, copy
+
+**Snapshot**:
+The data of a Version: a frozen, compressed file of the columns chosen in Promote, named by its SHA-256.
+_Avoid_: Share link, extract, backup
+
+**Promote**:
+To send chosen columns, charts, questions and notes from Explore to the Organization, as a Draft. It is the first time data leaves the browser for a Data Product, and only a person can do it.
+_Avoid_: Publish, share, upload
+
+**Publish**:
+To verify a Draft and make it the Version readers see, under the name of the person who checked it. Never done by an Agent. **Publish to public** is a separate act, by an Admin or Owner, that lets people outside the Organization read a Data Product.
+_Avoid_: Promote, share, deploy
+
+**Question spec**:
+What a question asks and how its answer is drawn, in the same small language as a Chart spec. The compiler turns it into SQL when it runs; the SQL isn't stored.
+_Avoid_: Saved query, SQL answer
+
+**Reviewed question**:
+A Question spec an engineer has checked, with the SQL compiled from it, and published in a Version. It runs without a model, and is the only answer that says "Verified by".
+_Avoid_: Saved question, FAQ
+
+**Audit event**:
+The record of one action in an Organization: who did it (a person, an agent or the system), their Role then, what it was done to, and when. It is written with the action, and never changed or deleted afterwards. It holds no rows, SQL or secrets.
+_Avoid_: Log entry (the Log is this browser's own list of requests), history, activity
 
 **Block**:
 Words on the grid between the charts: a heading or a text. Text takes simple Markdown.
 _Avoid_: Widget, text tile
 
 **Note**:
-A Block for the person working, such as action items. It is never part of a share link or a published dashboard; "Use on dashboard" turns it into text.
+A Block for the person working, such as action items. It is never part of a share link or a published dashboard; "Use on dashboard" turns it into text. Promote can carry it to the engineer as context, if the person ticks it.
 _Avoid_: Comment, sticky note, scratchpad
 
 **Takeaway**:
