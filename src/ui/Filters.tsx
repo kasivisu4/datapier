@@ -13,6 +13,7 @@ import { offeredFilters, run } from '../tools';
 import { and, column as sqlColumn, gte, literal, lte } from '@uwdata/mosaic-sql';
 import { dashboardFilter } from './Charts';
 import { dragging } from './Kpis';
+import { filterTurns, type FilterChange } from './filterTurns';
 import { liveRange, type LiveRange } from './liveRange';
 import { Icon } from './icons';
 import { cx, useDismiss } from './primitives';
@@ -27,8 +28,9 @@ function nameOf(column: string): string {
 }
 const columnIn = (f: Filter) => { try { return filterColumn(f, currentBrief()); } catch { return null; } };
 const useFilters = () => useApp((s) => s.history.present.layout.filters) ?? NO_FILTERS;
-const set = (column: string, to: Partial<Pick<Filter, 'min' | 'max' | 'contains'>> & { keep?: string[] }) => void run('filter.set', { on: 'dashboard', column, ...to } as never);
-const clear = (column: string) => void run('filter.clear', { on: 'dashboard', column });
+const turns = filterTurns((column, to) => (to ? run('filter.set', { on: 'dashboard', column, ...to } as never) : run('filter.clear', { on: 'dashboard', column })));
+const set = (column: string, to: NonNullable<FilterChange>) => void turns.change(column, to);
+const clear = (column: string) => void turns.change(column, null);
 
 /** What a model chose for this data, asked once however often a page opens. */
 const chosen = new Map<string, Promise<FilterControl[]>>();
@@ -103,7 +105,7 @@ function Choose({ of }: { of: ReturnType<typeof useControls> }) {
   );
 }
 
-const clearAll = (filters: Filter[]) => { if (filters.length) void run('filter.clear', { on: 'dashboard' }); dashboardFilter.reset(); };
+const clearAll = (filters: Filter[]) => { void turns.clear(() => filters.length && run('filter.clear', { on: 'dashboard' })); dashboardFilter.reset(); };
 
 /** Explore's filters: a column with counts, shapes and exact ends. */
 export function FilterRail({ onClose }: { onClose: () => void }) {
@@ -286,9 +288,7 @@ function useValues(column: string, find: string, limit: number): Value[] | null 
 
 /** Keep one more value, or one fewer. A filter that leaves values out starts again from the one clicked. */
 function toggle(column: string, own: Filter | undefined, v: string) {
-  const on = (own?.keep ?? []).map(String);
-  const keep = on.includes(v) ? on.filter((x) => x !== v) : [...on, v];
-  if (keep.length) set(column, { keep }); else clear(column);
+  void turns.toggle(column, (own?.keep ?? []).map(String), v);
 }
 const states = (own?: Filter) => ({ on: new Set((own?.keep ?? []).map(String)), off: new Set((own?.drop ?? []).map(String)) });
 
