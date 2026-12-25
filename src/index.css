@@ -21,6 +21,9 @@
   --color-muted: light-dark(#63636b, #a1a1aa);
   /* The interface is ink on paper; color is kept for data and status. */
   --color-on-ink: light-dark(#ffffff, #18181b);
+  /* DataPier's own mark and name, and nothing else: "Pier" and the horizon in indigo, the rest in ink. */
+  --color-brand: light-dark(#4f46e5, #6366f1);
+  --color-brand-ink: light-dark(#18181b, #f4f4f5);
   --color-accent: var(--color-ink);
   --color-accent-soft: var(--color-wash);
   /* Blue says "selected here" or "typing goes here", and nothing else. */

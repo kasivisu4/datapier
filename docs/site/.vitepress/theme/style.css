@@ -129,3 +129,9 @@
   .home .step { grid-template-columns: 300px minmax(0, 1fr); gap: 48px; align-items: center; }
 }
 @media (max-width: 559px) { .home { padding-top: 32px; } .home h1 { font-size: 34px; } .home .step { margin-top: 48px; } }
+
+/* The name, as in the app. */
+.wordmark { font-weight: 400; letter-spacing: -0.02em; color: #18181b; }
+.wordmark b { font-weight: 600; color: #4f46e5; }
+.dark .wordmark { color: #f4f4f5; }
+.dark .wordmark b { color: #6366f1; }

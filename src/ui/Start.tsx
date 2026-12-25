@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { TAGLINE } from './People';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { LINK_SERVICES } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
@@ -134,8 +135,12 @@ export function Start() {
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false); }}
       onDrop={(e) => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
     >
+      <div className="mb-6 border-b border-line/80 pb-4">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-brand">DataPier</p>
+        <h1 className="text-[20px] font-semibold leading-[1.25] tracking-[-0.025em] text-ink">{TAGLINE}</h1>
+      </div>
       <div className="mb-4 flex items-baseline justify-between gap-4">
-        <h1 className="text-[16px] font-semibold">Your data</h1>
+        <h2 className="text-[16px] font-semibold">Your data</h2>
         <p className="text-[12px] text-muted">Only you can see it</p>
       </div>
       <Resume />

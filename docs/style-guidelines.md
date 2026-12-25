@@ -20,6 +20,7 @@ One set of colors for the whole app, each named once in `src/index.css`.
 | Text on main buttons | `#FFFFFF` | `#18181B` |
 | Secondary text | `#63636B` | `#A1A1AA` |
 | Selection, brushing, focus rings | `#2563EB` | `#60A5FA` |
+| The mark and the name only: indigo / ink | `#4F46E5` / `#18181B` | `#6366F1` / `#F4F4F5` |
 | Verified | `#15803D` | `#4ADE80` |
 | Warning, out of date | `#B45309` | `#FBBF24` |
 | Blocking error | `#DC2626` | `#F87171` |
@@ -91,7 +92,7 @@ A page read from a chair, or on a shared screen, so everything a step larger:
 
 ## Layout
 
-- **Rail:** 200px, folding to 56px of icons. **Top bar:** 48–52px, at most three things in it.
+- **Rail:** 240px, folding to 56px of icons. **Top bar:** 48–52px, at most three things in it.
 - **Hairlines and space, not boxes in boxes.** Cards have 16–20px of padding. Only the prompt box, menus and dialogs have a shadow, and it is soft.
 
 | Screen | What shows before a click |
@@ -172,7 +173,7 @@ Every person has an avatar, so it is clear who asked, who checked and who replie
 - **Not signed in:** a plain gray "You" badge. Exploring still needs no account.
 - **Someone who has left** keeps their name and initials on what they verified.
 - **Sizes:** 28px in chat, 24px in lists and threads, 18px in the trust line. Always round, with the name beside it or in its label.
-- **The assistant is never a person.** It uses the DataPier mark, in ink. The mark never appears in a "Verified by" line.
+- **The assistant is never a person.** It uses the DataPier mark. The mark never appears in a "Verified by" line.
 
 | Initials color | Background | Text |
 | --- | --- | --- |

@@ -9,7 +9,7 @@ import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
 import { Icon } from './icons';
-import { Mark } from './People';
+import { Mark, Wordmark } from './People';
 import { useFlags } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
@@ -21,7 +21,7 @@ const railStart = () => { const kept = localStorage.getItem(RAIL_KEY); return ke
 const ITEM = 'flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-[120ms] disabled:cursor-default disabled:opacity-50';
 const QUIET = 'text-ink-2 hover:bg-wash hover:text-ink';
 
-/** Where to go: the three workspaces, published data, the settings and the theme. 200px wide, folding to icons. On a phone it opens over the page. */
+/** Where to go: the three workspaces, published data, the settings and the theme. 240px wide, with the name and the line under it; folded to icons, the mark stands for both. On a phone it opens over the page. */
 export function Rail({ picking, over, onClose }: { /** No data is open yet, or other data is being chosen: that is part of Explore. */ picking: boolean; over: boolean; onClose: () => void }) {
   const [open, setOpen] = useState(railStart);
   const place = useApp((s) => s.workspace);
@@ -37,12 +37,13 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   return (
     <>
       {over && <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" onClick={onClose} />}
-      <aside className={cx('flex shrink-0 flex-col overflow-y-auto border-r border-line bg-rail p-2 transition-[width] duration-150 ease-out', over ? 'fixed inset-y-0 left-0 z-50 w-[200px]' : cx('max-sm:hidden', open ? 'w-[200px]' : 'w-14'))}>
-        <div className={cx('mb-3 flex h-8 shrink-0 items-center', wide ? 'gap-2 px-1.5' : 'justify-center')}>
-          <Mark size={22} label={wide ? undefined : 'DataPier'} />
-          {wide && <span className="flex-1 font-semibold tracking-tight">DataPier</span>}
+      <aside className={cx('flex shrink-0 flex-col overflow-y-auto border-r border-line bg-rail p-2 transition-[width] duration-150 ease-out', over ? 'fixed inset-y-0 left-0 z-50 w-[240px]' : cx('max-sm:hidden', open ? 'w-[240px]' : 'w-14'))}>
+        <div className={cx('flex h-8 shrink-0 items-center', wide ? 'pl-2.5 pr-1.5' : 'mb-3 justify-center')}>
+          {wide ? <span className="flex-1 text-[19px] leading-none"><Wordmark /></span> : <Mark size={22} label="DataPier" />}
           {open && !over && <button className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink" onClick={fold} aria-label="Fold the menu" title="Fold the menu"><Icon name="fold" /></button>}
         </div>
+        {/* zinc-500 and zinc-400. Tailwind's dark: follows the computer's theme, not the one chosen here; light-dark() does. */}
+        {wide && <p className="mb-3.5 mt-[3px] shrink-0 whitespace-nowrap border-b border-line/80 pb-3.5 pl-2.5 text-[10px] font-medium uppercase leading-[12px] tracking-[0.085em] text-[color:light-dark(var(--color-zinc-500),var(--color-zinc-400))]">Data to decisions</p>}
         <nav aria-label="Workspaces" className="space-y-0.5">
           {WORKSPACES.map((w) => (
             <button
