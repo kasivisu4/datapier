@@ -30,9 +30,16 @@
       "filter": {
        "sql": "(sum(\"Citations\")) IS NOT NULL"
       },
-      "stroke": "#4269d0",
+      "stroke": "#4f46e5",
       "strokeWidth": 2,
-      "tip": true
+      "tip": {
+       "format": {
+        "y": ",.2~f"
+       },
+       "names": {
+        "x": "Period month"
+       }
+      }
      },
      {
       "select": "intervalX",
@@ -52,7 +59,7 @@
       "filter": {
        "sql": "(sum(\"Citations\")) IS NOT NULL"
       },
-      "fill": "#4269d0",
+      "fill": "#4f46e5",
       "fillOpacity": 0.12
      },
      {
@@ -125,7 +132,7 @@
       "y": {
        "count": "Citations"
       },
-      "fill": "#4269d0",
+      "fill": "#3f3f46",
       "insetLeft": 0.5,
       "insetRight": 0.5,
       "tip": true
@@ -237,9 +244,16 @@
         "filter": {
          "sql": "(sum(\"Citations\")) IS NOT NULL"
         },
-        "stroke": "#4269d0",
+        "stroke": "#4f46e5",
         "strokeWidth": 2,
-        "tip": true
+        "tip": {
+         "format": {
+          "y": ",.2~f"
+         },
+         "names": {
+          "x": "Period month"
+         }
+        }
        },
        {
         "select": "intervalX",
@@ -259,7 +273,7 @@
         "filter": {
          "sql": "(sum(\"Citations\")) IS NOT NULL"
         },
-        "fill": "#4269d0",
+        "fill": "#4f46e5",
         "fillOpacity": 0.12
        },
        {
@@ -318,7 +332,7 @@
         "y": {
          "count": "Citations"
         },
-        "fill": "#4269d0",
+        "fill": "#3f3f46",
         "insetLeft": 0.5,
         "insetRight": 0.5,
         "tip": true

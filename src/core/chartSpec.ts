@@ -38,11 +38,11 @@ export type Channel = ChannelRef & {
 /** @guide charts 15 Lists
  * A bar chart can be drawn as a list: a row for each category, with its value, how many rows it has, and a bar. Tick rows to select them, and every other chart and the headline numbers follow, as with a click on a bar. A list's own numbers don't narrow when you tick it, so you can still see the categories you left out.
  *
- * Choose [[List]] in the chart editor, or ask for one ("show region as a list"). Only a bar chart without color groups can be a list.
+ * Choose [[List]] on the [[Mark]] tab of a chart's options, or ask for one ("show region as a list"). Only a bar chart without color groups can be a list.
  */
 
 /** @guide charts 20 Highlights, notes and target lines
- * On the [[Marks]] tab, mark the highest or lowest, put a few words beside one category, or draw a line at a target.
+ * On the [[Mark]] tab, mark the highest or lowest, put a few words beside one category, or draw a line at a target.
  *
  * You can't type a number into a note: numbers on a chart are printed from the data, so a note can't contradict it. A target line takes the value you give it.
  */
@@ -60,15 +60,24 @@ export type Channel = ChannelRef & {
  */
 
 /**
- * The data colors, in the order color groups take them. Validated together for color-vision deficiency, so never add
- * one by eye. The dark theme draws each a step lighter: see `--hue-…` in index.css.
+ * What a chart is drawn in unless told otherwise. These are the light colors of the Minimal palette, and what a spec
+ * says; on screen index.css shows each in the palette and theme in use. So each has to be a color nothing else is drawn
+ * in: the first two groups are one step off the bar and line colors, which no eye can tell.
  */
+export const PRIMARY = '#3f3f46';
+export const LINE = '#4f46e5';
+/** The colors of groups, in the order they take them. Checked for color blindness, so never add one by eye. */
+export const SERIES = ['#3f3f47', '#4f46e6', '#0d9488', '#d97706', '#005c00', '#9a1c79', '#378eff', '#7f6d07'] as const;
+
+/** The colors one chart can be given by hand, whatever the palette. The dark theme draws each a step lighter: see `--hue-…` in index.css. */
 export const HUES = { blue: '#4269d0', orange: '#e8703a', teal: '#1ba98c', yellow: '#e0a11b', pink: '#e57ba8', green: '#2b8a3e', violet: '#7f56d9', red: '#d9484b' } as const;
 export type Hue = keyof typeof HUES;
 export const HUE_NAMES = Object.keys(HUES) as Hue[];
+/** `palette`: the color the palette gives it. */
+export const HUE_CHOICES = ['palette', ...HUE_NAMES] as const;
 
 /** @guide charts 5 Scales
- * A scale turns a value into a place on an axis, or into a color. It sits with its axis on the [[Axes & color]] tab. The scales are [Observable Plot's](https://observablehq.com/plot/features/scales).
+ * A scale turns a value into a place on an axis, or into a color. It sits with its axis on the [[Style]] tab. The scales are [Observable Plot's](https://observablehq.com/plot/features/scales).
  *
  * | Scale | Good for |
  * | --- | --- |
@@ -118,8 +127,8 @@ export interface Scales {
 /** How a chart is drawn, separate from what it shows. */
 export interface Look {
   labels?: 'auto' | 'rotate' | 'hide';
-  /** The data color of a chart without color groups; blue unless chosen. */
-  hue?: Hue;
+  /** The data color of a chart without color groups; the palette's unless chosen. */
+  hue?: Hue | 'palette';
   /** A line with its area shaded down to zero. */
   area?: boolean;
   /** How a line gets from one point to the next. A smooth one still goes through every point, and never past it. */
@@ -317,7 +326,7 @@ export const LINEAR: Scales = { value: { type: 'linear' }, rows: { type: 'linear
 function cleanLook(l: Look): Look {
   const out: Look = {};
   if (l.labels && l.labels !== 'auto') out.labels = l.labels;
-  if (l.hue && l.hue !== 'blue') out.hue = l.hue;
+  if (l.hue && l.hue !== 'palette') out.hue = l.hue;
   // Kept when false too: a chart can come shaded, and then unshaded is a change.
   if (l.area !== undefined) out.area = l.area;
   if (l.curve && l.curve !== 'straight') out.curve = l.curve;
@@ -372,7 +381,7 @@ export function settingsOf(spec: ChartSpec) {
     /** Of the value axis, or of the rows on a histogram where only they have one. */
     scale: spec.scales?.value?.type ?? spec.scales?.rows?.type ?? 'linear',
     labels: spec.look?.labels ?? 'auto',
-    hue: spec.look?.hue ?? 'blue',
+    hue: spec.look?.hue ?? 'palette',
     area: !!spec.look?.area,
     curve: spec.look?.curve ?? 'straight',
     grid: spec.look?.grid !== false,

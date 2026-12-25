@@ -6,17 +6,15 @@ import type { Tile } from '../core/layout';
 import type { FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
 import type { TileFacts } from '../core/tileFacts';
-import { applyPatch, drawnSpec, refKind, refName, type Channel, type ChartSpec, type Look, type Scales, HUES, rampRange } from '../core/chartSpec';
+import { applyPatch, drawnSpec, refKind, refName, type Channel, type ChartSpec, type Look, type Scales, HUES, LINE, PRIMARY, SERIES, rampRange } from '../core/chartSpec';
 import { autoTitle, compile, compileQuery, type DrawLook } from './compile';
 import { axis, powerTicks, rangeOf } from './axes';
-import { arrange, CHROME, RAMP, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
+import { arrange, CHROME, RAMP, rowsForWords, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
+import { isBlock, type BlockSource } from '../core/layout';
 import { quoteIdent } from '../core/pack';
 import { PERIOD_FORMAT } from '../core/period';
 import { HUGE } from '../core/number';
 import { chartNumberSql, readableSql, roundedTextSql, textSql } from '../core/dialect';
-
-/** The one data color, as in index.css (--hue-blue). Validated: lightness band, chroma floor, contrast. */
-export const BLUE = HUES.blue;
 
 type Spec = Record<string, unknown>;
 
@@ -171,7 +169,13 @@ const sideways = (c: ChartShape, v: DrawLook, facts: DrawFacts): boolean =>
   c.type === 'ranked-bars' || c.type === 'dot-plot'
   // Many long names read best sideways: bars run left to right and every name sits level.
   // You can still ask for turned labels ("rotate"); this is only the default.
-  || (c.type === 'bar-by-category' && !c.period && (v.labels ?? 'auto') === 'auto' && rotates(v, shownCategories(v, facts.categories) ?? facts.categories, facts.longestLabel, facts.across));
+  || (c.type === 'bar-by-category' && !c.period && (v.labels ?? 'auto') === 'auto' && rotates(v, drawnCategories(v, facts.categories), facts.longestLabel, facts.across));
+
+/** How many are drawn: 25 asked for, of 5 there are, is 5. */
+export const drawnCategories = (v: DrawLook, categories?: number): number | undefined => {
+  const shown = shownCategories(v, categories);
+  return shown && categories ? Math.min(shown, categories) : shown ?? categories;
+};
 
 /** What a chart needs from its place on the dashboard. How tall that makes it is up to `arrange`. */
 function needs(c: ChartShape, v: DrawLook, facts: DrawFacts): Pick<Slot, 'bars' | 'below' | 'min'> {
@@ -238,17 +242,17 @@ function noteMarks(c: ChartShape, from: string, data: Spec, ranked: string[], cu
 /** Words on a chart, readable over whatever is behind them. */
 const WRITTEN = { fill: '#16202b', stroke: '#ffffff', strokeWidth: 3, fontSize: 10 };
 
-/** Marks share one look: the data color, a 2px gap between neighbours, a tooltip on hover. Ends are square, so a bar stops exactly at its value. */
-const BAR = { fill: BLUE, tip: true };
+/** Marks share one look: the data color, a 2px gap between neighbours, a tooltip on hover. A bar stops exactly at its value; on screen that end is rounded (ui/smooth.ts). */
+const BAR = { fill: PRIMARY, tip: true };
 /** The gap between neighbours only: a bar starts on its baseline and ends at its value. Stacked pieces also get one where they meet. */
 const gap = (way: 'up' | 'across', px: number, stacked: boolean) =>
   way === 'up' ? { insetLeft: px, insetRight: px, ...(stacked ? { insetTop: 1 } : {}) } : { insetTop: px, insetBottom: px, ...(stacked ? { insetRight: 1 } : {}) };
 
 /**
- * The colors of color groups: 8 hues in a fixed order, never cycled. Group colors always come with a legend,
+ * The colors of color groups: 8 in a fixed order, never cycled. Group colors always come with a legend,
  * so identity is never color alone.
  */
-export const PALETTE: string[] = Object.values(HUES);
+export const PALETTE: string[] = [...SERIES];
 
 /** The thickest a bar is drawn. With few of them the rest of the row is air, not more bar. */
 const THICKEST = 40;
@@ -279,7 +283,8 @@ function comparisonLine(c: ChartShape, from: string, cut: Spec, across: 'x' | 'y
   const at = { sql: `min(0) + ${value}` };
   const name = c.notes?.average ?? (/^median\(/i.test(o.sql) ? 'Overall' : 'Average');
   const number = readableSql(value, chartNumberSql(value));
-  const text = { sql: `min(${lit(`┄ ${name} `)}) || (${number})${o.percent ? " || '%'" : ''}` };
+  const after = o.percent ? '%' : o.written?.after;
+  const text = { sql: `min(${lit(`┄ ${name} ${o.written?.before ?? ''}`)}) || (${number})${after ? ` || ${lit(after)}` : ''}` };
   // Its label is above the plot, at the right: over the marks there is always one it would cover.
   return [
     { mark: rule, data: { from }, [across]: at, stroke: AVERAGE, strokeWidth: 1.5, strokeDasharray: '4,4', ...cut },
@@ -290,8 +295,9 @@ function comparisonLine(c: ChartShape, from: string, cut: Spec, across: 'x' | 'y
 function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame: Frame, facts: DrawFacts = {}): Spec {
   const data = { from, filterBy: '$filter' };
   // Color groups: the mark's color comes from the group column, with the palette and a legend.
-  const fill = c.shade ? { sql: c.shade } : c.color ?? HUES[v.hue ?? 'blue'];
-  // Every chart's grid follows one switch.
+  const own = v.hue && v.hue !== 'palette' ? HUES[v.hue] : c.type === 'line-over-time' ? LINE : PRIMARY;
+  const fill = c.shade ? { sql: c.shade } : c.color ?? own;
+  // Every chart's grid follows one switch. Lines run across the page; only sideways bars have upright ones, to read their values by.
   const grid = v.grid !== false;
   const legend = c.color || c.shade ? [{ legend: 'color', label: c.colorLabel }] : [];
   const scheme = v.scales?.color?.scheme;
@@ -310,7 +316,10 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
   const side = huge ? 60 : 52;
   // Plot would write a period out as the date it starts on.
   const dated = c.period && !(c.period === 'each' && c.type === 'line-over-time') ? { [c.type === 'bar-by-category' || c.type === 'line-over-time' ? 'x' : 'y']: PERIOD_FORMAT[c.period] } : null;
-  const tip = (ch: 'x' | 'y') => (huge || dated ? { tip: { format: { ...(notes.emphasis as { tip?: { format: object } }).tip?.format, ...dated, ...(huge ? { [ch]: '.3~e' } : {}) } } } : {});
+  const said = (notes.emphasis as { tip?: { format: object } }).tip?.format;
+  // The axis with categories or dates has no title, so its name is passed along for the tooltip (see dress.ts).
+  const tip = (ch: 'x' | 'y') => (c.type === 'histogram' ? (huge ? { tip: { format: { ...said, [ch]: '.3~e' } } } : {})
+    : { tip: { format: { ...said, ...dated, [ch]: huge ? '.3~e' : ',.2~f' }, ...(c.named ? { names: { [ch === 'x' ? 'y' : 'x']: c.named } } : {}) } });
   const base = { width, ...frame, marginLeft: side, style: { fontSize: '11px' }, grid: false };
   const plotWidth = (left: number) => width - left - 20;
   const plotH = frame.height - frame.marginTop - frame.marginBottom;
@@ -403,7 +412,7 @@ function toMosaic(c: ChartShape, v: DrawLook, from: string, width: number, frame
         ],
         ...palette,
         // A little room at both ends, so the first and last dots aren't cut in half.
-        ...base, marginLeft: left, xGrid: grid, yGrid: grid, xInset: 8, ...(scale?.zero && !log ? { xZero: true } : {}),
+        ...base, marginLeft: left, yGrid: grid, xInset: 8, ...(scale?.zero && !log ? { xZero: true } : {}),
         ...axis('x', { kind: 'quantity', scale, fits: !scale?.zero, max: facts.max, min: facts.min, low: lowOf(facts, shown), length: plotWidth(left), label: c.xLabel }),
         ...axis('y', { kind: 'category', length: height, label: null, hide: v.labels === 'hide' }),
       };
@@ -444,6 +453,14 @@ const tidy = (spec: Spec): Spec => JSON.parse(JSON.stringify(spec));
  * Click a bar, or drag across a line or a histogram. The other charts and the headline numbers follow.
  */
 
+/** How tall a block of words is before it has been measured, in pixels: enough for its lines at this share of the page. */
+export function blockHeight(source: BlockSource, width = 100): number {
+  if (source.kind === 'heading') return Math.ceil(source.text.length / 90) * 24;
+  const line = Math.max(20, width * 1.5);
+  const lines = source.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / line)), 0);
+  return lines * 22 + (source.style === 'note' ? 60 : 8);
+}
+
 /**
  * The charts for the Brief and Layout, drawn as each Tile's view says. Hidden Tiles are left out. Every other
  * Tile gets a place in `cells`, SQL and answer Tiles too. Each Tile is compiled first, then all are arranged
@@ -471,6 +488,10 @@ export function buildSpec(
   for (const t of tiles) {
     if (t.patch.look?.hidden) {
       slots.push({ ...placeOf(t.id, t.patch.look), gone: true });
+      continue;
+    }
+    if (isBlock(t)) {
+      slots.push({ ...placeOf(t.id, t.patch.look), height: undefined, rows: rowsForWords(chrome[t.id] ?? blockHeight(t.source, t.patch.look?.width)) });
       continue;
     }
     if (t.source.kind !== 'brief' && t.source.kind !== 'chart') {

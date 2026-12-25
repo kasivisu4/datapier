@@ -5,7 +5,7 @@ import { readable, tick } from '../core/number';
 import { periodLabels, periodName, periodOfFormat, type Period } from '../core/period';
 
 interface Plot {
-  marks?: { channels?: { channel: string; value?: unknown }[] }[];
+  marks?: { channels?: { channel: string; value?: unknown }[]; plotSpecs?(): { options?: Record<string, unknown> }[] }[];
   getAttribute(name: string): unknown; setAttribute(name: string, value: unknown, options?: { silent: boolean }): boolean;
 }
 
@@ -46,6 +46,21 @@ function dateLabels(plot: Plot, ch: 'x' | 'y', unit: Period) {
   };
 }
 
+/** An axis without a title would be called "x" in a tooltip. Plot takes the name from the values themselves, so they are given one. */
+function nameTips(mark: NonNullable<Plot['marks']>[number]) {
+  const names = (mark.channels?.find((c) => c.channel === 'tip')?.value as { names?: Record<string, string> } | undefined)?.names;
+  const specs = mark.plotSpecs?.bind(mark);
+  if (!names || !specs) return;
+  mark.plotSpecs = () => {
+    const made = specs();
+    for (const { options } of made) for (const [ch, name] of Object.entries(names)) {
+      const values = options?.[ch];
+      if (values && typeof values === 'object' && Object.isExtensible(values)) (values as { label?: string }).label = name;
+    }
+    return made;
+  };
+}
+
 /** Give every plot in `element` readable axis labels. Call it right after `astToDOM`, before the queries return. */
 export function dressAxes(element: Element): void {
   for (const el of [element, ...element.querySelectorAll('.plot')]) {
@@ -53,8 +68,9 @@ export function dressAxes(element: Element): void {
     if (!plot?.getAttribute || !plot.setAttribute) continue;
     for (const { value } of plot.marks?.flatMap((m) => m.channels ?? []).filter((c) => c.channel === 'tip') ?? []) {
       const format = (value as { format?: Record<string, unknown> } | null)?.format;
-      for (const ch of ['x', 'y']) if (format?.[ch] === '.3~e') format[ch] = (v: unknown) => readable(Number(v));
+      for (const ch of ['x', 'y']) if (format?.[ch] === '.3~e' || format?.[ch] === ',.2~f') format[ch] = (v: unknown) => readable(Number(v));
     }
+    for (const m of plot.marks ?? []) nameTips(m);
     for (const ch of ['x', 'y'] as const) {
       const format = plot.getAttribute(`${ch}TickFormat`);
       const scale = plot.getAttribute(`${ch}Scale`);

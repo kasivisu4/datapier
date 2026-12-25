@@ -45,6 +45,8 @@ export interface Slot extends Placed {
   min?: number;
   /** What its card needs besides the plot, in pixels: its header, and any words under the chart. */
   chrome?: number;
+  /** A block of words: exactly this many rows, whatever is beside it. */
+  rows?: number;
   /** Hidden. It gives its place away while it is, and gets it back after. */
   gone?: boolean;
 }
@@ -93,17 +95,20 @@ export const RAMP = 24;
 export const oneColumn = (width: number) => width < 600;
 /** Rows for a plot this tall, with everything around it. */
 export const rowsFor = (plot: number, chrome = CHROME, below = BELOW) => Math.max(LEAST.h, Math.ceil((chrome + TOP + plot + below + GAP) / STEP));
+/** Rows for words this tall in pixels: a block has no plot, header or least size. */
+export const rowsForWords = (px: number) => Math.max(1, Math.ceil((px + GAP) / STEP));
 /** The plot a box this tall holds, in pixels. */
 export const plotOf = (h: number, chrome = CHROME, below = BELOW) => Math.max(60, h * STEP - GAP - chrome - TOP - below);
 
 /** The rows a Tile needs on its own. */
 function wants(s: Slot, large: boolean): number {
+  if (s.rows) return s.rows;
   const k = large ? 'large' : 'normal';
   const plot = s.height || (s.bars == null ? PLOT[k] : Math.min(PLOT.most, Math.max(PLOT[k], s.bars * PER_BAR[k])));
   return Math.max(needs(s), rowsFor(plot, s.chrome, s.below));
 }
 /** The fewest rows it can be read at. */
-const needs = (s?: Slot) => Math.max(LEAST.h, s?.bars ? rowsFor(Math.min(PLOT.most, s.bars * PER_BAR.least), s.chrome, s.below) : 0);
+const needs = (s?: Slot) => s?.rows ?? Math.max(LEAST.h, s?.bars ? rowsFor(Math.min(PLOT.most, s.bars * PER_BAR.least), s.chrome, s.below) : 0);
 
 const right = (b: Box) => b.x + b.w;
 const bottom = (b: Box) => b.y + b.h;
@@ -167,8 +172,9 @@ function flow(slots: Slot[], width: number): Grid {
   return rows.flatMap((row) => {
     const w = columnsFor(row.map((s) => s.width ?? DEFAULT_WIDTH));
     const h = Math.max(...row.map((s) => wants(s, row.length === 1)));
+    const charts = row.filter((s) => !s.rows), tall = charts.length ? Math.max(...charts.map((s) => wants(s, row.length === 1))) : h;
     let x = 0;
-    const out = row.map((s, i) => { const t = { id: s.id, x, y, w: w[i], h, ...(s.height ? {} : { auto: true }) }; x += w[i]; return t; });
+    const out = row.map((s, i) => { const t = { id: s.id, x, y, w: w[i], h: s.rows ?? tall, ...(s.height ? {} : { auto: true }) }; x += w[i]; return t; });
     y += h;
     return out;
   });
@@ -222,8 +228,9 @@ function add(grid: Grid, slots: Slot[], width: number): Grid {
   const rest: Slot[] = [];
   for (const s of slots) {
     const h = wants(s, false);
-    const hole = holesIn(out).find((x) => fits(s, x.w, width) && (x.open || x.h >= Math.min(h, 7)));
-    if (hole) out = settle([...out, { id: s.id, ...clean(hole), h: hole.open ? h : hole.h, ...(s.height ? {} : { auto: true }) }], s.id);
+    // A heading runs across the page, so no gap between charts holds it.
+    const hole = !(s.rows && s.width === 100) && holesIn(out).find((x) => fits(s, x.w, width) && (x.open || x.h >= Math.min(h, 7)));
+    if (hole) out = settle([...out, { id: s.id, ...clean(hole), h: hole.open || s.rows ? h : hole.h, ...(s.height ? {} : { auto: true }) }], s.id);
     else rest.push(s);
   }
   const end = endOf(out);
@@ -238,8 +245,8 @@ export function gridFor(slots: Slot[], width: number): Grid {
   if (!placed.length) return flow(shown, width);
   const stored: Grid = placed.map((s) => ({ id: s.id, ...clean(s.at!), ...(s.at!.h ? {} : { auto: true }) }));
   // Heights nobody chose are the same for charts side by side.
-  const tall = (t: GridTile) => Math.max(...stored.filter((o) => o.auto && o.y === t.y).map((o) => wants(byId.get(o.id)!, o.w === COLUMNS)));
-  const sized = stored.map((t) => ({ ...t, h: t.auto ? tall(t) : Math.max(t.h, needs(byId.get(t.id))) }));
+  const tall = (t: GridTile) => Math.max(...stored.filter((o) => o.auto && o.y === t.y && !byId.get(o.id)!.rows).map((o) => wants(byId.get(o.id)!, o.w === COLUMNS)));
+  const sized = stored.map((t) => ({ ...t, h: byId.get(t.id)!.rows ?? (t.auto ? tall(t) : Math.max(t.h, needs(byId.get(t.id)))) }));
   let grid = settle(sized);
   for (const s of placed) if (s.gone) grid = remove(grid, s.id);
   // Too narrow a window for some: as many side by side as fit, in the same order. What is stored isn't changed.
@@ -320,6 +327,13 @@ export function toBottom(grid: Grid, id: string, x: number, w: number): Grid {
   if (!mine) return grid;
   const rest = remove(grid, id);
   return settle([...rest, { ...mine, x, w, y: endOf(rest) }]);
+}
+
+/** Put a Tile across the whole page, on top of another and everything beside that one. */
+export function acrossPage(grid: Grid, id: string, on: string): Grid {
+  const mine = boxOf(grid, id), to = boxOf(grid, on);
+  if (!mine || !to || id === on) return grid;
+  return settle([...grid.filter((t) => t.id !== id), { ...mine, x: 0, w: COLUMNS, y: to.y }], id);
 }
 
 /** Put a Tile at a position in reading order, counting from 0. */

@@ -1,30 +1,39 @@
 @import "tailwindcss";
 
 @theme static {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  /* Every color once: light, then dark. Which one shows follows color-scheme, set below. */
-  --color-surface: light-dark(#f7f8fa, #141517);
-  --color-panel: light-dark(#ffffff, #1e2022);
-  --color-line: light-dark(#e2e6eb, #303336);
-  --color-edge: light-dark(#c3cbd5, #4b5056);
-  --color-wash: light-dark(#eef1f5, #2a2d30);
-  --color-faint: light-dark(#f6f8fa, #242628);
-  --color-ink: light-dark(#16202b, #e8eaed);
-  --color-ink-2: light-dark(#475260, #b5bac0);
-  --color-muted: light-dark(#6d7784, #8f959c);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Every color once: light, then dark. Which one shows follows color-scheme, set below.
+     The values are those of docs/style-guidelines.md; theme.test.ts measures their contrast. */
+  --color-surface: light-dark(#fafaf9, #0e0e10);
+  --color-panel: light-dark(#ffffff, #18181b);
+  /* The rail and the bubble around a question. */
+  --color-rail: light-dark(#f4f4f5, #18181b);
+  /* Brief is for reading, so its page is white. */
+  --color-reading: light-dark(#ffffff, #0e0e10);
+  --color-line: light-dark(#e4e4e7, #2c2c30);
+  /* A line that has to be seen, such as the border of a text box. */
+  --color-edge: color-mix(in srgb, var(--color-line) 70%, var(--color-muted));
+  --color-wash: light-dark(#ececee, #232327);
+  --color-faint: light-dark(#f4f4f5, #1e1e21);
+  --color-ink: light-dark(#18181b, #ececee);
+  --color-ink-2: light-dark(#63636b, #a1a1aa);
+  --color-muted: light-dark(#63636b, #a1a1aa);
   /* The interface is ink on paper; color is kept for data and status. */
-  --color-on-ink: light-dark(#ffffff, #16181a);
+  --color-on-ink: light-dark(#ffffff, #18181b);
   --color-accent: var(--color-ink);
-  --color-accent-soft: light-dark(#edf1f5, #2d3134);
-  --color-data: var(--hue-blue);
-  --color-good: light-dark(#0a7d0a, #55c36d);
-  --color-good-soft: light-dark(#e6f5e6, #1b3021);
-  --color-warn: light-dark(#a05f00, #e0a94e);
-  --color-warn-soft: light-dark(#fdf1dd, #372b17);
-  --color-mark: light-dark(#d9a24a, #c08a35);
-  --color-bad: light-dark(#cb3535, #f08380);
-  --color-bad-soft: light-dark(#fbe9e9, #3b2223);
+  --color-accent-soft: var(--color-wash);
+  /* Blue says "selected here" or "typing goes here", and nothing else. */
+  --color-select: light-dark(#2563eb, #60a5fa);
+  --color-data: var(--chart-primary);
+  /* Green is a tick and its words, never a background. */
+  --color-good: light-dark(#15803d, #4ade80);
+  --color-good-soft: light-dark(#f4f4f5, #1e1e21);
+  --color-warn: light-dark(#b45309, #fbbf24);
+  --color-warn-soft: light-dark(#fbf5f0, #382f1c);
+  --color-mark: var(--color-warn);
+  --color-bad: light-dark(#dc2626, #f87171);
+  --color-bad-soft: light-dark(#fef6f6, #382527);
   --color-aside: light-dark(#6a4fb0, #b7a2f0);
   --color-aside-soft: light-dark(#efeaf8, #2d273b);
   --color-teal: light-dark(#1f7a6c, #6cc5b0);
@@ -36,14 +45,16 @@
   --color-code-note: light-dark(#3f7d4e, #84c193);
   --color-code-value: light-dark(#b4481a, #eb9a74);
   --color-code-word: light-dark(#2f55b8, #8ea9f0);
-  /* Used by the start page's own look (.start, below); elsewhere they fall back to the plain set. */
   --color-hint: var(--color-muted);
-  --color-accent-hover: var(--color-ink-2);
-  --color-accent-ring: light-dark(rgb(22 32 43 / 0.18), rgb(232 234 237 / 0.22));
+  --color-accent-hover: var(--color-ink);
+  --color-accent-ring: light-dark(rgb(37 99 235 / 0.25), rgb(96 165 250 / 0.3));
   --color-button: var(--color-ink);
-  --color-button-hover: var(--color-ink-2);
-  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.12);
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --color-button-hover: color-mix(in srgb, var(--color-ink) 85%, var(--color-panel));
+}
+
+/* Everything reached with Tab shows where it is. A control with its own focus style overrides this. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--color-select); outline-offset: 2px; }
 }
 
 /* System unless the person chose one (see app/theme.ts). */
@@ -51,7 +62,68 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
-/* The data colors (HUES in core/chartSpec.ts) and their steps for dark. Both sets are validated, each on its own card. */
+/*
+ * The chart palettes (PALETTES in app/theme.ts). Everything drawn with no color of its own uses these, and data-palette on
+ * the root picks which. Any element can carry it: the swatches in Settings each show their own palette.
+ *   primary   bars, dots and histograms       line   a line on its own
+ *   selected  the bar someone clicked         muted  the ones they didn't
+ *   1 to 8    color groups, in this order. The first four are the palette; the rest were chosen to stay apart from them.
+ */
+:root, [data-palette="minimal"] {
+  --chart-primary: light-dark(#3f3f46, #a1a1aa); --chart-line: light-dark(#4f46e5, #818cf8);
+  --chart-selected: light-dark(#4f46e5, #818cf8); --chart-muted: light-dark(#d4d4d8, #3f3f46);
+  --chart-1: light-dark(#3f3f46, #d4d4d8); --chart-2: light-dark(#4f46e5, #818cf8);
+  --chart-3: light-dark(#0d9488, #2dd4bf); --chart-4: light-dark(#d97706, #fbbf24);
+  --chart-5: light-dark(#005c00, #1f891a); --chart-6: light-dark(#9a1c79, #b2378e);
+  --chart-7: light-dark(#378eff, #046ad8); --chart-8: light-dark(#7f6d07, #ad9833);
+}
+[data-palette="vibrant"] {
+  --chart-primary: light-dark(oklch(0.646 0.222 41.116), oklch(0.488 0.243 264.376)); --chart-line: light-dark(oklch(0.646 0.222 41.116), oklch(0.488 0.243 264.376));
+  --chart-selected: light-dark(oklch(0.398 0.07 227.392), oklch(0.696 0.17 162.48)); --chart-muted: light-dark(oklch(0.89 0.03 41.116), oklch(0.3 0.05 264.376));
+  --chart-1: light-dark(oklch(0.646 0.222 41.116), oklch(0.488 0.243 264.376)); --chart-2: light-dark(oklch(0.6 0.118 184.704), oklch(0.696 0.17 162.48));
+  --chart-3: light-dark(oklch(0.398 0.07 227.392), oklch(0.769 0.188 70.08)); --chart-4: light-dark(oklch(0.828 0.189 84.429), oklch(0.627 0.265 303.9));
+  --chart-5: light-dark(#885201, #b7710b); --chart-6: light-dark(#0041d9, #85adfd);
+  --chart-7: light-dark(#cb66c2, #a3419b); --chart-8: light-dark(#86023d, #ff97b1);
+}
+[data-palette="distinct"] {
+  --chart-primary: light-dark(#4269d0, #6e92f2); --chart-line: light-dark(#4269d0, #6e92f2);
+  --chart-selected: light-dark(#ff725c, #ff8570); --chart-muted: light-dark(#cbd5f0, #2b3759);
+  --chart-1: light-dark(#4269d0, #6e92f2); --chart-2: light-dark(#efb118, #efb118);
+  --chart-3: light-dark(#ff725c, #ff725c); --chart-4: light-dark(#6cc5b0, #6cc5b0);
+  --chart-5: light-dark(#8f5a03, #b17100); --chart-6: light-dark(#a67fc5, #d4acf6);
+  --chart-7: light-dark(#990033, #c5244c); --chart-8: light-dark(#085674, #0879a1);
+}
+[data-palette="editorial"] {
+  --chart-primary: light-dark(#c46345, #df8163); --chart-line: light-dark(#c46345, #df8163);
+  --chart-selected: light-dark(#9a3f24, #f4a58b); --chart-muted: light-dark(#e8cec5, #4e342c);
+  --chart-1: light-dark(#c46345, #df8163); --chart-2: light-dark(#334155, #94a3b8);
+  --chart-3: light-dark(#3b7a69, #5bb59b); --chart-4: light-dark(#c28b2c, #eab308);
+  --chart-5: light-dark(#6e4601, #996f36); --chart-6: light-dark(#059eca, #65d3fe);
+  --chart-7: light-dark(#2056a5, #4f87da); --chart-8: light-dark(#cb6da8, #a74c86);
+}
+:root {
+  /* Hairlines behind the marks, and the line values are compared with. */
+  --chart-grid: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  --chart-ref-line: var(--color-ink-2);
+}
+@theme inline {
+  --color-chart-primary: var(--chart-primary);
+  --color-chart-line: var(--chart-line);
+  --color-chart-selected: var(--chart-selected);
+  --color-chart-muted: var(--chart-muted);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-ref-line: var(--chart-ref-line);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+}
+
+/* The colors one chart can be given by hand (HUES in core/chartSpec.ts) and their steps for dark. No palette changes them. */
 :root {
   --hue-blue: light-dark(#4269d0, #6088ea);
   --hue-orange: light-dark(#e8703a, #e0703f);
@@ -62,7 +134,17 @@
   --hue-violet: light-dark(#7f56d9, #9a7cf0);
   --hue-red: light-dark(#d9484b, #e36366);
 }
-/* A spec names plain colors, so that it works outside DataPier. Here each shows as its step for the theme, without a redraw. */
+/* A spec names plain colors, so that it works outside DataPier. Here each shows in the palette and theme in use, without a redraw. */
+.mosaic-chart [fill="#3f3f46"] { fill: var(--chart-primary); } .mosaic-chart [stroke="#3f3f46"] { stroke: var(--chart-primary); } .mosaic-chart [stop-color="#3f3f46"] { stop-color: var(--chart-primary); }
+.mosaic-chart [fill="#4f46e5"] { fill: var(--chart-line); } .mosaic-chart [stroke="#4f46e5"] { stroke: var(--chart-line); } .mosaic-chart [stop-color="#4f46e5"] { stop-color: var(--chart-line); }
+.mosaic-chart [fill="#3f3f47"] { fill: var(--chart-1); } .mosaic-chart [stroke="#3f3f47"] { stroke: var(--chart-1); } .mosaic-chart [stop-color="#3f3f47"] { stop-color: var(--chart-1); }
+.mosaic-chart [fill="#4f46e6"] { fill: var(--chart-2); } .mosaic-chart [stroke="#4f46e6"] { stroke: var(--chart-2); } .mosaic-chart [stop-color="#4f46e6"] { stop-color: var(--chart-2); }
+.mosaic-chart [fill="#0d9488"] { fill: var(--chart-3); } .mosaic-chart [stroke="#0d9488"] { stroke: var(--chart-3); } .mosaic-chart [stop-color="#0d9488"] { stop-color: var(--chart-3); }
+.mosaic-chart [fill="#d97706"] { fill: var(--chart-4); } .mosaic-chart [stroke="#d97706"] { stroke: var(--chart-4); } .mosaic-chart [stop-color="#d97706"] { stop-color: var(--chart-4); }
+.mosaic-chart [fill="#005c00"] { fill: var(--chart-5); } .mosaic-chart [stroke="#005c00"] { stroke: var(--chart-5); } .mosaic-chart [stop-color="#005c00"] { stop-color: var(--chart-5); }
+.mosaic-chart [fill="#9a1c79"] { fill: var(--chart-6); } .mosaic-chart [stroke="#9a1c79"] { stroke: var(--chart-6); } .mosaic-chart [stop-color="#9a1c79"] { stop-color: var(--chart-6); }
+.mosaic-chart [fill="#378eff"] { fill: var(--chart-7); } .mosaic-chart [stroke="#378eff"] { stroke: var(--chart-7); } .mosaic-chart [stop-color="#378eff"] { stop-color: var(--chart-7); }
+.mosaic-chart [fill="#7f6d07"] { fill: var(--chart-8); } .mosaic-chart [stroke="#7f6d07"] { stroke: var(--chart-8); } .mosaic-chart [stop-color="#7f6d07"] { stop-color: var(--chart-8); }
 .mosaic-chart [fill="#4269d0"] { fill: var(--hue-blue); } .mosaic-chart [stroke="#4269d0"] { stroke: var(--hue-blue); } .mosaic-chart [stop-color="#4269d0"] { stop-color: var(--hue-blue); }
 .mosaic-chart [fill="#e8703a"] { fill: var(--hue-orange); } .mosaic-chart [stroke="#e8703a"] { stroke: var(--hue-orange); } .mosaic-chart [stop-color="#e8703a"] { stop-color: var(--hue-orange); }
 .mosaic-chart [fill="#1ba98c"] { fill: var(--hue-teal); } .mosaic-chart [stroke="#1ba98c"] { stroke: var(--hue-teal); } .mosaic-chart [stop-color="#1ba98c"] { stop-color: var(--hue-teal); }
@@ -72,8 +154,8 @@
 .mosaic-chart [fill="#7f56d9"] { fill: var(--hue-violet); } .mosaic-chart [stroke="#7f56d9"] { stroke: var(--hue-violet); } .mosaic-chart [stop-color="#7f56d9"] { stop-color: var(--hue-violet); }
 .mosaic-chart [fill="#d9484b"] { fill: var(--hue-red); } .mosaic-chart [stroke="#d9484b"] { stroke: var(--hue-red); } .mosaic-chart [stop-color="#d9484b"] { stop-color: var(--hue-red); }
 .mosaic-chart [fill="#16202b"] { fill: var(--color-ink); } .mosaic-chart [stroke="#16202b"] { stroke: var(--color-ink); }
-.mosaic-chart [fill="#475260"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475260"] { stroke: var(--color-ink-2); }
-.mosaic-chart [fill="#475569"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475569"] { stroke: var(--color-ink-2); }
+.mosaic-chart [fill="#475260"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475260"] { stroke: var(--chart-ref-line); }
+.mosaic-chart [fill="#475569"] { fill: var(--color-ink-2); } .mosaic-chart [stroke="#475569"] { stroke: var(--chart-ref-line); }
 .mosaic-chart [fill="#ffffff"] { fill: var(--color-panel); } .mosaic-chart [stroke="#ffffff"] { stroke: var(--color-panel); }
 
 html, body, #root { height: 100%; }
@@ -84,47 +166,80 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: light-dark(#d3ddf7, #34477a); }
+::selection { background: color-mix(in srgb, var(--color-select) 25%, transparent); }
 
-/* The start page: quiet and editorial, mostly type on plain paper, rows split by thin rules, one filled ink button per step, teal only for links,
-   focus and search hits. The same names as the rest of the app, so every utility inside it takes these values; the
-   dashboard keeps its own until it is redesigned too. */
-.start {
-  --font-sans: "Geist Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
-  --color-surface: light-dark(#ffffff, #161616);
-  --color-panel: light-dark(#ffffff, #1e1e1e);
-  --color-faint: light-dark(#f7f7f5, #1e1e1e);
-  --color-wash: light-dark(#f7f7f5, #1e1e1e);
-  --color-ink: light-dark(#1a1a1a, #ececec);
-  --color-ink-2: light-dark(#3d3d3d, #c4c4c4);
-  --color-muted: light-dark(#6a6a6a, #8a8a8a);
-  --color-hint: light-dark(#8f8f8f, #6e6e6e);
-  --color-line: light-dark(#e6e6e6, #2c2c2c);
-  --color-edge: light-dark(#d4d4d4, #3a3a3a);
-  --color-button: light-dark(#1a1a1a, #ececec);
-  --color-button-hover: light-dark(#000000, #ffffff);
-  --color-on-ink: light-dark(#ffffff, #161616);
-  --color-accent: light-dark(#0e7c72, #5dcec0);
-  --color-accent-hover: light-dark(#0a5c55, #8ee0d6);
-  --color-accent-ring: light-dark(rgb(14 124 114 / 0.25), rgb(93 206 192 / 0.30));
-  --color-good: light-dark(#1b7f4a, #3ddc97);
-  --color-warn: light-dark(#9a6700, #e0a94e);
-  --color-bad: light-dark(#b42318, #f09595);
-  --shadow-menu: light-dark(0 8px 24px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.45));
-  font-family: var(--font-sans);
-  color: var(--color-ink);
-  background-color: var(--color-surface);
-}
-/* A search hit: its letters in teal, nothing behind them. */
-.start mark { background: transparent; color: var(--color-accent); }
+/* A search hit: its letters in bold ink over a line, nothing behind them. */
+mark { background: transparent; color: var(--color-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
-/* Cards: a hairline and a soft shadow, a little more of it under the pointer. */
-.card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: var(--shadow-card); }
+/* Cards: a hairline, no shadow. Only the prompt box, menus and dialogs float. */
+.card, .kpi { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
 .kpi { padding: 12px 16px; }
 
-/* The chart editor sits over the dashboard, which stays visible behind it. */
-.editor::backdrop { background: light-dark(rgb(22 32 43 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }
+/* What floats: the prompt box and menus. */
+.prompt-box { border: 1px solid var(--color-line); border-radius: 24px; background: var(--color-panel); box-shadow: 0 4px 16px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.35)); transition: border-color 120ms ease-out; }
+.prompt-box:focus-within { border-color: var(--color-edge); }
+.menu { border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); box-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.45)); animation: menu-in 150ms ease-out; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* A card's actions sit on its top edge and show under the pointer or the keyboard. On touch they always show. */
+.quiet { position: absolute; right: 12px; top: -14px; z-index: 15; display: flex; align-items: center; gap: 2px; border: 1px solid var(--color-line); border-radius: 999px; background: var(--color-panel); padding: 1px 4px; opacity: 0; transition: opacity 120ms ease-out; }
+.group\/card:hover > .quiet, .group\/card:focus-within > .quiet, .quiet:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none) { .quiet { opacity: 1; } }
+/* With a part of the chart selected they stay: its name is there, and what can be done with it. */
+.quiet:has([data-part-name]) { opacity: 1; }
+[data-lifted] > .quiet { visibility: hidden; }
+/* How to move or zoom a chart: there when the pointer is on it, and out of the way when reading. */
+.grip, .hint { opacity: 0; transition: opacity 120ms ease-out; }
+.group\/card:hover .grip, .group\/card:hover .hint, .group\/card:focus-within .grip, .group\/card:focus-within .hint, [data-lifted] .grip { opacity: 1; }
+@media (hover: none) { .grip, .hint { opacity: 1; } }
+
+/* A range with two ends: two sliders on one track. Only their thumbs take the pointer, so either can be reached. */
+.range2 { position: relative; height: 16px; }
+.range2::before, .range2-on { content: ""; position: absolute; inset-inline: 0; top: 7px; height: 2px; border-radius: 2px; background: var(--color-line); }
+.range2-on { background: var(--color-ink); }
+.range2 input { position: absolute; inset: 0; width: calc(100% + 14px); height: 16px; margin: 0 -7px; appearance: none; background: none; pointer-events: none; outline: none; }
+.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; cursor: grab; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input::-moz-range-thumb { pointer-events: auto; cursor: grab; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
+.range2 input:focus-visible::-moz-range-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
+
+/* An answer's chart arrives, it doesn't pop. */
+.rise { animation: menu-in 200ms ease-out; }
+
+/* A line of text that works while it waits. */
+.working { background: linear-gradient(90deg, var(--color-muted) 35%, var(--color-ink) 50%, var(--color-muted) 65%); background-size: 200% 100%; background-clip: text; color: transparent; animation: shimmer 1.5s linear infinite; }
+
+/* A chart's options, beside the page. On a phone there is no beside: they come up from the bottom. */
+@media (max-width: 767px) { .inspector { position: fixed; inset: auto 0 0; z-index: 40; width: 100%; height: 55vh; border-left: 0; border-top: 1px solid var(--color-line); } }
+
+/* Brief: a page to read from a chair, not a desk. Sizes are those of "Brief" in docs/style-guidelines.md. */
+.reading [data-title] { font-size: 32px; line-height: 40px; }
+.reading [data-lead] { font-size: 18px; line-height: 28px; }
+.reading .card h3 { font-size: 16px; line-height: 24px; }
+/* Room above and below only: a chart is drawn at its card's width less CARD_INSET (spec/arrange.ts). */
+.reading .card > header { padding-top: 18px; }
+.reading .card > [data-body] { padding-block: 8px 18px; }
+.reading .kpi { padding: 18px 22px; }
+.reading [data-block="heading"] h2 { font-size: 22px; line-height: 32px; }
+.reading [data-block] [data-body] > div { font-size: 16px; line-height: 26px; }
+/* Presenting: larger again, for a shared screen, and nothing to press. */
+.presenting [data-title] { font-size: 40px; line-height: 48px; padding-right: 120px; }
+.presenting [data-lead] { font-size: 20px; line-height: 30px; }
+.presenting .kpi [data-value] { font-size: 40px; }
+.presenting :is(.kpi-steps, [aria-label^="About "]) { display: none; }
+.presenting [data-tile], .presenting .dimmed { transition: opacity 150ms ease-out; }
+.presenting .dimmed { opacity: 0.25; }
+@media (max-width: 639px) { .reading [data-title] { font-size: 26px; line-height: 32px; } .reading [data-lead] { font-size: 16px; line-height: 24px; } .reading .kpi { padding: 14px 16px; } .reading .kpi [data-value] { font-size: 28px; } }
+
+/* The line between the dashboard and the answers: 9 pixels to grab, one to see. */
+.divider { position: relative; z-index: 21; flex: none; touch-action: none; background: var(--color-line); outline-offset: 3px; }
+.divider::after { content: ""; position: absolute; inset: -4px; }
+.divider[aria-orientation="vertical"] { width: 1px; cursor: col-resize; }
+.divider[aria-orientation="horizontal"] { height: 1px; cursor: row-resize; }
+.divider:hover, .divider:focus-visible { background: var(--color-ink); }
+
+/* The chart spec dialog sits over the dashboard, which stays visible behind it. */
+.editor::backdrop { background: light-dark(rgb(24 24 27 / 0.28), rgb(0 0 0 / 0.55)); backdrop-filter: blur(2px); }
 
 /* A chart being sketched by hand until the real one is ready. Strokes draw themselves, rest, and start over. */
 .sketch { display: block; fill: none; stroke: var(--color-edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -139,7 +254,8 @@ body {
 .shimmer { background: linear-gradient(90deg, var(--color-wash) 25%, var(--color-faint) 50%, var(--color-wash) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .sketch-mark, .shimmer { animation: none; }
+  .sketch-mark, .shimmer, .working, .menu, .rise { animation: none; }
+  .working { background: none; color: var(--color-muted); }
   .fading, .arriving { animation-duration: 1ms; }
 }
 
@@ -154,8 +270,20 @@ body {
 /* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
 .mosaic-chart .plot { flex-direction: column; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
-.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: light-dark(#e9ecf0, #2c2f32); stroke-opacity: 1; }
+.mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: var(--chart-grid); stroke-opacity: 1; }
 .mosaic-chart g[data-index] > rect:hover { fill-opacity: 0.82; }
+/* A bar is rounded where its value ends and square where it starts. Clipped, not redrawn: it still stops exactly at its value. */
+rect[data-end="top"] { clip-path: inset(0 round 3px 3px 0 0); }
+rect[data-end="right"] { clip-path: inset(0 round 0 3px 3px 0); }
+rect[data-end="bottom"] { clip-path: inset(0 round 0 0 3px 3px); }
+rect[data-end="left"] { clip-path: inset(0 round 3px 0 0 3px); }
+/* The tooltip lies over the bar it describes. A click there is meant for the bar, or a second click would never let go of it. */
+.mosaic-chart [aria-label="tip"] { pointer-events: none; }
+/* With something clicked, the rest step back (markPicked in ui/zoom.ts). A color that means something, such as a group's, only fades. */
+.mosaic-chart [data-picked] { transition: fill 120ms ease-out, fill-opacity 120ms ease-out; }
+.mosaic-chart [data-picked="no"] { fill-opacity: 0.3; }
+.mosaic-chart g[fill="#3f3f46"] > [data-picked="yes"] { fill: var(--chart-selected); }
+.mosaic-chart g[fill="#3f3f46"] > [data-picked="no"] { fill: var(--chart-muted); fill-opacity: 1; }
 .mosaic-chart g[aria-label="line"] path { stroke-linejoin: round; stroke-linecap: round; }
 /* One point makes no line: its round ends, drawn wide, are a dot. */
 .mosaic-chart g[aria-label="line"] path[data-lone] { stroke-width: 9px; }
@@ -169,6 +297,17 @@ body {
 /* Hover tooltips: a card, hairline border, ink text. */
 .mosaic-chart [aria-label="tip"] path { stroke: var(--color-line); filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.14)); }
 .mosaic-chart [aria-label="tip"] text { fill: var(--color-ink); }
+/* Any part can be selected: it says so under the pointer, and turns blue once it is. */
+.mosaic-chart [data-el] { cursor: pointer; outline: none; }
+.mosaic-chart g[data-el] text { pointer-events: bounding-box; }
+.mosaic-chart g[data-el]:hover text { fill: var(--color-ink); }
+.mosaic-chart g[data-part-on] text { fill: var(--color-select); }
+.mosaic-chart g[data-part-on] :is(line, path) { stroke: var(--color-select); }
+.mosaic-chart .legend[data-part-on] { outline: 1px solid var(--color-select); outline-offset: 4px; border-radius: 4px; }
+.mosaic-chart [data-el]:focus-visible { outline: 2px solid var(--color-select); outline-offset: 4px; border-radius: 4px; }
+.mosaic-chart :is(rect, circle)[role="button"] { cursor: pointer; }
+.mosaic-chart :is(rect, circle):focus { outline: none; }
+.mosaic-chart :is(rect, circle):focus-visible { stroke: var(--color-select); stroke-width: 2px; }
 .cm-editor { font-size: 12.5px; height: 100%; }
 .cm-editor.cm-focused { outline: none; }
 .cm-scroller { font-family: var(--font-mono); }
@@ -176,5 +315,5 @@ body {
 .cm-editor .cm-gutters { background: var(--color-faint); color: var(--color-muted); border-color: var(--color-line); }
 .cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: color-mix(in srgb, var(--color-wash) 60%, transparent); }
 .cm-editor .cm-cursor { border-left-color: var(--color-ink); }
-.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: light-dark(#d3ddf7, #34477a) !important; }
+.cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--color-select) 25%, transparent) !important; }
 .cm-editor .cm-panels, .cm-editor .cm-tooltip { background: var(--color-panel); color: var(--color-ink); border-color: var(--color-line); }

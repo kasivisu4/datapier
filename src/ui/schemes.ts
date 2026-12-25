@@ -1,12 +1,12 @@
 // The colors of a scheme, as Observable Plot draws them, for the little strips to choose from.
 import { scale } from '@observablehq/plot';
-import { HUE_NAMES, isRamp, rampRange, type Scheme } from '../core/chartSpec';
+import { isRamp, rampRange, SERIES, type Scheme } from '../core/chartSpec';
 
 const seen = new Map<string, readonly string[]>();
 
-/** Left out: DataPier's own colors, which follow the theme. */
+/** Left out: the palette's own colors, which follow the theme. */
 export function schemeColors(scheme?: Scheme): readonly string[] {
-  if (!scheme) return HUE_NAMES.map((h) => `var(--hue-${h})`);
+  if (!scheme) return SERIES.map((_, i) => `var(--chart-${i + 1})`);
   const have = seen.get(scheme);
   if (have) return have;
   const steps = Array.from({ length: 8 }, (_, i) => i);

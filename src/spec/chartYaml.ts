@@ -28,7 +28,7 @@ export function readChartYaml(text: string, spec: ChartSpec): { ok: true; patch:
   const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
   const { scales, look } = given;
   const merged = !isMap(scales) ? scales ?? AUTOMATIC : Object.fromEntries(Object.entries({ ...AUTOMATIC, ...scales }).map(([k, v]) => [k, isMap(v) || v == null ? { ...AUTOMATIC[k as keyof Scales], ...(v as object) } : v]));
-  const plain: Look = { labels: 'auto', ...(given.color ? {} : { hue: 'blue' as const }), curve: 'straight', grid: true, ...(spec.look?.area ? { area: false } : {}) };
+  const plain: Look = { labels: 'auto', ...(given.color ? {} : { hue: 'palette' as const }), curve: 'straight', grid: true, ...(spec.look?.area ? { area: false } : {}) };
   // A new title is taken as written. An old one left on a chart that now shows something else is left out, so that it gets a title that fits.
   const { title, ...rest } = given;
   const same = (['mark', 'x', 'y', 'color'] as const).every((k) => JSON.stringify(given[k] ?? null) === JSON.stringify(spec[k] ?? null));
