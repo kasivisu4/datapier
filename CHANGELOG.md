@@ -39,6 +39,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- In **Edit as spec**, a mistake made right after a change was applied shows its error again.
 - Clicking a bar again works when its tooltip covers it. Before, the click hit the tooltip, so the bar could not be picked again.
 - A chart of the default rate over time in an answer, and the line beside that number on the dashboard, now say that newer loans have had less time to default. DataPier says it itself, whatever the model writes.
 - The row count beside the file name and on each chart is the number of rows the charts use, "56,371 of 57,282 rows", so it agrees with the numbers under it.

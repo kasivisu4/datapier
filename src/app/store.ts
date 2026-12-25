@@ -784,9 +784,15 @@ async function syncViews() {
   }
   const next = { shown, tiles: own };
   if (JSON.stringify(next) !== JSON.stringify(get().views)) set({ views: next });
-  const tileRows = Object.fromEntries((await Promise.all(counts)).filter((c): c is [string, number] => c != null));
-  if (JSON.stringify(tileRows) !== JSON.stringify(get().tileRows)) set({ tileRows });
+  // Not waited for: a change is done when its charts can draw, and a slow count must not hold it up. Only the latest counts.
+  const at = ++counting;
+  void Promise.all(counts).then((all) => {
+    if (at !== counting) return;
+    const tileRows = Object.fromEntries(all.filter((c): c is [string, number] => c != null));
+    if (JSON.stringify(tileRows) !== JSON.stringify(get().tileRows)) set({ tileRows });
+  });
 }
+let counting = 0;
 
 /** Rows a chart's own filter keeps, counted like keptRows: before the dashboard's filters, which every chart shares. */
 const countRows = (view: string, where: string, tileId: string) =>

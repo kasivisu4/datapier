@@ -33,10 +33,14 @@ export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }
   const [mosaic, setMosaic] = useState(false);
   // The chart was changed on another tab, or undone: the text follows.
   useEffect(() => { setText(own); setProblem(null); }, [own]);
+  const applied = useRef(0);
   const apply = async () => {
+    const at = ++applied.current;
     const read = readChartYaml(text, spec);
     if (!read.ok) return setProblem(read.problem);
     const r = await run('chart.update', { tile, spec: read.patch });
+    // Applied again while this one was being drawn: what that one found is what to show.
+    if (at !== applied.current) return;
     setProblem(r.ok ? null : problemIn(text, r.error));
     // Written the usual way, unless it was changed again in the meantime.
     if (r.ok) setText((now) => (now === text ? chartYaml(tileSpec(currentTiles().find((t) => t.id === tile)!)) : now));
