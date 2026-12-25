@@ -80,4 +80,7 @@ describe('Numbers that would spoil every total', () => {
     expect(plainNumber(12n)).toBe(12);
     expect(plainNumber('text')).toBe('text');
   });
+  it('says plainly what to do with a file that is not UTF-8', () => {
+    expect(csvProblem('Invalid Input Error: CSV Error on Line: 2\nThis file is not utf-8 encoded.')).toContain('Save it again as UTF-8');
+  });
 });
