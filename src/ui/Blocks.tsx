@@ -10,7 +10,7 @@ import type { CardTile } from './primitives';
 import { Icon, type IconName } from './icons';
 import { KpiDetailPicker } from './Kpis';
 import { SqlBlock } from './SqlBlock';
-import { cx, useDismiss } from './primitives';
+import { cx, useDismiss, keptIn } from './primitives';
 import { Words } from './Words';
 import { int } from './format';
 
@@ -176,13 +176,14 @@ const Stale = () => <span className="shrink-0 text-[11px] text-muted" title="The
 /** What a chart's numbers mean: each definition behind it, and whether anyone confirmed it. */
 export function ChartInfo({ title, fields }: { title: string; fields: BriefField[] }) {
   const [open, setOpen] = useState(false);
+  const [left, setLeft] = useState(0);
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   if (!fields.length) return null;
   return (
     <span ref={box} className="relative shrink-0" onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" aria-expanded={open} aria-label={`What "${title}" means`} title="What these numbers mean" onClick={() => setOpen(!open)} className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted hover:text-ink"><Icon name="info" size={13} /></button>
+      <button type="button" aria-expanded={open} aria-label={`What "${title}" means`} title="What these numbers mean" onClick={(e) => { setLeft(keptIn(e.currentTarget, 256)); setOpen(!open); }} className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted hover:text-ink"><Icon name="info" size={13} /></button>
       {open && (
-        <span className="menu absolute left-0 top-6 z-30 block w-64 cursor-default space-y-1.5 p-3 text-left text-[12px]">
+        <span style={{ left }} className="menu absolute top-6 z-30 block w-64 cursor-default space-y-1.5 p-3 text-left text-[12px]">
           <span className="block font-medium">What these numbers mean</span>
           <Definitions fields={fields} />
         </span>
@@ -283,6 +284,7 @@ export function DashboardTitle({ narrowed, writing, done }: { narrowed: boolean;
 export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; onChecks: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
+  const [left, setLeft] = useState(0);
   const { profile, brief, kept, focus } = { profile: useApp((s) => s.profile), brief: useApp((s) => s.history.present.brief), kept: useApp((s) => s.keptRows), focus: useApp((s) => s.focus) };
   const through = dataThrough(brief, profile);
   const pick = (go: () => void) => () => { setOpen(false); go(); };
@@ -290,10 +292,10 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
   const next = <span aria-hidden className="text-muted">›</span>;
   return (
     <span ref={box} className="relative flex shrink-0 items-center gap-2 text-[12px]" role="status">
-      <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={() => setOpen(!open)} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
+      <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
       {failed && <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button>}
       {open && (
-        <span className="menu absolute left-0 top-7 z-40 block w-72 max-w-[calc(100vw-32px)] p-1 text-[12px]">
+        <span style={{ left }} className="menu absolute top-7 z-40 block w-72 p-1 text-[12px]">
           <span className="block px-2 pb-1 pt-1.5 font-medium text-warn">Draft — not verified</span>
           {!focus && <button className={row} title="What the numbers mean" onClick={pick(onDefinitions)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}{next}</button>}
           {!focus && (asking || questions > 0) && <button className={row} onClick={pick(onQuestions)}>{asking ? 'Close the questions' : `Answer ${questions} question${questions > 1 ? 's' : ''}`}{next}</button>}

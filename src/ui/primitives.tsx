@@ -19,6 +19,9 @@ export function useDismiss<T extends HTMLElement>(open: boolean, close: () => vo
   return box;
 }
 
+/** How far left a menu opened from `opener`'s left edge has to move so its right edge stays in the window: 0 or less, in px. */
+export const keptIn = (opener: Element, width: number) => Math.min(0, window.innerWidth - 16 - width - opener.getBoundingClientRect().left);
+
 export function Button({ variant = 'default', size = 'md', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'ghost' | 'danger'; size?: 'sm' | 'md' }) {
   return (
     <button
