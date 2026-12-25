@@ -19,8 +19,32 @@ jobs:
   build:
     name: Test and build the site
     runs-on: ubuntu-latest
+    outputs:
+      commit_message: ${{ steps.meta.outputs.commit_message }}
+      changed_files: ${{ steps.meta.outputs.changed_files }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The parent commit is needed to list what changed.
+          fetch-depth: 2
+
+      # Commit details for the post-deploy QA webhook.
+      - id: meta
+        run: |
+          commit_message="$(git log -1 --pretty=%s)"
+          # HEAD on main is often a merge commit: compare it with its first parent.
+          files="$(git diff-tree --no-commit-id --name-only -r -m --first-parent HEAD)"
+          if [ -z "$files" ]; then
+            files="$(git diff-tree --no-commit-id --name-only -r HEAD)"
+          fi
+          changed_files="$(printf '%s' "$files" | tr '\n' ',')"
+          changed_files="${changed_files%,}"
+          # A random delimiter keeps any commit subject from breaking the output.
+          delimiter="EOF_$(openssl rand -hex 16)"
+          {
+            printf 'commit_message<<%s\n%s\n%s\n' "$delimiter" "$commit_message" "$delimiter"
+            printf 'changed_files<<%s\n%s\n%s\n' "$delimiter" "$changed_files" "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v4
 
@@ -57,3 +81,33 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Trigger post-deploy QA bot
+        if: ${{ env.WEBHOOK_URL != '' && env.WEBHOOK_KEY != '' }}
+        env:
+          WEBHOOK_URL: ${{ secrets.DATAPIER_QA_WEBHOOK_URL }}
+          WEBHOOK_KEY: ${{ secrets.DATAPIER_QA_WEBHOOK_KEY }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_MSG: ${{ needs.build.outputs.commit_message }}
+          CHANGED_FILES: ${{ needs.build.outputs.changed_files }}
+          LIVE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -o pipefail
+          jq -n \
+            --arg sha "$SHA" \
+            --arg branch "$BRANCH" \
+            --arg commit_message "$COMMIT_MSG" \
+            --arg changed_files "$CHANGED_FILES" \
+            --arg live_url "$LIVE_URL" \
+            '{
+              sha: $sha,
+              branch: $branch,
+              commit_message: $commit_message,
+              changed_files: ($changed_files | split(",") | map(select(length > 0))),
+              live_url: $live_url
+            }' |
+            curl -fsS -X POST "$WEBHOOK_URL" \
+              -H "Authorization: Bearer $WEBHOOK_KEY" \
+              -H "Content-Type: application/json" \
+              --data-binary @-
