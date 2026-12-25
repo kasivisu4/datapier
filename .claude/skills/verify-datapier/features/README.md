@@ -29,6 +29,7 @@ What a person can do in DataPier, and how to prove each still works. Read this f
 - [Prompts without a model](./prompts.md): changing a chart by typing.
 - [AI agents](./agents.md): Claude and others over MCP.
 - [The docs site](./docs.md): every page, search, and the pictures in it.
+- [Workspaces, words and saved work](./workspaces.md): Brief, Build and Explore, headings and notes, Focus mode, a reload.
 - [Undo and hidden tiles](./undo-and-hide.md): hiding a chart, bringing it back, undoing a change.
 
 Not mapped yet: questions answered by a model, clicking a chart to filter the others (ticking a list is in [Chart options](./chart-options.md); the headline numbers' "vs all rows" lines are not), the SQL tab, confirming Brief fields.

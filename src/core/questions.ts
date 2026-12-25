@@ -1,7 +1,7 @@
 import type { Brief, BriefField, QuestionMode } from './types';
 
 /** @guide brief 20 How much DataPier asks
- * Choose it at the left of the prompt bar:
+ * Choose it next to [[Questions]], in [[Settings]] under [[Model]]:
  *
  * {{modes}}
  */

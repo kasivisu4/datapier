@@ -5,12 +5,14 @@
 - A file from the computer: CSV, TSV, JSON, JSON Lines or Parquet.
 - A link to a file. Links from known services (GitHub, Google Sheets, S3…) are turned into the file's own address.
 - A Hugging Face dataset from its page: pick a part when it has several, and how many rows to load (1 million by default). Only those rows are downloaded, and the header says "First N of M rows" when they are not all of them.
-- The sample, and example links to Hugging Face and GitHub.
+- The sample, and three example datasets from Hugging Face inside the Link card.
 - Refusals that say what is wrong: a web page, a missing file, a folder, a damaged file, a website that lets no other site read it.
 
 ## How to get to it (user POV)
 
-The start page. "Drop a file here, or click to choose", or paste into "Link to a data file" and press Open link.
+Explore, before any data is open: **Your data** has a card for a File, a Link and Your own ClickHouse. Click File, or drop one anywhere on the page. Click Link, paste into "Link to a data file" and press Open link. With data open, "Open other data…" in the settings menu leads there, and any workspace in the menu leads back.
+
+`drive.mjs steps --empty "see Only you can see it" "label Link" "see Which links work?" "label Your own ClickHouse" "see What the admin must allow" "click Cancel" "see No data at hand?"` starts there, without the sample.
 
 ## Driving it with drive.mjs
 
@@ -18,7 +20,7 @@ The start page. "Drop a file here, or click to choose", or paste into "Link to a
 node .claude/skills/verify-datapier/drive.mjs files
 ```
 
-It loads every kind in both engines, so `--single-thread` is not needed. `fake-web.mjs` serves the linked files from this machine. It passes when column types, ranges and row counts in Profile match the file, the charts show the right total and months, each refusal uses its own words, and nothing outside this machine was contacted.
+It loads every kind in both engines, so `--single-thread` is not needed. `fake-web.mjs` serves the linked files from this machine. It passes when column types, ranges and row counts in Schema match the file, the charts show the right total and months, each refusal uses its own words, and nothing outside this machine was contacted.
 
 The expected types of `fixtures/types.parquet` come from the DuckDB command line, not the app: `duckdb -c "DESCRIBE SELECT * FROM '<file>'"`. Times with a time zone are the one difference: the app stores them as UTC.
 

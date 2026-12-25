@@ -151,7 +151,8 @@ export async function checkAgents({ page, out, url, repo }, drive) {
 
     await page.send('Page.navigate', { url });
     await until('the start page', async () => (await body()).includes('Use sample lending data'));
-    must('a reload turns it off', (await one.call('dashboard_read')).text.includes('not connected'));
+    await until('opening the app again to turn it off', async () => (await one.call('dashboard_read')).text.includes('not connected'), 10_000);
+    console.log('ok  opening the app again turns it off');
 
     // Opening a file from a link: at once when nothing is open, after the person agrees when something is.
     await ev(helpers);

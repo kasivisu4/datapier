@@ -1,0 +1,239 @@
+// The frame around every workspace: the rail on the left, with the settings at its foot, and the bar on top.
+import { useState } from 'react';
+import { copyFromClickHouse, useApp } from '../app/store';
+import { liveServer, useConnection } from '../app/connection';
+import { canShare } from '../app/cloud';
+import { useAutosave } from '../app/autosave';
+import { run } from '../tools';
+import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
+import { setTheme, THEMES, useTheme } from '../app/theme';
+import { Icon } from './icons';
+import { Mark } from './People';
+import { useFlags } from './Review';
+import { SAVED_WORDS, useModelState } from './SettingsPage';
+import { cx, useDismiss } from './primitives';
+
+const RAIL_KEY = 'datapier.rail', SETTINGS_KEY = 'datapier.settings';
+/** Open where there is room for it, until the person folds or opens it. */
+const railStart = () => { const kept = localStorage.getItem(RAIL_KEY); return kept ? kept === 'open' : window.innerWidth >= 1024; };
+
+const ITEM = 'flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-[120ms] disabled:cursor-default disabled:opacity-50';
+const QUIET = 'text-ink-2 hover:bg-wash hover:text-ink';
+
+/** Where to go: the three workspaces, published data, the settings and the theme. 200px wide, folding to icons. On a phone it opens over the page. */
+export function Rail({ picking, over, onClose }: { /** No data is open yet, or other data is being chosen: that is part of Explore. */ picking: boolean; over: boolean; onClose: () => void }) {
+  const [open, setOpen] = useState(railStart);
+  const place = useApp((s) => s.workspace);
+  const settings = useApp((s) => s.settings);
+  const workspace = settings ? null : picking ? 'explore' : place;
+  const empty = useApp((s) => s.phase === 'empty');
+  const loading = useApp((s) => s.phase === 'loading');
+  const theme = useTheme((s) => s.theme);
+  const saved = useAutosave((s) => s.status);
+  const wide = open || over;
+  const fold = () => { localStorage.setItem(RAIL_KEY, open ? 'folded' : 'open'); setOpen(!open); };
+  const next = THEMES[(THEMES.findIndex((t) => t.id === theme) + 1) % THEMES.length];
+  return (
+    <>
+      {over && <div className="fixed inset-0 z-40 bg-black/30 sm:hidden" onClick={onClose} />}
+      <aside className={cx('flex shrink-0 flex-col overflow-y-auto border-r border-line bg-rail p-2 transition-[width] duration-150 ease-out', over ? 'fixed inset-y-0 left-0 z-50 w-[200px]' : cx('max-sm:hidden', open ? 'w-[200px]' : 'w-14'))}>
+        <div className={cx('mb-3 flex h-8 shrink-0 items-center', wide ? 'gap-2 px-1.5' : 'justify-center')}>
+          <Mark size={22} label={wide ? undefined : 'DataPier'} />
+          {wide && <span className="flex-1 font-semibold tracking-tight">DataPier</span>}
+          {open && !over && <button className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink" onClick={fold} aria-label="Fold the menu" title="Fold the menu"><Icon name="fold" /></button>}
+        </div>
+        <nav aria-label="Workspaces" className="space-y-0.5">
+          {WORKSPACES.map((w) => (
+            <button
+              key={w.id} disabled={loading || (empty && w.id !== 'explore')} title={empty && w.id !== 'explore' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
+              onClick={() => {
+                onClose();
+                if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
+                if (!empty) void run('layout.openWorkspace', { workspace: w.id });
+              }}
+              className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
+            >
+              <Icon name={w.id} />{wide && w.label}
+            </button>
+          ))}
+        </nav>
+        <div className={wide ? 'mt-6' : 'mt-4 border-t border-line pt-3'}>
+          {wide ? (
+            <>
+              <p className="px-2.5 text-[12px] text-ink-2">Data Products</p>
+              <p className="mt-1.5 px-2.5 text-[12px] text-muted">None published yet</p>
+            </>
+          ) : <span className="flex h-9 items-center justify-center text-muted" title="Data Products: none published yet"><Icon name="products" /></span>}
+        </div>
+        <div className="mt-auto space-y-0.5 pt-6">
+          <SettingsNav wide={wide} onGo={onClose} />
+          <button className={cx(ITEM, QUIET)} onClick={() => setTheme(next.id)} aria-label={`Theme: ${THEMES.find((t) => t.id === theme)!.label}. Change to ${next.label}`} title={`Change to ${next.label}`}>
+            <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
+          </button>
+          {wide && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
+          {!wide && <button className={cx(ITEM, QUIET)} onClick={fold} aria-label="Open the menu" title="Open the menu"><Icon name="fold" /></button>}
+        </div>
+      </aside>
+    </>
+  );
+}
+
+/** The settings, folded into one line that says whether a model is connected. Its sections open on their page. Folded to icons, the icon goes there directly. */
+function SettingsNav({ wide, onGo }: { wide: boolean; onGo: () => void }) {
+  const at = useApp((s) => s.settings);
+  const { dot, words } = useModelState();
+  const [open, setOpen] = useState(() => localStorage.getItem(SETTINGS_KEY) === 'open');
+  const go = (section: (typeof SETTINGS)[number]['id']) => { onGo(); void run('layout.openSettings', { section }); };
+  if (!wide) return (
+    <button className={cx(ITEM, 'relative', at ? 'bg-panel text-ink' : QUIET)} aria-label="Settings" title={`Settings. Model: ${words}`} aria-current={at ? 'page' : undefined} onClick={() => go('model')}>
+      <Icon name="settings" /><span aria-hidden className={cx('absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full', dot)} />
+    </button>
+  );
+  const toggle = () => { localStorage.setItem(SETTINGS_KEY, open ? 'folded' : 'open'); setOpen(!open); };
+  return (
+    <div>
+      <button className={cx(ITEM, at ? 'font-medium text-ink' : QUIET)} aria-expanded={open} title={`Settings. Model: ${words}`} onClick={toggle}>
+        <Icon name="settings" />Settings
+        {!open && <span aria-hidden className={cx('h-1.5 w-1.5 rounded-full', dot)} />}
+        <span aria-hidden className={cx('ml-auto text-[11px] text-muted transition-transform duration-150', open && 'rotate-90')}>▸</span>
+      </button>
+      {open && (
+        <nav aria-label="Settings" className="mb-1 ml-[17px] border-l border-line pl-2">
+          {SETTINGS.map((s) => (
+            <button key={s.id} title={s.about} aria-label={s.label} aria-current={at === s.id ? 'page' : undefined} onClick={() => go(s.id)} className={cx('flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-[12px]', at === s.id ? 'bg-panel font-medium text-ink' : QUIET)}>
+              {s.label}
+              {s.id === 'model' && <span className="ml-auto flex min-w-0 items-center gap-1.5 font-normal text-muted"><span aria-hidden className={cx('h-1.5 w-1.5 shrink-0 rounded-full', dot)} /><span className="max-w-20 truncate">{words}</span></span>}
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+const TOP_BUTTON = 'flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-[13px] text-ink hover:bg-wash';
+
+/** Where you are, and what acts on the page. The rail already says which workspace it is, so only the data's name shows. */
+export function TopBar({ picking, onMenu }: { picking: boolean; onMenu: () => void }) {
+  const { phase, workspace, answersOpen: answers, settings, fileName, built, profile } = useApp();
+  const loading = phase === 'loading';
+  const bar = 'flex h-12 shrink-0 items-center gap-3 border-b border-line bg-panel px-4';
+  const menu = <button className="-ml-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-wash sm:hidden" aria-label="Open the menu" onClick={onMenu}><Icon name="menu" /></button>;
+  if (picking) return (
+    <header className={bar}>
+      {menu}
+      <span className="font-medium">{settings ? 'Settings' : 'Explore'}</span>
+      <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>
+    </header>
+  );
+  const here = !loading && !settings;
+  return (
+    <header className={bar}>
+      {menu}
+      <div className="flex min-w-0 items-center gap-2">
+        {!loading && <span className="min-w-0 max-w-48 truncate text-[13px] font-medium" title={fileName}>{fileName}</span>}
+        {!loading && (workspace === 'build' ? <DraftPill /> : <span className="shrink-0 max-md:hidden"><SourceBadge /></span>)}
+        {profile?.totalRows && !loading && workspace !== 'build' && (
+          <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
+            First {profile.rows.toLocaleString('en-US')} of {profile.totalRows.toLocaleString('en-US')} rows
+          </span>
+        )}
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {phase === 'ready' && workspace !== 'brief' && here && <UndoButton />}
+        {workspace === 'explore' && built && here && canShare && !profile?.live && (
+          <button onClick={() => useApp.setState({ shareOpen: true })} title="Make a link to this dashboard and its data" className={TOP_BUTTON}>Share</button>
+        )}
+        {workspace === 'brief' && built && here && (
+          <>
+            <button onClick={() => void run('layout.focus', { on: true })} title="Only the dashboard, in larger type. ← and → go from chart to chart, Esc leaves" aria-label="Present" className={TOP_BUTTON}><Icon name="present" size={14} /><span className="max-sm:hidden">Present</span></button>
+            {/* One control with two states: the dashboard alone, or the answers beside it. */}
+            <button onClick={() => void run('layout.openAnswers', { open: !answers })} aria-expanded={answers} aria-label={answers ? 'Hide answers' : 'Show answers'} title={answers ? 'Fold the answers: the dashboard gets the full width (Esc)' : 'Questions and answers, beside the dashboard'} className={cx(TOP_BUTTON, answers && 'bg-wash!')}><Icon name="ask" size={14} /><span className="max-sm:hidden">{answers ? 'Hide answers' : 'Show answers'}</span></button>
+          </>
+        )}
+      </div>
+    </header>
+  );
+}
+
+/** How far this data is from ready, beside its name. Publishing, with its versions, comes in phase 2. */
+function DraftPill() {
+  const checked = useApp((s) => s.checks.length > 0);
+  const failed = useFlags().filter((f) => f.failed).length;
+  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">Draft{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
+}
+
+/** Build's tabs, over the page they change. */
+export function BuildTabs() {
+  const panel = useApp((s) => s.panel);
+  return (
+    <nav className="mb-4 flex gap-6 overflow-x-auto border-b border-line" aria-label="Panels">
+      {BUILD_PANELS.map((t) => (
+        <button
+          key={t.id} title={t.about} aria-current={panel === t.id ? 'page' : undefined} onClick={() => void run('layout.openPanel', { panel: t.id })}
+          className={cx('-mb-px h-10 cursor-pointer whitespace-nowrap border-b-2 text-[13px]', panel === t.id ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-2 hover:text-ink')}
+        >
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * Where the rows are: Live (in ClickHouse, every chart a query there) or Loaded (in this browser), and how many.
+ * A Live dataset offers to copy its rows in, for what only works on Loaded data.
+ */
+export function SourceBadge() {
+  const profile = useApp((s) => s.profile);
+  const liveSql = useApp((s) => s.liveSql);
+  const kept = useApp((s) => s.keptRows);
+  const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
+  if (!profile) return null;
+  const all = profile.rows.toLocaleString('en-US'), left = kept == null ? 0 : profile.rows - kept;
+  // The rows the charts use, so this agrees with them, and how many there are when some are left out.
+  const rows = left > 0 ? `${kept!.toLocaleString('en-US')} of ${all}` : all;
+  const why = left > 0 ? ` ${left.toLocaleString('en-US')} rows are left out by the definitions. Build shows them.` : '';
+  if (!profile.live) {
+    return <span className="shrink-0 rounded bg-wash px-1.5 py-0.5 text-[11px] text-ink-2" title={`The rows are in this browser. Every chart and number runs here.${why}`}>Loaded{profile.totalRows ? '' : ` · ${rows} rows`}</span>;
+  }
+  return (
+    <span ref={box} className="relative shrink-0">
+      <button
+        onClick={() => setOpen(!open)} aria-expanded={open}
+        title={`The rows stay in ClickHouse (${liveServer()}). Every chart and number is a read-only query there.${why}`}
+        className="cursor-pointer rounded bg-wash px-1.5 py-0.5 text-[11px] font-medium text-good"
+      >
+        ● Live · {rows} rows
+      </button>
+      {open && (
+        <div className="absolute left-0 top-7 z-40 w-72 menu p-3 text-xs">
+          <p>The rows stay in ClickHouse at {liveServer()}. Each chart, number and answer is a read-only query there.</p>
+          <p className="mt-2 text-muted">Sharing needs the rows in this browser. Copy them in to share, or to keep working without the server.</p>
+          <button
+            className="mt-2 h-7 cursor-pointer rounded-md bg-accent px-2.5 font-medium text-on-ink hover:opacity-85"
+            onClick={() => { setOpen(false); void copyFromClickHouse(liveSql); }}
+          >
+            Copy these rows into the browser
+          </button>
+        </div>
+      )}
+    </span>
+  );
+}
+
+export function UndoButton() {
+  const canUndo = useApp((s) => s.history.past.length > 0);
+  // Nothing to take back, nothing to show.
+  if (!canUndo) return null;
+  return (
+    <button
+      onClick={() => void run('history.undo', {})}
+      title="Undo the last change to the definitions or the dashboard"
+      className="h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-[13px] text-ink-2 hover:bg-wash hover:text-ink"
+    >
+      ↶ Undo
+    </button>
+  );
+}

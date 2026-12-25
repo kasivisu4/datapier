@@ -4,7 +4,7 @@ import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
 import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
-import { emptyLayout, resolveTiles, type LayoutOp, type Tile } from '../core/layout';
+import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, type Tile } from '../core/layout';
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
@@ -14,7 +14,8 @@ import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
 import { compile, compileQuery } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
-import { PERSONAS, type PanelId, type PersonaId } from '../core/personas';
+import type { SelectedPart } from '../core/chartParts';
+import { goTo, showAnswers, showPanel, showSettings, startPlace, stepBack, type PanelId, type Place, type SettingsId, type WorkspaceId } from '../core/workspaces';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { fieldsUsedBy } from '../domain/shared';
@@ -48,6 +49,8 @@ export interface Answer {
   rows?: Row[];
   columns?: string[];
   error?: string;
+  /** The exact reason behind `error`, for the person to open. */
+  why?: string;
   /** The dashboard Filters in force when it ran: `applied` false when its SQL reads around them. */
   filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
@@ -76,7 +79,7 @@ export type ChatItem =
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
   /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. `by` names the MCP agent that made the change instead. */
-  | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
+  | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; /** The exact reason it stopped, for the person to open. */ why?: string; /** The reply so far, while the model writes it. */ draft?: string; /** Questions the model suggests next. */ next?: string[]; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string }
   /** A file an MCP agent opened from a link, or asks to open in place of this one. */
@@ -94,11 +97,15 @@ export interface ProposalItem {
 export const addChat = (item: ChatItem) => set((s) => ({ chat: [...s.chat, item] }));
 export const updateChat = (id: string, patch: Partial<ChatItem>) =>
   set((s) => ({ chat: s.chat.map((c) => (c.id === id ? ({ ...c, ...patch } as ChatItem) : c)) }));
+/** Lets a person stop what a model is working on. One thing runs at a time. */
+let working: AbortController | null = null;
+export const startWork = () => (working = new AbortController()).signal;
+export const stopWork = () => working?.abort();
 export const newId = () => Math.random().toString(36).slice(2, 9);
 
 export type SqlRun = { ok: true; rows: Row[]; columns: string[]; ms: number; sql: string } | { ok: false; reason: string; blocked: boolean; sql: string };
 
-export interface State {
+export interface State extends Place {
   phase: 'empty' | 'loading' | 'ready';
   progress: string;
   error: string | null;
@@ -122,6 +129,8 @@ export interface State {
   datasetChoice: DatasetChoice | null;
   checks: CheckResult[];
   filterActive: boolean;
+  /** What is selected on the dashboard's charts, as SQL and in words. It stays when the dashboard closes, so a question in Brief can be about it. */
+  selection: { where: string; words: string } | null;
   answers: Record<string, Answer>;
   chat: ChatItem[];
   tileData: Record<string, TileData>;
@@ -131,10 +140,10 @@ export interface State {
   highlights: Record<string, string[]>;
   /** Each chart's overall value (its measure over every row), printed in the legend under it. */
   overalls: Record<string, number>;
+  /** How many rows the charts use, before filters: the Brief can leave some of the file out. Null until counted. */
+  keptRows: number | null;
   /** The views Filters made: the dashboard's ('' when unfiltered) and each filtered chart's. `viewFor` reads them. */
   views: { shown: string; tiles: Record<string, string> };
-  persona: PersonaId;
-  panel: PanelId;
   sqlText: string;
   sqlRun: SqlRun | null;
   llm: LlmSettings;
@@ -142,8 +151,14 @@ export interface State {
   llmModels: string[];
   llmError: string;
   settingsOpen: boolean;
+  /** The source picker is open over the data that is loaded, to choose other data. */
+  choosing: boolean;
   /** The Tile the prompt bar is aimed at, if any. Navigation, not history. */
   selectedTile: string | null;
+  /** The part of a chart that is selected: an axis, a bar, its title. */
+  selectedPart: SelectedPart | null;
+  /** The inspector is docked beside the dashboard, for the selected Tile. */
+  inspecting: boolean;
   historyOpen: boolean;
   shareOpen: boolean;
   /** The title of the link this dashboard was opened from, if it was. */
@@ -152,6 +167,7 @@ export interface State {
   liveSql: string;
 }
 
+const NOTHING_SELECTED: Pick<State, 'selectedTile' | 'selectedPart' | 'inspecting'> = { selectedTile: null, selectedPart: null, inspecting: false };
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 // In development, a hot reload of this file keeps the existing store, so editing code doesn't drop the
@@ -175,6 +191,8 @@ const initialState = (): State => ({
   datasetChoice: null,
   checks: [],
   filterActive: false,
+  keptRows: null,
+  selection: null,
   answers: {},
   chat: [],
   tileData: {},
@@ -182,8 +200,7 @@ const initialState = (): State => ({
   highlights: {},
   overalls: {},
   views: { shown: '', tiles: {} },
-  persona: 'analyst',
-  panel: 'dashboard',
+  ...startPlace(),
   sqlText: '',
   sqlRun: null,
   llm: loadSettings(),
@@ -191,7 +208,8 @@ const initialState = (): State => ({
   llmModels: [],
   llmError: '',
   settingsOpen: false,
-  selectedTile: null,
+  choosing: false,
+  ...NOTHING_SELECTED,
   historyOpen: false,
   shareOpen: false,
   openedShare: null,
@@ -273,7 +291,8 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
     const total = typeof totalRows === 'function' ? totalRows() : totalRows;
     const profile = total && total > counted.rows ? { ...counted, totalRows: total } : counted;
     const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName, openedShare: null });
+    set({ profile, fileName, openedShare: null, choosing: false });
+    if (await restoreInto?.(profile)) return;
 
     if (sameShape && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
@@ -295,6 +314,26 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
       error: e instanceof Error ? e.message : String(e),
     });
   }
+}
+
+/** Set by app/autosave.ts: puts saved work back over a file that was opened again. True when it did. */
+let restoreInto: ((profile: DatasetProfile) => Promise<boolean>) | null = null;
+export const onLoaded = (fn: typeof restoreInto) => { restoreInto = fn; };
+
+/** What saved work holds besides the data. */
+export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' | 'chat' | 'answers' | 'sqlText' | 'workspace' | 'buildPanel'>;
+
+/** Put saved work back over the data that is loaded now, and work out everything that is read from the data again. */
+export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
+  drafts++;
+  const p = packById(saved.packId);
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  // The same columns with other rows: what was confirmed is marked for rechecking.
+  if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
+  await applyView(p.viewName, p.compileSelect(brief()));
+  await syncViews();
+  set((s) => ({ phase: 'ready', built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
+  await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls(), syncTileData(true)]);
 }
 
 /** "1,000 rows", or "the first 1,000,000 of 16,558,052 rows" when only some were loaded. */
@@ -322,7 +361,7 @@ export async function loadLink(text: string, opts: { part?: string; pick?: boole
     // Ask which part when there's a choice to make: several parts and none named, or more rows than load at once.
     const several = !opts.part && !dataset.config && !dataset.split && choice.parts.length > 1;
     const large = (choice.parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP;
-    if (opts.pick !== false && (several || large)) return set({ phase: prev ? 'ready' : 'empty', datasetChoice: choice });
+    if (opts.pick !== false && (several || large)) return set({ phase: prev ? 'ready' : 'empty', choosing: !!prev, datasetChoice: choice });
     return openDatasetPart(choice);
   }
   let file: File;
@@ -391,14 +430,14 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     const profile = await runProfile(fileName);
     const shared = briefFrom(share, p, profile), layout = withNewScales(share.layout, p.charts(shared), shared, profile);
     set({
-      profile, fileName, packId: p.id, openedShare: title,
+      ...goTo(get(), 'explore'), choosing: false, profile, fileName, packId: p.id, openedShare: title,
       history: { present: { brief: shared, layout }, past: [] },
-      built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null,
+      built: false, skipped: [], keptRows: null, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED,
       sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
     await applyView(p.viewName, p.compileSelect(shared));
     await syncViews();
-    const built = build({ panel: 'dashboard' });
+    const built = build();
     note(`Opened "${title}", shared with you: ${profile.rows.toLocaleString()} rows. What you change here stays on your screen.`);
     await Promise.all([built, syncTileData(true)]);
     await computeImpacts();
@@ -425,7 +464,7 @@ let drafts = 0;
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selectedTile: null, highlights: {}, overalls: {} });
+  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], keptRows: null, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED, highlights: {}, overalls: {} });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
   const rules = chosen.draftFields(profile);
   const byModel = (await modelReady()) ? await draftWithModel(chosen, profile, rules) : null;
@@ -436,7 +475,9 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   await applyView(chosen.viewName, chosen.compileSelect(brief()));
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
-  const built = build({ panel: PERSONAS[get().persona].startPanel });
+  // New data opens on its dashboard, or in Brief for someone who was there.
+  set((s) => goTo(s, s.workspace === 'brief' ? 'brief' : 'explore'));
+  const built = build();
   const by = byModel ? `${get().llm.model} drafted the Brief from your columns` : 'drafted the Brief from column names, since no model is connected';
   note(`I profiled ${rowsLoaded(profile)} and ${profile.columns.length} columns, used the ${chosen.label} Domain pack, and ${by}. Everything is assumed until you confirm it.`);
   await built;
@@ -546,6 +587,16 @@ export async function inOneStep<T>(fn: () => Promise<T>): Promise<T> {
 
 export const historyNow = () => get().history;
 
+/**
+ * Turn everything changed since `start` into one undo step, as `inOneStep` does for something that is over at once.
+ * Does nothing if it was all taken back, or if the history is another one by now.
+ */
+export function asOneStep(start: DocHistory) {
+  const { past, present } = get().history;
+  const at = past.indexOf(start.present);
+  if (at >= 0 && at < past.length - 1) set({ history: { present, past: past.slice(0, at + 1) } });
+}
+
 let recorder: Edit[] | null = null;
 /** Run something and return the Edits it committed (impact numbers left out), e.g. one Tool call in a model run. */
 export async function recordEdits<T>(fn: () => Promise<T>): Promise<{ result: T; edits: Edit[] }> {
@@ -567,10 +618,20 @@ export async function recordEdits<T>(fn: () => Promise<T>): Promise<{ result: T;
  */
 export async function approveEdits(edits: Edit[]) {
   const fingerprint = get().profile?.fingerprint;
-  const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e));
+  const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e.on === 'layout' ? { on: 'layout', op: accepted(e.op) } : e));
   const { before, after } = commit(asUser);
   if (before.brief.fields !== after.brief.fields) await refresh();
   else await relayout();
+}
+
+/** The same change without "Suggested" on its words: the person who approves it accepts them. */
+function accepted(op: LayoutOp): LayoutOp {
+  const plain = <T extends object>(x: T): T => { const { suggested: _, ...rest } = x as T & { suggested?: true }; return rest as T; };
+  if (op.type === 'takeaway' && op.takeaway) return { ...op, takeaway: plain(op.takeaway) };
+  if (op.type === 'header' && op.header.takeaway) return { ...op, header: { ...op.header, takeaway: plain(op.header.takeaway) } };
+  if (op.type === 'block') return { ...op, source: plain(op.source) };
+  if (op.type === 'add' && isBlock(op.tile)) return { ...op, tile: { ...op.tile, source: plain(op.tile.source) } };
+  return op;
 }
 
 /** The headline number for a Brief field, under the current Brief and with one change. A Tool: no model. */
@@ -666,8 +727,8 @@ export const setMode = (mode: QuestionMode) => set({ mode });
 // ---------- Build and check ----------
 
 /** Show the dashboard and work out what its charts need. Each chart appears as soon as its own facts are in. */
-async function build(to: { panel: PanelId }) {
-  set((s) => ({ phase: 'ready', ...to, built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
+async function build() {
+  set((s) => ({ phase: 'ready', built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
   note('Built the dashboard from the Brief. Running Checks now; results stay "unchecked" until they finish.');
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
   for (const fn of afterBuild.values()) await fn();
@@ -740,12 +801,17 @@ export function narrowing(except?: string): { where: string; says: string[] } {
   return { where: zooms.reduce((w, z) => andWhere(w, z.where), where), says: [...says, ...zooms.map((z) => z.name)] };
 }
 
+/** What a question in Brief is narrowed to besides the filters. Brief shows it over the prompt box, with a way to let go. */
+export const selectedRows = () => (get().workspace === 'brief' ? get().selection : null);
+
 /**
  * How a question's SQL runs next to a filtered dashboard: it names the Brief's view and reads only the
- * rows the dashboard shows, so the answer matches it. `filtered` is what the answer says about that.
+ * rows the dashboard shows, so the answer matches it. `filtered` is what the answer says about that. `asked`: for a
+ * question, which also reads only what is selected; a pinned answer doesn't, as a selection comes and goes.
  */
-export function answerScope(sql: string): { wrap: (body: string) => string; where: string; filtered?: Answer['filtered'] } {
-  const { where, says: filters } = narrowing();
+export function answerScope(sql: string, asked = false): { wrap: (body: string) => string; where: string; filtered?: Answer['filtered'] } {
+  const all = narrowing(), picked = asked ? selectedRows() : null;
+  const where = andWhere(all.where, picked?.where ?? ''), filters = picked ? [...all.says, picked.words] : all.says;
   const unwrapped = { wrap: (body: string) => body, where: '' };
   if (!where) return unwrapped;
   if (readsAround(sql, RAW_TABLE)) return { ...unwrapped, filtered: { applied: false, filters } };
@@ -869,8 +935,15 @@ async function measureTiles(changedOnly = false) {
   set((s) => ({ tileFacts: changedOnly ? { ...s.tileFacts, ...fresh } : fresh, measuring: false }));
 }
 
+async function countKept() {
+  const version = get().viewVersion;
+  const kept = await query(`SELECT count(*) AS n FROM ${quoteIdent(pack().viewName)}`, 'Count the rows the charts use').then(([r]) => Number(r?.n), () => null);
+  if (version === get().viewVersion) set({ keptRows: kept });
+}
+
 export async function runChecks() {
   const specs = pack().checks(brief());
+  void countKept();
   set({ checks: specs.map((c) => ({ id: c.id, label: c.label, status: 'unchecked' })) });
   const results: CheckResult[] = [];
   for (const c of specs) {
@@ -901,28 +974,29 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
     return;
   }
   const b = brief();
-  const profile = get().profile!;
+  const profile = get().profile!, signal = startWork();
   try {
-    let plan = await planAnswer(get().llm, pack(), b, profile, question, { ...opts, run: id });
+    let plan = await planAnswer(get().llm, pack(), b, profile, question, { ...opts, run: id, signal });
     if (plan.kind === 'clarify' && plan.options?.length) {
       update({ status: 'clarify', plan });
       return;
     }
-    let scope = answerScope(plan.sql);
+    let scope = answerScope(plan.sql, true);
     let run = await guardedQuery(plan.sql, readableTables(), `Q&A: ${question}`, 1000, scope.wrap);
     // One repair attempt: small models often fix their own SQL given the error.
     if (!run.ok && !run.blocked) {
-      plan = await planAnswer(get().llm, pack(), b, profile, question, { noClarify: true, previousError: { sql: plan.sql, error: run.reason }, run: id });
-      scope = answerScope(plan.sql);
+      plan = await planAnswer(get().llm, pack(), b, profile, question, { noClarify: true, previousError: { sql: plan.sql, error: run.reason }, run: id, signal });
+      scope = answerScope(plan.sql, true);
       run = await guardedQuery(plan.sql, readableTables(), `Q&A (fixed SQL): ${question}`, 1000, scope.wrap);
     }
     if (!run.ok) {
-      update({ status: 'error', plan, error: run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}` });
+      update({ status: 'error', plan, error: "I couldn't answer that.", why: run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}` });
       return;
     }
     update({ ...finishAnswer(plan, b, run), filtered: scope.filtered });
   } catch (e) {
-    update({ status: 'error', error: e instanceof Error ? e.message : String(e) });
+    if (signal.aborted) return update({ status: 'error', error: 'Stopped.' });
+    update({ status: 'error', error: "The model couldn't finish this.", why: e instanceof Error ? e.message : String(e) });
   }
 }
 
@@ -938,7 +1012,7 @@ function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows
 
 /** Show the answer to a question as a temporary card in the chat, from SQL the model wrote. Throws if the SQL can't run. */
 export async function showAnswer(question: string, sql: string, title: string, chart: ChartKind, explanation: string) {
-  const scope = answerScope(sql);
+  const scope = answerScope(sql, true);
   const run = await guardedQuery(sql, readableTables(), `Answer: ${question}`, 1000, scope.wrap);
   if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
   const id = uid();
@@ -1001,13 +1075,30 @@ export async function addChart(spec: ChartPatch): Promise<string> {
   return id;
 }
 
+/** Put a block of words on the grid, in front of a Tile or last. Returns its id. */
+export async function addBlock(source: BlockSource, width: number, before?: string): Promise<string> {
+  const id = `block_${uid()}`;
+  await editLayout({ type: 'add', tile: { id, source, patch: { look: { width } } }, before });
+  return id;
+}
+
 export const resetTile = (id: string) => editLayout({ type: 'reset', tile: id });
 export const dismissSuggestion = (id: string, suggestion: string) => editLayout({ type: 'dismiss', tile: id, suggestion });
 export const moveTile = (id: string, to: number) => editLayout({ type: 'move', tile: id, to });
 
+/** The query behind a Tile, to read: its own, or for a chart the same columns and filters as a table. */
+export function sqlBehind(t: Tile): string | null {
+  const own = tileQuery(t);
+  if (own || isBlock(t)) return own;
+  const view = viewFor(t.id);
+  const q = compileQuery({ ...tileSpec(t), mark: 'table' }, { brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view }, view);
+  return q.ok ? q.sql : null;
+}
+
 /** Run the SQL behind SQL and answer Tiles: those missing rows, or all of them after the Brief changed. */
 /** The SQL behind a Tile drawn from rows: a SQL or answer tile, or a number or table chart. Null for Mosaic charts. */
 function tileQuery(t: Tile): string | null {
+  if (isBlock(t)) return null;
   if (t.source.kind === 'sql' || t.source.kind === 'answer') return t.source.sql;
   const spec = tileSpec(t);
   if (spec.mark !== 'number' && spec.mark !== 'table') return null;
@@ -1037,11 +1128,21 @@ async function syncTileData(all = false) {
 
 // ---------- Layout ----------
 
-export const openPanel = (panel: PanelId) => set({ panel });
+// Where the person is. Navigation, so none of it is in the undo history.
+export const openPanel = (panel: PanelId) => set((s) => showPanel(s, panel));
+export const openWorkspace = (workspace: WorkspaceId) => set((s) => goTo(s, workspace));
+export const openAnswers = (open: boolean) => set((s) => showAnswers(s, open));
+export const openSettings = (section: SettingsId) => set((s) => showSettings(s, section));
+/** Focus mode is for charts and conversation; turned on in Build, it goes to the dashboard. */
+export const setFocus = (focus: boolean) => set((s) => ({ ...(focus && s.workspace === 'build' ? goTo(s, 'explore') : {}), focus, ...(focus ? { settings: null } : {}) }));
+export const goBack = () => set((s) => stepBack(s));
 
-export function setPersona(persona: PersonaId) {
-  set({ persona, panel: PERSONAS[persona].startPanel });
-}
+/** Select a chart, or one part of it. The prompt bar is then aimed at it, and an open inspector turns to it. */
+export const selectTile = (tile: string, part: Omit<SelectedPart, 'tile'> | null = null) => set({ selectedTile: tile, selectedPart: part && { tile, ...part } });
+/** Open the inspector on a chart. The conversation makes room: the dashboard can't give up both sides. */
+export const inspect = (tile: string) => set((s) => ({ selectedTile: tile, selectedPart: s.selectedPart?.tile === tile ? s.selectedPart : null, inspecting: true, historyOpen: false }));
+/** Let go of the selected chart. Its inspector closes with it. */
+export const letGo = () => set(NOTHING_SELECTED);
 
 /** Rebuild the Brief with another Domain pack. */
 export async function switchPack(packId: string) {

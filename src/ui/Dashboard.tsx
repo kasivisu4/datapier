@@ -1,46 +1,56 @@
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { brief as currentBrief, fieldTypes, inOneStep, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
+import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
+import { partWords } from '../core/chartParts';
 import { optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
-import { reduceLayout, type Tile } from '../core/layout';
+import { isBlock, isChanged, reduceLayout, type Takeaway, type Tile } from '../core/layout';
+import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, StatusLine, IconButton, NewBlock, SourceLine } from './Blocks';
+import { focusPrompt } from './PromptBox';
+import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
+import { FilterRail, FilterStrip } from './Filters';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
-import { run, suggestionsFor } from '../tools';
-import { Questions } from './Chat';
+import { run, shortWords, suggestionsFor } from '../tools';
+import { Maturing, Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
 import type { Suggestion, TileFacts } from '../core/tileFacts';
 import { buildSpec, drawFactsOf, type DrawFacts } from '../spec/buildSpec';
 import { COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
 import { autoTitle } from '../spec/compile';
-import type { DomainPack, Kpi } from '../core/pack';
 import type { EditContext } from '../core/chartEdit';
-import { predicateSql, query } from '../engine/duckdb';
-import { ChartEditor, EditButton } from './ChartEditor';
+import { ChartInspector, EditButton, SpecDialog } from './ChartEditor';
+import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
-import { clauseWords, kpiContext } from '../core/selectionWords';
+import { Kpis, selectedSql, selectionWords, type Picked } from './Kpis';
 import { partName, zoomable, zoomsOf, zoomStep, type Part, type Zoom } from '../core/drill';
 import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
-import { int, money, pct } from './format';
 import { readable } from '../core/number';
 import { pickQuestions } from '../core/questions';
-import { Shimmer } from './Sketch';
 import { useWidth } from './width';
 
-const formatKpi = (v: unknown, f: Kpi['format']) => (f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : v == null ? '–' : readable(Number(v)));
+// Kept up to date with no dashboard on screen too: a question in Brief reads it, and can let go of it there.
+dashboardFilter.addEventListener('value', () => {
+  const where = selectedSql(), part = useApp.getState().selectedPart;
+  useApp.setState({ selection: where ? { where, words: selectionWords().join(' · ') } : null });
+  // The bar that was selected no longer is. A table's rows never narrow anything, so theirs stay.
+  if (!where && part?.part === 'marks' && !part.still) unpick(part.tile);
+});
 
-export function filterWhere(): string {
-  const p = dashboardFilter.predicate(null);
-  const parts = (Array.isArray(p) ? p : [p]).filter((x) => x != null && x !== true && x !== '').map(predicateSql);
-  return parts.length ? `WHERE ${parts.map((x) => `(${x})`).join(' AND ')}` : '';
+/** Let go of a part of a chart. The chart stays selected only while its options are open. */
+function unpick(tile: string) {
+  const s = useApp.getState();
+  if (s.selectedTile !== tile) return;
+  if (s.inspecting) selectTile(tile); else letGo();
 }
 
 /** A stable empty value, so memos don't recompute every render. */
 const NO_OVERALLS: Record<string, number> = {};
 const NO_FILTERS: Filter[] = [];
+const NO_FIELDS: BriefField[] = [];
 const NO_HIGHLIGHTS: Record<string, string[]> = {};
 
 /** What `buildSpec` needs besides the Brief and the Layout. The dashboard and the Spec panel share it, so they draw the same charts. */
@@ -70,6 +80,9 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
     const measure = () => {
       const now: Record<string, number> = {};
       for (const card of grid.current?.querySelectorAll<HTMLElement>(':scope > [data-tile]') ?? []) {
+        // A block is only its words: their height is all the room it needs.
+        const words = card.dataset.block && card.querySelector<HTMLElement>(':scope > [data-body]');
+        if (words) { now[card.dataset.tile!] = words.offsetHeight + (card.offsetHeight - card.clientHeight); continue; }
         const plot = card.querySelector<HTMLElement>('[data-plot]'), body = card.querySelector<HTMLElement>(':scope > [data-body]');
         if (plot && body) now[card.dataset.tile!] = Math.round(body.offsetTop + body.offsetHeight - plot.offsetHeight) + 2;
       }
@@ -81,13 +94,17 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
   }, [grid, ids, set]);
 }
 
+const FILTERS_KEY = 'datapier.filters';
+/** Beside the charts where there is room for both, until the person closes or opens them. */
+const railStart = () => { const kept = localStorage.getItem(FILTERS_KEY); return kept ? kept === 'open' : window.innerWidth >= 1280; };
+
 const placeOf = (b: Box) => ({ gridColumn: `${b.x + 1} / span ${b.w}`, gridRow: `${b.y + 1} / span ${b.h}` });
 
 /** @guide arrange 30 Hide and bring back
- * [[Hide tile]] is in the chart's editor. Hidden charts are listed under the dashboard; click one to show it again.
+ * [[Hide this chart]] is in the chart's ⋯ menu. Hidden charts are listed under the dashboard; click one to show it again.
  */
 
-export function Dashboard() {
+export function Dashboard({ reading = false, dock = null, onDefinitions = () => {} }: { onDefinitions?: () => void; /** Where a chart's options open, beside the page. */ dock?: HTMLElement | null; /** In Brief, to read: nothing here moves, edits or adds a chart. */ reading?: boolean }) {
   const brief = useApp((s) => s.history.present.brief);
   const built = useApp((s) => s.built);
   const version = useApp((s) => s.viewVersion);
@@ -96,6 +113,12 @@ export function Dashboard() {
   const tiles = useTiles();
   const tileData = useApp((s) => s.tileData);
   const selected = useApp((s) => s.selectedTile);
+  const selectedPart = useApp((s) => s.selectedPart);
+  const focus = useApp((s) => s.focus);
+  /** The chart whose options are open beside the page. */
+  const inspected = useApp((s) => (s.inspecting && !s.focus && !reading ? s.selectedTile : null));
+  /** Brief with everything but the charts away. A selected chart is lit, the rest step back. */
+  const presenting = reading && focus;
   // Suggestions read the Tile facts; subscribing here redraws when they arrive.
   const tileFacts = useApp((s) => s.tileFacts);
   // Each Tile's full Chart spec and its hand settings, read once per change.
@@ -107,12 +130,12 @@ export function Dashboard() {
   const filterActive = useApp((s) => s.filterActive);
   const zooms = useMemo(() => zoomsOf([...specs].map(([id, spec]) => ({ id, spec })), { brief, fields: fieldTypes() }), [specs, brief]);
   const pack = usePack();
+  const [railOpen, setRailOpen] = useState(railStart);
+  const showRail = () => { localStorage.setItem(FILTERS_KEY, railOpen ? 'closed' : 'open'); setRailOpen(!railOpen); };
   const [ref, width] = useWidth<HTMLDivElement>();
   // Round the width so small resizes don't redraw every chart.
   const w = Math.floor(width / 20) * 20;
   const { drawFacts, fields, views } = useChartInputs();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const inputs = useMemo(() => ({ drawFacts, fields }), [drawFacts, fields, views, brief]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const editContext = useMemo<EditContext>(() => ({ brief, measures: pack.measures(brief), fields, derived: pack.derivedColumns }), [brief, pack, fields]);
   /** What to say under a chart over time of something that takes time to happen. */
@@ -121,8 +144,16 @@ export function Dashboard() {
     return x && 'field' in x && pack.derivedColumns.some((c) => c.grain && c.name === x.field) && y && 'measure' in y
       ? editContext.measures.find((m) => m.id === y.measure)?.matures?.note : undefined;
   };
-  /** The chart whose editor is open. */
-  const [editing, setEditing] = useState<{ id: string; tab: 'prompt' | 'axes' } | null>(null);
+  /** The chart whose spec is open as text. */
+  const [asSpec, setAsSpec] = useState<string | null>(null);
+  /** The kind of block being written, before it is on the grid. */
+  const [writing, setWriting] = useState<'heading' | 'plain' | 'callout' | 'note' | null>(null);
+  /** The dashboard's own line being written. */
+  const [line, setLine] = useState<'title' | 'takeaway' | null>(null);
+  /** The questions that settle what matters most are open. */
+  const [asking, setAsking] = useState(false);
+  /** The chart whose takeaway is being written. */
+  const [saying, setSaying] = useState<string | null>(null);
   /** `at`: the empty space it goes in. Left out, it goes to the first one, or the end. */
   const addChart = async (at?: Box) => {
     const ctx = editContext;
@@ -137,13 +168,21 @@ export function Dashboard() {
       return made;
     });
     if (!id) return;
-    setEditing({ id, tab: 'axes' });
-    requestAnimationFrame(() => document.querySelector(`[data-tile="${id}"]`)?.scrollIntoView({ block: 'center' }));
+    inspect(id);
   };
+  // Its options take room from the page, so the chart can end up out of view. It is brought back once the page has settled.
+  useEffect(() => {
+    if (!inspected) return;
+    // On a phone they cover the lower half, so the chart goes to the top.
+    const wait = setTimeout(() => cardOf(inspected)?.scrollIntoView({ block: window.innerWidth < 768 ? 'start' : 'nearest' }), 80);
+    return () => clearTimeout(wait);
+  }, [inspected]);
   const overalls = useApp((s) => s.overalls) ?? NO_OVERALLS;
   // While a chart is dragged or resized, the dashboard is drawn as it would be after letting go.
   const [preview, setPreview] = useState<Grid | null>(null);
-  const placed = useMemo(() => (preview ? reduceLayout({ tiles }, { type: 'arrange', tiles: placesOf(preview) }, tiles).tiles : tiles), [tiles, preview]);
+  const placed = useMemo(() => (reading ? tiles.filter((t) => !(t.source.kind === 'text' && t.source.style === 'note')) : preview ? reduceLayout({ tiles }, { type: 'arrange', tiles: placesOf(preview) }, tiles).tiles : tiles), [tiles, preview, reading]);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [used, setUsed] = useState<number | null>(null);
   // What each card needs besides its plot: the rest of its height is the chart's.
   const [chrome, setChrome] = useState<Record<string, number>>({});
   const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome),
@@ -159,7 +198,25 @@ export function Dashboard() {
 
   const arranging = useArranging({ slots, cells, width: w, setPreview });
   const shownIds = cells.map((c) => c.id);
-  useChrome(arranging.grid, built ? shownIds.join() : '', setChrome);
+  useChrome(arranging.grid, built ? `${shownIds.join()} ${presenting}` : '', setChrome);
+
+  // Presenting, → and ← light up one chart after another.
+  const stops = shownIds.filter((id) => { const t = tiles.find((x) => x.id === id); return t && !isBlock(t); }).join('\n');
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (e: KeyboardEvent) => {
+      const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!by || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input, textarea, select')) return;
+      const ids = stops.split('\n').filter(Boolean), at = ids.indexOf(useApp.getState().selectedTile ?? '');
+      const next = ids[at < 0 ? (by > 0 ? 0 : ids.length - 1) : (at + by + ids.length) % ids.length];
+      if (!next) return;
+      e.preventDefault();
+      selectTile(next);
+      cardOf(next)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presenting, stops]);
 
   if (!built) return null;
 
@@ -167,76 +224,71 @@ export function Dashboard() {
   const visible = tiles.filter((t) => !settings(t).hidden);
   const hidden = tiles.filter((t) => settings(t).hidden);
   const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed');
-  const assumed = unsettled.filter((f) => f.kind !== 'role');
-  const assumedColumns = unsettled.length - assumed.length;
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
-  return (
-    <div ref={ref} className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-ink-2">Checks:</span>
-        {unchecked > 0 ? <CheckBadge status="unchecked" /> : failed > 0 ? <CheckBadge status="failed" /> : <CheckBadge status="passed" />}
-        <span className="text-muted">{checks.length - failed - unchecked} passed · {failed} failed · {unchecked} unchecked</span>
-        <span className="ml-auto" />
-        {zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}
-        {fixable > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => void run('tile.applySuggestions', {})} title="Apply every suggested readability fix. One Undo reverts them all.">
-            Apply suggested fixes ({fixable} tile{fixable > 1 ? 's' : ''})
-          </Button>
-        )}
-        {firstGoal && <Button size="sm" disabled={live} onClick={() => void run('model.propose', { target: firstGoal })} title={live ? 'A model can\'t be trained on a Live dataset yet. Copy the rows into this browser first.' : 'Set up a model that predicts something for each row'}>Predict…</Button>}
-        <Button size="sm" onClick={() => void addChart()} title="Add a chart, then choose what it shows">+ Add chart</Button>
-      </div>
+  const narrowed = filterActive || !!views?.shown;
+  // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
+  const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
 
-      <FilterBar
-        tiles={visible.flatMap((t) => (specs.get(t.id)?.filter?.length ? [{ id: t.id, title: settings(t).title || titles.get(t.id) || 'Chart', filters: specs.get(t.id)!.filter! }] : []))}
-      />
+  const numbers = <Kpis version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
+  const titleFor = (id: string) => chartById.get(id)?.title ?? failedById.get(id)?.title ?? settings({ id }).title ?? titles.get(id) ?? 'Chart';
+  const lit = presenting && selected && shownIds.includes(selected) ? selected : null;
 
-      {unsettled.length > 0 && (
-        <Assumptions>
-          These numbers rest on assumptions you have not confirmed
-          {assumed.length > 0 && <>: {assumed.map((f) => f.label.toLowerCase()).join('; ')}</>}
-          {assumedColumns > 0 && <>{assumed.length > 0 ? ', plus ' : ': '}{assumedColumns} column mapping{assumedColumns > 1 ? 's' : ''} (see the Brief)</>}.
-        </Assumptions>
-      )}
-
-      <Kpis version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} />
-
-      {/* Places, widths and heights all come from `arrange`. */}
-      <div ref={arranging.grid} className="relative grid" style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`, gridAutoRows: ROW, gap: GAP }}>
+  const grid = (
+      <div
+        ref={arranging.grid} className="relative grid"
+        // Presenting, a click anywhere on a chart lights it. What was clicked in it has already been selected.
+        onClick={presenting ? (e) => { const id = (e.target as Element).closest<HTMLElement>('[data-tile]:not([data-block])')?.dataset.tile; if (id && id !== useApp.getState().selectedTile) selectTile(id); } : undefined}
+        style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`, gridAutoRows: ROW, gap: GAP }}>
         {cells.map((cell) => {
           const t = tileById.get(cell.id)!;
-          const menu = <><EditButton onClick={() => setEditing({ id: t.id, tab: 'prompt' })} /></>;
           const isSelected = selected === t.id;
-          const ring = cx(isSelected && 'ring-1 ring-ink', arranging.moving === t.id && 'landing');
-          const tile = { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), edges: arranging.edges(t.id) };
-          const badge = <SuggestionBadge tile={t.id} list={suggestions.get(t.id) ?? []} />;
-          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={cell} filterActive={filterActive} menu={<>{badge}{menu}</>} className={ring} selected={isSelected} />;
+          const part = selectedPart?.tile === t.id ? selectedPart : null;
+          const ring = cx(isSelected && 'ring-1 ring-select', arranging.moving === t.id && 'landing', lit && !isSelected && 'dimmed');
+          const parts: PartHands = { on: part?.part ?? null, pick: (p, name) => (p ? selectTile(t.id, { part: p, name }) : unpick(t.id)) };
+          const tile: CardTile = reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), edges: arranging.edges(t.id, { height: !isBlock(t) }) };
+          if (isBlock(t)) return <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
+          const chart = t.source.kind === 'brief' || t.source.kind === 'chart';
+          const what = part && <span data-part-name className="max-w-40 truncate px-1.5 text-[12px] font-medium text-select" title="Selected on this chart. Esc lets go">{partWords(part)}</span>;
+          const menu = presenting ? null : reading ? (
+            <>{what}<IconButton icon="ask" label="Ask about this" onClick={() => { if (!isSelected) selectTile(t.id); openAnswers(true); requestAnimationFrame(focusPrompt); }} /></>
+          ) : (
+            <>
+              {what}
+              <IconButton icon="ask" label="Ask about this" onClick={() => { if (!isSelected) selectTile(t.id); focusPrompt(); }} />
+              <EditButton on={inspected === t.id} onClick={() => (inspected === t.id ? letGo() : inspect(t.id))} />
+              <SuggestionBadge tile={t.id} list={suggestions.get(t.id) ?? []} />
+              <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
+            </>
+          );
+          const says = reading ? <ReadingTakeaway takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} /> : <ChartTakeaway tile={t.id} takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} editing={saying === t.id} onClose={() => setSaying(null)} />;
+          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={cell} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
           const c = chartById.get(t.id);
           if (!c) return null;
-          const unsettled = c.uses.filter((u) => brief.fields[u] && brief.fields[u].status !== 'confirmed');
+          const uses = c.uses.flatMap((u) => (brief.fields[u] ? [brief.fields[u]] : []));
           return (
             <Card
               key={t.id} className={ring} tile={tile}
-              title={<SelectTitle id={t.id} selected={isSelected}>{c.title}</SelectTitle>}
-              right={<>{unsettled.length ? <span role="img" aria-label={`${unsettled.length} assumed`} title={`Rests on ${unsettled.length} thing${unsettled.length > 1 ? 's' : ''} you haven't confirmed: ${unsettled.map((u) => brief.fields[u].label.toLowerCase()).join('; ')}`} className="h-1.5 w-1.5 rounded-full bg-mark" /> : null}{badge}{menu}</>}
+              title={<SelectTitle parts={parts}>{c.title}</SelectTitle>}
+              right={!reading && <SourceLine tile={t} fields={uses} />}
+              info={<ChartInfo title={c.title} fields={uses} />} takeaway={says} actions={menu}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
               {c.query ? (
                 // Number and table charts are drawn from rows, not a Mosaic plot.
                 !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>
-                    : <div data-plot className="overflow-auto" style={{ height: cell.frame.height }}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={cell.width} frame={cell.frame} /></div>
+                    : <DrawnRows tile={t.id} height={cell.frame.height}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={cell.width} frame={cell.frame} /></DrawnRows>
               ) : c.list ? (
-                <ListChart list={c.list} frame={cell.frame} hue={specs.get(t.id)?.look?.hue} version={version} />
+                <ListChart keep={t.id} list={c.list} frame={cell.frame} hue={specs.get(t.id)?.look?.hue} version={version} onPick={(name) => parts.pick(name ? 'marks' : null, name ?? undefined)} />
               ) : (
-                <ZoomChart tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
+                <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
               )}
-              <LineLegend spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} />
-              {maturing(specs.get(t.id)) && <p className="mt-1.5 text-[11px] text-ink-2">{maturing(specs.get(t.id))}</p>}
+              <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
+              {maturing(specs.get(t.id)) && <p className="mt-2 text-[12px] leading-[1.4] text-muted">{maturing(specs.get(t.id))}</p>}
               {!!specs.get(t.id)?.filter?.length && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <span className="text-[11px] text-muted">This chart only:</span>
@@ -254,28 +306,75 @@ export function Dashboard() {
           );
         })}
         {/* An empty space shows itself while a chart is being moved, and takes a new one otherwise. */}
-        {arranging.holes.map((h) => (
+        {!reading && arranging.holes.map((h) => (
           <div key={`${h.x}-${h.y}`} data-hole style={placeOf(h)} className={cx('group/hole flex items-center justify-center rounded-xl border border-dashed text-xs transition-colors', arranging.moving ? 'border-edge bg-faint' : 'border-transparent hover:border-line')}>
             {!arranging.busy && <Button size="sm" variant="ghost" className="opacity-0 focus-visible:opacity-100 group-hover/hole:opacity-100" title="Add a chart in this space, or drag one here" onClick={() => void addChart(h)}>+ Add a chart here</Button>}
           </div>
         ))}
       </div>
+  );
+  if (reading) {
+    return (
+      <div className={cx('reading flex min-h-full flex-col gap-7', presenting && 'presenting')}>
+        <ReadingTitle narrowed={narrowed} />
+        {!presenting && <FilterStrip />}
+        <div className={cx(lit && 'dimmed')}>{numbers}</div>
+        <div ref={ref} className="min-w-0 space-y-4">
+          {zooms.length > 0 && <div className="flex flex-wrap gap-2">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={titleFor(z.tile)} />)}</div>}
+          {grid}
+        </div>
+        {!presenting && <WhatsRunning tiles={visible} titleOf={titleFor} rows={used} />}
+        <ReadingFoot assumed={unsettled.map((f) => ({ label: f.label, value: optionLabel(f) }))} failed={failed} selection={picked} />
+      </div>
+    );
+  }
 
-      {editing && shownIds.includes(editing.id) && (
-        <ChartEditor
-          key={editing.id} tile={tileById.get(editing.id)!} start={editing.tab} close={() => setEditing(null)}
-          title={chartById.get(editing.id)?.title ?? failedById.get(editing.id)?.title ?? settings({ id: editing.id }).title ?? 'Chart'} data={tileData[editing.id]} inputs={inputs}
-          drawn={{ ...chartById.get(editing.id), longestLabel: drawFacts[editing.id]?.longestLabel, categories: drawFacts[editing.id]?.categories }}
-          before={shownIds[shownIds.indexOf(editing.id) - 1]} after={shownIds[shownIds.indexOf(editing.id) + 1]}
+  // A chart's options need the room the filters take, unless the window has room for both.
+  const rail = railOpen && !(inspected && window.innerWidth < 1600);
+  return (
+    <div className="space-y-4">
+      <DashboardTitle narrowed={narrowed} writing={line} done={() => setLine(null)} />
+      <div className="space-y-2">
+        <StatusLine
+          assumed={unsettled.length} onDefinitions={onDefinitions} selection={picked} onClear={() => dashboardFilter.reset()}
+          questions={<AskedLink open={asking} onToggle={() => setAsking(!asking)} />}
+          checks={<button className="cursor-pointer hover:text-ink hover:underline hover:underline-offset-2" title="See every check" onClick={() => void run('layout.openPanel', { panel: 'summary' })}>{checks.length === 0 || unchecked > 0 ? 'Checks running…' : failed > 0 ? <span className="text-bad">{failed} of {checks.length} checks failed</span> : `${checks.length} checks passed`}</button>}
+        >
+          {!railOpen && <Button size="sm" variant="ghost" aria-label="Show the filters" onClick={showRail}>Filters</Button>}
+          <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />
+        </StatusLine>
+        {asking && <Questions />}
+        {zooms.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}</div>}
+        <FilterBar
+          tiles={visible.flatMap((t) => (specs.get(t.id)?.filter?.length ? [{ id: t.id, title: settings(t).title || titles.get(t.id) || 'Chart', filters: specs.get(t.id)!.filter! }] : []))}
+        />
+      </div>
+
+      {numbers}
+
+      {writing && <NewBlock key={writing} kind={writing} above={shownIds[0]} close={() => setWriting(null)} />}
+
+      <div className={cx('grid items-start gap-4', rail && 'lg:grid-cols-[232px_minmax(0,1fr)]')}>
+        {rail &&<div className="relative z-20"><FilterRail onClose={showRail} /></div>}
+        {/* Places, widths and heights all come from `arrange`. */}
+        <div ref={ref} className="min-w-0">{grid}</div>
+      </div>
+
+      {inspected && shownIds.includes(inspected) && !isBlock(tileById.get(inspected)!) && (
+        <ChartInspector
+          dock={dock} tile={tileById.get(inspected)!} title={titleFor(inspected)}
+          drawn={{ ...chartById.get(inspected), longestLabel: drawFacts[inspected]?.longestLabel, categories: drawFacts[inspected]?.categories }}
+          before={shownIds[shownIds.indexOf(inspected) - 1]} after={shownIds[shownIds.indexOf(inspected) + 1]}
         />
       )}
+      {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}
 
       {hidden.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted">Hidden:</span>
           {hidden.map((t) => (
             <Button key={t.id} size="sm" variant="ghost" title="Show this tile again" onClick={() => void run('tile.hide', { tile: t.id, hidden: 'no' })}>
-              {settings(t).title || titles.get(t.id) || 'Tile'} ↺
+              {isBlock(t) ? shortWords(t.source.text) : settings(t).title || titles.get(t.id) || 'Tile'} ↺
             </Button>
           ))}
         </div>
@@ -284,36 +383,48 @@ export function Dashboard() {
   );
 }
 
-/** What isn't confirmed, and the few questions that would settle what matters most. Answering is never required. */
-function Assumptions({ children }: { children: ReactNode }) {
+/** The few questions that would settle what matters most. Answering is never required. */
+function AskedLink({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const brief = useApp((s) => s.history.present.brief);
   const mode = useApp((s) => s.mode);
   const skipped = useApp((s) => s.skipped);
   const weighing = useApp((s) => s.weighing);
-  const [open, setOpen] = useState(false);
   const n = useMemo(() => pickQuestions(brief, mode, new Set(skipped)).length, [brief, mode, skipped]);
+  // Which ones matter is known only once each has been tried on the data.
+  if (!n || (weighing && !open)) return null;
+  return <> · <button aria-expanded={open} className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={onToggle}>{open ? 'Close the questions' : `Answer ${n} question${n > 1 ? 's' : ''}`}</button></>;
+}
+
+const cardOf = (id: string) => document.querySelector(`[data-tile="${CSS.escape(id)}"]`);
+
+/** A chart's title. Selecting it selects the chart: the prompt bar is then aimed at it. */
+function SelectTitle({ parts, children }: { parts: PartHands; children: ReactNode }) {
+  const on = parts.on === 'title';
+  return <button aria-pressed={on} className={cx('cursor-pointer text-left', on && 'text-select')} title={on ? 'Click again (or Esc) to let go' : 'Select this chart'} onClick={() => parts.pick(on ? null : 'title')}>{children}</button>;
+}
+
+/** A table or a number. Clicking a row selects it, by its first cell; it narrows nothing. */
+function DrawnRows({ tile, height, children }: { tile: string; height: number; children: ReactNode }) {
+  const pick = (target: EventTarget) => {
+    const row = (target as Element).closest('tbody tr'), name = row?.querySelector('td')?.textContent?.trim() || 'Values', was = useApp.getState().selectedPart;
+    if (was?.tile === tile && was.part === 'marks' && was.name === name) unpick(tile);
+    else selectTile(tile, { part: 'marks', name, still: true });
+  };
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
-        <p className="min-w-0 flex-1">{children}</p>
-        {/* Which ones matter is known only once each has been tried on the data. */}
-        {n > 0 && (!weighing || open) && <button aria-expanded={open} className="shrink-0 cursor-pointer font-medium underline underline-offset-2" onClick={() => setOpen(!open)}>{open ? 'Close' : `Answer ${n} question${n > 1 ? 's' : ''}`}</button>}
-      </div>
-      {open && n > 0 && <Questions />}
-    </div>
+    <div
+      data-plot tabIndex={0} role="group" aria-label="Values: Enter selects them" className="cursor-pointer overflow-auto" style={{ height }}
+      onClick={(e) => pick(e.target)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); pick(e.target); } }}
+    >{children}</div>
   );
 }
 
-/** A chart title that aims the prompt bar at the chart when clicked. The chart itself keeps its clicks for filtering. */
-function SelectTitle({ id, selected, children }: { id: string; selected: boolean; children: ReactNode }) {
+/** What to take from a chart, beside a rule so it reads as the point being made. Two lines, always as high, so plots in a row stay level. */
+function ReadingTakeaway({ takeaway, room, narrowed }: { takeaway?: Takeaway; room: boolean; narrowed: boolean }) {
+  if (!takeaway) return room ? <div aria-hidden className="mt-2 h-11" /> : null;
   return (
-    <button
-      className={cx('cursor-pointer text-left hover:text-accent', selected && 'text-accent')}
-      title={selected ? 'The prompt bar is aimed at this chart. Click again (or Esc) to let go.' : 'Aim the prompt bar at this chart'}
-      onClick={() => useApp.setState({ selectedTile: selected ? null : id })}
-    >
-      {children}
-    </button>
+    <p data-takeaway className="mt-2 flex h-11 items-start border-l-2 border-ink pl-3 text-[14px] leading-[22px] text-ink" title={takeaway.text}>
+      <span className="line-clamp-2">{takeaway.text}{takeaway.suggested && <SuggestedMark />}{narrowed && <span className="ml-1.5 text-[11px] text-muted">Written for all rows</span>}</span>
+    </p>
   );
 }
 
@@ -354,7 +465,7 @@ function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
   );
 }
 
-function DataTile({ tile, card, data, cell, filterActive, menu, className, selected }: { tile: Tile; card: CardTile; data?: TileData; cell: Cell; filterActive: boolean; menu: ReactNode; className?: string; selected: boolean }) {
+function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeaway, className, parts }: { parts: PartHands; reading: boolean; tile: Tile; card: CardTile; data?: TileData; cell: Cell; filterActive: boolean; menu: ReactNode; takeaway: ReactNode; className?: string }) {
   const sqlTile = tile.source.kind === 'sql';
   const dashboardFiltered = useApp((s) => !!s.views?.shown);
   const unfiltered = dashboardFiltered && (sqlTile || !data?.where);
@@ -362,13 +473,14 @@ function DataTile({ tile, card, data, cell, filterActive, menu, className, selec
     <Card
       className={className} tile={card}
       tone={sqlTile ? 'dashed' : undefined}
-      title={<SelectTitle id={tile.id} selected={selected}>{tile.patch.title ?? (sqlTile ? 'SQL tile' : 'Answer')}</SelectTitle>}
-      right={<>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}{menu}</>}
+      title={<SelectTitle parts={parts}>{tile.patch.title ?? (sqlTile ? 'SQL tile' : 'Answer')}</SelectTitle>}
+      right={!reading && <>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}<SourceLine tile={tile} fields={NO_FIELDS} /></>} takeaway={takeaway} actions={menu}
     >
-      {!data ? <p className="text-xs text-muted">Running…</p> : data.error ? <p className="text-xs text-bad">{data.error}</p> : <div data-plot className="overflow-auto" style={{ height: cell.frame.height }}><AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tile.patch.mark)} width={cell.width} frame={cell.frame} /></div>}
+      {!data ? <p className="text-xs text-muted">Running…</p> : data.error ? <p className="text-xs text-bad">{data.error}</p> : <DrawnRows tile={tile.id} height={cell.frame.height}><AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tile.patch.mark)} width={cell.width} frame={cell.frame} /></DrawnRows>}
+      {!sqlTile && 'sql' in tile.source && <Maturing sql={tile.source.sql} rows={data?.rows} columns={data?.columns} />}
       {<p aria-hidden={!filterActive} className={cx('mt-2 text-[11px] text-warn', !filterActive && 'invisible')}>A selection on a chart does not apply to this tile.</p>}
       {unfiltered && <p className="mt-2 text-[11px] text-warn">{sqlTile ? 'Dashboard filters do not apply to your SQL tile.' : 'Not filtered: this answer reads the raw table.'}</p>}
-      {sqlTile && <p className="mt-2 text-[11px] text-muted">Your SQL decides what this shows. The Brief's Checks do not cover it.</p>}
+      {sqlTile && <p className="mt-2 text-[11px] text-muted">Your SQL decides what this shows. The Checks do not cover it.</p>}
     </Card>
   );
 }
@@ -379,7 +491,7 @@ const EACH = { year: 'years', quarter: 'quarters', month: 'months', week: 'weeks
  * A chart that can be zoomed in on: a year into its months, a bar of a histogram into narrower ones. Under it,
  * where you are and the way back, or how to zoom in, or a button for what is selected on it.
  */
-function ZoomChart({ tile, of, ctx, words, ...chart }: { tile: string; of: ChartSpec; words?: string; ctx: EditContext; spec: Record<string, unknown>; version: number; wait: boolean; width: number; frame: Frame }) {
+function ZoomChart({ tile, of, ctx, words, quiet, ...chart }: { parts: PartHands; /** Says where you are, but not how to zoom. */ quiet?: boolean; tile: string; of: ChartSpec; words?: string; ctx: EditContext; spec: Record<string, unknown>; version: number; wait: boolean; width: number; frame: Frame }) {
   const [picked, setPicked] = useState<Part | null>(null);
   const drop = useRef<(() => void) | undefined>(undefined);
   const [error, setError] = useState('');
@@ -387,12 +499,12 @@ function ZoomChart({ tile, of, ctx, words, ...chart }: { tile: string; of: Chart
   const steps = of.drill ?? [];
   const go = async (args: Part | { keep: number }) => {
     // Kept now: by the time this is done, the chart has been drawn again.
-    const letGo = drop.current;
+    const unselect = drop.current;
     const r = await run('chart.zoom', { tile, ...('keep' in args ? args : { min: String(args.min), max: String(args.max) }) });
     setError(r.ok ? '' : r.error);
     if (!r.ok) return;
     // What was selected is what every chart shows now, so the selection has nothing left to do.
-    letGo?.();
+    unselect?.();
     setPicked(null);
   };
   const same = (a: Part | null, b: Part | null) => a?.min === b?.min && a?.max === b?.max;
@@ -402,15 +514,15 @@ function ZoomChart({ tile, of, ctx, words, ...chart }: { tile: string; of: Chart
   const deeper = !!where && (unit === null || !!where.into);
   const hands = where ? {
     where,
-    onPick: (p: Part | null, letGo?: () => void) => { drop.current = letGo; setPicked((was) => (same(was, p) ? was : p)); },
+    onPick: (p: Part | null, unselect?: () => void) => { drop.current = unselect; setPicked((was) => (same(was, p) ? was : p)); },
     zoom: (p: Part) => { if (zoomStep(of, p, ctx)) void go(p); },
   } : undefined;
   const hint = `${words ? `${words} ` : ''}${deeper ? `Double-click a ${unit ?? 'bar'} to see ${unit === null ? 'inside it' : `its ${EACH[where!.into!]}`}.` : ''}`;
   const crumb = 'cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink';
   return (
     <>
-      <MosaicChart {...chart} hands={hands} />
-      {(steps.length > 0 || next || deeper || words || error) && (
+      <MosaicChart {...chart} keep={tile} hands={hands} />
+      {(steps.length > 0 || error || (!quiet && (next || deeper || words))) && (
         <div className="mt-0.5 flex h-5 items-center whitespace-nowrap gap-x-1.5 gap-y-1 text-[11px] text-muted">
           {steps.length > 0 && (
             <nav aria-label="Zoomed in" className="flex flex-wrap items-center gap-x-1.5">
@@ -425,7 +537,7 @@ function ZoomChart({ tile, of, ctx, words, ...chart }: { tile: string; of: Chart
           )}
           {steps.length > 0 && unit && unit !== 'each' && <span>by {unit}</span>}
           {next ? <Button size="sm" className="h-5! truncate" onClick={() => void go(picked!)}>Zoom in to {partName(next)}</Button>
-            : (words || deeper) && <span className="truncate" title={hint}>{steps.length > 0 && '· '}{words ?? hint}</span>}
+            : (words || deeper) && !quiet && <span className="hint truncate" title={hint}>{steps.length > 0 && '· '}{words ?? hint}</span>}
           {error && <span role="alert" className="text-bad">{error}</span>}
         </div>
       )}
@@ -443,12 +555,12 @@ function histogramWords(name: string, facts: TileFacts | undefined, filterActive
 }
 
 /** Labels for a chart's lines, under it: "- - Target · 13.7". The average line carries its own label, on the chart. A line's number is the one it was given, never typed text. */
-function LineLegend({ spec, overall, per }: { spec?: ChartSpec; overall?: number; per?: string }) {
+function LineLegend({ spec, overall, per, unit, parts }: { parts: PartHands; /** What goes around its values. */ unit?: { before?: string; after?: string }; spec?: ChartSpec; overall?: number; per?: string }) {
   if (!spec) return null;
   const lines = (spec.notes ?? []).filter((n): n is Extract<Note, { kind: 'line' }> => n.kind === 'line');
   const v = valueChannel(spec);
   const relative = !!(v && spec[v]?.relative);
-  const num = (x: number) => readable(x);
+  const num = (x: number) => `${unit?.before ?? ''}${readable(x)}${unit?.after ?? ''}`;
   // Every number here comes from the data (the overall value) or from where a line was asked to sit.
   const at = overall == null ? '' : ` · ${num(overall)}`;
   const items: { key: string; text: string; stroke: string; dash?: string }[] = [];
@@ -459,10 +571,10 @@ function LineLegend({ spec, overall, per }: { spec?: ChartSpec; overall?: number
   return (
     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-ink-2">
       {items.map((it) => (
-        <span key={it.key} className="flex items-center gap-1.5">
+        <button key={it.key} aria-pressed={parts.on === 'line'} title="Select this line" onClick={() => parts.pick(parts.on === 'line' ? null : 'line')} className={cx('flex cursor-pointer items-center gap-1.5 text-left hover:text-ink', parts.on === 'line' && 'text-select')}>
           <svg width="18" height="6" aria-hidden><line x1="0" y1="3" x2="18" y2="3" stroke={it.stroke} strokeDasharray={it.dash} /></svg>
           {it.text}
-        </span>
+        </button>
       ))}
     </div>
   );
@@ -474,7 +586,7 @@ function LineLegend({ spec, overall, per }: { spec?: ChartSpec; overall?: number
  */
 function FailedTile({ failure, card, className, menu }: { card: CardTile; failure: { id: string; title: string; error: string; missing?: string }; className?: string; menu: ReactNode }) {
   return (
-    <Card className={className} tile={card} tone="dashed" title={failure.title} right={menu}>
+    <Card className={className} tile={card} tone="dashed" title={failure.title} actions={menu}>
       <p className="text-xs text-ink-2">{failure.missing ? `This chart needs ${failure.missing}, which this data doesn't have right now.` : 'This chart can\'t be drawn as it is.'}</p>
       <p className="mt-1 text-[11px] text-muted">{failure.error}</p>
       <div className="mt-2 flex gap-1.5">
@@ -521,9 +633,10 @@ function FilterChip({ on, filter }: { on: string; filter: Filter }) {
  * made by clicking or brushing a chart is in the row above, which is always there: a bar that appears in the
  * middle of a drag would push the chart out from under the pointer. Each can be removed alone; Clear all removes every one.
  */
-function FilterBar({ tiles }: { tiles: { id: string; title: string; filters: Filter[] }[] }) {
+export function FilterBar({ tiles, asked }: { tiles: { id: string; title: string; filters: Filter[] }[]; /** Over a question: what was selected on the dashboard narrows the answer too. */ asked?: boolean }) {
+  const picked = useApp((s) => (asked ? s.selection : null));
   const dashboard = useApp((s) => s.history.present.layout.filters) ?? NO_FILTERS;
-  if (!dashboard.length && !tiles.length) return null;
+  if (!dashboard.length && !tiles.length && !picked) return null;
   const clearAll = () => {
     if (dashboard.length || tiles.length) void run('filter.clear', { on: 'all' });
     dashboardFilter.reset();
@@ -543,6 +656,12 @@ function FilterBar({ tiles }: { tiles: { id: string; title: string; filters: Fil
           {t.filters.map((f, i) => <FilterChip key={i} on={t.id} filter={f} />)}
         </span>
       ))}
+      {picked && (
+        <span className="flex flex-wrap items-center gap-1">
+          <span className="text-muted">Selected:</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-ink" title="Selected on the dashboard. Answers read only these rows.">{picked.words}<button aria-label="Clear the selection" title="Clear the selection" className="cursor-pointer text-muted hover:text-ink" onClick={() => dashboardFilter.reset()}>✕</button></span>
+        </span>
+      )}
       <button className="ml-auto cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={clearAll}>Clear all</button>
     </div>
   );
@@ -556,75 +675,3 @@ const ZoomChip = ({ zoom, title }: { zoom: Zoom; title: string }) => (
   </span>
 );
 
-/** Each part of the selection in words: the column it narrows and what was picked. */
-const selectionWords = () => dashboardFilter.clauses.filter((c) => c.predicate != null).map((c) => clauseWords(String(c.predicate), c.value));
-
-/**
- * The headline numbers, each with how it compares with all rows once a chart selects some, and under them one line
- * that always says which rows every chart and number shows. It is always there, so nothing moves when a selection starts.
- */
-function Kpis({ version, pack, kpis, view }: { version: number; pack: DomainPack; kpis: Kpi[]; view: string }) {
-  const [values, setValues] = useState<Record<string, unknown> | null>(null);
-  const [all, setAll] = useState<Record<string, unknown> | null>(null);
-  const [picked, setPicked] = useState<string[]>([]);
-  const key = JSON.stringify(kpis);
-  const select = [...kpis.map((k, i) => `${k.sql} AS k${i}`), 'count(*) AS n'].join(', ');
-  useEffect(() => {
-    let alive = true;
-    void query(`SELECT ${select} FROM "${view}"`, view !== pack.viewName ? 'KPIs (filtered)' : 'KPIs').then((r) => { if (alive) setAll(r[0]); });
-    const run = async () => {
-      const where = filterWhere();
-      setPicked(where ? selectionWords() : []);
-      if (!where) {
-        useApp.setState({ filterActive: false });
-        setValues(null);
-        return;
-      }
-      const [r] = await query(`SELECT ${select} FROM "${view}" ${where}`, 'KPIs (selected)');
-      if (alive) setValues(r);
-      useApp.setState({ filterActive: true });
-    };
-    void run();
-    const onChange = () => void run();
-    dashboardFilter.addEventListener('value', onChange);
-    return () => {
-      alive = false;
-      dashboardFilter.removeEventListener('value', onChange);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, key, view]);
-
-  const now = values ?? all;
-  const n = (r: Record<string, unknown> | null, k: string) => (r?.[k] == null ? null : Number(r[k]));
-  const rows = n(now, 'n'), allRows = n(all, 'n');
-  return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {kpis.map((k, i) => {
-          const context = values ? kpiContext(k.sql, n(values, `k${i}`), n(all, `k${i}`)) : null;
-          return (
-            <div key={k.label} className="kpi">
-              <div className="text-[11px] text-muted">{k.label}</div>
-              <div className="mt-0.5 truncate text-xl font-semibold tabular-nums" title={now ? String(now[`k${i}`] ?? '') : undefined}>{now ? formatKpi(now[`k${i}`], k.format) : <Shimmer className="w-24" />}</div>
-              <div className="mt-0.5 truncate text-[11px] tabular-nums text-muted">
-                {!context ? 'All rows'
-                  : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(all?.[`k${i}`], k.format)}`
-                    : <>{context.change >= 0 ? '▲' : '▼'} {k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} vs {formatKpi(all?.[`k${i}`], k.format)} for all rows</>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className={cx('flex min-h-8 items-center gap-2 rounded-md border px-3 py-1.5 text-xs', values ? 'border-edge bg-wash' : 'border-line bg-panel')} role="status">
-        {values && rows != null && allRows ? (
-          <>
-            <span className="min-w-0 truncate" title={`Selected on a chart, not saved: ${filterWhere()}`}><b className="tabular-nums">{int(rows)}</b> of {int(allRows)} rows ({pct((100 * rows) / allRows, 1)}) · {picked.join(' · ')}</span>
-            <button aria-label="Clear the selection" className="ml-auto shrink-0 cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => dashboardFilter.reset()}>Clear selection</button>
-          </>
-        ) : (
-          <span className="min-w-0 truncate text-ink-2">{allRows != null ? <><b className="tabular-nums">{int(allRows)}</b> rows. </> : null}Click bars or ticks, or drag across a line or a histogram, to narrow every chart and number. Double-click a date or a histogram bar to zoom in.</span>
-        )}
-      </div>
-    </div>
-  );
-}

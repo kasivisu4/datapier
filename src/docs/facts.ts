@@ -2,12 +2,14 @@
 // The text in the code asks for these by name: {{kinds}}.
 import pkg from '../../package.json';
 import { emptyBrief, reduceBrief } from '../core/brief';
-import { THEMES } from '../app/theme';
+import { PALETTES, THEMES } from '../app/theme';
 import type { Catalog } from '../core/catalog';
 import { CHART_KINDS, EDITOR_TABS } from '../core/chartEdit';
+import { FILTER_CONTROLS } from '../core/filterControls';
+import { KPI_DETAILS } from '../core/kpis';
 import { ACCEPTED_FILES, MAX_FILE, MAX_TABLE } from '../core/dataFormat';
 import { LINK_SERVICES } from '../core/dataLink';
-import { PANELS, PERSONAS } from '../core/personas';
+import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { RULE_EXAMPLES } from '../core/promptRules';
 import { MODES } from '../core/questions';
 import { MAX_LINKS, MAX_MB } from '../core/share';
@@ -36,9 +38,13 @@ export function facts(catalog: Catalog): Record<string, string> {
     links: table(['From', 'How'], LINK_SERVICES.map((s) => [s.name, `${s.howTo.replace(/(?:hf|s3|gs):\/\//g, '`$&`')}<br>\`${s.example}\``])),
     kinds: table(['Kind', 'Good for'], CHART_KINDS.map((k) => [bold(k.label), k.goodFor])),
     editorTabs: table(['Tab', 'What you change there'], EDITOR_TABS.map((t) => [bold(t.label), t.about])),
-    panels: table(['Tab', 'What it shows'], PANELS.map((p) => [bold(p.label), p.about])),
-    personas: table(['View as', 'What opens first'], Object.values(PERSONAS).map((p) => [bold(p.label), p.description])),
+    kpiDetails: table(['Choice', 'What it shows'], KPI_DETAILS.map((d) => [bold(d.label), d.about])),
+    filterControls: table(['Filter', 'For'], FILTER_CONTROLS.map((c) => [bold(c.label), c.about])),
+    panels: table(['Tab', 'What it shows'], BUILD_PANELS.map((p) => [bold(p.label), p.about])),
+    workspaces: table(['Workspace', 'What it is for'], WORKSPACES.map((w) => [bold(w.label), w.about])),
+    settings: table(['Section', 'What is in it'], SETTINGS.map((x) => [bold(x.label), x.about])),
     themes: several(THEMES.map((t) => bold(t.label))),
+    palettes: several(PALETTES.map((p) => bold(p.label))),
     modes: table(['Mode', 'Questions it asks', 'Changes an AI makes'], MODES.map((m) => [bold(m.label), m.asks, m.title])),
     phrases: table(['Type', 'What it does'], RULE_EXAMPLES.map((x) => [`\`${x.say}\``, x.does])),
     definitions: table(['Definition', 'Choices'], brief.order.map((id) => brief.fields[id]).filter((f) => f.kind !== 'role' && f.options.length > 1).map((f) => [f.label, f.options.map((o) => cell(o.label)).join('<br>')])),

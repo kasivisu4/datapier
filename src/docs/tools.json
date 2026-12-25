@@ -167,12 +167,13 @@
               "bar",
               "table",
               "number"
-            ]
+            ],
+            "description": "bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total"
           },
           "explanation": {
             "type": "string",
             "maxLength": 200,
-            "description": "One plain sentence on how the number is worked out"
+            "description": "One plain sentence on how the number is worked out, never what the result is: the query has not run yet"
           }
         }
       }
@@ -180,7 +181,7 @@
     {
       "id": "answer.forecast",
       "group": "answer",
-      "summary": "Predict a measure for a time the data does not cover. The person's model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future.",
+      "summary": "Predict a measure for a time the data does not cover. The person's model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future. Not for whether something is rising or falling so far: that is answer.show, by period.",
       "effect": "read",
       "who": "model",
       "examples": [],
@@ -397,7 +398,7 @@
     {
       "id": "layout.openPanel",
       "group": "layout",
-      "summary": "Open a Panel: summary (findings, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile or privacy.",
+      "summary": "Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -423,9 +424,9 @@
       }
     },
     {
-      "id": "layout.setPersona",
+      "id": "layout.openWorkspace",
       "group": "layout",
-      "summary": "Switch which kind of user the app is arranged for (analyst, risk, exec, data): which panels show first. Changes no chart.",
+      "summary": "Go to a workspace: brief (ask a question and read a short answer, for an executive), build (SQL, columns, specs and checks) or explore (the dashboard, to change it). Changes no chart.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -433,17 +434,225 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "persona"
+          "workspace"
         ],
         "properties": {
-          "persona": {
+          "workspace": {
             "type": "string",
             "enum": [
-              "analyst",
-              "risk",
-              "executive",
-              "data"
+              "brief",
+              "build",
+              "explore"
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.openAnswers",
+      "group": "layout",
+      "summary": "In Brief, open the questions and answers beside the dashboard (open: true), or fold them so the dashboard has the full width (open: false). Filters stay.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "give the dashboard the full width",
+          "args": {
+            "open": false
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.openSettings",
+      "group": "layout",
+      "summary": "Open the settings page at one section: model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "model",
+              "data",
+              "clickhouse",
+              "privacy",
+              "appearance",
+              "agents",
+              "sharing",
+              "logs"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.focus",
+      "group": "layout",
+      "summary": "Turn Focus mode on or off: only the charts, with the menus and bars put away. In Brief this presents the dashboard, in larger type.",
+      "effect": "view",
+      "who": "model",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.header",
+      "group": "layout",
+      "summary": "Set the dashboard's title and the one-line takeaway under it. Leave one out to keep it; an empty text removes it. Only state numbers you were given in a result.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "call this dashboard Orders in 2025",
+          "args": {
+            "title": "Orders in 2025"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "takeaway": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.filterRail",
+      "group": "layout",
+      "summary": "Choose which columns the dashboard offers its reader to filter by, in order: beside the charts in Explore, in one line over them in Brief. This offers filters; it narrows nothing. Replaces the ones there, and an empty list removes them. Each column gets a control that fits its data; use controls for another one: toggle (two values, such as yes and no: one, the other or both); chips (a few values: click the ones to keep); picker (many values: search, then tick the ones to keep); range (numbers: drag either end over the shape of the data); dates (the last months or years in the data, or two dates of your own); search (free text: rows that contain what you type).",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "let readers filter by region and status",
+          "args": {
+            "columns": [
+              "region",
+              "status"
+            ]
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columns"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "a column name or a Brief role"
+            },
+            "maxItems": 6
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column",
+                "as"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "toggle",
+                    "chips",
+                    "picker",
+                    "range",
+                    "dates",
+                    "search"
+                  ]
+                }
+              }
+            },
+            "maxItems": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.kpis",
+      "group": "layout",
+      "summary": "Choose how much the headline numbers on top say: compact (the number, and how it compares with all rows), standard (also its line by month), detailed (also its highest, lowest and latest month), or auto, which leaves it to the model. With kpi, only that number. Without it all of them, dropping what was chosen for single ones. Changes no number.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "keep the numbers on top simple",
+          "args": {
+            "detail": "compact"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "compact",
+              "standard",
+              "detailed"
+            ]
+          },
+          "kpi": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
           }
         }
       }
@@ -630,7 +839,7 @@
     {
       "id": "layout.removeTile",
       "group": "layout",
-      "summary": "Remove a pinned SQL or answer tile. Charts built from the Brief can only be hidden.",
+      "summary": "Remove a heading, text, note, added chart, or pinned SQL or answer tile. Charts built from the Brief can only be hidden.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -1177,6 +1386,7 @@
                   "hue": {
                     "type": "string",
                     "enum": [
+                      "palette",
                       "blue",
                       "orange",
                       "teal",
@@ -1185,7 +1395,8 @@
                       "green",
                       "violet",
                       "red"
-                    ]
+                    ],
+                    "description": "One color for this chart. palette, the default, follows the palette of the whole dashboard"
                   },
                   "area": {
                     "type": "boolean"
@@ -1232,6 +1443,39 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "id": "chart.takeaway",
+      "group": "chart",
+      "summary": "Write one line under a chart's title that says what to take from it. Leave out text to remove it. Only state numbers you were given in a result.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "add a takeaway to the region chart",
+          "args": {
+            "tile": "rows_by_region",
+            "text": "The north sells more than every other region together"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 160
           }
         }
       }
@@ -1717,6 +1961,7 @@
                   "hue": {
                     "type": "string",
                     "enum": [
+                      "palette",
                       "blue",
                       "orange",
                       "teal",
@@ -1725,7 +1970,8 @@
                       "green",
                       "violet",
                       "red"
-                    ]
+                    ],
+                    "description": "One color for this chart. palette, the default, follows the palette of the whole dashboard"
                   },
                   "area": {
                     "type": "boolean"
@@ -1899,9 +2145,114 @@
       }
     },
     {
+      "id": "block.heading",
+      "group": "block",
+      "summary": "Add a heading across the dashboard to start a section, or change one.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "put a heading \"Where it happens\" above the region chart",
+          "args": {
+            "text": "Where it happens",
+            "above": "rows_by_region"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "block": {
+            "type": "string",
+            "description": "Leave out: there is none to change yet"
+          },
+          "above": {
+            "type": "string",
+            "description": "Put it above this tile. Leave out to add it at the end. One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "block.text",
+      "group": "block",
+      "summary": "Add words between the charts, or change them. style: plain (text on the page), callout (text that should stand out) or note (a scratch note for the person working here: never shared or published). Takes simple Markdown: lists, \"- [ ]\" tick boxes, bold, links. Only state numbers you were given in a result.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "note down: ask Priya about March, send the file",
+          "args": {
+            "text": "- [ ] Ask Priya about March\n- [ ] Send the file",
+            "style": "note"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "style": {
+            "type": "string",
+            "enum": [
+              "plain",
+              "callout",
+              "note"
+            ]
+          },
+          "block": {
+            "type": "string",
+            "description": "Leave out: there is none to change yet"
+          },
+          "above": {
+            "type": "string",
+            "description": "Put it above this tile. Leave out to add it at the end. One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "block.accept",
+      "group": "block",
+      "summary": "Accept words an AI wrote: a takeaway or a text block. They no longer say \"Suggested\".",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "filter.set",
       "group": "filter",
-      "summary": "Filter which rows the whole dashboard (on: \"dashboard\") or one chart shows: keep only some values of a column, drop some, or a min/max range. One filter per column: setting a column again replaces its filter, so include values already there to add more.",
+      "summary": "Filter which rows the whole dashboard (on: \"dashboard\") or one chart shows: keep only some values of a column, drop some, a min/max range, or text that contains some words. One filter per column: setting a column again replaces its filter, so include values already there to add more.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -1971,6 +2322,11 @@
             "type": "string",
             "maxLength": 40,
             "description": "range end, included: a number or an ISO date"
+          },
+          "contains": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "for a text column: rows whose text holds this, whatever its capitals"
           },
           "missing": {
             "type": "string",
@@ -2240,6 +2596,39 @@
           "title": {
             "type": "string",
             "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "id": "theme.palette",
+      "group": "theme",
+      "summary": "Choose the colors of every chart at once: minimal (calm grays, with indigo for lines and what you select), vibrant (bright and saturated), distinct (colors far apart, for charts with many groups), editorial (warm, like a printed report). For the color of one chart, use chart.update.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "use the Editorial palette",
+          "args": {
+            "palette": "editorial"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "palette"
+        ],
+        "properties": {
+          "palette": {
+            "type": "string",
+            "enum": [
+              "minimal",
+              "vibrant",
+              "distinct",
+              "editorial"
+            ]
           }
         }
       }

@@ -1,4 +1,4 @@
-// The model runner's place in the settings menu: whether it is there, how to start it, and what it keeps.
+// The model runner's place in Settings: whether it is there, how to start it, and what it keeps.
 import { useState, type ReactNode } from 'react';
 import { connectRunner, DELETE_COMMAND, disconnectRunner, FOLDER, mayReach, RUNNER_COMMAND, useRunner } from '../app/runner';
 import { cancelTraining } from '../app/training';

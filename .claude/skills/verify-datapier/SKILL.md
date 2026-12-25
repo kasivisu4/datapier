@@ -38,6 +38,7 @@ node .claude/skills/verify-datapier/drive.mjs matrix --chart grade
 node .claude/skills/verify-datapier/drive.mjs files
 node .claude/skills/verify-datapier/drive.mjs datasets
 node .claude/skills/verify-datapier/drive.mjs loading
+node .claude/skills/verify-datapier/drive.mjs palettes
 node .claude/skills/verify-datapier/drive.mjs share
 node .claude/skills/verify-datapier/drive.mjs agents
 node .claude/skills/verify-datapier/drive.mjs docs
@@ -47,7 +48,8 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 
 - `edit` clicks through every control of the chart editor on a small file and compares tables, marks and titles with numbers worked out from its rows. Use it after changing `core/chartEdit.ts`, `ui/ChartEditor.tsx` or `chart.update`.
 - `zoom` checks date labels on bars, and zooming in and out of dates and numbers with real double-clicks, clicks and drags. Use it after changing `core/drill.ts`, `core/period.ts`, `ui/zoom.ts` or `spec/dress.ts`.
-- `loading` watches every frame from choosing a file to the last chart: the dashboard is there at once, no card is empty, and a slow model's draft is only offered. Use it after changing `app/store.ts`, `ui/Sketch.tsx` or the start page.
+- `palettes` picks each palette in the settings menu, in light and dark: what charts are drawn in, a clicked bar and the ones it dims, groups, a color chosen by hand, a reload. It leaves a picture of each. Use it after changing `--chart-*` in `index.css`, `app/theme.ts` or `markPicked`.
+- `loading` watches every frame from choosing a file to the last chart: the dashboard is there at once, no card is empty, a slow model's draft is waited for and used, and Stop puts a half-made change back. Use it after changing `app/store.ts`, `ui/Sketch.tsx` or the start page.
 - `smooth` drags across a histogram and writes down every frame of the other charts: no blanks, no reordering, few axis changes, and the right count at the end. Use it after changing `ui/smooth.ts`, `ui/Charts.tsx` or anything that appears while a selection is active.
 - `matrix` runs Chart × Values × Scale in full, with each other option on top. Use it after any change to drawing.
 - `layout` grows, fills, drags and pulls charts by hand. Use it after changing `spec/arrange.ts`, `ui/drag.tsx` or the `layout.*` Tools.

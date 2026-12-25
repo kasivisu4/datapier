@@ -24,26 +24,31 @@ export async function checkDatasets({ page, out, url, repo }, drive) {
     await ev(IN_PAGE);
   };
   const typeLink = async (link) => {
+    await page.eval(`{ if (!document.querySelector('[aria-label="Link to a data file"]')) document.querySelector('section[aria-label="Link"] > button').click(); }`);
+    await until('the link box', () => page.eval(`!!document.querySelector('[aria-label="Link to a data file"]')`));
     await clickOn(page, 'the link box', `document.querySelector('[aria-label="Link to a data file"]')`);
     await ev(`document.activeElement.select()`);
     await page.send('Input.insertText', { text: link });
     await clickOn(page, '"Open link"', button('Open link'));
   };
-  const ready = (what, ms = 60_000) => until(what, async () => (await ev(`!!document.querySelector('nav[aria-label="Panels"]') && !!document.querySelector('.mosaic-chart svg')`)), ms);
-  /** What the Profile panel's title says about the rows: "32,561 rows" or "first 50,000 of 16,558,052 rows". */
+  const ready = (what, ms = 60_000) => until(what, async () => (await ev(`!!document.querySelector('nav[aria-label="Workspaces"]') && !!document.querySelector('.mosaic-chart svg')`)), ms);
+  /** What the Schema panel's title says about the rows: "32,561 rows" or "first 50,000 of 16,558,052 rows". */
   const rowsSaid = async () => {
-    await clickOn(page, 'the Profile panel', button('Profile'));
+    await clickOn(page, 'the Build workspace', `document.querySelector('nav[aria-label="Workspaces"] [aria-label="Build"]')`);
+    await clickOn(page, 'the Schema panel', button('Schema'));
     const said = await until('the profile', async () => / ((?:first )?[\d,]+(?: of [\d,]+)? rows), \d+ columns/.exec(await body())?.[1]);
-    await clickOn(page, 'the Dashboard panel', button('Dashboard'));
+    await clickOn(page, 'the Explore workspace', `document.querySelector('nav[aria-label="Workspaces"] [aria-label="Explore"]')`);
     return said;
   };
-  const error = () => ev(`document.querySelector('p.bg-bad-soft')?.innerText ?? null`);
+  const error = () => ev(`document.querySelector('p[role=alert]')?.innerText ?? null`);
 
   await leaveOthersAlone(page, blocked);
   await fresh();
 
   // One click on a small example: no questions, every row.
   const t0 = Date.now();
+  await page.eval(`document.querySelector('section[aria-label="Link"] > button').click()`);
+  await until('the examples', () => page.eval(`document.body.innerText.includes('Census income')`));
   await clickOn(page, 'the Census income example', button('Census income'));
   await ready('the census dashboard');
   let text = await body();

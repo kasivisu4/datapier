@@ -73,7 +73,7 @@ function ConnectFields({ draft, setDraft, password, setPassword }: {
 
 const ADMIN_DOCS = `${import.meta.env.BASE_URL}docs/guide/data.html#from-clickhouse`;
 
-/** Where ClickHouse is and who signs in, from the settings menu: to change or forget the connection. */
+/** Where ClickHouse is and who signs in, from Settings: to change or forget the connection. */
 export function ConnectionDialog() {
   const open = useConnection((s) => s.open);
   const address = useConnection((s) => s.address);
@@ -105,7 +105,7 @@ export function ConnectionDialog() {
 }
 
 /** @guide data 15 Explore a ClickHouse server
- * On the start page, choose **ClickHouse**. The connect step is filled in from the last connection; choose **Continue**, and DataPier checks the server and what the user may do.
+ * Under **Your data**, choose **Your own ClickHouse**. The connect step is filled in from the last connection; choose **Continue**, and DataPier checks the server and what the user may do.
  *
  * Then the explorer lists the server's databases and tables, with their rows and size where ClickHouse keeps them. Type in **Search** to find a database, a table or a column. Click a table to see its columns and to write `SELECT * FROM database.table` into the query, then change the query as you like.
  *
@@ -122,8 +122,8 @@ function ConnectStep() {
   };
   return (
     <form aria-label="Connect to ClickHouse" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <h2 className="text-[15px] font-medium tracking-[-0.011em]">From ClickHouse</h2>
-      <p className="mt-2 text-[14px] leading-[1.5] text-muted">DataBrief only reads, and the server must allow requests from this site. <a className="text-accent underline underline-offset-[3px] hover:text-accent-hover" href={ADMIN_DOCS} target="_blank" rel="noreferrer">What the admin must allow</a></p>
+      <h2 className="text-[13px] font-semibold">Your own ClickHouse</h2>
+      <p className="mt-1 text-[13px] leading-[1.5] text-muted">DataPier only reads, and the server must allow requests from this site. <a className="text-accent underline underline-offset-[3px] hover:text-accent-hover" href={ADMIN_DOCS} target="_blank" rel="noreferrer">What the admin must allow</a></p>
       <ConnectFields draft={draft} setDraft={setDraft} password={password} setPassword={setPassword} />
       <div className="mt-4 max-w-[440px]"><ConnectionStatus /></div>
       <div className="mt-6 flex items-center gap-4">
@@ -297,7 +297,7 @@ function ExploreStep() {
           aria-label="ClickHouse query" value={sql} onChange={(e) => setSql(e.target.value)} spellCheck={false} rows={3}
           placeholder="Click a table, or write a query: SELECT * FROM events WHERE day >= '2024-01-01'"
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }}
-          className="block min-h-[72px] w-full resize-y rounded border border-line bg-transparent px-3 py-2.5 font-mono text-[13px] leading-[1.5] text-ink placeholder:text-hint focus:border-accent focus:shadow-[0_0_0_2px_var(--color-accent-ring)] focus:outline-none"
+          className="block min-h-[72px] w-full resize-y rounded border border-line bg-transparent px-3 py-2.5 font-mono text-[13px] leading-[1.5] text-ink placeholder:text-hint focus:border-select focus:shadow-[0_0_0_2px_var(--color-accent-ring)] focus:outline-none"
         />
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-muted">
           <button type="button" className={link} disabled={!sql.trim() || previewing} onClick={() => void look()} title={`Run the query on the server and show its first ${PREVIEW_ROWS} rows`}>{previewing ? 'Previewing…' : 'Preview'}</button>
@@ -338,21 +338,10 @@ export function useClickHouseStep(): 'closed' | 'connect' | 'explore' {
   return step === 'connect' ? 'connect' : step === 'explore' && address ? 'explore' : 'closed';
 }
 
-/** The ClickHouse card's controls on the start page: choose it, and the server it remembers. */
-export function ChooseClickHouse() {
-  const address = useConnection((s) => s.address);
-  const choose = () => useConnection.setState({ step: useConnection.getState().status === 'ok' ? 'explore' : 'connect', failed: '' });
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-x-4">
-        <button type="button" className={link} onClick={choose}>Choose ClickHouse</button>
-        {address && <span className="flex items-center gap-2 font-mono text-[13px] text-muted"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-good" />{address.user}@{new URL(address.url).host}</span>}
-      </div>
-    </div>
-  );
-}
+/** ClickHouse was chosen as the source: straight to its tables when connected, or else the connect step. */
+export const chooseClickHouse = () => useConnection.setState({ step: useConnection.getState().status === 'ok' ? 'explore' : 'connect', failed: '' });
 
-/** In the settings menu: the connection, or the way to make one. */
+/** In Settings: the connection, or the way to make one. */
 export function ClickHouseButton({ onOpen }: { onOpen: () => void }) {
   const { address, status } = useConnection();
   const dot = status === 'ok' ? 'bg-good' : status === 'error' ? 'bg-bad' : status === 'checking' ? 'bg-muted animate-pulse' : 'bg-line';

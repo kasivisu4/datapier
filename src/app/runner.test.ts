@@ -27,7 +27,7 @@ describe('The model runner', () => {
     expect(JSON.stringify(useLog.getState().entries)).not.toContain('987654');
   });
   it('sends nothing until a person has pasted its code, and says what to do', async () => {
-    await expect(callRunner('forecast', {})).rejects.toThrow(/No model runner is connected.*Predictions in the menu/);
+    await expect(callRunner('forecast', {})).rejects.toThrow(/No model runner is connected.*Predictions in Settings/);
     expect(runner.sent).toEqual([]);
   });
   it('does not keep a wrong code', async () => {

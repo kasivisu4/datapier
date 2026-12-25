@@ -42,17 +42,20 @@ export async function checkFiles({ page, url, out, web }, drive) {
     await page.send('DOM.setFileInputFiles', { nodeId, files: [file] });
   };
   const follow = async (link) => {
+    await page.eval(`{ if (!document.querySelector('[aria-label="Link to a data file"]')) document.querySelector('section[aria-label="Link"] > button').click(); }`);
+    await until('the link box', () => page.eval(`!!document.querySelector('[aria-label="Link to a data file"]')`));
     await clickOn(page, 'the link box', `document.querySelector('[aria-label="Link to a data file"]')`);
     await page.eval(`document.activeElement.select()`);
     await page.send('Input.insertText', { text: link });
     await clickOn(page, '"Open link"', button('Open link'));
   };
-  const error = () => page.eval(`document.querySelector('p.bg-bad-soft')?.innerText ?? null`);
-  /** What the Profile tab says: its title, and each column's type, missing share, and range or top values. */
+  const error = () => page.eval(`document.querySelector('p[role=alert]')?.innerText ?? null`);
+  /** What the Schema tab says: its title, and each column's type, missing share, and range or top values. */
   const profiled = async () => {
-    const bad = await until('the data to load', async () => (await error()) ?? ((await page.eval(`${button('Profile')}?.disabled === false`)) && true), 60_000);
+    const bad = await until('the data to load', async () => (await error()) ?? ((await page.eval(`document.querySelector('nav[aria-label="Workspaces"] [aria-label="Build"]')?.disabled === false`)) && true), 60_000);
     if (bad !== true) throw new Error(`The file didn't load: ${bad}`);
-    await clickOn(page, '"Profile"', button('Profile'));
+    await clickOn(page, '"Build"', `document.querySelector('nav[aria-label="Workspaces"] [aria-label="Build"]')`);
+    await clickOn(page, '"Schema"', button('Schema'));
     await until('the profile', () => page.eval(`!!document.querySelector('td.font-mono')`));
     return page.eval(`({
       title: document.querySelector('td.font-mono').closest('section').querySelector('h3').textContent,
@@ -93,7 +96,7 @@ export async function checkFiles({ page, url, out, web }, drive) {
       await open(query);
       await choose(file);
       same(`${what} opens`, await profiled(), ROWS_TYPES);
-      await clickOn(page, '"Dashboard"', button('Dashboard'));
+      await clickOn(page, '"Explore"', `document.querySelector('nav[aria-label="Workspaces"] [aria-label="Explore"]')`);
       const drawn = `document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length`;
       await until('four charts', () => page.eval(`${drawn} === 4`), 60_000);
       await sleep(1000);

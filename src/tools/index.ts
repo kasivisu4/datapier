@@ -5,29 +5,34 @@ import { databaseName, textSql } from '../core/dialect';
 import { readable } from '../core/number';
 import { s } from '../core/schema';
 import { defineTool, invoke, visibleTo, type Caller, type Tool, type ToolResult } from '../core/tool';
-import { PANEL_IDS, PERSONA_IDS } from '../core/personas';
+import { PANEL_IDS, SETTINGS, SETTINGS_IDS, WORKSPACE_IDS } from '../core/workspaces';
 import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
+import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isChanged, type Tile } from '../core/layout';
-import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_NAMES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
+import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type TextStyle, type Tile } from '../core/layout';
+import { plainWords } from '../core/markdown';
+import { blockHeight } from '../spec/buildSpec';
+import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
 import { quoteIdent } from '../core/pack';
+import { CONTROL_IDS, controlsFor, FILTER_CONTROLS, MAX_CONTROLS, type ControlKind, type FilterControl } from '../core/filterControls';
+import { chooseOne, KPI_DETAIL_IDS, KPI_DETAILS, type KpiDetail } from '../core/kpis';
 import { andWhere, checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
 import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
 import { logScales, suggest, type Suggestion } from '../core/tileFacts';
 import type { RuleCall, RuleTile } from '../core/promptRules';
-import { columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
+import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openPanel, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setPersona, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
+  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -51,7 +56,7 @@ const data = {
     summary: 'Check something for yourself with one read-only SELECT. The person does NOT see this result; to answer their question, use answer.show.',
     args: () => s.object({ sql: s.string({ minLength: 1 }) }),
     run: async ({ sql }) => {
-      const scope = answerScope(sql);
+      const scope = answerScope(sql, true);
       const r = await guardedQuery(sql, readableTables(), 'Tool: data.query', READ_ROWS, scope.wrap);
       if (!r.ok) throw new Error(r.blocked ? `Blocked: ${r.reason}` : r.reason);
       return { columns: r.columns, rows: r.rows.slice(0, READ_ROWS), ...(scope.filtered ? { filtered: scope.filtered } : {}) };
@@ -97,19 +102,19 @@ const answer = {
       question: s.string({ minLength: 1 }),
       sql: s.string({ minLength: 1, description: `One ${databaseName()} SELECT over the view` }),
       title: s.string({ maxLength: 80 }),
-      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const),
-      explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out' }),
+      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total'),
+      explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out, never what the result is: the query has not run yet' }),
     }),
     run: async ({ question, sql, title, chart, explanation }) => {
       const r = await showAnswer(question, sql, title, chart, explanation);
       // The rows let the model say the answer in words; the run's privacy filter decides how much it sees.
-      return { ...r, rows: useApp.getState().answers[r.answer]?.rows ?? [] };
+      return { ...r, shown: 'in the conversation, not on the dashboard', rows: useApp.getState().answers[r.answer]?.rows ?? [] };
     },
   }),
   'answer.forecast': defineTool<{ question: string; measure: string; periods: number }, ToolContext>({
     id: 'answer.forecast', group: 'answer', effect: 'read', model: true,
     keywords: ['predict', 'prediction', 'forecast', 'projection', 'expect', 'will', 'could be', 'would be', 'next month', 'next quarter', 'next year', 'future', 'upcoming'],
-    summary: 'Predict a measure for a time the data does not cover. The person\'s model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future.',
+    summary: 'Predict a measure for a time the data does not cover. The person\'s model runner works out the numbers and the result is shown as a chart card with a range. The only way to answer a question about the future. Not for whether something is rising or falling so far: that is answer.show, by period.',
     args: (c) => s.object({
       question: s.string({ minLength: 1 }),
       measure: s.oneOf(c.pack.measures(c.state.history.present.brief).map((m) => m.id)),
@@ -237,17 +242,85 @@ export interface ArrangedRow { tiles: { tile: string; width?: number; under?: { 
 const layout = {
   'layout.openPanel': defineTool({
     id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
-    keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'profile', 'privacy', 'spec'],
-    summary: 'Open a Panel: summary (findings, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile or privacy.',
+    keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'review', 'schema', 'profile', 'privacy', 'spec'],
+    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.',
     args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
     run: ({ panel }) => openPanel(panel),
   }),
-  'layout.setPersona': defineTool({
-    id: 'layout.setPersona', group: 'layout', effect: 'view', model: true,
-    keywords: ['persona', 'view as', 'analyst', 'risk', 'exec', 'executive', 'data'],
-    summary: 'Switch which kind of user the app is arranged for (analyst, risk, exec, data): which panels show first. Changes no chart.',
-    args: () => s.object({ persona: s.oneOf(PERSONA_IDS) }),
-    run: ({ persona }) => setPersona(persona),
+  'layout.openWorkspace': defineTool({
+    id: 'layout.openWorkspace', group: 'layout', effect: 'view', model: true,
+    keywords: ['workspace', 'go to', 'switch to', 'brief', 'build', 'explore', 'executive', 'engineer', 'analyst', 'chat'],
+    summary: 'Go to a workspace: brief (ask a question and read a short answer, for an executive), build (SQL, columns, specs and checks) or explore (the dashboard, to change it). Changes no chart.',
+    args: () => s.object({ workspace: s.oneOf(WORKSPACE_IDS) }),
+    run: ({ workspace }) => openWorkspace(workspace),
+  }),
+  'layout.openAnswers': defineTool({
+    id: 'layout.openAnswers', group: 'layout', effect: 'view', model: true,
+    keywords: ['answers', 'questions', 'split', 'side by side', 'beside the dashboard', 'full width', 'full dashboard', 'open the dashboard', 'fold the chat', 'back to chat'],
+    summary: "In Brief, open the questions and answers beside the dashboard (open: true), or fold them so the dashboard has the full width (open: false). Filters stay.",
+    examples: [{ prompt: 'give the dashboard the full width', args: { open: false } }],
+    args: () => s.object({ open: s.bool() }),
+    run: ({ open }) => openAnswers(open),
+  }),
+  'layout.openSettings': defineTool({
+    id: 'layout.openSettings', group: 'layout', effect: 'view', model: true,
+    keywords: ['settings', 'preferences', 'options', 'connect a model', 'theme', 'privacy', 'where is my data', 'logs', 'clickhouse connection'],
+    summary: `Open the settings page at one section: ${SETTINGS.map((x) => `${x.id} (${x.about.replace(/^./, (c) => c.toLowerCase())})`).join('; ')}. It changes no setting.`,
+    args: () => s.object({ section: s.oneOf(SETTINGS_IDS) }),
+    run: ({ section }) => openSettings(section),
+  }),
+  'layout.focus': defineTool({
+    id: 'layout.focus', group: 'layout', effect: 'view', model: true,
+    keywords: ['focus', 'focus mode', 'present', 'presentation', 'full screen', 'hide the menus', 'share my screen', 'on a call'],
+    summary: 'Turn Focus mode on or off: only the charts, with the menus and bars put away. In Brief this presents the dashboard, in larger type.',
+    args: () => s.object({ on: s.bool() }),
+    run: ({ on }) => setFocus(on),
+  }),
+  'layout.header': defineTool<{ title?: string; takeaway?: string }, ToolContext>({
+    id: 'layout.header', group: 'layout', effect: 'view', model: true,
+    keywords: ['dashboard title', 'name the dashboard', 'call this dashboard', 'headline', 'subtitle', 'takeaway', 'main point', 'summary line'],
+    summary: "Set the dashboard's title and the one-line takeaway under it. Leave one out to keep it; an empty text removes it. Only state numbers you were given in a result.",
+    examples: [{ prompt: 'call this dashboard Orders in 2025', args: { title: 'Orders in 2025' } }],
+    args: () => s.object({ title: s.string({ maxLength: 80 }), takeaway: s.string({ maxLength: 160 }) }, ['title', 'takeaway']),
+    run: ({ title, takeaway }, c, by) => {
+      const now = c.state.history.present.layout.header ?? {};
+      const next: Header = {
+        title: title === undefined ? now.title : title.trim() || undefined,
+        takeaway: takeaway === undefined ? now.takeaway : written(takeaway, by),
+      };
+      return editLayout({ type: 'header', header: next });
+    },
+  }),
+  'layout.filterRail': defineTool<{ columns: string[]; controls?: FilterControl[] }, ToolContext>({
+    id: 'layout.filterRail', group: 'layout', effect: 'view', model: true,
+    keywords: ['filter rail', 'filter list', 'filters on the left', 'offer filters', 'let people filter by', 'choose filters', 'sidebar filters', 'filter control', 'slider', 'date presets', 'pills'],
+    summary: `Choose which columns the dashboard offers its reader to filter by, in order: beside the charts in Explore, in one line over them in Brief. This offers filters; it narrows nothing. Replaces the ones there, and an empty list removes them. Each column gets a control that fits its data; use controls for another one: ${FILTER_CONTROLS.map((c) => `${c.id} (${c.about.replace(/^./, (x) => x.toLowerCase())})`).join('; ')}.`,
+    examples: [{ prompt: 'let readers filter by region and status', args: { columns: ['region', 'status'] } }],
+    args: () => s.object({
+      columns: s.array(s.string({ maxLength: 200, description: 'a column name or a Brief role' }), { maxItems: MAX_CONTROLS }),
+      controls: s.array(s.object({ column: s.string({ maxLength: 200 }), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }),
+    }, ['controls']),
+    run: ({ columns, controls }) => {
+      const fields = fieldTypes();
+      const named = columns.map((c) => filterColumn(filterTarget(c), currentBrief()));
+      const wrong = named.filter((c) => !controlsFor(fields[c]).length);
+      if (wrong.length) throw new Error(`${wrong.join(', ')} has only one value, so there is nothing to filter by. These can be offered: ${offeredFilters().map((o) => o.column).join(', ')}.`);
+      const as = controls?.map((c) => ({ column: filterColumn(filterTarget(c.column), currentBrief()), as: c.as }));
+      const bad = as?.find((c) => !controlsFor(fields[c.column]).includes(c.as));
+      if (bad) throw new Error(`"${bad.column}" can't be filtered with ${bad.as}. These work on it: ${controlsFor(fields[bad.column]).join(', ')}.`);
+      return editLayout({ type: 'rail', columns: named, ...(as ? { controls: as } : {}) });
+    },
+  }),
+  'layout.kpis': defineTool<{ detail: KpiDetail | 'auto'; kpi?: string }, ToolContext>({
+    id: 'layout.kpis', group: 'layout', effect: 'view', model: true,
+    keywords: ['headline numbers', 'kpi', 'kpis', 'cards on top', 'more detail', 'less detail', 'compact', 'detailed', 'sparkline', 'simpler numbers'],
+    summary: `Choose how much the headline numbers on top say: ${KPI_DETAILS.map((d) => `${d.id} (${d.about.replace(/^./, (x) => x.toLowerCase())})`).join(', ')}, or auto, which leaves it to the model. With kpi, only that number. Without it all of them, dropping what was chosen for single ones. Changes no number.`,
+    examples: [{ prompt: 'keep the numbers on top simple', args: { detail: 'compact' } }],
+    args: () => s.object({ detail: s.oneOf(['auto', ...KPI_DETAIL_IDS] as const), kpi: s.oneOf(pack().kpis(currentBrief()).map((k) => k.id)) }, ['kpi']),
+    run: ({ detail, kpi }) => {
+      const as = detail === 'auto' ? null : detail;
+      return editLayout({ type: 'kpis', kpis: kpi ? chooseOne(useApp.getState().history.present.layout.kpis, kpi, as) : as ? { all: as } : {} });
+    },
   }),
   'layout.pinAnswer': defineTool<{ answer: string }, ToolContext>({
     id: 'layout.pinAnswer', group: 'layout', effect: 'view', model: true,
@@ -295,7 +368,7 @@ const layout = {
   'layout.removeTile': defineTool<{ tile: string }, ToolContext>({
     id: 'layout.removeTile', group: 'layout', effect: 'view', model: true,
     keywords: ['remove', 'delete', 'unpin', 'tile', 'close'],
-    summary: 'Remove a pinned SQL or answer tile. Charts built from the Brief can only be hidden.',
+    summary: 'Remove a heading, text, note, added chart, or pinned SQL or answer tile. Charts built from the Brief can only be hidden.',
     args: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)) }),
     // Its neighbours take its room, if they can, before it goes.
     run: ({ tile }) => inOneStep(async () => { if (isPlaced()) await setGrid(remove(currentGrid(), tile)); await removeTile(tile); }),
@@ -310,10 +383,12 @@ const isHidden = (t: Tile) => settingsOf(tileSpec(t)).hidden;
 /** Tiles that can draw this view setting. */
 const tilesWith = (option: (typeof DRAW_OPTIONS)[keyof typeof DRAW_OPTIONS][number]) => tiles().filter((t) => { const type = shapeType(t); return type != null && DRAW_OPTIONS[type].includes(option); }).map((t) => t.id);
 const allTiles = () => tiles().map((t) => t.id);
+/** Tiles that draw something: every one that isn't words. */
+const drawnTiles = () => tiles().filter((t) => !isBlock(t));
 /** Whether Tiles have boxes on the grid yet. Until one is moved, they flow two to a row, each with its own share. */
 const isPlaced = () => tiles().some((t) => !isHidden(t) && t.patch.look?.at);
 /** The dashboard's grid on a wide page. Heights nobody chose stay open: what is drawn decides them. */
-const currentGrid = (): Grid => gridFor(tiles().map((t) => { const { at, width, height } = tileSpec(t).look ?? {}; return { id: t.id, at, width, height, gone: isHidden(t) }; }), 1200);
+const currentGrid = (): Grid => gridFor(tiles().map((t) => { const { at, width, height } = tileSpec(t).look ?? {}; return { id: t.id, at, width, height, gone: isHidden(t), ...(isBlock(t) ? { rows: rowsForWords(blockHeight(t.source, width)) } : {}) }; }), 1200);
 const setGrid = async (grid: Grid) => { if (!sameGrid(grid, currentGrid()) || !isPlaced()) await editLayout({ type: 'arrange', tiles: placesOf(grid) }); };
 
 /** Give a Tile a width (percent), a plot height (pixels, 0 for automatic), or both. */
@@ -400,7 +475,7 @@ const tile = {
   'tile.title': viewTool<{ tile: string; title?: string }>({
     id: 'tile.title', keywords: ['title', 'rename', 'call it', 'heading'],
     summary: "Change a tile's title. Leave out title to use the original.",
-    value: () => s.object({ tile: s.oneOf(allTiles()), title: s.string({ maxLength: 80 }) }, ['title']),
+    value: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)), title: s.string({ maxLength: 80 }) }, ['title']),
     patch: (a) => ({ title: a.title?.trim() || null }),
   }),
   'tile.size': defineTool<{ tile: string; width?: number; height?: number }, ToolContext>({
@@ -418,7 +493,7 @@ const tile = {
   'tile.chart': viewTool<{ tile: string; chart: 'line' | 'bar' | 'table' | 'number' }>({
     id: 'tile.chart', keywords: ['chart type', 'line chart', 'bar chart', 'table', 'number', 'make this a'],
     summary: 'Draw a SQL or answer tile as a line, bar, table or single number.',
-    value: () => s.object({ tile: s.oneOf(tiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)), chart: s.oneOf(['line', 'bar', 'table', 'number'] as const) }),
+    value: () => s.object({ tile: s.oneOf(drawnTiles().filter((t) => t.source.kind !== 'brief').map((t) => t.id)), chart: s.oneOf(['line', 'bar', 'table', 'number'] as const) }),
     patch: (a) => ({ mark: a.chart }),
   }),
   'tile.dots': viewTool<{ tile: string; dots: 'yes' | 'no' }>({
@@ -486,6 +561,83 @@ const tile = {
   }),
 };
 
+// ---------- block: words between the charts ----------
+
+/** One line of words, or null when it is empty. What a model writes is only suggested until a person accepts it. */
+const written = (text: string, by: Caller) => (text.trim() ? { text: text.trim(), ...(by === 'model' ? { suggested: true as const } : {}) } : undefined);
+
+const blocksOf = (kind: BlockSource['kind']) => tiles().filter((t) => t.source.kind === kind).map((t) => t.id);
+/** Tiles something can go above. With none on show, the choice is left out rather than empty, which would switch the Tool off. */
+const aboveChoice = () => (shownTiles().length ? s.oneOf(shownTiles(), 'Put it above this tile. Leave out to add it at the end') : s.string());
+const blockChoice = (kind: BlockSource['kind']) => (blocksOf(kind).length ? s.oneOf(blocksOf(kind), 'Change this one. Leave out to add a new one') : s.string({ description: 'Leave out: there is none to change yet' }));
+
+/** Change a block, or add one. Above a Tile, a full-width block goes across the page and a narrower one in that column. */
+async function writeBlock(source: BlockSource, block: string | undefined, above: string | undefined, width: number) {
+  if (block) {
+    if (!blocksOf(source.kind).includes(block)) throw new Error(`There is no ${source.kind} "${block}".`);
+    await editLayout({ type: 'block', tile: block, source });
+    return { block };
+  }
+  if (above && !shownTiles().includes(above)) throw new Error(`There is no tile "${above}".`);
+  const placed = isPlaced();
+  return inOneStep(async () => {
+    const id = await addBlock(source, width, above);
+    if (above && placed) await setGrid(width === 100 ? acrossPage(currentGrid(), id, above) : put(currentGrid(), id, above, 'above'));
+    return { block: id };
+  });
+}
+
+const block = {
+  'block.heading': defineTool<{ text: string; block?: string; above?: string }, ToolContext>({
+    id: 'block.heading', group: 'block', effect: 'view', model: true,
+    keywords: ['heading', 'section', 'section title', 'group the charts', 'divide into sections', 'header above'],
+    summary: 'Add a heading across the dashboard to start a section, or change one.',
+    examples: [{ prompt: 'put a heading "Where it happens" above the region chart', args: { text: 'Where it happens', above: 'rows_by_region' } }],
+    args: () => s.object({ text: s.string({ minLength: 1, maxLength: 80 }), block: blockChoice('heading'), above: aboveChoice() }, ['block', 'above']),
+    run: ({ text, block: id, above }) => {
+      if (!text.trim()) throw new Error('A heading needs some words.');
+      return writeBlock({ kind: 'heading', text: text.trim() }, id, above, 100);
+    },
+  }),
+  'block.text': defineTool<{ text: string; style?: TextStyle; block?: string; above?: string }, ToolContext>({
+    id: 'block.text', group: 'block', effect: 'view', model: true,
+    keywords: ['text', 'paragraph', 'explain on the dashboard', 'write', 'note', 'notes', 'meeting notes', 'action items', 'to do', 'checklist', 'scratchpad', 'jot down', 'callout box', 'method'],
+    summary: 'Add words between the charts, or change them. style: plain (text on the page), callout (text that should stand out) or note (a scratch note for the person working here: never shared or published). Takes simple Markdown: lists, "- [ ]" tick boxes, bold, links. Only state numbers you were given in a result.',
+    examples: [{ prompt: 'note down: ask Priya about March, send the file', args: { text: '- [ ] Ask Priya about March\n- [ ] Send the file', style: 'note' } }],
+    args: () => s.object({ text: s.string({ minLength: 1, maxLength: MAX_TEXT }), style: s.oneOf(TEXT_STYLES), block: blockChoice('text'), above: aboveChoice() }, ['style', 'block', 'above']),
+    run: ({ text, style, block: id, above }, _c, by) => {
+      if (!text.trim()) throw new Error('A text needs some words.');
+      const was = tiles().find((t) => t.id === id)?.source;
+      const look = style ?? (was?.kind === 'text' ? was.style : 'plain');
+      // Changing only how it looks doesn't change who wrote it.
+      const suggested = by === 'model' || (was?.kind === 'text' && was.suggested && was.text === text.trim());
+      return writeBlock({ kind: 'text', text: text.trim(), style: look, ...(suggested ? { suggested: true as const } : {}) }, id, above, look === 'note' ? 33 : 100);
+    },
+  }),
+  'block.accept': defineTool<{ on: string }, ToolContext>({
+    // Person only: "Suggested" says that nobody has read it yet.
+    id: 'block.accept', group: 'block', effect: 'view', model: false,
+    keywords: ['accept', 'keep the suggestion'],
+    summary: 'Accept words an AI wrote: a takeaway or a text block. They no longer say "Suggested".',
+    args: () => s.object({ on: s.oneOf(suggestedWords()) }),
+    run: ({ on }, c) => {
+      if (on === 'dashboard') {
+        const h = c.state.history.present.layout.header ?? {};
+        return editLayout({ type: 'header', header: { ...h, takeaway: { text: h.takeaway!.text } } });
+      }
+      const t = tiles().find((x) => x.id === on)!;
+      if (t.source.kind === 'text') return editLayout({ type: 'block', tile: on, source: { kind: 'text', text: t.source.text, style: t.source.style } });
+      return editLayout({ type: 'takeaway', tile: on, takeaway: { text: t.takeaway!.text } });
+    },
+  }),
+};
+
+/** Where words an AI wrote wait for someone to accept them. */
+const suggestedWords = () => [
+  ...(useApp.getState().history.present.layout.header?.takeaway?.suggested ? ['dashboard'] : []),
+  ...tiles().filter((t) => t.takeaway?.suggested || (t.source.kind === 'text' && t.source.suggested)).map((t) => t.id),
+];
+
 // ---------- chart: what a chart shows, as a Chart spec ----------
 
 /** One of the listed values, or free text when there are none (an empty enum would be an invalid schema). */
@@ -527,7 +679,7 @@ function lookSchema() {
   return s.object({
     scale: s.oneOf(['linear', 'log'] as const, 'Older way to write scales.value.type'),
     labels: s.oneOf(['auto', 'rotate', 'hide'] as const),
-    hue: s.oneOf(HUE_NAMES),
+    hue: s.oneOf(HUE_CHOICES, 'One color for this chart. palette, the default, follows the palette of the whole dashboard'),
     area: s.bool(),
     curve: s.oneOf(['straight', 'smooth'] as const),
     grid: s.bool(),
@@ -604,7 +756,7 @@ const chart = {
       const replots = (spec.mark !== undefined && sameKind(spec.mark) !== sameKind(current.mark)) || (['x', 'y'] as const).some((k) => k in spec && what(spec[k]) !== what(current[k]));
       const draft = applyPatch(current, spec);
       const hue = spec.look?.hue;
-      if (hue && draft.color && hue !== current.look?.hue) throw new Error(`This chart is colored by ${channelName(draft.color, ctx)}, so it can't be all ${hue}. Choose other colors with scales.color.scheme, or set color to null for one color.`);
+      if (hue && hue !== 'palette' && draft.color && hue !== current.look?.hue) throw new Error(`This chart is colored by ${channelName(draft.color, ctx)}, so it can't be all ${hue}. Choose other colors with scales.color.scheme, or set color to null for one color.`);
       // Only adding color keeps the title and says so; any other re-plot gets a title from the spec.
       const plain = current.title?.replace(/, colored by .*$/, '');
       const colorOnly = !replots && 'color' in spec && plain ? `${plain}${spec.color ? `, colored by ${channelName(spec.color, ctx)}` : ''}` : undefined;
@@ -636,6 +788,14 @@ const chart = {
       });
       return { tile, shows: shows(next), title: next.title };
     },
+  }),
+  'chart.takeaway': defineTool<{ tile: string; text?: string }, ToolContext>({
+    id: 'chart.takeaway', group: 'chart', effect: 'view', model: true,
+    keywords: ['takeaway', 'what does this chart say', 'one line under the title', 'subtitle', 'caption', 'say what it shows', 'so what'],
+    summary: "Write one line under a chart's title that says what to take from it. Leave out text to remove it. Only state numbers you were given in a result.",
+    examples: [{ prompt: 'add a takeaway to the region chart', args: { tile: 'rows_by_region', text: 'The north sells more than every other region together' } }],
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)), text: s.string({ maxLength: 160 }) }, ['text']),
+    run: ({ tile, text }, _c, by) => editLayout({ type: 'takeaway', tile, takeaway: written(text ?? '', by) ?? null }),
   }),
   'chart.zoom': defineTool<{ tile: string; min?: string; max?: string; keep?: number }, ToolContext>({
     id: 'chart.zoom', group: 'chart', effect: 'view', model: true,
@@ -794,6 +954,12 @@ const annotate = {
 
 // ---------- filters: which rows the dashboard, or one chart, shows ----------
 
+/** Every column a person can filter by, in the file's order, with the controls that work on it. */
+export const offeredFilters = (): { column: string; controls: ControlKind[] }[] => {
+  const types = fieldTypes();
+  return (useApp.getState().profile?.columns ?? []).map((c) => ({ column: c.name, controls: controlsFor(types[c.name]) })).filter((o) => o.controls.length);
+};
+
 /** The Filter's column: a Brief role when one names it (so it follows the Brief), else the field itself. */
 function filterTarget(column: string): { role: string } | { field: string } {
   const b = currentBrief();
@@ -831,10 +997,10 @@ async function writeFilters(on: string, list: Filter[]) {
 }
 
 const filters = {
-  'filter.set': defineTool<{ on: string; column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; missing?: 'drop' | 'only'; label?: string }, ToolContext>({
+  'filter.set': defineTool<{ on: string; column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }, ToolContext>({
     id: 'filter.set', group: 'filter', effect: 'view', model: true,
     keywords: ['filter', 'exclude', 'remove', 'without', 'only', 'just', 'keep', 'drop', 'leave out', 'filter out', 'narrow', 'between', 'after', 'before', 'since', 'from', 'range', 'subset', 'slice'],
-    summary: 'Filter which rows the whole dashboard (on: "dashboard") or one chart shows: keep only some values of a column, drop some, or a min/max range. One filter per column: setting a column again replaces its filter, so include values already there to add more.',
+    summary: 'Filter which rows the whole dashboard (on: "dashboard") or one chart shows: keep only some values of a column, drop some, a min/max range, or text that contains some words. One filter per column: setting a column again replaces its filter, so include values already there to add more.',
     examples: [
       { prompt: 'filter out the north and south regions', args: { on: 'dashboard', column: 'region', drop: ['North', 'South'], label: 'North and south' } },
       { prompt: 'only 2024 on this chart', args: { on: 'avg_by_region', column: 'order_date', min: '2024-01-01', max: '2024-12-31' } },
@@ -846,10 +1012,11 @@ const filters = {
       drop: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'every value except these, written exactly as in the data' }),
       min: s.string({ maxLength: 40, description: 'range start, included: a number or an ISO date' }),
       max: s.string({ maxLength: 40, description: 'range end, included: a number or an ISO date' }),
+      contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
       missing: s.oneOf(['drop', 'only'] as const),
       label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "West coast"; no numbers' }),
-    }, ['keep', 'drop', 'min', 'max', 'missing', 'label']) as never,
-    run: async ({ on, column, keep, drop, min, max, missing, label }) => {
+    }, ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']) as never,
+    run: async ({ on, column, keep, drop, min, max, contains, missing, label }) => {
       const target = filterTarget(column);
       const col = filterColumn(target, currentBrief());
       const type = fieldTypes()[col]?.type;
@@ -862,6 +1029,7 @@ const filters = {
         ...(drop?.length ? { drop: check!.found } : {}),
         ...(asValue(min) !== undefined ? { min: asValue(min) } : {}),
         ...(asValue(max) !== undefined ? { max: asValue(max) } : {}),
+        ...(contains?.trim() ? { contains: contains.trim() } : {}),
         ...(missing ? { missing } : {}),
         ...(label?.trim() ? { label: label.trim() } : {}),
       };
@@ -925,7 +1093,23 @@ const sql = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...filters, ...tile, ...sql };
+// ---------- theme: how the app looks to this person ----------
+
+const theme = {
+  'theme.palette': defineTool<{ palette: PaletteId }, ToolContext>({
+    id: 'theme.palette', group: 'theme', effect: 'view', model: true,
+    keywords: ['palette', 'color palette', 'chart colors', 'color theme', 'recolor', 'minimal', 'vibrant', 'distinct', 'editorial', 'colorful', 'calmer colors', 'warmer', 'brand colors'],
+    summary: `Choose the colors of every chart at once: ${PALETTES.map((p) => `${p.id} (${p.about.replace(/^./, (x) => x.toLowerCase())})`).join(', ')}. For the color of one chart, use chart.update.`,
+    examples: [{ prompt: 'use the Editorial palette', args: { palette: 'editorial' } }],
+    args: () => s.object({ palette: s.oneOf(PALETTES.map((p) => p.id)) }),
+    run: ({ palette }) => {
+      if (usePalette.getState().palette === palette) return 'No change: these are already the colors.';
+      setPalette(palette);
+    },
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -937,7 +1121,7 @@ export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<u
  * Groups a prompt's run may use. `questions` stays out: the prompt box only appears once the dashboard
  * is built, and skipping or building changes no record a Proposal could hold back.
  */
-export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'filter', 'tile', 'layout', 'sql'] as const;
+export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'block', 'filter', 'tile', 'layout', 'sql', 'theme'] as const;
 /**
  * One-setting Tools that chart.update covers. They stay for the tile menu and the prompt rules (both
  * write spec patches through them), but the model gets one way to change a chart: chart.update.
@@ -999,7 +1183,7 @@ onBuilt('auto-readability-fixes', async () => {
 /** The Tiles as prompt rules see them: a title to match words against, and what each can draw. */
 export function ruleTiles(): RuleTile[] {
   const titles = new Map(pack().charts(currentBrief()).map((c) => [c.id, c.title]));
-  return tiles().map((t) => {
+  return drawnTiles().map((t) => {
     const type = shapeType(t);
     const set = settingsOf(tileSpec(t));
     return {
@@ -1011,7 +1195,13 @@ export function ruleTiles(): RuleTile[] {
   });
 }
 
-export const titleOf = (id: string) => ruleTiles().find((t) => t.id === id)?.title ?? id;
+export const titleOf = (id: string) => {
+  const words = tiles().find((t) => t.id === id);
+  if (words && isBlock(words)) return shortWords(words.source.text);
+  return ruleTiles().find((t) => t.id === id)?.title ?? id;
+};
+/** The first words of a block, to name it by. */
+export const shortWords = (text: string) => { const w = plainWords(text); return w.length > 40 ? `${w.slice(0, 39).trimEnd()}…` : w; };
 
 /** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
 export async function runRuleCalls(calls: RuleCall[], understood: string[]) {

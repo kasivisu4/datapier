@@ -30,7 +30,7 @@ export async function takePictures({ page, repo }, { until, sleep, clickOn, load
     await clickOn(page, 'the settings menu', menu);
     await clickOn(page, 'the switch', label('Let AI agents use this tab'));
     await until('the agent', () => page.eval(`document.body.innerText.includes('Connected:')`), 10_000);
-    await save('agents', { x: 620, y: 0, width: 620, height: 400 });
+    await save('agents', { x: 620, y: 0, width: 620, height: 600 });
     await clickOn(page, 'the settings menu', menu);
     await claude.call('chart_update', { tile: 'lent_by_state', spec: { y: { role: 'state', top: 5 } } });
     await claude.call('brief_set', { field: 'default_def', value: 'dpd60' });
@@ -46,6 +46,8 @@ export async function checkDocs({ page, out, url }, { until, sleep, clickOn, IN_
   const size = (width) => page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
   const go = async (to, words) => { await page.send('Page.navigate', { url: to }); await until(words, async () => (await ev(`document.querySelector('.VPContent')?.innerText ?? ''`)).includes(words), 30_000); await ev(IN_PAGE); await sleep(300); };
 
+  await ev(`document.querySelector('button[title^="Settings:"]').click()`);
+  await until('the settings', () => ev(`[...document.querySelectorAll('a')].some((a) => a.textContent === 'Docs')`));
   const docs = await ev(`[...document.querySelectorAll('a')].find((a) => a.textContent === 'Docs').href`);
   await size(1440);
   await go(docs, 'Make your first dashboard');

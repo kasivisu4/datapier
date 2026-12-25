@@ -7,11 +7,14 @@ import { resolveLink } from '../core/dataLink';
 import { datasetOf } from '../core/hfDataset';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
-import { TOOLS, ruleTiles, runById, runRuleCalls, titleOf } from '../tools';
+import { TOOLS, ruleTiles, runById, runRuleCalls, shortWords, titleOf } from '../tools';
 import type { Doc, DocHistory, Edit } from '../core/edit';
 import { needsApproval, type Effect, type ToolResult } from '../core/tool';
+import { KPI_DETAILS } from '../core/kpis';
+import { SETTINGS } from '../core/workspaces';
+import { PALETTES } from './theme';
 import {
-  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, loadLink, newId, note, recordEdits, resetHistory, updateChat, useApp,
+  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, loadLink, newId, note, recordEdits, resetHistory, startWork, updateChat, useApp,
   type ChatItem, type ProposalItem,
 } from './store';
 
@@ -143,6 +146,17 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'sql.run': return 'Ran SQL in the SQL explorer';
     case 'sql.setText': return 'Put SQL in the SQL explorer';
     case 'layout.openPanel': return `Opened the ${String(a.panel)} panel`;
+    case 'layout.openWorkspace': return `Went to ${String(a.workspace).replace(/^./, (x) => x.toUpperCase())}`;
+    case 'layout.openAnswers': return a.open ? 'Opened the answers beside the dashboard' : 'Gave the dashboard the full width';
+    case 'layout.openSettings': return `Opened the settings at ${SETTINGS.find((x) => x.id === a.section)?.label ?? String(a.section)}`;
+    case 'layout.focus': return `Turned Focus mode ${a.on ? 'on' : 'off'}`;
+    case 'theme.palette': return `Chart colors: ${PALETTES.find((p) => p.id === a.palette)?.label ?? String(a.palette)}`;
+    case 'layout.filterRail': return (a.columns as string[])?.length ? `Filters offered: ${(a.columns as string[]).join(', ')}` : 'No filters offered';
+    case 'layout.kpis': return `${a.kpi ? 'One headline number' : 'Headline numbers'}: ${a.detail === 'auto' ? 'Auto' : KPI_DETAILS.find((d) => d.id === a.detail)?.label ?? String(a.detail)}`;
+    case 'layout.header': return `Dashboard: ${[a.title !== undefined && (a.title ? `title "${a.title}"` : 'no title'), a.takeaway !== undefined && (a.takeaway ? `takeaway "${a.takeaway}"` : 'no takeaway')].filter(Boolean).join(', ') || 'no change'}`;
+    case 'chart.takeaway': return `${tile}: ${a.text ? `takeaway "${a.text}"` : 'no takeaway'}`;
+    case 'block.heading': return `${a.block ? 'Change a heading to' : 'Add the heading'} "${String(a.text)}"`;
+    case 'block.text': return `${a.block ? 'Change a' : 'Add a'} ${a.style === 'note' ? 'note' : 'text'}: "${shortWords(String(a.text))}"`;
     default: return `${c.tool} ${JSON.stringify(a)}`;
   }
 }
@@ -189,7 +203,7 @@ function recording() {
     if (result.ok && edits.length) recorded.push({ id: newId(), tool, args, edits });
     // A change that changed nothing must not read as done, or the model reports work it didn't do.
     const effect = (TOOLS as Record<string, { effect: string }>)[tool]?.effect;
-    if (result.ok && !edits.length && (effect === 'view' || effect === 'meaning') && !tool.startsWith('layout.open') && tool !== 'layout.setPersona' && !tool.startsWith('sql.')) {
+    if (result.ok && !edits.length && (effect === 'view' || effect === 'meaning') && !tool.startsWith('layout.open') && tool !== 'layout.focus' && tool !== 'theme.palette' && !tool.startsWith('sql.')) {
       return { ok: true as const, result: 'No change: it was already that way. If the person wants something different, use a different value; otherwise say nothing changed.' };
     }
     return result;
@@ -232,7 +246,7 @@ const runPrompt = (text: string, target?: string, mentions: string[] = []) => in
   const id = newId();
   addChat({ kind: 'run', id, status: 'running', step: 0, calls: [] });
   const start = historyNow();
-  const { recorded, exec } = recording();
+  const { recorded, exec } = recording(), signal = startWork();
   try {
     const outcome = await inOneStep(() =>
       runModel(llm, text, target, (step, calls) => updateChat(id, {
@@ -243,13 +257,19 @@ const runPrompt = (text: string, target?: string, mentions: string[] = []) => in
           note: !c.ok ? c.result : c.result.startsWith('No change') ? 'no change: it was already like that' : '',
           sql: typeof c.args.sql === 'string' ? c.args.sql : undefined,
         })),
-      }), exec, mentions, turns, id),
+      }), exec, mentions, turns, id, (soFar) => updateChat(id, { draft: soFar }), signal),
     );
+    updateChat(id, { draft: undefined, next: outcome.next, why: outcome.why });
     await settle(id, start, recorded, outcome.message);
   } catch (e) {
+    // Stopped: what it had changed so far is half a job, so it is put back. An answer already on screen stays.
+    if (signal.aborted) {
+      if (historyNow().present !== start.present) await resetHistory(start);
+      return updateChat(id, { status: 'done', draft: undefined, message: 'Stopped.' });
+    }
     // In Grill nothing may change without approval, even half a run.
     if (mode === 'grill' && historyNow().present !== start.present) await resetHistory(start);
-    updateChat(id, { status: 'error', message: e instanceof Error ? e.message : String(e) });
+    updateChat(id, { status: 'error', draft: undefined, message: "The model couldn't finish this.", why: e instanceof Error ? e.message : String(e) });
   }
 });
 

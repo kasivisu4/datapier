@@ -43,7 +43,7 @@ export const useRunner = create<Runner>(() => ({ status: 'off' }));
  * uv run --project runner datapier-runner
  * ```
  *
- * The first start downloads about 1.3 GB, mostly AutoGluon. It prints a code. Paste it under [[Predictions]] in the menu at the top right. If the browser asks to reach your local network, allow it.
+ * The first start downloads about 1.3 GB, mostly AutoGluon. It prints a code. Paste it under [[Predictions]], in [[Settings]] with the AI agents. If the browser asks to reach your local network, allow it.
  *
  * Every prediction has a range, and says how far off the same method was on your own past data. Simple methods and AutoGluon are both tried there, and the closest one is used. The runner needs 12 whole periods, and predicts at most a third as many as it has.
  */
@@ -115,7 +115,7 @@ export async function reconnectRunner(): Promise<void> {
 async function connected() {
   if (useRunner.getState().status !== 'ok') await connectRunner();
   if (useRunner.getState().status !== 'ok') {
-    throw new Error(`No model runner is connected, so nothing can be predicted. The person can start one with the command under Predictions in the menu at the top right, and paste the code it prints there.`);
+    throw new Error(`No model runner is connected, so nothing can be predicted. The person can start one with the command under Predictions in Settings, at the bottom left, and paste the code it prints there.`);
   }
 }
 

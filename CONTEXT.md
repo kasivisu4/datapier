@@ -135,6 +135,22 @@ _Avoid_: Plugin, add-on
 An optional bundle of metric templates, Layouts, charts and Enrichments for one field, such as lending. The core works without any.
 _Avoid_: Template pack, vertical, plugin
 
-**Persona**:
-A starting Layout with suggested defaults for a kind of user. It never restricts what the user can do or changes how a number is calculated.
-_Avoid_: Role, permission, user type
+**Workspace**:
+One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated.
+_Avoid_: Persona, role, mode, view
+
+**Block**:
+Words on the grid between the charts: a heading or a text. Text takes simple Markdown.
+_Avoid_: Widget, text tile
+
+**Note**:
+A Block for the person working, such as action items. It is never part of a share link or a published dashboard; "Use on dashboard" turns it into text.
+_Avoid_: Comment, sticky note, scratchpad
+
+**Takeaway**:
+One line that says what to remember, under a chart's title or the dashboard's. One written by a model is marked Suggested until a person accepts or edits it.
+_Avoid_: Subtitle, caption, insight
+
+**Focus mode**:
+Only the charts or the conversation, with every menu and bar away. Trust labels stay.
+_Avoid_: Presentation mode, full screen

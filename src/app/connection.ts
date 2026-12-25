@@ -129,7 +129,7 @@ export interface Copy { name: string; stream: ReadableStream<Uint8Array>; countA
  */
 export async function startCopy(sql: string, limit: number): Promise<Copy> {
   const { address } = useConnection.getState();
-  if (!address) throw new Error('Connect to ClickHouse first: open the settings menu and choose ClickHouse.');
+  if (!address) throw new Error('Connect to ClickHouse first: open Settings, at the bottom left, and choose ClickHouse.');
   const body = queryBody(sql);
   const info = useConnection.getState().info ?? await serverInfo(address);
   useConnection.setState({ info, status: 'ok', error: '' });
@@ -186,7 +186,7 @@ const LIVE_SETTINGS = {
  */
 export async function liveSend(sql: string, purpose: string, format: 'JSON' | 'ArrowStream', opts: { kind?: 'sql' | 'chart'; signal?: AbortSignal } = {}): Promise<Response> {
   const { address } = useConnection.getState();
-  if (!address) throw new Error('This dataset is Live in ClickHouse, and there is no connection. Connect again in the settings menu under ClickHouse.');
+  if (!address) throw new Error('This dataset is Live in ClickHouse, and there is no connection. Connect again in Settings, at the bottom left, under ClickHouse.');
   const info = useConnection.getState().info ?? await serverInfo(address);
   if (!useConnection.getState().info) useConnection.setState({ info, status: 'ok', error: '' });
   return send(address, sql, purpose, { readonly: info.readonly, settings: { ...LIVE_SETTINGS, default_format: format }, ...opts });

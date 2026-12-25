@@ -194,7 +194,7 @@ function RiskGroups({ groups, outcome, what }: { groups: Group[]; outcome: strin
             <th scope="row" className="pr-2 text-left font-normal text-ink-2">{i === 0 ? 'Lowest' : i === groups.length - 1 ? 'Highest' : i + 1}</th>
             <td className="pr-2">{pct(g.predicted)}</td>
             <td className="whitespace-nowrap pr-2">{pct(g.actual)} <span className="text-muted">({count(g.total)})</span></td>
-            <td className="w-24"><span aria-hidden className="relative block h-2.5 bg-wash"><span className="block h-full bg-[var(--hue-blue)]" style={{ width: `${g.actual / max * 100}%` }} /><span className="absolute -inset-y-0.5 w-0.5 bg-ink" style={{ left: `calc(${g.predicted / max * 100}% - 1px)` }} /></span></td>
+            <td className="w-24"><span aria-hidden className="relative block h-2.5 bg-wash"><span className="block h-full bg-chart-primary" style={{ width: `${g.actual / max * 100}%` }} /><span className="absolute -inset-y-0.5 w-0.5 bg-ink" style={{ left: `calc(${g.predicted / max * 100}% - 1px)` }} /></span></td>
           </tr>
         ))}
       </tbody>

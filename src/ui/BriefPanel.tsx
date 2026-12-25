@@ -16,19 +16,18 @@ export function BriefPanel() {
 
   return (
     <div className="p-4">
-      <h2 className="text-sm font-semibold">Brief</h2>
+      <h2 className="text-[13px] font-semibold">Definitions</h2>
       <p className="mt-1 text-xs text-muted">
         What the numbers mean. Every chart is built from it. {counts.confirmed} confirmed · {counts.assumed} assumed · {counts.open} open
       </p>
 
       {defs.length > 0 && (
         <>
-          <h3 className="mt-4 mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Definitions</h3>
-          <div className="space-y-2">{defs.map((f) => <FieldRow key={f.id} field={f} />)}</div>
+          <div className="mt-4 space-y-2">{defs.map((f) => <FieldRow key={f.id} field={f} />)}</div>
         </>
       )}
 
-      <h3 className="mt-5 mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Columns</h3>
+      <h3 className="mb-2 mt-5 text-[12px] font-medium text-ink-2">Columns</h3>
       <div className="space-y-2">
         {roles.map((f) => {
           const kind = pack.roles.find((r) => r.id === f.id)?.kind ?? 'any';

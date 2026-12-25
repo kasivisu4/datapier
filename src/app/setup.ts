@@ -92,7 +92,7 @@ export function cantStart(setup: Setup, goal: Goal, ctx: SetupContext, facts: Se
   if (!setup.inputs.some((x) => !goal.extra.some((e) => e.name === x))) return 'Tick at least one column.';
   if (facts.usable < 200) return `Only ${facts.usable.toLocaleString('en-US')} rows can be learned from. A model needs at least 200.`;
   if (facts.yes != null && Math.min(facts.yes, facts.usable - facts.yes) < 40) return 'There are too few rows of one kind to learn from.';
-  return connected ? null : 'Connect the model runner first: open the menu at the top right, under Predictions.';
+  return connected ? null : 'Connect the model runner first: open Settings, at the bottom left, and look for Predictions under AI agents.';
 }
 
 export async function startSetup(): Promise<void> {
