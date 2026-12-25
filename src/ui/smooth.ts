@@ -1,6 +1,7 @@
 // Keeps charts calm while a selection on another chart filters them. Mosaic draws a whole new picture for every
 // result; here the axes are held where they were, and each bar, line and dot moves from its old place to its new one.
 import { dashboardFilter } from './Charts';
+import { markPicked, type DrawnChart } from './zoom';
 
 interface Scale { type?: string; domain?: unknown[] }
 interface Channel { channel: string; as?: string; value?: unknown; field?: unknown }
@@ -191,8 +192,33 @@ function moveFrom(before: Shot, svg: SVGSVGElement, along: Axis, floor: number |
 const svgEl = (name: string, attributes: Record<string, string>) => { const e = document.createElementNS('http://www.w3.org/2000/svg', name); for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v); return e; };
 let shades = 0;
 
-/** What a Mosaic spec can't say about a finished picture: no words cover each other, an area fades out toward zero, and a line of one point can be seen. */
+/** A bar thinner than this keeps its corners: rounded, it would be a needle. */
+export const ROUND_FROM = 8;
+
+/** Which end of each bar is its value, for index.css to round. In a stack that is only the outermost piece. `floor`: where bars start. */
+export function roundEnds(bars: Iterable<SVGElement>, along: Axis, floor: number | undefined) {
+  const [pos, size, still, thick] = along === 'y' ? ['y', 'height', 'x', 'width'] : ['x', 'width', 'y', 'height'];
+  const outer = new Map<string, { el: SVGElement; end: number; out: string }>();
+  for (const el of bars) {
+    el.removeAttribute('data-end');
+    const n = (k: string) => Number(el.getAttribute(k));
+    if (n(thick) < ROUND_FROM || !n(size)) continue;
+    const at = n(pos), to = at + n(size), below = floor !== undefined && (along === 'y' ? (at + to) / 2 > floor : (at + to) / 2 < floor);
+    // Up and to the right for values over zero, down and to the left for those under it.
+    const low = (along === 'y') !== below, end = low ? at : to, key = `${Math.round(n(still))}|${below}`, had = outer.get(key);
+    if (!had || (low ? end < had.end : end > had.end)) outer.set(key, { el, end, out: along === 'y' ? (below ? 'bottom' : 'top') : below ? 'left' : 'right' });
+  }
+  for (const { el, out } of outer.values()) el.setAttribute('data-end', out);
+}
+
+/** Pictures already finished. It is done once, before they move: a moving bar has neither its length nor its place yet. */
+const finished = new WeakSet<SVGSVGElement>();
+
+/** What a Mosaic spec can't say about a finished picture: no words cover each other, a bar is rounded where its value ends, an area fades out toward zero, and a line of one point can be seen. */
 function finish(svg: SVGSVGElement, along: Axis) {
+  if (finished.has(svg)) return;
+  finished.add(svg);
+  for (const g of svg.querySelectorAll('g[aria-label="bar"], g[aria-label="rect"]')) roundEnds([...g.children].filter((e) => e.localName === 'rect') as SVGElement[], along, floorOf(svg, along));
   // A label centred on a line at the very end of the axis would stick out of the chart.
   const edge = svg.getBoundingClientRect();
   if (edge.width) for (const text of svg.querySelectorAll('g[data-index][aria-label="text"] text')) {
@@ -248,6 +274,7 @@ export function finishPlot(plot: SmoothPlot) {
 export function followOn(old: Element | null | undefined, plot: SmoothPlot) {
   const was = old?.firstElementChild, now = plot.element.firstElementChild;
   const along = valueAxis(plot.marks[0]?.type);
+  if (isSvg(now)) finish(now, along);
   if (isSvg(was) && isSvg(now) && sameSize(was, now)) moveFrom(shoot(was, along), now, along, floorOf(now, along));
 }
 const sameSize = (a: SVGSVGElement, b: SVGSVGElement) => a.getAttribute('viewBox') === b.getAttribute('viewBox');
@@ -289,6 +316,7 @@ export function smooth(plot: SmoothPlot) {
       held = r && r.length === 2 && r.every((v) => typeof v === 'number') ? (r as Range) : null;
     }
     finish(now, along);
+    markPicked(plot as unknown as DrawnChart);
     if (before && isSvg(was) && sameSize(was, now)) {
       cancelAnimationFrame(running.get(was) ?? 0);
       moveFrom(before, now, along, floorOf(now, along));
