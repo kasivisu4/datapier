@@ -1,12 +1,12 @@
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
+import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, sourceShownFor, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
 import { partWords } from '../core/chartParts';
 import { optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { isBlock, isChanged, reduceLayout, type Takeaway, type Tile } from '../core/layout';
-import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, StatusLine, IconButton, NewBlock, SourceLine } from './Blocks';
+import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, StatusLine, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
 import { FilterRail, FilterStrip } from './Filters';
@@ -20,7 +20,7 @@ import { buildSpec, drawFactsOf, type DrawFacts } from '../spec/buildSpec';
 import { COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
 import { autoTitle } from '../spec/compile';
 import type { EditContext } from '../core/chartEdit';
-import { ChartInspector, EditButton, SpecDialog } from './ChartEditor';
+import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog } from './ChartEditor';
 import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
@@ -117,6 +117,8 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
   const focus = useApp((s) => s.focus);
   /** The chart whose options are open beside the page. */
   const inspected = useApp((s) => (s.inspecting && !s.focus && !reading ? s.selectedTile : null));
+  /** A chart selected with its options closed: where its numbers come from shows in their place. */
+  const sourced = useApp((s) => (reading ? null : sourceShownFor(s)));
   /** Brief with everything but the charts away. A selected chart is lit, the rest step back. */
   const presenting = reading && focus;
   // Suggestions read the Tile facts; subscribing here redraws when they arrive.
@@ -233,6 +235,8 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
 
   const numbers = <Kpis version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
   const titleFor = (id: string) => chartById.get(id)?.title ?? failedById.get(id)?.title ?? settings({ id }).title ?? titles.get(id) ?? 'Chart';
+  /** The definitions behind a chart. Your own SQL and answers have none. */
+  const usesOf = (id: string) => chartById.get(id)?.uses.flatMap((u) => (brief.fields[u] ? [brief.fields[u]] : [])) ?? NO_FIELDS;
   const lit = presenting && selected && shownIds.includes(selected) ? selected : null;
 
   const grid = (
@@ -273,7 +277,6 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
             <Card
               key={t.id} className={ring} tile={tile}
               title={<SelectTitle parts={parts}>{c.title}</SelectTitle>}
-              right={!reading && <SourceLine tile={t} fields={uses} />}
               info={<ChartInfo title={c.title} fields={uses} />} takeaway={says} actions={menu}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
@@ -364,8 +367,12 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
         <ChartInspector
           dock={dock} tile={tileById.get(inspected)!} title={titleFor(inspected)}
           drawn={{ ...chartById.get(inspected), longestLabel: drawFacts[inspected]?.longestLabel, categories: drawFacts[inspected]?.categories }}
+          fields={usesOf(inspected)}
           before={shownIds[shownIds.indexOf(inspected) - 1]} after={shownIds[shownIds.indexOf(inspected) + 1]}
         />
+      )}
+      {sourced && shownIds.includes(sourced) && !isBlock(tileById.get(sourced)!) && (
+        <ChartSourcePanel dock={dock} tile={tileById.get(sourced)!} title={titleFor(sourced)} fields={usesOf(sourced)} onEdit={() => inspect(sourced)} />
       )}
       {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}
 
@@ -474,7 +481,7 @@ function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeawa
       className={className} tile={card}
       tone={sqlTile ? 'dashed' : undefined}
       title={<SelectTitle parts={parts}>{tile.patch.title ?? (sqlTile ? 'SQL tile' : 'Answer')}</SelectTitle>}
-      right={!reading && <>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}<SourceLine tile={tile} fields={NO_FIELDS} /></>} takeaway={takeaway} actions={menu}
+      right={!reading && <>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}</>} takeaway={takeaway} actions={menu}
     >
       {!data ? <p className="text-xs text-muted">Running…</p> : data.error ? <p className="text-xs text-bad">{data.error}</p> : <DrawnRows tile={tile.id} height={cell.frame.height}><AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tile.patch.mark)} width={cell.width} frame={cell.frame} /></DrawnRows>}
       {!sqlTile && 'sql' in tile.source && <Maturing sql={tile.source.sql} rows={data?.rows} columns={data?.columns} />}

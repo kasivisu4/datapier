@@ -142,6 +142,8 @@ export interface State extends Place {
   overalls: Record<string, number>;
   /** How many rows the charts use, before filters: the Brief can leave some of the file out. Null until counted. */
   keptRows: number | null;
+  /** For a chart with a filter of its own: the rows that filter keeps, counted like keptRows (before the dashboard's filters). */
+  tileRows: Record<string, number>;
   /** The views Filters made: the dashboard's ('' when unfiltered) and each filtered chart's. `viewFor` reads them. */
   views: { shown: string; tiles: Record<string, string> };
   sqlText: string;
@@ -192,6 +194,7 @@ const initialState = (): State => ({
   checks: [],
   filterActive: false,
   keptRows: null,
+  tileRows: {},
   selection: null,
   answers: {},
   chat: [],
@@ -327,7 +330,7 @@ export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' |
 export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
   drafts++;
   const p = packById(saved.packId);
-  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
   await applyView(p.viewName, p.compileSelect(brief()));
@@ -432,7 +435,7 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     set({
       ...goTo(get(), 'explore'), choosing: false, profile, fileName, packId: p.id, openedShare: title,
       history: { present: { brief: shared, layout }, past: [] },
-      built: false, skipped: [], keptRows: null, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED,
+      built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED,
       sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
     await applyView(p.viewName, p.compileSelect(shared));
@@ -464,7 +467,7 @@ let drafts = 0;
 async function startBrief(profile: DatasetProfile, packId?: string) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
-  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], keptRows: null, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED, highlights: {}, overalls: {} });
+  set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED, highlights: {}, overalls: {} });
   logEvent({ kind: 'app', source: 'Pick Domain pack', title: `Domain pack: ${chosen.label}`, status: 'ok', response: { pack: chosen.id, fit: chosen.fit(profile) } });
   const rules = chosen.draftFields(profile);
   const byModel = (await modelReady()) ? await draftWithModel(chosen, profile, rules) : null;
@@ -768,6 +771,7 @@ async function syncViews() {
   const dashWhere = narrowing().where;
   const shown = dashWhere ? await make(`${p.viewName}_f${filterHash(dashWhere)}`, p.viewName, dashWhere) : '';
   const own: Record<string, string> = {};
+  const counts: Promise<[string, number] | null>[] = [];
   for (const t of tiles()) {
     if (t.source.kind !== 'brief' && t.source.kind !== 'chart') continue;
     const spec = tileSpec(t);
@@ -776,10 +780,17 @@ async function syncViews() {
     if (!where) continue;
     const from = shown || p.viewName;
     own[t.id] = await make(`${from}_t${filterHash(where)}`, from, where);
+    counts.push(countRows(p.viewName, where, t.id));
   }
   const next = { shown, tiles: own };
   if (JSON.stringify(next) !== JSON.stringify(get().views)) set({ views: next });
+  const tileRows = Object.fromEntries((await Promise.all(counts)).filter((c): c is [string, number] => c != null));
+  if (JSON.stringify(tileRows) !== JSON.stringify(get().tileRows)) set({ tileRows });
 }
+
+/** Rows a chart's own filter keeps, counted like keptRows: before the dashboard's filters, which every chart shares. */
+const countRows = (view: string, where: string, tileId: string) =>
+  query(`SELECT count(*) AS n FROM ${quoteIdent(view)} ${where}`, `Count the rows of ${tileId}`).then(([r]): [string, number] | null => [tileId, Number(r?.n)], () => null);
 
 /** The Filters that still fit the data, and their WHERE clause. One that no longer fits is left out. */
 function usableFilters(filters: readonly Filter[] | undefined, ctx = { brief: brief(), fields: fieldTypes() }) {
@@ -1142,6 +1153,13 @@ export const goBack = () => set((s) => stepBack(s));
 export const selectTile = (tile: string, part: Omit<SelectedPart, 'tile'> | null = null) => set({ selectedTile: tile, selectedPart: part && { tile, ...part } });
 /** Open the inspector on a chart. The conversation makes room: the dashboard can't give up both sides. */
 export const inspect = (tile: string) => set((s) => ({ selectedTile: tile, selectedPart: s.selectedPart?.tile === tile ? s.selectedPart : null, inspecting: true, historyOpen: false }));
+/**
+ * The chart whose source shows on the right without its options: one selected on purpose (its title, a part of it, or
+ * Ask). Not while its options are open (they have it too), the conversation is open, or in Focus, and not for a bar or a
+ * row clicked to narrow the dashboard: that is a filter, and the panel would cover what it narrows.
+ */
+export const sourceShownFor = (s: Pick<State, 'selectedTile' | 'selectedPart' | 'inspecting' | 'focus' | 'historyOpen'>): string | null =>
+  s.selectedTile && !s.inspecting && !s.focus && !s.historyOpen && !(s.selectedPart?.tile === s.selectedTile && s.selectedPart.part === 'marks') ? s.selectedTile : null;
 /** Let go of the selected chart. Its inspector closes with it. */
 export const letGo = () => set(NOTHING_SELECTED);
 

@@ -193,28 +193,43 @@ const Definitions = ({ fields }: { fields: BriefField[] }) => fields.map((f) => 
   <span key={f.id} className="block text-ink-2">{f.label}: <span className="text-ink">{optionLabel(f)}</span> <span className={f.status === 'confirmed' ? 'text-good' : 'text-warn'}>({f.status})</span></span>
 ));
 
-/** Where a chart's numbers come from, beside its title. Opens the definitions and the query, to read. */
-export function SourceLine({ tile, fields }: { tile: Tile; fields: BriefField[] }) {
-  const [open, setOpen] = useState(false);
-  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+const n = (x: number) => x.toLocaleString('en-US');
+
+/**
+ * Where a chart's numbers come from, in words: the file and the rows the chart uses, then how those came about. `kept`:
+ * the rows the definitions keep (none for your own SQL, which reads what it reads). `own`: what the chart's own filter keeps.
+ */
+export function sourceFacts({ fileName, profile, kept, own }: { fileName: string; profile: { rows: number; totalRows?: number; live?: boolean } | null; kept: number | null; own?: number }): { rows: string; where: string; details: string[] } {
+  if (!profile) return { rows: '', where: '', details: [] };
+  const details: string[] = [];
+  if (profile.totalRows) details.push(`${fileName} was cut to the first ${n(profile.rows)} of ${n(profile.totalRows)} rows.`);
+  if (kept != null && kept < profile.rows) details.push(`The definitions leave out ${n(profile.rows - kept)} of its ${n(profile.rows)} rows.`);
+  if (own != null) details.push(`This chart's own filter keeps ${n(own)} of them.`);
+  return { rows: `${n(own ?? kept ?? profile.rows)} rows`, where: profile.live ? 'live' : 'in this browser', details };
+}
+
+/**
+ * Where a chart's numbers come from, in the pane on the right: the file and its rows, the definitions behind the chart and
+ * whether each is confirmed, and the query. In the chart's options, and on its own while a chart is selected.
+ */
+export function ChartSource({ tile, fields }: { tile: Tile; fields: BriefField[] }) {
   const fileName = useApp((s) => s.fileName);
   const profile = useApp((s) => s.profile);
   // Your own SQL reads what it reads; every other chart reads the rows the definitions keep.
   const kept = useApp((s) => (tile.source.kind === 'sql' ? null : s.keptRows));
-  const sql = open ? sqlBehind(tile) : null;
+  const own = useApp((s) => s.tileRows?.[tile.id]);
+  return <SourceDetails fileName={fileName} facts={sourceFacts({ fileName, profile, kept, own })} fields={fields} sql={sqlBehind(tile)} />;
+}
+
+export function SourceDetails({ fileName, facts, fields, sql }: { fileName: string; facts: ReturnType<typeof sourceFacts>; fields: BriefField[]; sql: string | null }) {
   return (
-    <div ref={box} className="min-w-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} title="Where these numbers come from" className="block h-6 max-w-full cursor-pointer truncate text-[12px] text-muted hover:text-ink hover:underline hover:underline-offset-2">
-        {fileName}{profile && ` · ${(kept ?? profile.rows).toLocaleString('en-US')} rows${profile.live ? ' live' : ''}`}
-      </button>
-      {open && (
-        <div role="group" aria-label="Where these numbers come from" className="menu absolute right-3 top-10 z-30 max-h-80 w-[min(26rem,calc(100%-24px))] min-w-64 space-y-2 overflow-y-auto p-3 text-[12px]">
-          <p><b className="font-medium">{fileName}</b>{profile?.totalRows ? `, the first ${profile.rows.toLocaleString('en-US')} of ${profile.totalRows.toLocaleString('en-US')} rows` : ''}{profile && kept != null && kept < profile.rows ? `, ${(profile.rows - kept).toLocaleString('en-US')} of its ${profile.rows.toLocaleString('en-US')} rows left out by the definitions` : ''}</p>
-          {fields.length > 0 && <div className="space-y-1"><Definitions fields={fields} /></div>}
-          {sql ? <SqlBlock sql={sql} /> : <p className="text-muted">No query: this chart can't be read as a table.</p>}
-        </div>
-      )}
-    </div>
+    <section data-source aria-label="Where these numbers come from" className="space-y-2 text-[12px]">
+      <h3 className="text-muted">Where these numbers come from</h3>
+      <p><b className="font-medium text-ink">{fileName}</b>{facts.rows && <span className="text-ink-2"> · {facts.rows} · {facts.where}</span>}</p>
+      {facts.details.length > 0 && <p className="text-ink-2">{facts.details.join(' ')}</p>}
+      {fields.length > 0 && <div className="space-y-1"><Definitions fields={fields} /></div>}
+      {sql ? <SqlBlock sql={sql} /> : <p className="text-muted">No query: this chart can't be read as a table.</p>}
+    </section>
   );
 }
 
