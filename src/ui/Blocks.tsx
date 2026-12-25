@@ -146,7 +146,7 @@ function LineEdit({ value, label, placeholder, className, max, save, open, onClo
   /** The words it opened with: a filter can change what is shown while it is open, and that is no edit. */
   const start = useRef(value);
   const close = () => { setDraft(null); onClose?.(); };
-  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; start.current = value; setDraft(value); }} className={cx('block max-w-full cursor-text rounded text-left hover:bg-wash', lines === 2 ? 'line-clamp-2' : 'truncate', !value && 'text-hint', className)}>{value || placeholder}</button>;
+  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; start.current = value; setDraft(value); }} className={cx('max-w-full cursor-text rounded text-left hover:bg-wash', lines === 2 ? 'line-clamp-2' : 'block truncate', !value && 'text-hint', className)}>{value || placeholder}</button>;
   return (
     <input
       autoFocus value={draft} maxLength={max} aria-label={label} placeholder={placeholder} className={cx('block w-full rounded bg-transparent outline-none ring-1 ring-edge', className)}

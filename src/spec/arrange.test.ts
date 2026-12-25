@@ -197,6 +197,12 @@ describe('a chart beside one that is resized', () => {
       expect(170 + frame.height).toBeLessThanOrEqual(box.h * 40 - 16);
     }
   });
+  it('stays level when that costs its lines only a pixel each', () => {
+    // Heights kept from before the words came: 252px for 20 names, where 260 is the least it asks for.
+    const kept = pullBottom(pullBottom(FIVE, 'a', 13), 'b', 13);
+    const cells = arrange(stored(kept, { a: { chrome: 188, head: 100 }, b: { chrome: 140, head: 100, bars: 20 } }), 1000);
+    expect(of(cells, 'b').frame).toEqual(of(cells, 'a').frame);
+  });
   it('keeps a line of its own for each name down its side', () => {
     const cells = arrange(stored(pullBottom(FIVE, 'b', 1), with_), 1000), { frame } = of(cells, 'b');
     expect((frame.height - frame.marginTop - frame.marginBottom) / 20).toBeGreaterThanOrEqual(13);
