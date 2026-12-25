@@ -191,6 +191,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const placed = useMemo(() => (reading ? tiles.filter((t) => !(t.source.kind === 'text' && t.source.style === 'note')) : preview ? reduceLayout({ tiles }, { type: 'arrange', tiles: placesOf(preview) }, tiles).tiles : tiles), [tiles, preview, reading]);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [used, setUsed] = useState<number | null>(null);
+  const tileRows = useApp((s) => s.tileRows);
   // What each card needs besides its plot: the rest of its height is the chart's.
   const [chrome, setChrome] = useState<Record<string, number>>({});
   const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome, undefined, !reading),
@@ -320,6 +321,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
                 <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={isFull ? { ...c.spec, width: at.width, height: at.frame.height } : c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={at.width} frame={at.frame} />
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
+              {(used === 0 || tileRows[t.id] === 0) && <p className="mt-2 text-[12px] text-ink-2">No rows match the filters.</p>}
               {maturing(specs.get(t.id)) && <p className="mt-2 text-[12px] leading-[1.4] text-muted">{maturing(specs.get(t.id))}</p>}
               {!!specs.get(t.id)?.filter?.length && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
