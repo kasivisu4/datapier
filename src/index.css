@@ -298,6 +298,11 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 .drag-says:empty { display: none; }
 /* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
 .mosaic-chart .plot { flex-direction: column; }
+/* Clear of the axis's title above it, with a little air between its lines. The room is padding, so measuring the legend counts it. */
+.mosaic-chart .legend { padding-top: 6px; }
+.mosaic-chart .legend [class$="-swatches-wrap"] { min-height: 0; margin: 0; row-gap: 3px; font: 11px/15px var(--font-sans); color: var(--color-ink-2); }
+.mosaic-chart .legend [class$="-swatch"] { margin-right: 12px; }
+.mosaic-chart .legend [class$="-swatch"] > svg { width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
 .mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: var(--chart-grid); stroke-opacity: 1; }
 .mosaic-chart g[data-index] > rect:hover { fill-opacity: 0.82; }

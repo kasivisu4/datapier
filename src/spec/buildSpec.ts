@@ -479,6 +479,8 @@ export function buildSpec(
   alone?: { width: number; plot: number },
   /** Shorter charts, for a page to work on rather than read. */
   dense = false,
+  /** How much of `chrome` is each card's header. Given, plots side by side start level under titles of one line and two. */
+  heads: Record<string, number> = {},
 ): { spec: Spec; charts: ChartInfo[]; cells: Cell[]; slots: Slot[]; failed?: ChartFailure[] } {
   const byId = new Map<string, PackChart>(pack.charts(brief).map((c) => [c.id, c]));
   const base = { brief, measures: pack.measures(brief), fields };
@@ -486,7 +488,7 @@ export function buildSpec(
   const failed: ChartFailure[] = [];
   const slots: Slot[] = [];
   const draw = new Map<string, (width: number, frame: Frame) => Spec>();
-  const placeOf = (id: string, look: Look = {}): Slot => ({ id, at: look.at, width: look.width, height: look.height, chrome: chrome[id], ...(dense ? { dense } : {}) });
+  const placeOf = (id: string, look: Look = {}): Slot => ({ id, at: look.at, width: look.width, height: look.height, chrome: chrome[id], ...(heads[id] != null ? { head: heads[id] } : {}), ...(dense ? { dense } : {}) });
   for (const t of tiles) {
     if (t.patch.look?.hidden) {
       slots.push({ ...placeOf(t.id, t.patch.look), gone: true });
@@ -522,7 +524,7 @@ export function buildSpec(
       continue;
     }
     const f = { ...facts[t.id], across: facts[t.id]?.across ?? cardWidth(slot, width) };
-    Object.assign(slot, needs(out.shape, out.look, f), { chrome: Math.max(slot.chrome ?? 0, CHROME + WORDS) + ('shade' in out.shape && out.shape.shade ? RAMP : 0) });
+    Object.assign(slot, needs(out.shape, out.look, f), { chrome: Math.max(slot.chrome ?? 0, CHROME + WORDS + (('shade' in out.shape && out.shape.shade) || ('color' in out.shape && out.shape.color) ? RAMP : 0)) });
     draw.set(t.id, (w, frame) => tidy(toMosaic(out.shape, out.look, view, w, frame, f)));
     const categorical = out.shape.type === 'bar-by-category' || out.shape.type === 'ranked-bars' || out.shape.type === 'dot-plot';
     const shown = categorical ? limitOf(out.shape, out.look, f) : undefined;

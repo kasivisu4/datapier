@@ -168,9 +168,38 @@ describe('charts on the page', () => {
   it('have level plots when they are side by side, whatever words are under them', () => {
     const cells = arrange(stored(FIVE, { a: { chrome: 66 }, b: { chrome: 110 } }), 1000);
     expect(cells[0].frame).toEqual(cells[1].frame);
-    // Beside a taller chart, a chart uses all of its own card.
+    // Beside a taller chart too: the tall one gets all the height it was pulled to.
     const uneven = arrange(stored(pullBottom(FIVE, 'a', 18), { a: { chrome: 110 }, b: { chrome: 66 } }), 1000);
     expect(uneven[0].frame.height).toBeGreaterThan(2 * uneven[1].frame.height - 40);
+  });
+});
+
+describe('a chart beside one that is resized', () => {
+  // A color legend and a two-line title on one, neither on the other.
+  const with_ = { a: { chrome: 170, head: 66 }, b: { chrome: 84, head: 42, bars: 20 } };
+  const at = (h: number) => arrange(stored(pullBottom(FIVE, 'a', h), with_), 1000);
+  const of = (cells: ReturnType<typeof arrange>, id: string) => cells.find((c) => c.id === id)!;
+  it('is drawn the same, however tall or short the other is pulled', () => {
+    const first = of(at(9), 'b');
+    for (const h of [6, 8, 10, 14, 20, 30]) expect(of(at(h), 'b')).toEqual(first);
+  });
+  it('starts level with it, under the taller of the two headers', () => {
+    expect(at(14).filter((c) => c.box.y === 0).map((c) => c.head)).toEqual([66, 66]);
+  });
+  it('has room for the tallest header and the most words, when they are on different cards', () => {
+    const cells = arrange(stored(FIVE, { a: { chrome: 100, head: 66 }, b: { chrome: 150, head: 42 } }), 1000);
+    const { box, frame } = of(cells, 'b');
+    expect(66 + (150 - 42) + frame.height).toBeLessThanOrEqual(box.h * 40 - 16);
+  });
+  it('never holds more than its card does, even at its shortest', () => {
+    for (const h of [1, 6, 9, 14]) {
+      const { box, frame } = of(at(h), 'a');
+      expect(170 + frame.height).toBeLessThanOrEqual(box.h * 40 - 16);
+    }
+  });
+  it('keeps a line of its own for each name down its side', () => {
+    const cells = arrange(stored(pullBottom(FIVE, 'b', 1), with_), 1000), { frame } = of(cells, 'b');
+    expect((frame.height - frame.marginTop - frame.marginBottom) / 20).toBeGreaterThanOrEqual(13);
   });
 });
 

@@ -39,6 +39,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Making a chart taller or shorter no longer upsets it or the one beside it. A color legend stays inside its card, clear of the axis title. A title on two lines no longer sets one plot lower than its neighbour's. The chart beside the one being resized keeps its size, names down the side of a chart no longer touch when it is short, and the hint under a histogram is not cut off mid-word.
 - Filters picked quickly one after another are all kept. Before, the second click could replace the first. The filters in force are now in the line under Explore's headline numbers, so the filters and charts no longer move down when the first one is set.
 - Charts with no rows left by the filters say so, instead of staying blank.
 - A column holding `NaN` or infinity no longer breaks its charts and numbers: those values count as missing. Totals above 9 quadrillion show, instead of loading forever.

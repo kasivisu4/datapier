@@ -45,6 +45,8 @@ export interface Slot extends Placed {
   min?: number;
   /** What its card needs besides the plot, in pixels: its header, and any words under the chart. */
   chrome?: number;
+  /** How much of that is its header, once measured: a title on two lines makes room above every plot beside it. */
+  head?: number;
   /** A block of words: exactly this many rows, whatever is beside it. */
   rows?: number;
   /** On a page to work on (Explore), where more charts in sight matter more than size: a height nobody chose is shorter. */
@@ -67,6 +69,8 @@ export interface Cell {
   /** The width a chart is drawn at, so it fills its card exactly instead of being scaled. */
   width: number;
   frame: Frame;
+  /** The height of the tallest header beside it, for its own to match, so the plots start level. */
+  head?: number;
 }
 
 /** A Tile's share of a row until someone changes it: two side by side. */
@@ -85,14 +89,14 @@ const BELOW = 40;
 export const PLOT = { normal: 190, large: 300, most: 560 };
 /** The box of an ordinary chart, for what stands in for one before its data is in. */
 export const PLOT_FRAME: Frame = { height: TOP + PLOT.normal + BELOW, marginTop: TOP, marginBottom: BELOW };
-const PER_BAR = { normal: 18, large: 22, least: 11 };
+const PER_BAR = { normal: 18, large: 22, least: 13 };
 /** The same where charts are dense. 144 fits an ordinary card into whole rows, with nothing left over under the plot. */
 const DENSE = { plot: { normal: 144, large: 240 }, bar: { normal: 14, large: 18 } };
 /** A card's header, padding and border, until it has been measured. */
 export const CHROME = 62;
 /** The line of words under a chart. Every chart leaves room for one, so a chart looks the same whatever is beside it. */
 export const WORDS = 22;
-/** What a legend from low to high needs on top of that: it has a name above and numbers below. */
+/** What a color legend needs on top of that, until it has been measured. */
 export const RAMP = 24;
 
 /** Below this, charts side by side can't be read: one column, whatever the Grid says. */
@@ -101,8 +105,10 @@ export const oneColumn = (width: number) => width < 600;
 export const rowsFor = (plot: number, chrome = CHROME, below = BELOW) => Math.max(LEAST.h, Math.ceil((chrome + TOP + plot + below + GAP) / STEP));
 /** Rows for words this tall in pixels: a block has no plot, header or least size. */
 export const rowsForWords = (px: number) => Math.max(1, Math.ceil((px + GAP) / STEP));
+/** The shortest plot, in pixels. */
+const LEAST_PLOT = 60;
 /** The plot a box this tall holds, in pixels. */
-export const plotOf = (h: number, chrome = CHROME, below = BELOW) => Math.max(60, h * STEP - GAP - chrome - TOP - below);
+export const plotOf = (h: number, chrome = CHROME, below = BELOW) => Math.max(LEAST_PLOT, h * STEP - GAP - chrome - TOP - below);
 
 /** The rows a Tile needs on its own. */
 function wants(s: Slot, large: boolean): number {
@@ -112,8 +118,26 @@ function wants(s: Slot, large: boolean): number {
   const plot = s.height || (s.bars == null ? plots[k] : Math.min(PLOT.most, Math.max(plots[k], s.bars * perBar[k])));
   return Math.max(needs(s), rowsFor(plot, s.chrome, s.below));
 }
+/** The shortest plot it can be read at: a line for each category's name. */
+const leastPlot = (s: Slot) => (s.bars ? Math.max(LEAST_PLOT, Math.min(PLOT.most, s.bars * PER_BAR.least)) : LEAST_PLOT);
 /** The fewest rows it can be read at. */
-const needs = (s?: Slot) => s?.rows ?? Math.max(LEAST.h, s?.bars ? rowsFor(Math.min(PLOT.most, s.bars * PER_BAR.least), s.chrome, s.below) : 0);
+const needs = (s: Slot) => s.rows ?? rowsFor(leastPlot(s), s.chrome, s.below);
+
+/** What a chart needs around its plot when the plots of these charts, side by side, start and end level. */
+function roomOf(row: Slot[]): { chrome: number; below: number; head?: number } {
+  const charts = row.filter((s) => !s.rows);
+  const heads = charts.flatMap((s) => (s.head == null ? [] : [s.head]));
+  const chromes = charts.map((s) => s.chrome ?? CHROME);
+  const below = Math.max(BELOW, ...charts.map((s) => s.below ?? 0));
+  if (!heads.length || heads.length < charts.length) return { chrome: Math.max(CHROME, ...chromes), below };
+  // The tallest header, and the most words under a plot, may be on different cards.
+  const head = Math.max(...heads);
+  return { chrome: head + Math.max(...charts.map((s, i) => chromes[i] - s.head!)), below, head };
+}
+/** What a Tile needs around its own plot, its header as tall as the tallest beside it. */
+const ownChrome = (s: Slot, head?: number) => (s.chrome ?? CHROME) + (head != null && s.head != null ? Math.max(0, head - s.head) : 0);
+/** A Tile that leaves the room its neighbours need too. */
+const among = (s: Slot, row: Slot[]): Slot => (s.rows ? s : { ...s, ...roomOf(row) });
 
 const right = (b: Box) => b.x + b.w;
 const bottom = (b: Box) => b.y + b.h;
@@ -176,8 +200,8 @@ function flow(slots: Slot[], width: number): Grid {
   let y = 0;
   return rows.flatMap((row) => {
     const w = columnsFor(row.map((s) => s.width ?? DEFAULT_WIDTH));
-    const h = Math.max(...row.map((s) => wants(s, row.length === 1)));
-    const charts = row.filter((s) => !s.rows), tall = charts.length ? Math.max(...charts.map((s) => wants(s, row.length === 1))) : h;
+    const h = Math.max(...row.map((s) => wants(among(s, row), row.length === 1)));
+    const charts = row.filter((s) => !s.rows), tall = charts.length ? Math.max(...charts.map((s) => wants(among(s, row), row.length === 1))) : h;
     let x = 0;
     const out = row.map((s, i) => { const t = { id: s.id, x, y, w: w[i], h: s.rows ?? tall, ...(s.height ? {} : { auto: true }) }; x += w[i]; return t; });
     y += h;
@@ -250,8 +274,11 @@ export function gridFor(slots: Slot[], width: number): Grid {
   if (!placed.length) return flow(shown, width);
   const stored: Grid = placed.map((s) => ({ id: s.id, ...clean(s.at!), ...(s.at!.h ? {} : { auto: true }) }));
   // Heights nobody chose are the same for charts side by side.
-  const tall = (t: GridTile) => Math.max(...stored.filter((o) => o.auto && o.y === t.y && !byId.get(o.id)!.rows).map((o) => wants(byId.get(o.id)!, o.w === COLUMNS)));
-  const sized = stored.map((t) => ({ ...t, h: byId.get(t.id)!.rows ?? (t.auto ? tall(t) : Math.max(t.h, needs(byId.get(t.id)))) }));
+  const rowOf = (t: GridTile) => stored.filter((o) => o.y === t.y && !byId.get(o.id)!.gone).map((o) => byId.get(o.id)!);
+  const beside = (t: GridTile) => among(byId.get(t.id)!, rowOf(t));
+  const least = (t: GridTile) => { const s = byId.get(t.id)!; return needs({ ...s, chrome: ownChrome(s, roomOf(rowOf(t)).head) }); };
+  const tall = (t: GridTile) => Math.max(...stored.filter((o) => o.auto && o.y === t.y && !byId.get(o.id)!.rows).map((o) => wants(beside(o), o.w === COLUMNS)));
+  const sized = stored.map((t) => ({ ...t, h: byId.get(t.id)!.rows ?? (t.auto ? tall(t) : Math.max(t.h, least(t))) }));
   let grid = settle(sized);
   for (const s of placed) if (s.gone) grid = remove(grid, s.id);
   // Too narrow a window for some: as many side by side as fit, in the same order. What is stored isn't changed.
@@ -272,10 +299,14 @@ export function arrange(slots: Slot[], width: number): Cell[] {
   const byId = new Map(slots.map((s) => [s.id, s]));
   const grid = gridOnScreen(slots, width);
   return grid.map((t) => {
-    // Charts side by side with the same top and bottom leave the same room around the plot, so their axes are level.
-    const beside = grid.filter((o) => o.y === t.y && o.h === t.h).map((o) => byId.get(o.id)!);
-    const chrome = Math.max(...beside.map((s) => s.chrome ?? CHROME)), below = Math.max(BELOW, ...beside.map((s) => s.below ?? 0));
-    return { id: t.id, box: clean(t), width: Math.max(120, Math.floor(pixels(t.w, width) - CARD_INSET)), frame: frameOf(plotOf(t.h, chrome, below), below) };
+    const mine = byId.get(t.id)!;
+    // Charts side by side leave the same room around the plot, so their axes are level. Also when one of them is
+    // taller: pulling its edge must not redraw the chart beside it.
+    const row = roomOf(mine.rows ? [mine] : grid.filter((o) => o.y === t.y).map((o) => byId.get(o.id)!));
+    // Except where that leaves too little to read it by: then it keeps only what it needs itself.
+    const least = mine.rows ? LEAST_PLOT : leastPlot(mine);
+    const plot = Math.max(plotOf(t.h, row.chrome, row.below), Math.min(least, plotOf(t.h, ownChrome(mine, row.head), row.below)));
+    return { id: t.id, box: clean(t), width: Math.max(120, Math.floor(pixels(t.w, width) - CARD_INSET)), frame: frameOf(plot, row.below), ...(row.head != null && !mine.rows ? { head: row.head } : {}) };
   });
 }
 

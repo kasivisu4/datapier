@@ -236,7 +236,8 @@ We had rows with stacked columns before. A height then belonged to the whole row
 
 `arrange(slots, width)` turns the Grid into cells for one window:
 
-- **Level plots.** Cards side by side with the same top and height get the same margins, set by the neediest one, so their plots start level and share a baseline.
+- **Level plots.** Cards side by side with the same top get the same room around their plots, set by the neediest one: the tallest header, and the most under a plot. So the plots start level, share a baseline when the cards are as tall, and pulling one card's edge doesn't redraw the chart beside it.
+- **Measured cards.** A card's header, color legend and words are measured (`useChrome` in `Dashboard.tsx`), and a card is never shorter than they need with a readable plot: 13px for each name down the side.
 - **Extras go under the chart:** filter chips, "The 10 largest of 20", legends and notices. Above it, they would push one plot down.
 - **Narrow windows don't change what is stored.** Cards too narrow to read wrap in that window only. Below 600px there is one column.
 

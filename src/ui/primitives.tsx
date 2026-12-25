@@ -40,7 +40,7 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bu
 }
 
 /** A card on the dashboard: which Tile it is, its place in the grid, what a press on its header starts (a drag), and the edges to pull. Without those two it stays where it is. */
-export interface CardTile { id: string; place?: CSSProperties; grab?: (e: PointerEvent) => void; edges?: ReactNode; /** It fills the window (ui/fullView.ts). */ full?: boolean }
+export interface CardTile { id: string; place?: CSSProperties; grab?: (e: PointerEvent) => void; edges?: ReactNode; /** The least height of its header, so the plots beside each other start level. */ head?: number; /** It fills the window (ui/fullView.ts). */ full?: boolean }
 
 /**
  * A card. On the dashboard its header has the title, `info` beside it and the one-line `takeaway` under it; `actions`
@@ -51,7 +51,7 @@ export function Card({ title, right, children, className, tone, tile, info, take
     <section data-tile={tile?.id} data-full={tile?.full ? '' : undefined} role={tile?.full ? 'dialog' : undefined} aria-modal={tile?.full || undefined} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-edge!', className)}>
       {(title || right) && (
         // On the dashboard, as Brief sets it: room above the title, and the same 16px on each side, which CARD_INSET counts.
-        <header className={cx('flex items-start justify-between gap-2 px-4', tile ? 'pt-[18px]' : 'pt-3 pb-1')}>
+        <header style={tile?.head ? { minHeight: tile.head } : undefined} className={cx('flex items-start justify-between gap-2 px-4', tile ? 'pt-[18px]' : 'pt-3 pb-1')}>
           {tile ? (
             <div className={cx('relative min-w-0 max-w-full shrink-0 grow', tile.grab && 'cursor-grab')} onPointerDown={tile.grab} title={tile.grab && 'Drag to move this chart'}>
               {tile.grab && <span data-grip aria-hidden className="grip absolute -left-3 top-0 flex h-6 w-3 touch-none items-center justify-center text-hint">
