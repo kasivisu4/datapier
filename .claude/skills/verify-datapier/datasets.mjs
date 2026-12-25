@@ -108,12 +108,12 @@ export async function checkDatasets({ page, out, url, repo }, drive) {
   must('the link stays to be corrected', (await ev(`document.querySelector('[aria-label="Link to a data file"]').value`)) === 'https://huggingface.co/datasets/bigcode/the-stack');
 
   // An agent: a part by name, and one the dataset doesn't have.
-  await clickOn(page, 'the settings menu', `document.querySelector('button[title^="Settings:"]')`);
+  await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'AI agents', `document.querySelector('nav[aria-label="Settings"] button[aria-label="AI agents"]')`);
   const agent = await startAgent(repo, 'Dataset Agent');
   try {
     await clickOn(page, 'the agents switch', `[...document.querySelectorAll('label')].find((l) => l.textContent.includes('Let AI agents use this tab'))`);
     await until('the agent', async () => (await body()).includes('Dataset Agent'), 10_000);
-    await clickOn(page, 'the settings menu', `document.querySelector('button[title^="Settings:"]')`);
+    await clickOn(page, 'Explore', `[...document.querySelectorAll('nav[aria-label="Workspaces"] button')].find((b) => b.textContent.includes('Explore'))`);
     const wrong = await agent.call('data_open', { link: HOUSING, part: 'default/holdout' });
     must('an agent asking for a part that is not there is told which there are', !wrong.ok && wrong.text.includes('Its parts are default/train, default/test, default/validation'), wrong.text);
     // Still on the start page (a reload would turn agents off), so it opens at once.

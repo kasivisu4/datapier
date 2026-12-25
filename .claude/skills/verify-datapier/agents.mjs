@@ -54,8 +54,8 @@ export async function checkAgents({ page, out, url, repo }, drive) {
   const body = () => ev('document.body.innerText');
   const button = (words) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(words)}))`;
   const box = (words) => `[...document.querySelectorAll('label')].find((l) => l.textContent.includes(${JSON.stringify(words)}))`;
-  const menu = () => clickOn(page, 'the settings menu', `document.querySelector('button[title^="Settings:"]')`);
-  const rows = async () => (await body()).match(/([\d,]+)\s*loans/i)?.[1];
+  const menu = async () => { if (await ev(`!!document.querySelector('nav[aria-label="Settings"] button[aria-label="AI agents"]')?.getAttribute('aria-current')`)) return clickOn(page, 'Explore', `[...document.querySelectorAll('nav[aria-label="Workspaces"] button')].find((b) => b.textContent.includes('Explore'))`); if (!(await ev(`!!document.querySelector('nav[aria-label="Settings"] button[aria-label="AI agents"]')`))) await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'AI agents', `document.querySelector('nav[aria-label="Settings"] button[aria-label="AI agents"]')`); };
+  const rows = async () => (await body()).match(/Loans\s+\?\s+([\d,]+)/i)?.[1];
 
   await leaveOthersAlone(page, blocked);
   const one = await startAgent(repo, 'Agent One'), two = await startAgent(repo, 'Agent Two'), site = await fileSite();
@@ -98,7 +98,7 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     // A zoom narrows everything, from one part straight to another too, and only while its chart is in sight.
     const loans = readFileSync(join(process.cwd(), 'public/sample/loans.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(',')[1]);
     const inMonth = (m) => loans.filter((d) => d.startsWith(m)).length.toLocaleString('en-US');
-    const kpi = async () => (await body()).match(/\nLoans\s+([\d,]+)/)?.[1];
+    const kpi = async () => (await body()).match(/\nLoans\s+\?\s+([\d,]+)/)?.[1];
     const all = await kpi();
     const at = async (n, what) => { await until(`${n} loans: ${what}`, async () => (await kpi()) === n, 8000).catch(async (e) => { await shot('failed'); throw new Error(`${e.message} Saw ${await kpi()}`); }); console.log(`ok  ${what}: ${n} loans`); };
     const month = /- (\S*month\S*) \|/.exec(seen.text)[1];

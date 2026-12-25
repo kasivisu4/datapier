@@ -12,7 +12,7 @@ export async function checkPalettes({ page, out }, drive) {
   const must = (what, ok, saw) => { if (!ok) throw new Error(`Not true: ${what}${saw === undefined ? '' : `. Saw ${JSON.stringify(saw)}`}`); console.log(`ok  ${what}`); };
   const shot = async (name) => { await sleep(400); writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
   const theme = (value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-  const menu = (open) => ev(`document.querySelector('button[title^="Settings:"]').getAttribute('aria-expanded') === '${open}'`).then((is) => is || clickOn(page, 'the settings menu', `document.querySelector('button[title^="Settings:"]')`));
+  const menu = async (open) => { if (!open) return clickOn(page, 'Explore', `[...document.querySelectorAll('nav[aria-label="Workspaces"] button')].find((b) => b.textContent.includes('Explore'))`).then(() => sleep(900)); if (!(await ev(`!!document.querySelector('nav[aria-label="Settings"] button[aria-label="Appearance"]')`))) await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'Appearance', `document.querySelector('nav[aria-label="Settings"] button[aria-label="Appearance"]')`); };
   /** The color a variable stands for now, written as the browser writes the colors of what it draws. */
   const token = (name) => ev(`(() => { const e = document.createElement('i'); e.style.color = 'var(--chart-${name})'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; })()`);
   /** The colors a chart's marks are drawn in, each once. */
@@ -75,7 +75,7 @@ export async function checkPalettes({ page, out }, drive) {
   // The chart's title says what colors it, so from here on it goes by its name on the page.
   const id = await ev(`window.__card(${JSON.stringify(STATE)}).closest('[data-tile]').dataset.tile`), chart = `document.querySelector('[data-tile="${id}"]')`;
   const groups = () => ev(`[...new Set([...${chart}.querySelectorAll('g[aria-label=bar] rect')].map((e) => getComputedStyle(e).fill))]`);
-  const colorBy = `document.querySelector('[role=dialog] select[aria-label="Color"]')`;
+  const colorBy = `document.querySelector('aside[data-for] select[aria-label="Color"]')`;
   await until('the Color list', () => ev(`!!${colorBy}`), 5000);
   await ev(`(() => { const s = ${colorBy}; const o = [...s.options].find((x) => x.textContent === 'grade'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await openMenu(page, STATE, false);
@@ -90,16 +90,16 @@ export async function checkPalettes({ page, out }, drive) {
   await theme('light'); await ev(`document.documentElement.dataset.palette = 'editorial'`);
 
   // A color chosen by hand is not the palette's to change, not even blue, which used to be the default.
-  await openMenu(page, GRADE);
-  await clickOn(page, 'blue', `document.querySelector('[role=dialog] button[aria-label="blue"]')`);
+  await openMenu(page, GRADE); await drive.openTab(page, 'Style');
+  await clickOn(page, 'blue', `document.querySelector('aside[data-for] button[aria-label="blue"]')`);
   await openMenu(page, GRADE, false);
   await until('blue bars', async () => (await drawn(GRADE)).join() === 'rgb(66, 105, 208)', 8000);
   await ev(`document.documentElement.dataset.palette = 'vibrant'`);
   await sleep(300);
   must('a color chosen by hand stays when the palette changes', (await drawn(GRADE)).join() === 'rgb(66, 105, 208)', await drawn(GRADE));
   await ev(`document.documentElement.dataset.palette = 'editorial'`);
-  await openMenu(page, GRADE);
-  await clickOn(page, 'the palette color', `document.querySelector('[role=dialog] button[aria-label="palette"]')`);
+  await openMenu(page, GRADE); await drive.openTab(page, 'Style');
+  await clickOn(page, 'the palette color', `document.querySelector('aside[data-for] button[aria-label="palette"]')`);
   await openMenu(page, GRADE, false);
   await until('the palette on it again', async () => (await drawn(GRADE)).join() === (await token('primary')), 8000);
   console.log('ok  and it can follow the palette again');

@@ -28,7 +28,8 @@ export async function fakeModel(roles = ROLES) {
         if (++steps === 1) say({ calls: [{ tool: 'block.heading', args: { text: 'Half a job' } }], done: false, message: '', next: [] });
         return;
       }
-      drafts++;
+      // It is also asked for filters and headline numbers, which are not drafts.
+      if (JSON.parse(body).response_format?.json_schema?.name === 'brief_draft') drafts++;
       setTimeout(() => say({ roles, reasons: {} }), SLOW);
     });
   });
@@ -45,7 +46,7 @@ export async function checkLoading({ page, out, model, csv }, drive) {
 
   await ev(`localStorage.setItem('datapier.llm', ${JSON.stringify(JSON.stringify({ baseUrl: model.url }))})`);
   await page.send('Page.reload');
-  await until('the model to connect', async () => ev(`!!document.querySelector('button[title^="Settings:"] .bg-good')`));
+  await until('the model to connect', async () => ev(`!!document.querySelector('button[title^="Settings. "] .bg-good')`));
   await ev(IN_PAGE);
 
   // Every frame: what is on screen, and when.

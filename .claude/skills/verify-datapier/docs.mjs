@@ -3,7 +3,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { leaveOthersAlone, startAgent } from './agents.mjs';
 
-const menu = `document.querySelector('button[title^="Settings:"]')`;
+const settings = `document.querySelector('button[title^="Settings. "]')`, agents = `document.querySelector('nav[aria-label="Settings"] button[aria-label="AI agents"]')`;
+const explore = `[...document.querySelectorAll('nav[aria-label="Workspaces"] button')].find((b) => b.textContent.includes('Explore'))`;
 const label = (words) => `[...document.querySelectorAll('label')].find((l) => l.textContent.includes(${JSON.stringify(words)}))`;
 
 /** Takes every picture the docs show, in the window size and state they need. Run after the app's look changes, then look at each one. */
@@ -27,11 +28,12 @@ export async function takePictures({ page, repo }, { until, sleep, clickOn, load
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(400);
-    await clickOn(page, 'the settings menu', menu);
+    await clickOn(page, 'Settings', settings);
+    await clickOn(page, 'AI agents', agents);
     await clickOn(page, 'the switch', label('Let AI agents use this tab'));
     await until('the agent', () => page.eval(`document.body.innerText.includes('Connected:')`), 10_000);
     await save('agents', { x: 620, y: 0, width: 620, height: 600 });
-    await clickOn(page, 'the settings menu', menu);
+    await clickOn(page, 'Explore', explore);
     await claude.call('chart_update', { tile: 'lent_by_state', spec: { y: { role: 'state', top: 5 } } });
     await claude.call('brief_set', { field: 'default_def', value: 'dpd60' });
     await until('the proposal', () => page.eval(`document.body.innerText.includes('CHANGES NUMBERS') || document.body.innerText.includes('changes numbers')`), 8000);
@@ -46,7 +48,7 @@ export async function checkDocs({ page, out, url }, { until, sleep, clickOn, IN_
   const size = (width) => page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
   const go = async (to, words) => { await page.send('Page.navigate', { url: to }); await until(words, async () => (await ev(`document.querySelector('.VPContent')?.innerText ?? ''`)).includes(words), 30_000); await ev(IN_PAGE); await sleep(300); };
 
-  await ev(`document.querySelector('button[title^="Settings:"]').click()`);
+  await ev(`document.querySelector('button[title^="Settings. "]').click()`); await sleep(400); await ev(`document.querySelector('nav[aria-label="Settings"] button[aria-label="Model"]').click()`);
   await until('the settings', () => ev(`[...document.querySelectorAll('a')].some((a) => a.textContent === 'Docs')`));
   const docs = await ev(`[...document.querySelectorAll('a')].find((a) => a.textContent === 'Docs').href`);
   await size(1440);

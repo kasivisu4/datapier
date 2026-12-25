@@ -1,4 +1,4 @@
-# Chart editor
+# Chart options panel
 
 ## Sub-features
 
@@ -7,15 +7,15 @@
 - Scales: linear, square root or log, a range, where a line or dots start, and color schemes. Bars and dots can be colored by a number.
 - Title, axis name, number of bars in a histogram, Swap X and Y.
 - Highlights, a line at a value, a note on one category, and a filter for this chart or the whole dashboard.
-- Theme (the menu at the top right): System, Light or Dark changes every color without drawing a chart again.
+- Theme (Settings, Appearance): System, Light or Dark changes every color without drawing a chart again.
 - Trying kinds: after any other kinds, the first one is the chart it was, with its title, notes and scale.
-- Prompt: Enter sends, Shift+Enter starts a new line, and only ideas this chart can follow are offered.
-- Columns to drag are in the Axes & color tab, under the boxes. The Spec tab has the chart's own spec, which Apply draws, and the Mosaic spec, which draws a second chart only for an edited text.
-- Reset, Remove (added charts only), and `+ Add chart` above the dashboard.
+- The prompt box at the bottom is aimed at the chart: Enter sends, Shift+Enter starts a new line, and only ideas this chart can follow are offered.
+- Columns to drag are on the Data tab, under the boxes. **Edit as spec…** in the chart's ⋯ menu has the chart's own spec, which Apply draws, and the Mosaic spec, which draws a second chart only for an edited text.
+- Reset, Remove (added charts only), and `Add chart` in the dashboard's ⋯ menu.
 
 ## How to get to it (user POV)
 
-Choose the pencil at the top right of a chart. The editor opens over the dashboard with a live picture of the chart, and tabs: Prompt, Axes & color, Filter, Marks, Spec. A table or a number has Columns and no Marks. `Done`, Escape or a click outside closes it and keeps the changes; `Discard` drops them.
+Choose the pencil at the top right of a chart. Its options open beside the dashboard, with tabs: Data, Mark, Style, Filter, and the chart itself changes. Escape or ✕ closes them and keeps the changes; `Undo all` drops them.
 
 ## Driving it with drive.mjs
 

@@ -10,7 +10,7 @@ Each chart has a menu that changes how it is drawn, never what the data says. Ev
 
 ## How to get to it (user POV)
 
-- Choose `Edit` at the top right of a chart, then the `Axes & color` tab.
+- Choose the pencil at the top right of a chart. Bars or Dots are on `Mark`, Values, Show and Sort on `Data`, Scale and Labels on `Style`.
 - Type the change in the prompt box: see [Prompts without a model](./prompts.md).
 
 ## Driving it with drive.mjs
@@ -21,7 +21,7 @@ Preconditions: the baseline.
 - **One chart.** Run `drive.mjs matrix --chart state`. It ends with `72 passed, 0 failed`.
 - **A rate against the average.** Run `drive.mjs show --chart grade --set "Values=vs average"`. A and B are below the zero line, C, D and E above, and the legend reads `Zero is the overall value · 5.58`.
 - **A total against the average.** Run `drive.mjs show --chart state --set "Chart=Dots,Values=vs average"`. Six states are right of zero, and the legend reads `Zero is the average per addr_state · 47.59`.
-- **A list, and what ticking it does.** Run `drive.mjs steps "menu Amount lent by state" "click List" "click Done" "tick Amount lent by state | CA" "tick Amount lent by state | TX" "see 14,910 of 56,371 rows" "see 26.4% of 56,371" "see addr state CA, TX" "click Clear selection" "see Click bars or ticks"`. 14,910 is CA and TX in the CSV without its last, unfinished month.
+- **A list, and what ticking it does.** Run `drive.mjs steps "menu Amount lent by state" "tab Mark" "click List" "press Escape" "tick Amount lent by state | CA" "tick Amount lent by state | TX" "see 14,910 of 56,371 rows" "see 26.4% of 56,371" "see addr state CA, TX" "click Clear selection" "see Click bars or ticks"`. 14,910 is CA and TX in the CSV without its last, unfinished month.
 - **Differences on a log scale.** Run `drive.mjs show --chart grade --set "Values=vs average,Scale=Log"`. The axis runs from −10 to 10 and every bar stays inside the chart.
 
 ## Gotchas

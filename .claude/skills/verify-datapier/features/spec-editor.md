@@ -1,6 +1,6 @@
 # Spec editor
 
-The Spec tab: a chart's Mosaic spec as YAML, with the chart it draws beside it.
+The Spec panel: a chart's Mosaic spec as YAML, with the chart it draws beside it.
 
 ## Sub-features
 
@@ -9,17 +9,17 @@ The Spec tab: a chart's Mosaic spec as YAML, with the chart it draws beside it.
 - A mistake keeps the last good chart and says what is wrong.
 - Only loaded data can be read. The dashboard never changes.
 - Copy, Export YAML, Export JSON.
-- The chart editor has its own Spec tab: Chart (the Chart spec as YAML, applied with Apply or Cmd/Ctrl+Enter, so it does change the dashboard) and Mosaic (this editor, for that chart only, with no picker). This file covers the Spec panel at the top.
+- A chart's ⋯ menu has **Edit as spec…**: Chart (the Chart spec as YAML, applied with Apply or Cmd/Ctrl+Enter, so it does change the dashboard) and Mosaic (this editor, for that chart only, with no picker). This file covers the Spec panel in Build.
 
 ## How to get to it (user POV)
 
-- Choose Spec at the top.
+- Choose Spec in Build.
 
 ## Driving it with drive.mjs
 
 Preconditions: the baseline. `retype <old> => <new>` selects text in the editor with the mouse and types over it.
 
-- **Edit and reset.** `drive.mjs steps "go Build" "click Spec" "see No problems" "pick Chart to edit | Default rate by grade" "see No problems" "retype #4269d0 => #d97706" "see Edited" "see Drawing…" "see No problems" "shot orange" "click Reset" "gone Edited"`
+- **Edit and reset.** `drive.mjs steps "go Build" "click Spec" "see No problems" "pick Chart to edit | Default rate by grade" "see No problems" "retype #3f3f46 => #d97706" "see Edited" "see Drawing…" "see No problems" "shot orange" "click Reset" "gone Edited"`
 - **Mistake.** `drive.mjs steps "go Build" "click Spec" "see No problems" "retype lineY => lineZ" "see Unrecognized mark type: lineZ" "shot wrong"`
 - **Side pane.** `drive.mjs steps "go Build" "click Spec" "pick Chart to edit | Whole dashboard" "see Shown at" "shot pane" --width 760`
 - **Read-only.** `drive.mjs steps "go Build" "click Spec" "see No problems" "retype from: loans => from: secrets" "see not a loaded dataset"`

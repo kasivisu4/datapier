@@ -8,7 +8,7 @@ const ROWS = Array.from({ length: 546 }, (_, i) => ({ d: new Date(Date.UTC(2013,
 const inMonth = (m) => ROWS.filter((r) => r.d.toISOString().startsWith(m));
 
 export async function checkZoom({ page, out }, drive) {
-  const pickFrom = async (p, label, words) => { await openTab(p, 'Axes & color'); await choose(p, label, words); };
+  const pickFrom = async (p, label, words) => { await openTab(p, 'Data'); await choose(p, label, words); };
   const { until, clickOn, button, sleep, pickFrom: choose, openMenu, openTab, loadFile } = drive;
   const must = (what, ok, saw) => { if (!ok) throw new Error(`Not true: ${what}${saw === undefined ? '' : `. Saw ${JSON.stringify(saw)}`}`); console.log(`ok  ${what}`); };
   const shot = async (name) => writeFileSync(join(out, `${name}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -28,7 +28,7 @@ export async function checkZoom({ page, out }, drive) {
   const mouse = (type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...extra });
   const click = async (p, n = 1) => { for (let i = 1; i <= n; i++) { await mouse('mousePressed', p.x, p.y, { clickCount: i }); await mouse('mouseReleased', p.x, p.y, { clickCount: i }); } };
   const center = async (id) => { await ev(`${card(id)}.scrollIntoView({ block: 'center' })`); await sleep(400); };
-  const other = async () => Number((await ev(`document.body.innerText.match(/Rows\\s+([\\d,]+)/)[1]`)).replaceAll(',', ''));
+  const other = async () => Number((await ev(`document.body.innerText.match(/Rows\\s+\\?\\s+([\\d,]+)/)[1]`)).replaceAll(',', ''));
   const tidy = async (id, what) => {
     const all = await labels(id);
     const edge = await ev(`${card(id)}.getBoundingClientRect().bottom`);
@@ -38,7 +38,7 @@ export async function checkZoom({ page, out }, drive) {
   // The chart from the report: bars by month, which once wrote a whole timestamp under each bar.
   await center(time);
   await openMenu(page, 'Total Price by month');
-  await clickOn(page, 'Bars', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Bars')`);
+  await openTab(page, 'Mark'); await clickOn(page, 'Bars', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === 'Bars')`);
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await count(time, BARS, 18, 'bars, one per month');
   await center(time);
@@ -70,7 +70,7 @@ export async function checkZoom({ page, out }, drive) {
   await shows(1, 'a day picked inside the zoom');
   await clickOn(page, 'Clear the selection', `document.querySelector('[aria-label="Clear the selection"]')`);
   await shows(JUNE, 'letting go of it');
-  await clickOn(page, 'All dates', button('All dates'));
+  await clickOn(page, 'All dates', `[...${card(time)}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'All dates')`);
   await count(time, BARS, 18, 'months again');
   await shows(ROWS.length, 'zooming out');
 
@@ -101,13 +101,13 @@ export async function checkZoom({ page, out }, drive) {
   await says(time, 'All dates › 2014 › Mar 2014 by day');
   await count(time, BARS, inMonth('2014-03').length, 'days of March');
   await shows(inMonth('2014-03').length, 'two levels in');
-  await clickOn(page, '2014', button('2014'));
+  await clickOn(page, '2014', `[...${card(time)}.querySelectorAll('button')].find((b) => b.textContent.trim() === '2014')`);
   await count(time, BARS, 12, 'months of 2014 again');
   await shows(inMonth('2014').length, 'one level back out');
 
   // A line: drag over part of it.
   await openMenu(page, await ev(`${card(time)}.querySelector('h3').textContent.trim()`));
-  await clickOn(page, 'Line', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Line')`);
+  await openTab(page, 'Mark'); await clickOn(page, 'Line', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === 'Line')`);
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await says(time, 'All dates › 2014 by month');
   await center(time);
@@ -125,7 +125,7 @@ export async function checkZoom({ page, out }, drive) {
   await shot('line');
 
   // The same line by quarter: Q1, Q2, not the month each starts in.
-  await clickOn(page, 'All dates', button('All dates'));
+  await clickOn(page, 'All dates', `[...${card(time)}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'All dates')`);
   await openMenu(page, await ev(`${card(time)}.querySelector('h3').textContent.trim()`));
   await pickFrom(page, 'X axis: group dates by', 'by quarter');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -155,7 +155,7 @@ export async function checkZoom({ page, out }, drive) {
   await drag({ x: now[0].x, y: tall.y }, { x: now.at(-1).x - 20, y: tall.y });
   await until('a button for the dragged range', () => ev(`[...${card(hist)}.querySelectorAll('button')].some((b) => /^Zoom in to [\\d.]+ to [\\d.]+$/.test(b.textContent))`), 8000);
   await shot('dragged');
-  await clickOn(page, 'All values', button('All values'));
+  await clickOn(page, 'All values', `[...${card(hist)}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'All values')`);
   await says(hist, 'Half are at');
   // A file whose dates are written as quarters.
   const quarterly = join(out, 'quarterly.csv');
@@ -172,10 +172,10 @@ export async function checkZoom({ page, out }, drive) {
   console.log('ok  2026-q1, 2027Q2 and the like are read as dates');
   must('it offers nothing finer than the file has', !(await text(sales)).includes('Double-click'), await text(sales));
   await openMenu(page, 'Total Sales by quarter');
-  await openTab(page, 'Axes & color');
-  const offered = await ev(`[...document.querySelector('[role=dialog] [aria-label="X axis: group dates by"]').options].map((o) => o.textContent).join()`);
+  await openTab(page, 'Data');
+  const offered = await ev(`[...document.querySelector('aside[data-for] [aria-label="X axis: group dates by"]').options].map((o) => o.textContent).join()`);
   must('grouping stops at quarters', /quarter/.test(offered) && !/month|week|day/.test(offered), offered);
-  await clickOn(page, 'Bars', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Bars')`);
+  await openTab(page, 'Mark'); await clickOn(page, 'Bars', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === 'Bars')`);
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await count(sales, BARS, QS.length, 'bars, one per quarter in the file');
   await shot('quarterly');

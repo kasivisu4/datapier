@@ -101,7 +101,7 @@ export async function checkFiles({ page, url, out, web }, drive) {
       await until('four charts', () => page.eval(`${drawn} === 4`), 60_000);
       await sleep(1000);
       const total = ROWS.reduce((sum, r) => sum + r.size, 0).toLocaleString('en-US');
-      must(`  and shows 90 rows and a total of ${total}`, (await says('Rows 90')) && (await says(`Total size ${total}`)), (await page.eval('document.body.innerText')).slice(0, 400));
+      must(`  and shows 90 rows and a total of ${total}`, (await says('Rows ? 90')) && (await says(`Total size ? ${total}`)), (await page.eval('document.body.innerText')).slice(0, 400));
       // Three months in UTC, so the line has three points. Grouping times by month is what once failed.
       const line = await page.eval(`[...document.querySelectorAll('section')].find((s) => s.querySelector('h3')?.textContent.trim() === 'Total size by month')?.querySelector('g[aria-label="line"] path')?.getAttribute('d') ?? null`);
       must('  and its line by month has a point for each of the 3 months', line?.split(/[ML]/).filter(Boolean).length === 3, line);

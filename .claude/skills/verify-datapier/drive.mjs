@@ -183,7 +183,7 @@ const IN_PAGE = `
     const top = document.elementFromPoint(x, y);
     return { x, y, covered: !(el === top || el.contains(top)) };
   };
-  window.__editor = (title) => [...document.querySelectorAll('[role=dialog][data-for]')].find((d) => !title || d.dataset.for === window.__card(title)?.dataset.tile);
+  window.__editor = (title) => [...document.querySelectorAll('aside[data-for]')].find((d) => !title || d.dataset.for === window.__card(title)?.dataset.tile);
   // A histogram has a Scale for its numbers and one for its rows; the last is the one its bars are drawn on.
   window.__row = (title, row) => [...(window.__editor(title)?.querySelectorAll('span') ?? [])].findLast((s) => s.textContent === row)?.parentElement;
   window.__menu = (title) => Object.fromEntries(${JSON.stringify(Object.keys(ROWS))}.flatMap((row) => {
@@ -236,7 +236,7 @@ async function loadSample(page) {
 }
 
 /** Open a chart's editor on one tab, or close it. It covers the dashboard, so another chart's is closed first. */
-async function openMenu(page, title, open = true, tab = 'Axes & color') {
+async function openMenu(page, title, open = true, tab = 'Data') {
   const mine = `!!window.__editor(${JSON.stringify(title)})`, any = '!!window.__editor()';
   if ((await page.eval(any)) && !(open && (await page.eval(mine)))) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
@@ -250,7 +250,7 @@ async function openMenu(page, title, open = true, tab = 'Axes & color') {
   await openTab(page, tab);
 }
 
-const TAB = (name) => `[...document.querySelectorAll('[role=dialog][data-for] [role=tab]')].find((t) => t.textContent.startsWith(${JSON.stringify(name)}))`;
+const TAB = (name) => `[...document.querySelectorAll('aside[data-for] [role=tab]')].find((t) => t.textContent.startsWith(${JSON.stringify(name)}))`;
 async function openTab(page, name) {
   if (!(await page.eval(`!!${TAB(name)}`)) || (await page.eval(`${TAB(name)}.getAttribute('aria-selected') === 'true'`))) return;
   await clickOn(page, `the ${name} tab`, TAB(name));
@@ -258,10 +258,18 @@ async function openTab(page, name) {
 }
 /** Turn to the tab of the open editor that has this control. */
 async function reveal(page, expr) {
-  for (const name of ['', 'Axes & color', 'Columns', 'Filter', 'Marks']) {
+  for (const name of ['', 'Data', 'Mark', 'Style', 'Filter']) {
     if (name) await openTab(page, name);
     if (await page.eval(`!!(${expr})`)) return;
   }
+}
+
+const ROW_TAB = { Chart: 'Mark', Values: 'Data', Show: 'Data', Sort: 'Data', Scale: 'Style', Labels: 'Style' };
+/** What every tab of the options shows as picked. */
+async function readMenu(page, title) {
+  const all = {};
+  for (const tab of ['Mark', 'Data', 'Style']) { await openTab(page, tab); const m = await page.eval(`window.__menu(${JSON.stringify(title)})`); for (const [r, v] of Object.entries(m)) if (ROW_TAB[r] === tab) all[r] = v; }
+  return all;
 }
 
 /** Pick options until the menu shows them. Rows a chart doesn't offer are reported, not skipped silently. */
@@ -270,6 +278,7 @@ async function choose(page, title, want) {
   const t = JSON.stringify(title);
   const missing = [];
   for (const [row, option] of Object.entries(want)) {
+    await openTab(page, ROW_TAB[row]);
     const menu = await page.eval(`window.__menu(${t})`);
     if (!(row in menu)) { missing.push(row); continue; }
     if (menu[row] === option) continue;
@@ -468,7 +477,7 @@ async function check(page, title, want, truth) {
   let seen, menu, bad;
   // Charts redraw after a query: keep looking until the picture is right, or time is up.
   for (const end = Date.now() + 4000; ;) {
-    [seen, menu] = [await page.eval(READ(title)), await page.eval(`window.__menu(${t})`)];
+    [seen, menu] = [await page.eval(READ(title)), await readMenu(page, title)];
     const allowed = want.Chart === 'Dots' ? ['Scale', 'Sort'] : [];
     const gone = missing.filter((r) => !allowed.includes(r));
     bad = [...problems(title, want, seen, menu, truth), ...(await page.eval(ARRANGED)), ...(gone.length ? [`the menu has no ${gone.join(', ')} row`] : [])];
@@ -626,7 +635,7 @@ const commands = {
         await page.send('Page.navigate', { url });
         await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`));
         await page.eval(IN_PAGE);
-        await clickOn(page, 'the settings menu', `document.querySelector('[title^="Settings"]')`);
+        await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'Sharing', `document.querySelector('nav[aria-label="Settings"] button[aria-label="Sharing"]')`);
         await click('Sign in');
         await see('Continue with GitHub');
         await click('Continue with GitHub');
@@ -746,7 +755,7 @@ const commands = {
   async palettes() {
     await withApp(async ({ page, out }) => {
       await loadSample(page);
-      await checkPalettes({ page, out }, { until, clickOn, button, sleep, openMenu, IN_PAGE });
+      await checkPalettes({ page, out }, { until, clickOn, button, sleep, openMenu, openTab, IN_PAGE });
       if (page.errors.length) throw new Error(`console error: ${page.errors[0].slice(0, 300)}`);
       console.log(`\nPassed. Evidence: ${out}`);
     });
@@ -755,7 +764,7 @@ const commands = {
   async smooth() {
     await withApp(async ({ page, out }) => {
       await loadSample(page);
-      await checkSmooth({ page, out, csv: CSV }, { until, clickOn, button, sleep, openMenu });
+      await checkSmooth({ page, out, csv: CSV }, { until, clickOn, button, sleep, openMenu, openTab });
       console.log(`\nPassed. Evidence: ${out}`);
     });
   },
@@ -808,7 +817,7 @@ const commands = {
           else if (verb === 'wait') await sleep(Number(arg));
           else if (verb === 'set') {
             // "set Axis ends at | 5": types into a box of the open editor.
-            const [label, value] = arg.split('|').map((x) => x.trim()), box = `document.querySelector('[role=dialog] [aria-label="${label}"]')`;
+            const [label, value] = arg.split('|').map((x) => x.trim()), box = `document.querySelector('aside[data-for] [aria-label="${label}"]')`;
             await clickOn(page, label, box);
             await page.eval(`${box}.select()`);
             await page.send('Input.insertText', { text: value });

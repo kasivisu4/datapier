@@ -28,12 +28,12 @@ export async function checkEditor({ page, out }, drive) {
   const title = () => page.eval(`${card()}.querySelector('h3').textContent.trim()`);
   const see = async (want) => { await until(`the title "${want}"`, async () => (await title()) === want, 8000).catch(async (e) => { throw new Error(`${e.message} Saw "${await title()}": ${(await page.eval(`${card()}.innerText`)).slice(0, 500)}`); }); console.log(`ok  it is now "${want}"`); };
   const start = async (name) => { tile = await page.eval(`window.__card(${JSON.stringify(name)}).dataset.tile`); await openMenu(page, name); };
-  const rowOf = (row) => `[...document.querySelectorAll('[role=dialog] span')].find((s) => s.textContent === ${JSON.stringify(row)})`;
-  const choice = async (row, words) => { await reveal(page, rowOf(row)); await clickOn(page, `${row} → ${words}`, `[...[...document.querySelectorAll('[role=dialog] span')].find((s) => s.textContent === ${JSON.stringify(row)}).parentElement.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(words)})`); };
-  const pick = async (label, words) => { await reveal(page, `document.querySelector('[role=dialog] select[aria-label=${JSON.stringify(label)}]')`); return until(`"${words}" in "${label}"`, () => pickFrom(page, label, words).then(() => true, () => false), 5000); };
+  const rowOf = (row) => `[...document.querySelectorAll('aside[data-for] span')].find((s) => s.textContent === ${JSON.stringify(row)})`;
+  const choice = async (row, words) => { await reveal(page, rowOf(row)); await clickOn(page, `${row} → ${words}`, `[...[...document.querySelectorAll('aside[data-for] span')].find((s) => s.textContent === ${JSON.stringify(row)}).parentElement.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(words)})`); };
+  const pick = async (label, words) => { await reveal(page, `document.querySelector('aside[data-for] select[aria-label=${JSON.stringify(label)}]')`); return until(`"${words}" in "${label}"`, () => pickFrom(page, label, words).then(() => true, () => false), 5000); };
   const type = async (label, words) => {
-    await reveal(page, `document.querySelector('[role=dialog] [aria-label=${JSON.stringify(label)}]')`);
-    await clickOn(page, label, `document.querySelector('[role=dialog] [aria-label=${JSON.stringify(label)}]')`);
+    await reveal(page, `document.querySelector('aside[data-for] [aria-label=${JSON.stringify(label)}]')`);
+    await clickOn(page, label, `document.querySelector('aside[data-for] [aria-label=${JSON.stringify(label)}]')`);
     await page.eval(`document.activeElement.select?.()`);
     if (words) await page.send('Input.insertText', { text: words });
     else await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
@@ -55,7 +55,9 @@ export async function checkEditor({ page, out }, drive) {
   must('a histogram says how to read it', await ev(`document.body.innerText.replace(/\\s+/g, ' ').includes('Taller bar, more rows with Confirmed in that range. Half are at')`));
 
   await start('Average Confirmed by Country');
-  await pick('Y axis', 'Deaths').catch(() => pick('X axis', 'Deaths'));
+  await openTab(page, 'Data');
+  const measured = async () => ((await page.eval(`document.querySelector('aside[data-for] select[aria-label="X axis"]').selectedOptions[0].textContent`)) .includes('Confirmed') ? 'X axis' : 'Y axis');
+  await pick(await measured(), 'Deaths');
   await see('Average Deaths by Country');
   await choice('Chart', 'Table');
   await table('averages of another column match the file', groups('Country').map(([c, r]) => [c, inTable(sum(r, 'Deaths') / r.length)]));
@@ -68,7 +70,7 @@ export async function checkEditor({ page, out }, drive) {
   await drawn('bars, one per continent', BARS, 3);
   const upright = () => ev(`(() => { const r = [...${card()}.querySelectorAll('${BARS}')].map((e) => e.getBoundingClientRect()); return new Set(r.map((b) => Math.round(b.bottom))).size === 1; })()`);
   const was = await upright();
-  await clickOn(page, 'Swap X and Y', button('Swap X and Y'));
+  await openTab(page, 'Data'); await clickOn(page, 'Swap X and Y', button('Swap X and Y'));
   await until('the bars to turn', async () => (await marks(BARS)) === 3 && (await upright()) !== was, 8000);
   console.log('ok  Swap X and Y turns the bars');
   await pick('Color', 'Country');
@@ -112,16 +114,16 @@ export async function checkEditor({ page, out }, drive) {
   await until('one number', () => ev(`${card()}.innerText.includes(${JSON.stringify(text(sum(ROWS, 'Confirmed') / ROWS.length))})`), 8000).catch(async () => { throw new Error(`Expected ${text(sum(ROWS, 'Confirmed') / ROWS.length)}, saw ${await ev(`${card()}.innerText`)}`); });
   console.log('ok  the number is the average over every row');
 
-  await clickOn(page, 'Reset', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Reset')`);
+  await clickOn(page, 'Reset', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === 'Reset')`);
   await see('Average Confirmed by Country');
 
   // Drag a column onto an axis, with the mouse; then take it back with the editor's own Undo.
   const mid = (expr) => ev(`(() => { const r = (${expr}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const mouse = (type, p, held) => page.send('Input.dispatchMouseEvent', { type, ...p, button: held ? 'left' : 'none', buttons: held && type !== 'mouseReleased' ? 1 : 0, clickCount: 1 });
   await reveal(page, `document.querySelector('[data-drop="Color"]')`);
-  const value = (await ev(`document.querySelector('[data-drop="X axis"] select').selectedOptions[0].textContent`)) === 'Confirmed' ? 'X axis' : 'Y axis';
+  const value = (await ev(`document.querySelector('[data-drop="X axis"] select').selectedOptions[0].textContent`)) .includes('Confirmed') ? 'X axis' : 'Y axis';
   const drop = async (column, onto) => {
-    const a = await mid(`[...document.querySelectorAll('[role=dialog] [draggable]')].find((c) => c.textContent.endsWith('${column}'))`), b = await mid(`document.querySelector('[data-drop="${onto}"]')`);
+    const a = await mid(`[...document.querySelectorAll('aside[data-for] [draggable]')].find((c) => c.textContent.endsWith('${column}'))`), b = await mid(`document.querySelector('[data-drop="${onto}"]')`);
     // Chrome hands a real drag over to the system; intercepted, it can be carried on from here.
     await page.send('Input.setInterceptDrags', { enabled: true });
     await mouse('mouseMoved', a); await mouse('mousePressed', a, true);
@@ -136,14 +138,14 @@ export async function checkEditor({ page, out }, drive) {
   };
   await drop('Deaths', value);
   await see('Average Deaths by Country');
-  await clickOn(page, 'Undo in the editor', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.includes('Undo'))`);
+  await clickOn(page, 'Undo in the editor', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent.includes('Undo'))`);
   await see('Average Confirmed by Country');
   await drop('Date', 'Color');
   await until('a reason why not', () => ev(`document.querySelector('[role=alert]')?.textContent.includes("can't be told apart by color")`), 5000);
   console.log('ok  a column that can\'t be a color is refused, with the reason');
 
   // Notes and a filter on this chart alone.
-  await openTab(page, 'Marks');
+  await openTab(page, 'Mark');
   await choice('Highlight', '3 highest');
   const faded = () => ev(`[...${card()}.querySelectorAll('${BARS}')].filter((r) => Number(getComputedStyle(r).fillOpacity) < 0.5).length`);
   await until('two faded bars', async () => (await faded()) === 2, 8000).catch(async () => { throw new Error(`Expected 2 faded bars, saw ${await faded()}`); });
@@ -165,27 +167,28 @@ export async function checkEditor({ page, out }, drive) {
   await shot('notes');
   await openTab(page, 'Filter');
   await pick('Filter column', 'Continent');
-  await clickOn(page, 'Asia', `[...document.querySelectorAll('[role=dialog] label')].find((l) => l.textContent.trim() === 'Asia')?.querySelector('input')`);
+  await clickOn(page, 'Asia', `[...document.querySelectorAll('aside[data-for] label')].find((l) => l.textContent.trim() === 'Asia')?.querySelector('input')`);
   await shot('filter');
   await clickOn(page, 'Apply filter', button('Apply filter'));
   await drawn('bars left after keeping Asia', BARS, 2);
-  must('the other charts are not filtered', await ev(`!!document.body.innerText.match(/Rows\\s+600/)`));
+  must('the other charts are not filtered', await ev(`!!document.body.innerText.match(/Rows\\s+\\?\\s+600/)`));
 
-  // Discard puts back everything since the editor opened.
+  // Undo all puts back everything since the options were opened.
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   const fill = () => ev(`(() => { const r = ${card()}.querySelector('${BARS}'); return getComputedStyle(r).fill; })()`);
   await openMenu(page, await title());
   const blue = await fill();
-  await clickOn(page, 'the color green', `document.querySelector('[role=dialog] [aria-label="green"]')`);
+  await openTab(page, 'Style'); await clickOn(page, 'the color green', `document.querySelector('aside[data-for] [aria-label="green"]')`);
   await until('green bars', async () => (await fill()) === 'rgb(43, 138, 62)' , 8000).catch(async () => { throw new Error(`Bars are ${await fill()}`); });
-  await clickOn(page, 'Discard', button('Discard'));
-  await until('the old color', async () => !(await ev(`!!document.querySelector('[role=dialog]')`)) && (await fill()) === blue, 8000);
-  console.log('ok  a color changes the bars, and Discard puts the old one back');
+  await clickOn(page, 'Undo all', button('Undo all'));
+  await until('the old color', async () => (await fill()) === blue, 8000);
+  console.log('ok  a color changes the bars, and Undo all puts the old one back');
 
   // The theme: the computer's until one is chosen. Nothing is drawn again.
   const system = (value) => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
   const paper = () => ev('getComputedStyle(document.body).backgroundColor');
-  const theme = async (name) => { const menu = `document.querySelector('button[title^="Settings:"]')`; await clickOn(page, 'the settings menu', menu); await clickOn(page, name, `[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === '${name}')`); await clickOn(page, 'the settings menu', menu); };
+  const nav = (l) => `document.querySelector('nav[aria-label="Settings"] button[aria-label="${l}"]')`;
+  const theme = async (name) => { if (!(await ev(`!!${nav('Appearance')}`))) await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'Appearance', nav('Appearance')); await clickOn(page, name, `[...document.querySelectorAll('[role=radio]')].find((b) => b.textContent === '${name}')`); await clickOn(page, 'Explore', `[...document.querySelectorAll('nav[aria-label="Workspaces"] button')].find((b) => b.textContent.includes('Explore'))`); await sleep(1200); };
   const light = await paper();
   await ev(`(window.__drawn = ${card()}.querySelector('${BARS}'), 0)`);
   await system('dark');
@@ -212,31 +215,45 @@ export async function checkEditor({ page, out }, drive) {
   await until('the same bars', async () => (await path()) === shape, 8000).catch(async () => { throw new Error(`Bars were ${shape}, now ${await path()}`); });
   console.log('ok  after Histogram, Number, Table, Line and Dots, Bars is the chart it was');
 
-  // Every idea offered does something, and Enter sends.
-  const tab = (name) => clickOn(page, name, `[...document.querySelectorAll('[role=dialog] [role=tab]')].find((b) => b.textContent.trim() === '${name}')`);
-  const words = () => ev(`document.querySelector('[role=dialog]').innerText`);
-  const box = `document.querySelector('[role=dialog] textarea')`;
-  const ask = async (text) => { await tab('Prompt'); await clickOn(page, 'the prompt', box); await page.eval(`${box}.select()`); await page.send('Input.insertText', { text }); await enter(); };
+  // The prompt box is aimed at the chart whose options are open. Every idea offered there does something, and Enter sends.
+  const box = `document.querySelector('textarea[aria-label="Prompt"]')`, reply = `document.querySelector('[aria-label="Hide reply"]')`;
+  const words = () => ev(`${reply}?.parentElement.innerText ?? ''`);
+  const hideReply = async () => { if (await ev(`!!${reply}`)) { await clickOn(page, 'Hide reply', reply); await until('the reply to go', async () => !(await ev(`!!${reply}`)), 3000); } };
+  const ask = async (text) => { await hideReply(); await clickOn(page, 'the prompt', box); await page.eval(`${box}.select()`); await page.send('Input.insertText', { text }); await enter(); };
   await ask('highlight the highest');
   await until('one bar to stand out', async () => (await faded()) === (await marks(BARS)) - 1, 8000).catch(async () => { throw new Error(`${await faded()} of ${await marks(BARS)} bars are faded. ${await words()}`); });
-  must('a prompt here is shown as it was typed', !(await words()).includes('(on "'), await words());
+  must('the reply says which chart it was about', (await words()).includes(`(on "${await title()}")`), await words());
   console.log('ok  Enter sends, and "highlight the highest" leaves one bar standing out');
   await ask('make it readable');
   await until('a plain answer when nothing needs fixing', async () => (await words()).includes('needs no fixes'), 5000).catch(async () => { throw new Error(await words()); });
-  const offered = await ev(`[...document.querySelectorAll('[role=dialog] button.rounded-full')].map((b) => b.textContent)`);
+  const idea$ = `[...document.querySelectorAll('.menu button.rounded-full')]`;
+  const showIdeas = async () => { await hideReply(); await ev(`document.activeElement?.blur()`); await clickOn(page, 'the prompt', box); await until('the ideas', () => ev(`${idea$}.length > 0`), 3000); };
+  await showIdeas();
+  const offered = await ev(`${idea$}.map((b) => b.textContent)`);
   must('there are ideas to try', offered.length > 1, offered);
   for (const idea of offered) {
-    const undoable = () => ev(`[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.includes('Undo')).disabled === false`);
-    await clickOn(page, idea, `[...document.querySelectorAll('[role=dialog] button.rounded-full')].find((b) => b.textContent === ${JSON.stringify(idea)})`);
+    const undoable = () => ev(`[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent.includes('Undo')).disabled === false`);
+    await showIdeas();
+    await clickOn(page, idea, `${idea$}.find((b) => b.textContent === ${JSON.stringify(idea)})`);
     await sleep(700);
     must(`the idea "${idea}" works`, (await undoable()) && !/nothing to choose|I tried|couldn't|can't/i.test(await words()), await words());
   }
   await shot('ideas');
-  await tab('Spec');
+  await hideReply();
+  const id = tile;
+  const openSpec = async () => {
+    const more = `${card()}.querySelector('[aria-label="More for this chart"]')`;
+    const at = await mid(card()); await mouse('mouseMoved', at);
+    await clickOn(page, 'the chart menu', more);
+    await clickOn(page, 'Edit as spec', `[...${card()}.querySelectorAll('.menu button')].find((b) => b.textContent.startsWith('Edit as spec'))`);
+    await until('the spec', () => ev(`!!document.querySelector('[data-spec]')`), 3000);
+  };
+  await openSpec();
   await sleep(300);
   // The chart's own spec is text to change: Apply draws it, and a mistake is named with its line.
-  const write = async (text) => { await clickOn(page, 'the spec', `document.querySelector('[role=dialog] .cm-content')`); await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', commands: ['selectAll'] }); await page.send('Input.insertText', { text }); };
-  const says = (what, part) => until(what, () => ev(`document.querySelector('[role=dialog] [role=alert]')?.textContent.includes(${JSON.stringify(part)})`), 5000).catch(async () => { throw new Error(`${what}: ${await words()}`); });
+  const specWords = () => ev(`document.querySelector('[data-spec]').innerText`);
+  const write = async (text) => { await clickOn(page, 'the spec', `document.querySelector('[data-spec] .cm-content')`); await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', commands: ['selectAll'] }); await page.send('Input.insertText', { text }); };
+  const says = (what, part) => until(what, () => ev(`document.querySelector('[data-spec] [role=alert]')?.textContent.includes(${JSON.stringify(part)})`), 5000).catch(async () => { throw new Error(`${what}: ${await specWords()}`); });
   await write('mark: bar\nx: { field: Country }\ny: { field: Deaths, aggregate: sum }\nscales:\n  value: { type: sqrt }');
   await clickOn(page, 'Apply', button('Apply'));
   await see('Total Deaths by Country');
@@ -245,15 +262,18 @@ export async function checkEditor({ page, out }, drive) {
   await says('a wrong column is refused, with its line', 'Line 2: x.field must be one of');
   await shot('spec');
   await clickOn(page, 'Reset text', button('Reset text'));
-  await clickOn(page, 'Mosaic', `[...document.querySelectorAll('[role=dialog] [role=radio]')].find((b) => b.textContent === 'Mosaic')`);
-  await until('the Mosaic spec', async () => (await words()).includes('barY') || (await words()).includes('barX'), 5000);
-  must('the Mosaic spec shows no second chart until the text is edited', await ev(`!document.querySelector('[role=dialog] section[aria-label="Chart"]')`));
+  await clickOn(page, 'Mosaic', `[...document.querySelectorAll('[data-spec] [role=radio]')].find((b) => b.textContent === 'Mosaic')`);
+  await until('the Mosaic spec', async () => (await specWords()).includes('barY') || (await specWords()).includes('barX'), 5000);
+  must('the Mosaic spec shows no second chart until the text is edited', await ev(`!document.querySelector('[data-spec] section[aria-label="Chart"]')`));
+
+  await clickOn(page, 'Done', `[...document.querySelectorAll('[data-spec] button')].find((b) => b.textContent === 'Done')`);
+  if (!(await ev(`document.querySelector('aside[data-for]')?.dataset.for === ${JSON.stringify(id)}`))) await openMenu(page, await title());
 
   // Scales: the axis' end, its spread, and colors by group and by number.
   const fills = () => ev(`[...new Set([...${card()}.querySelectorAll('${BARS}')].map((r) => getComputedStyle(r).fill))]`);
   const tops = () => ev(`[...${card()}.querySelectorAll('${BARS}')].map((r) => Math.round(r.getBoundingClientRect().height + r.getBoundingClientRect().width)).join()`);
-  const scheme = (name) => clickOn(page, name, `document.querySelector('[role=dialog] [aria-label="Color scheme"] [aria-label="${name}"]')`);
-  await openTab(page, 'Axes & color');
+  const scheme = async (name) => { await openTab(page, 'Style'); await clickOn(page, name, `document.querySelector('aside[data-for] [aria-label="Color scheme"] [aria-label="${name}"]')`); };
+  await openTab(page, 'Data');
   await sleep(900);
   let ends = await tops();
   await choice('Scale', 'Linear');
@@ -262,7 +282,7 @@ export async function checkEditor({ page, out }, drive) {
   ends = await tops();
   await type('Axis ends at', '9999999'); await enter();
   await until('shorter bars', async () => (await tops()) !== ends, 8000);
-  must('bars always start at zero', await ev(`document.querySelector('[role=dialog] [aria-label="Axis starts at"]').disabled`));
+  must('bars always start at zero', await ev(`document.querySelector('aside[data-for] [aria-label="Axis starts at"]').disabled`));
   await type('Axis ends at', ''); await enter();
   await until('the automatic end', async () => (await tops()) === ends, 8000);
   console.log('ok  the axis ends where it is told to, and back at its own end when cleared');
@@ -271,7 +291,7 @@ export async function checkEditor({ page, out }, drive) {
   const blues = (await fills()).join();
   await scheme('viridis');
   await until('viridis', async () => (await fills()).join() !== blues, 8000);
-  must('a number colors bars from low to high, with a legend that stays inside the card', await ev(`(() => { const c = document.querySelector('[role=dialog] .mosaic-chart'), r = [...c.querySelectorAll('svg')].map((x) => x.getBoundingClientRect().bottom), b = c.closest('[class*=rounded]').getBoundingClientRect().bottom; return r.length > 1 && Math.max(...r) <= b + 1; })()`));
+  must('a number colors bars from low to high, with a legend that stays inside the card', await ev(`(() => { const c = ${card()}.querySelector('.mosaic-chart'), r = [...c.querySelectorAll('svg')].map((x) => x.getBoundingClientRect().bottom), b = c.closest('[data-tile]').getBoundingClientRect().bottom; return r.length > 1 && Math.max(...r) <= b + 1; })()`));
   await shot('scales');
   await pick('Color', 'Country');
   await until('a color each', async () => (await fills()).length > 1, 8000);
@@ -279,34 +299,32 @@ export async function checkEditor({ page, out }, drive) {
   await scheme('tableau10');
   await until('Tableau colors', async () => (await fills()).join() !== own, 8000);
   console.log('ok  groups take the colors of a scheme');
-  await clickOn(page, 'Discard', button('Discard'));
+  await clickOn(page, 'Undo all', button('Undo all'));
   await sleep(500);
 
-  // Letting go of a text selection outside the box is not a click outside it.
-  await openMenu(page, await title());
-  const inBox = await mid(`document.querySelector('[role=dialog] [aria-label="Title"]')`);
-  await mouse('mousePressed', inBox, true); await mouse('mouseMoved', { x: 4, y: 400 }, true); await mouse('mouseReleased', { x: 4, y: 400 });
+  // A text selection that ends outside the panel leaves it open; Esc closes it.
+  await openMenu(page, await title(), true, 'Style');
+  const inBox = await mid(`document.querySelector('aside[data-for] [aria-label="Title"]')`);
+  await mouse('mousePressed', inBox, true); await mouse('mouseMoved', { x: 600, y: 30 }, true); await mouse('mouseReleased', { x: 600, y: 30 });
   await sleep(200);
-  must('selecting text past the edge leaves the editor open', await ev(`!!document.querySelector('[role=dialog]')`));
-  await mouse('mousePressed', { x: 4, y: 400 }, true); await mouse('mouseReleased', { x: 4, y: 400 });
-  await until('a click outside to close it', () => ev(`!document.querySelector('[role=dialog]')`), 3000);
+  must('selecting text past the edge leaves the options open', await ev(`!!document.querySelector('aside[data-for]')`));
 
   // A new chart, then all of it undone.
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   const before = await ev(`document.querySelectorAll('section[data-tile]').length`);
   await clickOn(page, 'the dashboard menu', `document.querySelector('button[aria-label="More for this dashboard"]')`);
   await clickOn(page, 'Add chart', `document.querySelector('button[aria-label="Add chart"]')`);
-  await until('its editor to open', () => ev(`document.querySelectorAll('section[data-tile]').length === ${before + 1} && !!document.querySelector('[role=dialog]')`), 8000);
-  tile = await ev(`document.querySelector('[role=dialog]').dataset.for`);
+  await until('its editor to open', () => ev(`document.querySelectorAll('section[data-tile]').length === ${before + 1} && !!document.querySelector('aside[data-for]')`), 8000);
+  tile = await ev(`document.querySelector('aside[data-for]').dataset.for`);
   await choice('Chart', 'Table');
   await pick('Group by', 'Country');
   await pick('Value', 'Confirmed');
   await pick('Value: how to combine', 'Highest');
   await see('Highest Confirmed by Country');
   await table('an added chart shows the right numbers', groups('Country').map(([c, r]) => [c, inTable(Math.max(...r.map((x) => x.Confirmed)))]));
-  must('the editor stays inside the window', await ev(`(() => { const r = document.querySelector('[role=dialog]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()`), await ev(`JSON.stringify(document.querySelector('[role=dialog]').getBoundingClientRect())`));
+  must('the options stay inside the window', await ev(`(() => { const r = document.querySelector('aside[data-for]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()`), await ev(`JSON.stringify(document.querySelector('aside[data-for]').getBoundingClientRect())`));
   await shot('added');
-  await clickOn(page, 'Remove', `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Remove')`);
+  await clickOn(page, 'Remove', `[...document.querySelectorAll('aside[data-for] button')].find((b) => b.textContent === 'Remove')`);
   await until('it to go', () => ev(`document.querySelectorAll('section[data-tile]').length === ${before}`), 8000);
   await clickOn(page, 'Undo', button('Undo'));
   await until('it to come back', () => ev(`document.querySelectorAll('section[data-tile]').length === ${before + 1}`), 8000);
