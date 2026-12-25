@@ -1,0 +1,553 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 566" width="1200" height="566" role="img" aria-label="The flow with each screen: Explore, Build, Brief, Full dashboard, and the owner&#x27;s People and versions" font-family="Geist, Inter, -apple-system, 'Segoe UI', Arial, sans-serif"><title>The flow with each screen: Explore, Build, Brief, Full dashboard, and the owner&#x27;s People and versions</title><defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563EB"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
+<circle cx="24" cy="28" r="12" fill="#18181B"/>
+<text x="24" y="33" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<text x="44" y="33" font-size="16" fill="#18181B" font-weight="600" text-anchor="start">Explore</text>
+<text x="264" y="33" font-size="13" fill="#63636B" font-weight="400" text-anchor="end">Analyst</text>
+<svg x="12" y="52" width="252" height="151" viewBox="0 0 1200 720">
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="719" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="719" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Brief</text>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Build</text>
+<rect x="10" y="132" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="152" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="674" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="698" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">applications</text>
+<rect x="300.6" y="16" width="162" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="381.6" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">Only in this browser</text>
+<rect x="1010" y="11" width="174" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1097.0" y="31.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Promote…</text>
+<rect x="222" y="68" width="306" height="60" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="236" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Rows</text>
+<rect x="236" y="100" width="90" height="14" rx="3" fill="#ECECEE" stroke="none"/>
+<rect x="548" y="68" width="306" height="60" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="562" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Total amount</text>
+<rect x="562" y="100" width="90" height="14" rx="3" fill="#ECECEE" stroke="none"/>
+<rect x="874" y="68" width="306" height="60" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="888" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Default rate</text>
+<rect x="888" y="100" width="90" height="14" rx="3" fill="#ECECEE" stroke="none"/>
+<rect x="222" y="144" width="469" height="210" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="160" width="150" height="12" rx="3" fill="#ECECEE" stroke="none"/>
+<line x1="238" y1="334" x2="675" y2="334" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="244.6" y="234.7" width="23.3" height="99.3" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="281.0" y="231.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="317.4" y="228.9" width="23.3" height="105.1" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="353.8" y="230.3" width="23.3" height="103.7" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="390.2" y="231.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="426.6" y="204.1" width="23.3" height="129.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="463.1" y="208.4" width="23.3" height="125.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="499.5" y="211.4" width="23.3" height="122.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="535.9" y="207.0" width="23.3" height="127.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="572.3" y="202.6" width="23.3" height="131.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="608.7" y="201.1" width="23.3" height="132.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="645.1" y="198.2" width="23.3" height="135.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="711" y="144" width="469" height="210" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="727" y="160" width="150" height="12" rx="3" fill="#ECECEE" stroke="none"/>
+<line x1="727" y1="334" x2="1164" y2="334" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="733.6" y="234.7" width="23.3" height="99.3" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="770.0" y="231.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="806.4" y="228.9" width="23.3" height="105.1" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="842.8" y="230.3" width="23.3" height="103.7" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="879.2" y="231.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="915.6" y="204.1" width="23.3" height="129.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="952.1" y="208.4" width="23.3" height="125.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="988.5" y="211.4" width="23.3" height="122.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1024.9" y="207.0" width="23.3" height="127.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1061.3" y="202.6" width="23.3" height="131.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1097.7" y="201.1" width="23.3" height="132.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1134.1" y="198.2" width="23.3" height="135.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="222" y="370" width="469" height="210" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="386" width="150" height="12" rx="3" fill="#ECECEE" stroke="none"/>
+<line x1="238" y1="560" x2="675" y2="560" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="244.6" y="460.7" width="23.3" height="99.3" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="281.0" y="457.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="317.4" y="454.9" width="23.3" height="105.1" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="353.8" y="456.3" width="23.3" height="103.7" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="390.2" y="457.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="426.6" y="430.1" width="23.3" height="129.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="463.1" y="434.4" width="23.3" height="125.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="499.5" y="437.4" width="23.3" height="122.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="535.9" y="433.0" width="23.3" height="127.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="572.3" y="428.6" width="23.3" height="131.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="608.7" y="427.1" width="23.3" height="132.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="645.1" y="424.2" width="23.3" height="135.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="711" y="370" width="469" height="210" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="727" y="386" width="150" height="12" rx="3" fill="#ECECEE" stroke="none"/>
+<line x1="727" y1="560" x2="1164" y2="560" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="733.6" y="460.7" width="23.3" height="99.3" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="770.0" y="457.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="806.4" y="454.9" width="23.3" height="105.1" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="842.8" y="456.3" width="23.3" height="103.7" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="879.2" y="457.8" width="23.3" height="102.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="915.6" y="430.1" width="23.3" height="129.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="952.1" y="434.4" width="23.3" height="125.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="988.5" y="437.4" width="23.3" height="122.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1024.9" y="433.0" width="23.3" height="127.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1061.3" y="428.6" width="23.3" height="131.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1097.7" y="427.1" width="23.3" height="132.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1134.1" y="424.2" width="23.3" height="135.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="222" y="646" width="958" height="48" rx="24" fill="#fff" stroke="#C9C9CE"/>
+<text x="248" y="682" font-size="36" fill="#63636B" font-weight="400" text-anchor="start">Ask…</text>
+<rect x="222" y="68" width="370" height="512" rx="16" fill="#fff" stroke="#18181B" stroke-width="4"/>
+<text x="250" y="142" font-size="48" fill="#18181B" font-weight="600" text-anchor="start">Source</text>
+<rect x="246" y="176" width="322" height="170" rx="12" fill="#F4F4F5" stroke="#C9C9CE" stroke-width="3"/>
+<text x="268" y="276" font-size="44" fill="#18181B" font-weight="400" text-anchor="start">Your data</text>
+<rect x="246" y="370" width="322" height="170" rx="12" fill="#EFF4FF" stroke="#2563EB" stroke-width="3"/>
+<text x="268" y="470" font-size="44" fill="#18181B" font-weight="400" text-anchor="start">Workspace</text>
+<rect x="810" y="68" width="370" height="512" rx="16" fill="#fff" stroke="#18181B" stroke-width="4"/>
+<text x="838" y="142" font-size="48" fill="#18181B" font-weight="600" text-anchor="start">Promote</text>
+<text x="838" y="230" font-size="44" fill="#63636B" font-weight="400" text-anchor="start">Came from</text>
+<rect x="838" y="286" width="44" height="44" rx="8" fill="#18181B"/>
+<text x="904" y="323" font-size="44" fill="#18181B" font-weight="400" text-anchor="start">Columns</text>
+<rect x="838" y="370" width="44" height="44" rx="8" fill="#18181B"/>
+<text x="904" y="407" font-size="44" fill="#18181B" font-weight="400" text-anchor="start">Charts</text>
+<rect x="838" y="474" width="314" height="70" rx="14" fill="#18181B"/>
+<text x="995" y="523" font-size="40" fill="#fff" font-weight="600" text-anchor="middle">Upload</text>
+</svg><rect x="12" y="52" width="252" height="151" rx="4" fill="none" stroke="#18181B"/>
+<text x="12" y="226" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Picks a source, builds and asks,</text>
+<text x="12" y="245" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">then chooses what to promote.</text>
+<path d="M268 128H314" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#f)"/>
+<text x="292" y="116" font-size="12" fill="#2563EB" font-weight="600" text-anchor="middle">Promote</text>
+<circle cx="332" cy="28" r="12" fill="#18181B"/>
+<text x="332" y="33" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<text x="352" y="33" font-size="16" fill="#18181B" font-weight="600" text-anchor="start">Build</text>
+<text x="572" y="33" font-size="13" fill="#63636B" font-weight="400" text-anchor="end">Engineer</text>
+<svg x="320" y="52" width="252" height="151" viewBox="0 0 1200 720">
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="719" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="719" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Brief</text>
+<rect x="10" y="96" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Build</text>
+<text x="24" y="152" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="674" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="698" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio</text>
+<rect x="359.8" y="16" width="169" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="444.3" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">Draft v3 · 2 warnings</text>
+<text x="222" y="84.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Executives still see v2</text>
+<rect x="1040" y="64" width="140" height="30" rx="7" fill="#18181B" stroke="#18181B"/>
+<text x="1110.0" y="84.0" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Verify &amp; Publish</text>
+<rect x="900" y="64" width="128" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="964.0" y="84.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Version details</text>
+<circle cx="1180" cy="64" r="11" fill="#2563EB"/>
+<text x="1180" y="68.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<rect x="1010" y="11" width="174" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1097" y="31" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Preview as executive</text>
+<circle cx="1008" cy="11" r="11" fill="#2563EB"/>
+<text x="1008" y="15.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<text x="222" y="126" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Review &amp; Publish</text>
+<text x="362" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Connections &amp; Schema</text>
+<text x="530" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">SQL &amp; What&#x27;s running</text>
+<text x="700" y="126" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Reviewed questions</text>
+<line x1="222" y1="138" x2="1180" y2="138" stroke="#C9C9CE" stroke-width="1"/>
+<line x1="222" y1="138" x2="334" y2="138" stroke="#18181B" stroke-width="2"/>
+<rect x="222" y="154" width="958" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Datasets</text>
+<text x="238" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">1 main, 1 lookup</text>
+<rect x="390" y="164" width="380" height="52" rx="8" fill="#fff" stroke="#18181B"/>
+<text x="404" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">applications · main</text>
+<text x="756" y="185" font-size="12" fill="#B45309" font-weight="600" text-anchor="end">2 warnings</text>
+<text x="404" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Feeds all 6 charts and 4 reviewed questions</text>
+<rect x="784" y="164" width="380" height="52" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="798" y="185" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">branches · lookup</text>
+<text x="1150" y="185" font-size="12" fill="#15803D" font-weight="600" text-anchor="end">✓ Ready</text>
+<text x="798" y="205" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Joined on branch_id · used in 2 of the charts</text>
+<circle cx="1180" cy="154" r="11" fill="#2563EB"/>
+<text x="1180" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<g transform="translate(0 86)">
+<rect x="222" y="154" width="470" height="206" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="180" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">1. Rows kept at each step · applications</text>
+<circle cx="692" cy="154" r="11" fill="#2563EB"/>
+<text x="692" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">4</text>
+<text x="238" y="213" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Raw</text>
+<rect x="300" y="198" width="280" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="213" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">43,820</text>
+<text x="238" y="247" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Silver</text>
+<rect x="300" y="232" width="270" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="247" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">42,240</text>
+<text x="238" y="281" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Gold</text>
+<rect x="300" y="266" width="270" height="20" rx="3" fill="#B5B5BB" stroke="none"/>
+<text x="676" y="281" font-size="13" fill="#18181B" font-weight="400" text-anchor="end">42,240</text>
+<text x="238" y="324.0" font-size="12.5" fill="#B45309" font-weight="600" text-anchor="start">1,580 rows dropped (3.6%), no definition explains it</text>
+<text x="238" y="350.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="start">Show the dropped rows</text>
+<rect x="708" y="154" width="472" height="206" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="724" y="180" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">2. Definitions, v2 → v3 · applications</text>
+<circle cx="1180" cy="154" r="11" fill="#2563EB"/>
+<text x="1180" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">5</text>
+<text x="724" y="208" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Originations</text>
+<text x="724" y="228.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">include refinances  →  leave out refinances</text>
+<rect x="1010" y="196" width="76" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1048.0" y="215.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Confirm</text>
+<rect x="1094" y="196" width="70" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1129.0" y="215.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Flag</text>
+<line x1="724" y1="240" x2="1164" y2="240" stroke="#C9C9CE" stroke-width="1"/>
+<text x="724" y="260" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Risk tiers</text>
+<text x="724" y="280.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">2 tiers  →  3 tiers</text>
+<rect x="1010" y="248" width="76" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1048.0" y="267.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Confirm</text>
+<rect x="1094" y="248" width="70" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1129.0" y="267.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Flag</text>
+<line x1="724" y1="292" x2="1164" y2="292" stroke="#C9C9CE" stroke-width="1"/>
+<text x="724" y="312" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Default</text>
+<text x="724" y="332.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">90 days late (unchanged)</text>
+</g>
+<g transform="translate(0 68)">
+<rect x="222" y="392" width="958" height="192" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="418" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">3. Flags · all datasets</text>
+<circle cx="1180" cy="392" r="11" fill="#2563EB"/>
+<text x="1180" y="396.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">6</text>
+<rect x="238" y="434" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="434" width="4" height="40" rx="2" fill="#B45309" stroke="none"/>
+<text x="256" y="459" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Warning · check</text>
+<text x="440" y="459" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">1,580 rows dropped between Raw and Silver</text>
+<rect x="1072" y="439" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="459.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Resolve</text>
+<rect x="238" y="482" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="482" width="4" height="40" rx="2" fill="#B45309" stroke="none"/>
+<text x="256" y="507" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Warning · suggested by AI</text>
+<text x="440" y="507" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Mortgage amounts are only 44% measured</text>
+<rect x="1072" y="487" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="507.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Resolve</text>
+<rect x="238" y="530" width="926" height="40" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="238" y="530" width="4" height="40" rx="2" fill="#2563EB" stroke="none"/>
+<text x="256" y="555" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Question from a reader</text>
+<text x="440" y="555" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">“What is the default risk next year?”</text>
+<rect x="1072" y="535" width="82" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1113.0" y="555.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Answer</text>
+</g>
+<text x="222" y="676" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">An error in any dataset, such as over 5% of rows dropped without a reason, blocks the whole version.</text>
+<text x="222" y="695" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">An owner can override one with a note that readers can see.</text>
+</svg><rect x="320" y="52" width="252" height="151" rx="4" fill="none" stroke="#18181B"/>
+<text x="320" y="226" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Reviews each dataset, previews</text>
+<text x="320" y="245" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">the dashboard, then publishes.</text>
+<path d="M576 128H622" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#f)"/>
+<text x="600" y="116" font-size="12" fill="#2563EB" font-weight="600" text-anchor="middle">Publish</text>
+<circle cx="640" cy="28" r="12" fill="#18181B"/>
+<text x="640" y="33" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<text x="660" y="33" font-size="16" fill="#18181B" font-weight="600" text-anchor="start">Brief</text>
+<text x="880" y="33" font-size="13" fill="#63636B" font-weight="400" text-anchor="end">Executive</text>
+<svg x="628" y="52" width="252" height="151" viewBox="0 0 1200 720">
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="859" height="719" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="719" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<rect x="10" y="60" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Brief</text>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="674" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="698" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="860" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio</text>
+<rect x="359.8" y="16" width="120" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="419.8" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">✓ Published v3</text>
+<rect x="670" y="11" width="174" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="757.0" y="31.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">Open full dashboard</text>
+<rect x="222" y="66" width="616" height="30" rx="7" fill="#EFF4FF" stroke="#BBD0FB"/>
+<text x="236" y="86.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">v3 since your last visit: refinances are now left out.  See what changed</text>
+<circle cx="838" cy="81" r="11" fill="#2563EB"/>
+<text x="838" y="85.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<rect x="498" y="112" width="340" height="36" rx="16" fill="#ECECEE" stroke="none"/>
+<text x="514" y="135" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Why did May–June originations jump?</text>
+<text x="222" y="176" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">▸ Worked on Lending Portfolio · 1 query (28 ms)</text>
+<circle cx="838" cy="172" r="11" fill="#2563EB"/>
+<text x="838" y="176.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<text x="222" y="204" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">Originations rose from $536k in May to $686k in June (+28%).</text>
+<text x="222" y="224" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">The increase held through December.</text>
+<rect x="222" y="240" width="616" height="216" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="264" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Monthly originations</text>
+<line x1="238" y1="398" x2="822" y2="398" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="246.8" y="316.4" width="31.1" height="81.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="295.4" y="314.0" width="31.1" height="84.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="344.1" y="311.6" width="31.1" height="86.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="392.8" y="312.8" width="31.1" height="85.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="441.4" y="314.0" width="31.1" height="84.0" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="490.1" y="291.2" width="31.1" height="106.8" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="538.8" y="294.8" width="31.1" height="103.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="587.4" y="297.2" width="31.1" height="100.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="636.1" y="293.6" width="31.1" height="104.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="684.8" y="290.0" width="31.1" height="108.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="733.4" y="288.8" width="31.1" height="109.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="782.1" y="286.4" width="31.1" height="111.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<line x1="222" y1="416" x2="838" y2="416" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="441.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="start">Pin</text>
+<text x="822" y="441.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Open full dashboard</text>
+<text x="222" y="482.0" font-size="12.5" fill="#15803D" font-weight="600" text-anchor="start">✓ Verified by Priya N. · Data through Dec 20 · v3</text>
+<circle cx="838" cy="478" r="11" fill="#2563EB"/>
+<text x="838" y="482.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<rect x="222" y="500" width="190" height="30" rx="15" fill="#fff" stroke="#C9C9CE"/>
+<text x="317.0" y="520.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="middle">Which segment drove it?</text>
+<rect x="422" y="500" width="170" height="30" rx="15" fill="#fff" stroke="#C9C9CE"/>
+<text x="507.0" y="520.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="middle">Show the forecast</text>
+<rect x="602" y="500" width="150" height="30" rx="15" fill="#fff" stroke="#C9C9CE"/>
+<text x="677.0" y="520.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="middle">Only High-Risk</text>
+<circle cx="838" cy="515" r="11" fill="#2563EB"/>
+<text x="838" y="519.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">4</text>
+<text x="222" y="566" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Not covered? The answer says so:</text>
+<text x="222" y="588.0" font-size="12.5" fill="#B45309" font-weight="600" text-anchor="start">Draft — not verified · Sent to the data team</text>
+<circle cx="838" cy="584" r="11" fill="#2563EB"/>
+<text x="838" y="588.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">5</text>
+<rect x="222" y="642" width="616" height="48" rx="24" fill="#fff" stroke="#C9C9CE"/>
+<text x="248" y="671" font-size="18" fill="#18181B" font-weight="400" text-anchor="start">+</text>
+<text x="276" y="671" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Ask Lending Portfolio…</text>
+<rect x="796" y="650" width="32" height="32" rx="16" fill="#18181B" stroke="#18181B"/>
+<text x="812" y="671" font-size="14" fill="#fff" font-weight="600" text-anchor="middle">↑</text>
+<rect x="890" y="20" width="290" height="620" rx="26" fill="#FAFAF9" stroke="#18181B"/>
+<text x="1035" y="50" font-size="13" fill="#18181B" font-weight="600" text-anchor="middle">Lending Portfolio  ✓ v3</text>
+<line x1="890" y1="64" x2="1180" y2="64" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="930" y="80" width="234" height="48" rx="14" fill="#ECECEE" stroke="none"/>
+<text x="944" y="100" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Why did May–June</text>
+<text x="944" y="119" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">originations jump?</text>
+<text x="906" y="152" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">▸ Worked on · 1 query</text>
+<text x="906" y="178" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">Originations rose from $536k</text>
+<text x="906" y="198" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">in May to $686k in June (+28%).</text>
+<rect x="906" y="222" width="258" height="170" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="920" y="246" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Monthly originations</text>
+<line x1="920" y1="374" x2="1150" y2="374" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="923.5" y="295.1" width="12.3" height="78.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="942.6" y="292.8" width="12.3" height="81.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="961.8" y="290.5" width="12.3" height="83.5" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="981.0" y="291.6" width="12.3" height="82.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1000.1" y="292.8" width="12.3" height="81.2" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="1019.3" y="270.8" width="12.3" height="103.2" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="1038.5" y="274.2" width="12.3" height="99.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1057.6" y="276.6" width="12.3" height="97.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1076.8" y="273.1" width="12.3" height="100.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1096.0" y="269.6" width="12.3" height="104.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1115.1" y="268.4" width="12.3" height="105.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1134.3" y="266.1" width="12.3" height="107.9" rx="0" fill="#D4D4D8" stroke="none"/>
+<text x="906" y="418.0" font-size="12.5" fill="#15803D" font-weight="600" text-anchor="start">✓ Verified by Priya N. · v3</text>
+<rect x="906" y="436" width="180" height="30" rx="15" fill="#fff" stroke="#C9C9CE"/>
+<text x="996" y="456.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="middle">Which segment drove it?</text>
+<rect x="906" y="580" width="258" height="42" rx="21" fill="#fff" stroke="#C9C9CE"/>
+<text x="926" y="606" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">+   Ask…</text>
+<text x="1035" y="672.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="middle">Phone: Brief only</text>
+</svg><rect x="628" y="52" width="252" height="151" rx="4" fill="none" stroke="#18181B"/>
+<text x="628" y="226" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Asks a question and reads</text>
+<text x="628" y="245" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">an answer with a trust line.</text>
+<path d="M884 128H930" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#f)"/>
+<text x="908" y="116" font-size="12" fill="#2563EB" font-weight="600" text-anchor="middle">Open</text>
+<circle cx="948" cy="28" r="12" fill="#18181B"/>
+<text x="948" y="33" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">4</text>
+<text x="968" y="33" font-size="16" fill="#18181B" font-weight="600" text-anchor="start">Full dashboard</text>
+<text x="1188" y="33" font-size="13" fill="#63636B" font-weight="400" text-anchor="end">Executive</text>
+<svg x="936" y="52" width="252" height="151" viewBox="0 0 1200 720">
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="719" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="56" height="719" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#C9C9CE"/>
+<rect x="16" y="60" width="24" height="24" rx="6" fill="#fff" stroke="#C9C9CE"/>
+<rect x="16" y="104" width="24" height="24" rx="6" fill="#ECECEE" stroke="#C9C9CE"/>
+<line x1="56" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="76" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio</text>
+<rect x="215.8" y="16" width="120" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="275.8" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">✓ Published v3</text>
+<rect x="1010" y="11" width="174" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="1097.0" y="31.0" font-size="13" fill="#18181B" font-weight="400" text-anchor="middle">← Back to chat (Esc)</text>
+<rect x="76" y="68" width="264" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="90" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Total originated</text>
+<text x="90" y="115" font-size="19" fill="#18181B" font-weight="600" text-anchor="start">$7.43M</text>
+<text x="90" y="132" font-size="11" fill="#63636B" font-weight="400" text-anchor="start">vs last year</text>
+<polyline points="246,118 266,112 284,116 302,98 322,94" fill="none" stroke="#8E8E96" stroke-width="2"/>
+<rect x="354" y="68" width="264" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="368" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">June step-up</text>
+<text x="368" y="115" font-size="19" fill="#18181B" font-weight="600" text-anchor="start">+$150k</text>
+<text x="368" y="132" font-size="11" fill="#63636B" font-weight="400" text-anchor="start">+28% vs May</text>
+<polyline points="524,118 544,112 562,116 580,98 600,94" fill="none" stroke="#8E8E96" stroke-width="2"/>
+<rect x="632" y="68" width="264" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="646" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Active loans</text>
+<text x="646" y="115" font-size="19" fill="#18181B" font-weight="600" text-anchor="start">18,420</text>
+<text x="646" y="132" font-size="11" fill="#63636B" font-weight="400" text-anchor="start">vs last quarter</text>
+<polyline points="802,118 822,112 840,116 858,98 878,94" fill="none" stroke="#8E8E96" stroke-width="2"/>
+<rect x="910" y="68" width="264" height="72" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="924" y="90" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Average loan</text>
+<text x="924" y="115" font-size="19" fill="#18181B" font-weight="600" text-anchor="start">$21.4k</text>
+<text x="924" y="132" font-size="11" fill="#63636B" font-weight="400" text-anchor="start">vs last month</text>
+<polyline points="1080,118 1100,112 1118,116 1136,98 1156,94" fill="none" stroke="#8E8E96" stroke-width="2"/>
+<circle cx="1186" cy="68" r="11" fill="#2563EB"/>
+<text x="1186" y="72.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<rect x="76" y="154" width="200" height="400" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="90" y="178" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Filters</text>
+<text x="262" y="178" font-size="12" fill="#2563EB" font-weight="400" text-anchor="end">Clear</text>
+<rect x="90" y="190" width="172" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="100" y="209" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">/ Search</text>
+<circle cx="276" cy="154" r="11" fill="#2563EB"/>
+<text x="276" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<text x="90" y="244" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Segment</text>
+<text x="90" y="266.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Consumer</text>
+<text x="262" y="266" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">7,552</text>
+<rect x="90" y="272" width="70.52" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="297.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Small Business</text>
+<text x="262" y="297" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">6,263</text>
+<rect x="90" y="303" width="58.480000000000004" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="328.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Mortgage</text>
+<text x="262" y="328" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">3,131</text>
+<rect x="90" y="334" width="29.240000000000002" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="359.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Auto</text>
+<text x="262" y="359" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">1,474</text>
+<rect x="90" y="365" width="13.76" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="400" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Risk tier</text>
+<text x="90" y="422.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Prime</text>
+<text x="262" y="422" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">9,578</text>
+<rect x="90" y="428" width="89.44" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="453.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Near-Prime</text>
+<text x="262" y="453" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">5,710</text>
+<rect x="90" y="459" width="53.32" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<text x="90" y="484.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">High-Risk</text>
+<text x="262" y="484" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">3,131</text>
+<rect x="90" y="490" width="29.240000000000002" height="4" rx="2" fill="#8E8E96" stroke="none"/>
+<rect x="290" y="154" width="890" height="224" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="306" y="178" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Monthly originations by segment</text>
+<text x="1164" y="178" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">Drag to select months</text>
+<line x1="306" y1="356" x2="1164" y2="356" stroke="#C9C9CE" stroke-width="1"/>
+<rect x="318.9" y="244.5" width="45.8" height="111.5" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="390.4" y="241.2" width="45.8" height="114.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="461.9" y="237.9" width="45.8" height="118.1" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="533.4" y="239.6" width="45.8" height="116.4" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="604.9" y="241.2" width="45.8" height="114.8" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="676.4" y="210.0" width="45.8" height="146.0" rx="0" fill="#8E8E96" stroke="none"/>
+<rect x="747.9" y="215.0" width="45.8" height="141.0" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="819.4" y="218.2" width="45.8" height="137.8" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="890.9" y="213.3" width="45.8" height="142.7" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="962.4" y="208.4" width="45.8" height="147.6" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1033.9" y="206.8" width="45.8" height="149.2" rx="0" fill="#D4D4D8" stroke="none"/>
+<rect x="1105.4" y="203.5" width="45.8" height="152.5" rx="0" fill="#D4D4D8" stroke="none"/>
+<circle cx="1180" cy="154" r="11" fill="#2563EB"/>
+<text x="1180" y="158.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<rect x="290" y="392" width="890" height="162" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="306" y="416" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">By segment</text>
+<text x="306" y="440" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Segment</text>
+<text x="640" y="440" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">Originated</text>
+<text x="800" y="440" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">Loans</text>
+<text x="1000" y="440" font-size="12" fill="#63636B" font-weight="400" text-anchor="end">Measured</text>
+<line x1="306" y1="448" x2="1164" y2="448" stroke="#C9C9CE" stroke-width="1"/>
+<text x="306" y="466.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Consumer</text>
+<text x="640" y="466.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">$3.04M</text>
+<text x="800" y="466.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">7,552</text>
+<text x="1000" y="466.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">91%</text>
+<line x1="306" y1="476" x2="1164" y2="476" stroke="#C9C9CE" stroke-width="1"/>
+<text x="306" y="494.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Small Business</text>
+<text x="640" y="494.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">$2.53M</text>
+<text x="800" y="494.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">6,263</text>
+<text x="1000" y="494.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">96%</text>
+<line x1="306" y1="504" x2="1164" y2="504" stroke="#C9C9CE" stroke-width="1"/>
+<text x="306" y="522.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Mortgage</text>
+<text x="640" y="522.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">$1.26M</text>
+<text x="800" y="522.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="end">3,131</text>
+<text x="1000" y="522.0" font-size="12.5" fill="#B45309" font-weight="400" text-anchor="end">44%</text>
+<rect x="1016" y="508" width="120" height="22" rx="11" fill="#fff" stroke="#B45309"/>
+<text x="1076" y="523" font-size="12" fill="#B45309" font-weight="400" text-anchor="middle">&lt;50% measured</text>
+<circle cx="1180" cy="519" r="11" fill="#2563EB"/>
+<text x="1180" y="523.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">4</text>
+<rect x="76" y="568" width="1104" height="38" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="92" y="592" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">▸ What&#x27;s running, raw and rollup rows</text>
+<circle cx="1180" cy="587" r="11" fill="#2563EB"/>
+<text x="1180" y="591.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">5</text>
+<rect x="1020" y="656" width="160" height="38" rx="7" fill="#18181B" stroke="#18181B"/>
+<text x="1100.0" y="680.0" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Ask about this</text>
+<circle cx="1020" cy="656" r="11" fill="#2563EB"/>
+<text x="1020" y="660.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">6</text>
+<text x="76" y="680.0" font-size="12.5" fill="#15803D" font-weight="600" text-anchor="start">✓ Verified by Priya N. · Data through Dec 20 · v3</text>
+</svg><rect x="936" y="52" width="252" height="151" rx="4" fill="none" stroke="#18181B"/>
+<text x="936" y="226" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Looks closer, then goes</text>
+<text x="936" y="245" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">back to the chat.</text>
+<path d="M754 260V304H446V262" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#f)"/>
+<text x="600.0" y="324" font-size="13" fill="#2563EB" font-weight="600" text-anchor="middle">A question it can&#x27;t answer goes back</text>
+<text x="600.0" y="342" font-size="13" fill="#63636B" font-weight="400" text-anchor="middle">The engineer&#x27;s reply is in the next version</text>
+<line x1="12" y1="368" x2="1188" y2="368" stroke="#C9C9CE"/>
+<circle cx="24" cy="398" r="12" fill="#18181B"/>
+<text x="24" y="403" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">5</text>
+<text x="44" y="403" font-size="16" fill="#18181B" font-weight="600" text-anchor="start">People and versions</text>
+<text x="264" y="403" font-size="13" fill="#63636B" font-weight="400" text-anchor="end">Owner</text>
+<svg x="12" y="422" width="252" height="128" viewBox="0 0 1200 608">
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1199" height="607" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<rect x="0.5" y="0.5" width="200" height="607" rx="10" fill="#F4F4F5" stroke="#C9C9CE"/>
+<rect x="16" y="16" width="24" height="24" rx="6" fill="#18181B" stroke="#18181B"/>
+<text x="50" y="33" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">DataPier</text>
+<text x="24" y="80" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Brief</text>
+<rect x="10" y="96" width="180" height="30" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="24" y="116" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Build</text>
+<text x="24" y="152" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Explore</text>
+<text x="24" y="194" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Data Products</text>
+<text x="24" y="220" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lending Portfolio  ✓</text>
+<text x="24" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">LLM Traffic  ✓</text>
+<text x="24" y="562" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Light / Dark</text>
+<text x="24" y="586" font-size="12" fill="#63636B" font-weight="400" text-anchor="start">Local · DuckDB ready</text>
+<line x1="200" y1="52" x2="1200" y2="52" stroke="#C9C9CE" stroke-width="1"/>
+<text x="220" y="32" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">Risk Analytics</text>
+<rect x="337.6" y="16" width="85" height="22" rx="11" fill="#fff" stroke="#C9C9CE"/>
+<text x="380.1" y="31" font-size="12" fill="#63636B" font-weight="400" text-anchor="middle">Workspace</text>
+<rect x="222" y="72" width="958" height="260" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="98" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">People</text>
+<rect x="1064" y="82" width="100" height="30" rx="7" fill="#18181B" stroke="#18181B"/>
+<text x="1114.0" y="102.0" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Invite</text>
+<circle cx="1180" cy="72" r="11" fill="#2563EB"/>
+<text x="1180" y="76.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<line x1="238" y1="120" x2="1164" y2="120" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="150" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Priya N.</text>
+<rect x="430" y="132" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="151.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Owner, Engineer  ▾</text>
+<text x="630" y="150.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Everything, including people and overrides</text>
+<text x="1164" y="150.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<line x1="238" y1="168" x2="1164" y2="168" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="198" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Sam K.</text>
+<rect x="430" y="180" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="199.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Engineer  ▾</text>
+<text x="630" y="198.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Drafts, review and publishing</text>
+<text x="1164" y="198.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<line x1="238" y1="216" x2="1164" y2="216" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Lee M.</text>
+<rect x="430" y="228" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="247" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Analyst  ▾</text>
+<text x="630" y="246" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Explores and promotes drafts; can&#x27;t publish</text>
+<text x="1164" y="246" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<g transform="translate(0 48)">
+<line x1="238" y1="216" x2="1164" y2="216" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="246" font-size="13" fill="#18181B" font-weight="400" text-anchor="start">Dana R.</text>
+<rect x="430" y="228" width="170" height="28" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="247.0" font-size="12.5" fill="#18181B" font-weight="400" text-anchor="start">Viewer  ▾</text>
+<text x="630" y="246.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Published versions only</text>
+<text x="1164" y="246.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Remove</text>
+<rect x="222" y="300" width="958" height="226" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="238" y="326" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">Lending Portfolio: versions</text>
+<circle cx="1180" cy="300" r="11" fill="#2563EB"/>
+<text x="1180" y="304.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<line x1="238" y1="346" x2="1164" y2="346" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="376" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v4</text>
+<text x="300" y="376" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Draft</text>
+<text x="430" y="376.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Edited by Sam K. today</text>
+<line x1="238" y1="394" x2="1164" y2="394" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="424" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v3</text>
+<text x="300" y="424" font-size="13" fill="#15803D" font-weight="600" text-anchor="start">Live</text>
+<text x="430" y="424.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Verified by Priya N. on Dec 20</text>
+<text x="1164" y="424.0" font-size="12.5" fill="#2563EB" font-weight="400" text-anchor="end">Withdraw</text>
+<line x1="238" y1="442" x2="1164" y2="442" stroke="#C9C9CE" stroke-width="1"/>
+<text x="238" y="472" font-size="13" fill="#18181B" font-weight="600" text-anchor="start">v2</text>
+<text x="300" y="472" font-size="13" fill="#63636B" font-weight="400" text-anchor="start">Replaced</text>
+<text x="430" y="472.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Verified by Sam K., who also wrote it · 1 error overridden by Priya N.: “Bank confirmed the missing dates”</text>
+<text x="238" y="508.0" font-size="12.5" fill="#63636B" font-weight="400" text-anchor="start">Withdraw v3 and readers go back to v2, with a notice.</text>
+</g>
+</svg><rect x="12" y="422" width="252" height="128" rx="4" fill="none" stroke="#18181B"/>
+<text x="300" y="452" font-size="14" fill="#18181B" font-weight="600" text-anchor="start">Works alongside every step:</text>
+<text x="300" y="477" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">Invites people and sets who can do what</text>
+<text x="300" y="502" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">Overrides an error, with a note readers can see</text>
+<text x="300" y="527" font-size="14" fill="#18181B" font-weight="400" text-anchor="start">Withdraws a wrong version</text>
+</svg>

@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-label="Explore in three steps: pick a source, build and ask, promote" font-family="Geist, Inter, -apple-system, 'Segoe UI', Arial, sans-serif"><title>Explore in three steps: pick a source, build and ask, promote</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563EB"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+
+<!-- Step titles -->
+<circle cx="20" cy="22" r="11" fill="#2563EB"/>
+<text x="20" y="26.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">1</text>
+<text x="40" y="27" font-size="15" fill="#18181B" font-weight="600">Pick a source</text>
+<circle cx="424" cy="22" r="11" fill="#2563EB"/>
+<text x="424" y="26.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">2</text>
+<text x="444" y="27" font-size="15" fill="#18181B" font-weight="600">Build and ask</text>
+<circle cx="828" cy="22" r="11" fill="#2563EB"/>
+<text x="828" y="26.5" font-size="12" fill="#fff" font-weight="600" text-anchor="middle">3</text>
+<text x="848" y="27" font-size="15" fill="#18181B" font-weight="600">Promote</text>
+<path d="M387 376H409" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#a)"/>
+<path d="M791 376H813" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#a)"/>
+
+<!-- 1. Source picker -->
+<rect x="8" y="44" width="376" height="664" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<text x="24" y="69" font-size="13" fill="#18181B" font-weight="600">Explore</text>
+<text x="368" y="69" font-size="12" fill="#63636B" text-anchor="end">Nothing uploaded</text>
+<line x1="8" y1="84" x2="384" y2="84" stroke="#C9C9CE"/>
+<text x="24" y="108" font-size="14" fill="#18181B" font-weight="600">Your data</text>
+<text x="368" y="108" font-size="12" fill="#63636B" text-anchor="end">Only you can see it</text>
+<rect x="24" y="120" width="344" height="48" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="38" y="140" font-size="13" fill="#18181B" font-weight="600">File</text>
+<text x="38" y="158" font-size="12" fill="#63636B">CSV, Parquet or JSON</text>
+<rect x="24" y="176" width="344" height="48" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="38" y="196" font-size="13" fill="#18181B" font-weight="600">Link</text>
+<text x="38" y="214" font-size="12" fill="#63636B">A web address or Hugging Face dataset</text>
+<rect x="24" y="232" width="344" height="48" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="38" y="252" font-size="13" fill="#18181B" font-weight="600">Your own ClickHouse</text>
+<text x="38" y="270" font-size="12" fill="#63636B">Your address and sign-in, read-only</text>
+<line x1="24" y1="304" x2="368" y2="304" stroke="#C9C9CE"/>
+<text x="24" y="332" font-size="14" fill="#18181B" font-weight="600">From your workspace</text>
+<text x="368" y="332" font-size="12" fill="#63636B" text-anchor="end">Risk Analytics</text>
+<text x="24" y="360" font-size="12" fill="#63636B">Published Data Products</text>
+<rect x="24" y="370" width="344" height="48" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="38" y="390" font-size="13" fill="#18181B" font-weight="600">Lending Portfolio</text>
+<text x="38" y="408" font-size="12" fill="#63636B">Verified definitions included</text>
+<text x="354" y="399" font-size="12" fill="#15803D" font-weight="600" text-anchor="end">✓ v3</text>
+<rect x="24" y="426" width="344" height="48" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="38" y="446" font-size="13" fill="#18181B" font-weight="600">LLM Traffic</text>
+<text x="38" y="464" font-size="12" fill="#63636B">Verified definitions included</text>
+<text x="354" y="455" font-size="12" fill="#15803D" font-weight="600" text-anchor="end">✓ v1</text>
+<text x="24" y="504" font-size="12" fill="#63636B">Connections listed by an engineer</text>
+<rect x="24" y="514" width="344" height="48" rx="8" fill="#EFF4FF" stroke="#2563EB" stroke-width="1.5"/>
+<text x="38" y="534" font-size="13" fill="#18181B" font-weight="600">Risk warehouse</text>
+<text x="38" y="552" font-size="12" fill="#63636B">ClickHouse · use your own sign-in</text>
+<text x="354" y="543" font-size="12" fill="#2563EB" font-weight="600" text-anchor="end">Selected</text>
+<text x="24" y="590" font-size="12" fill="#63636B">The workspace shares the address, never a password.</text>
+<rect x="238" y="662" width="130" height="30" rx="7" fill="#18181B"/>
+<text x="303" y="682" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Choose a table</text>
+
+<!-- 2. Working canvas -->
+<rect x="412" y="44" width="376" height="664" rx="10" fill="#FAFAF9" stroke="#C9C9CE"/>
+<text x="428" y="69" font-size="13" fill="#18181B" font-weight="600">lending.applications</text>
+<rect x="682" y="50" width="90" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="727" y="69" font-size="13" fill="#18181B" text-anchor="middle">Promote…</text>
+<line x1="412" y1="84" x2="788" y2="84" stroke="#C9C9CE"/>
+<text x="428" y="106" font-size="12" fill="#63636B">Risk warehouse · copied into this browser</text>
+<rect x="428" y="118" width="108" height="52" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="438" y="137" font-size="12" fill="#63636B">Rows</text>
+<text x="438" y="158" font-size="15" fill="#18181B" font-weight="600">56,371</text>
+<rect x="546" y="118" width="108" height="52" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="556" y="137" font-size="12" fill="#63636B">Total amount</text>
+<rect x="556" y="146" width="62" height="13" rx="3" fill="#ECECEE"/>
+<rect x="664" y="118" width="108" height="52" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="674" y="137" font-size="12" fill="#63636B">Default rate</text>
+<rect x="674" y="146" width="62" height="13" rx="3" fill="#ECECEE"/>
+<rect x="428" y="182" width="344" height="164" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="204" font-size="13" fill="#18181B" font-weight="600">Default rate by month</text>
+<text x="758" y="204" font-size="11" fill="#63636B" text-anchor="end">applications · 56,371 rows</text>
+<line x1="442" y1="330" x2="758" y2="330" stroke="#C9C9CE"/>
+<g fill="#D4D4D8">
+<rect x="448" y="262" width="26" height="68"/>
+<rect x="487" y="254" width="26" height="76"/>
+<rect x="526" y="258" width="26" height="72"/>
+<rect x="565" y="244" width="26" height="86"/>
+<rect x="604" y="238" width="26" height="92"/>
+<rect x="643" y="246" width="26" height="84"/>
+<rect x="682" y="230" width="26" height="100"/>
+<rect x="721" y="224" width="26" height="106"/>
+</g>
+<rect x="428" y="358" width="344" height="128" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<text x="442" y="380" font-size="13" fill="#18181B" font-weight="600">Default rate by segment</text>
+<text x="758" y="380" font-size="11" fill="#63636B" text-anchor="end">applications · 56,371 rows</text>
+<text x="442" y="407" font-size="12" fill="#63636B">Small Business</text>
+<rect x="540" y="396" width="210" height="14" fill="#8E8E96"/>
+<text x="442" y="435" font-size="12" fill="#63636B">Consumer</text>
+<rect x="540" y="424" width="150" height="14" fill="#D4D4D8"/>
+<text x="442" y="463" font-size="12" fill="#63636B">Mortgage</text>
+<rect x="540" y="452" width="84" height="14" fill="#D4D4D8"/>
+<rect x="428" y="498" width="344" height="142" rx="8" fill="#fff" stroke="#C9C9CE"/>
+<rect x="548" y="510" width="212" height="30" rx="14" fill="#ECECEE"/>
+<text x="654" y="530" font-size="12.5" fill="#18181B" text-anchor="middle">Which segment defaults most?</text>
+<text x="442" y="566" font-size="13" fill="#18181B">Small Business, in every month shown.</text>
+<text x="442" y="590" font-size="12" fill="#B45309" font-weight="600">Draft — not verified</text>
+<text x="442" y="620" font-size="12.5" fill="#2563EB">Pin to dashboard</text>
+<text x="758" y="620" font-size="12.5" fill="#2563EB" text-anchor="end">Save question</text>
+<rect x="428" y="654" width="344" height="40" rx="20" fill="#fff" stroke="#C9C9CE"/>
+<text x="446" y="679" font-size="13" fill="#63636B">Ask, or change a chart…</text>
+<circle cx="752" cy="674" r="13" fill="#18181B"/>
+<text x="752" y="679" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">↑</text>
+
+<!-- 3. Promote dialog -->
+<rect x="816" y="44" width="376" height="664" rx="10" fill="#fff" stroke="#18181B"/>
+<text x="832" y="72" font-size="15" fill="#18181B" font-weight="600">Promote to a Data Product</text>
+<text x="832" y="104" font-size="12" fill="#63636B">Name</text>
+<rect x="884" y="86" width="292" height="28" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="896" y="105" font-size="13" fill="#18181B">Loan Applications</text>
+<text x="832" y="142" font-size="13" fill="#18181B" font-weight="600">Where it came from</text>
+<rect x="832" y="152" width="344" height="80" rx="8" fill="#F4F4F5" stroke="#C9C9CE"/>
+<text x="844" y="173" font-size="12" fill="#63636B">Source</text>
+<text x="896" y="173" font-size="12" fill="#18181B">Risk warehouse · ClickHouse</text>
+<text x="844" y="196" font-size="12" fill="#63636B">Query</text>
+<text x="896" y="196" font-size="11.5" fill="#18181B" font-family="ui-monospace, Menlo, Consolas, monospace">SELECT * FROM lending.applications</text>
+<text x="844" y="219" font-size="12" fill="#63636B">Pulled</text>
+<text x="896" y="219" font-size="12" fill="#18181B">Dec 24, 2026, 09:12 by Alex M.</text>
+<text x="832" y="262" font-size="13" fill="#18181B" font-weight="600">Columns</text>
+<text x="1176" y="262" font-size="12" fill="#2563EB" text-anchor="end">9 of 11 · Show all</text>
+<g stroke="#18181B" fill="#18181B">
+<rect x="832" y="274" width="14" height="14" rx="3"/>
+<rect x="1008" y="274" width="14" height="14" rx="3"/>
+<rect x="832" y="298" width="14" height="14" rx="3"/>
+<rect x="1008" y="298" width="14" height="14" rx="3"/>
+</g>
+<g fill="#fff" font-size="11" font-weight="600" text-anchor="middle">
+<text x="839" y="285">✓</text>
+<text x="1015" y="285">✓</text>
+<text x="839" y="309">✓</text>
+<text x="1015" y="309">✓</text>
+</g>
+<g font-size="12.5" fill="#18181B">
+<text x="854" y="286">amount</text>
+<text x="1030" y="286">segment</text>
+<text x="854" y="310">issue_date</text>
+<text x="1030" y="310">status</text>
+</g>
+<rect x="832" y="322" width="14" height="14" rx="3" fill="#fff" stroke="#B45309"/>
+<rect x="1008" y="322" width="14" height="14" rx="3" fill="#fff" stroke="#B45309"/>
+<text x="854" y="334" font-size="12.5" fill="#B45309">borrower_name</text>
+<text x="1030" y="334" font-size="12.5" fill="#B45309">zip_code</text>
+<text x="832" y="358" font-size="12" fill="#B45309">Left out: these may identify a person.</text>
+<text x="832" y="390" font-size="13" fill="#18181B" font-weight="600">Charts and questions</text>
+<text x="1176" y="390" font-size="12" fill="#63636B" text-anchor="end">3 of 4</text>
+<g stroke="#18181B" fill="#18181B">
+<rect x="832" y="402" width="14" height="14" rx="3"/>
+<rect x="832" y="426" width="14" height="14" rx="3"/>
+<rect x="832" y="450" width="14" height="14" rx="3"/>
+</g>
+<g fill="#fff" font-size="11" font-weight="600" text-anchor="middle">
+<text x="839" y="413">✓</text>
+<text x="839" y="437">✓</text>
+<text x="839" y="461">✓</text>
+</g>
+<rect x="832" y="474" width="14" height="14" rx="3" fill="#fff" stroke="#8E8E96"/>
+<g font-size="12.5" fill="#18181B">
+<text x="854" y="414">Default rate by month</text>
+<text x="854" y="438">Default rate by segment</text>
+<text x="854" y="462">“Which segment defaults most?”</text>
+</g>
+<text x="854" y="486" font-size="12.5" fill="#63636B">Amount by zip code (its column is left out)</text>
+<line x1="832" y1="506" x2="1176" y2="506" stroke="#C9C9CE"/>
+<text x="832" y="530" font-size="12" fill="#63636B">Definitions</text>
+<text x="926" y="530" font-size="12.5" fill="#18181B">9 included, 4 marked “assumed”</text>
+<text x="832" y="554" font-size="12" fill="#63636B">Who can read it</text>
+<text x="926" y="554" font-size="12.5" fill="#18181B">Engineers and owners, until published</text>
+<rect x="832" y="572" width="344" height="56" rx="8" fill="#FFF8EB" stroke="#F0D9A8"/>
+<text x="844" y="595" font-size="12" fill="#18181B">Until now this copy was only in your browser.</text>
+<text x="844" y="614" font-size="12" fill="#18181B">You can delete the draft and its data at any time.</text>
+<rect x="950" y="662" width="90" height="30" rx="7" fill="#fff" stroke="#C9C9CE"/>
+<text x="995" y="682" font-size="13" fill="#18181B" text-anchor="middle">Cancel</text>
+<rect x="1050" y="662" width="126" height="30" rx="7" fill="#18181B"/>
+<text x="1113" y="682" font-size="13" fill="#fff" font-weight="600" text-anchor="middle">Upload draft</text>
+</svg>
