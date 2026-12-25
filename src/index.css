@@ -34,6 +34,10 @@
   --color-mark: var(--color-warn);
   --color-bad: light-dark(#dc2626, #f87171);
   --color-bad-soft: light-dark(#fef6f6, #382527);
+  /* Which way a headline number moved, on its arrow and the change beside it only: good and bad, each 80% with 20%
+     ink-2 (srgb), so they read calmer than a tick or an error. Up is up and down is down, whatever the number means. */
+  --color-up: light-dark(#257a46, #5bd288);
+  --color-down: light-dark(#c43234, #e77b7c);
   --color-aside: light-dark(#6a4fb0, #b7a2f0);
   --color-aside-soft: light-dark(#efeaf8, #2d273b);
   --color-teal: light-dark(#1f7a6c, #6cc5b0);

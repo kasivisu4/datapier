@@ -1,5 +1,6 @@
 // The headline numbers. Every card has the same parts at the same heights, however much it says: its name, the number,
 // how that compares with all rows, then its line and details, and its controls at the bottom.
+import { KpiChange } from './KpiChange';
 import { useEffect, useMemo, useState } from 'react';
 import { brief as currentBrief, narrowing, useApp } from '../app/store';
 import { optionLabel } from '../core/brief';
@@ -185,7 +186,7 @@ function KpiCard({ kpi: k, detail, points, reading, ready, value, base, narrowed
         {!ready ? null : !context ? <span className="text-muted">{narrowed ? 'Nothing to compare with' : 'All rows'}</span>
           : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}`
             : Math.abs(context.change) < 1e-9 ? 'Same as all rows'
-              : <>{context.change > 0 ? '▲' : '▼'} {k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} vs {formatKpi(base, k.format)}</>}
+              : <KpiChange change={context.change} amount={k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} base={formatKpi(base, k.format)} />}
       </div>
       {line && <Trend points={points} label={`${k.label} by month`} tall={detail.as === 'detailed'} />}
       {facts && (

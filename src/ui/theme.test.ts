@@ -33,7 +33,7 @@ const contrast = (a: string, b: string) => {
 const everywhere = ['surface', 'panel', 'faint', 'wash'];
 const readable: [text: string, on: string[], least: number][] = [
   ['ink', everywhere, 4.5], ['ink-2', everywhere, 4.5], ['muted', everywhere, 4.5], ['on-ink', ['ink'], 4.5],
-  ['good', ['surface', 'panel', 'good-soft'], 4.5], ['warn', ['surface', 'panel', 'warn-soft'], 4.5], ['bad', ['surface', 'panel', 'bad-soft'], 4.5],
+  ['good', ['surface', 'panel', 'good-soft'], 4.5], ['warn', ['surface', 'panel', 'warn-soft'], 4.5], ['bad', ['surface', 'panel', 'bad-soft'], 4.5], ['up', everywhere, 4.5], ['down', everywhere, 4.5],
   ['select', everywhere, 3],
 ];
 it.each(readable)('%s can be read in both themes', (text, on, least) => {
