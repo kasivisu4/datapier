@@ -154,7 +154,7 @@ const source = either<TileSource>(
   s.object({ kind: only('heading'), text: text() }),
   s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES), suggested: only(true) }, ['suggested']),
 );
-const takeaway = s.object({ text: text(), suggested: only(true) }, ['suggested']);
+const takeaway = s.object({ text: text(), suggested: only(true), rows: text(20) }, ['suggested', 'rows']);
 
 const tile = s.object({ id: text(), source, patch, dismissed: s.array(text(), { maxItems: 50 }), takeaway }, ['dismissed', 'takeaway']) as Schema<Tile>;
 

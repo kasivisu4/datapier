@@ -29,8 +29,12 @@ export type BlockSource =
   | { kind: 'heading'; text: string }
   | { kind: 'text'; text: string; style: TextStyle; /** Written by AI, and nobody has accepted it yet. */ suggested?: true };
 
-/** One line someone wrote about what the data shows. It can go out of date while its chart moves on. */
-export interface Takeaway { text: string; /** Written by AI, and nobody has accepted it yet. */ suggested?: true }
+/**
+ * One line someone wrote about what the data shows. `suggested`: an AI wrote it, and nobody has accepted it yet; under a
+ * filter it gives way to a line about the rows on screen (core/takeaway.ts). `rows`: the filters it was written under, by
+ * their hash. Left out, it was written for all rows.
+ */
+export interface Takeaway { text: string; suggested?: true; rows?: string }
 
 /** What stands above the charts. Without a title, the dashboard is named after its file. */
 export interface Header { title?: string; takeaway?: Takeaway }

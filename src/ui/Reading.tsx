@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { sqlBehind, useApp } from '../app/store';
 import { dataThrough } from '../core/freshness';
 import { isBlock, type Tile } from '../core/layout';
+import type { ShownTakeaway } from '../core/takeaway';
 import { run } from '../tools';
+import { COMPUTED } from './Blocks';
 import { dashboardFilter } from './Charts';
 import { cx, useDismiss } from './primitives';
 import { SqlBlock } from './SqlBlock';
@@ -20,17 +22,17 @@ import { int } from './format';
 const nameOfFile = (file: string) => { const s = file.replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[_-]+/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : 'Dashboard'; };
 
 /** What the page is called and what to remember, in the words someone gave it. Without any, the data's own name. */
-export function ReadingTitle({ narrowed }: { /** A filter is on, and the words were written without it. */ narrowed: boolean }) {
+export function ReadingTitle({ takeaway }: { /** As it reads now (ui/takeaways.ts). */ takeaway?: ShownTakeaway }) {
   const header = useApp((s) => s.history.present.layout.header);
   const fileName = useApp((s) => s.fileName);
   return (
     <header className="max-w-[900px]">
       <h1 data-title className="text-balance font-semibold tracking-[-0.025em]">{header?.title || nameOfFile(fileName)}</h1>
-      {header?.takeaway && <p data-lead className="mt-2 text-pretty text-ink-2">{header.takeaway.text}{header.takeaway.suggested && <SuggestedMark />}{narrowed && <span className="ml-1.5 text-[12px] text-muted">Written for all rows</span>}</p>}
+      {takeaway && <p data-lead className="mt-2 text-pretty text-ink-2">{takeaway.text}{takeaway.suggested && <SuggestedMark computed={takeaway.computed} />}</p>}
     </header>
   );
 }
-export const SuggestedMark = () => <span className="ml-1.5 rounded bg-wash px-1.5 py-px text-[11px] font-medium text-ink-2" title="An AI wrote this, and nobody has accepted it yet.">Suggested</span>;
+export const SuggestedMark = ({ computed }: { computed?: boolean }) => <span className="ml-1.5 rounded bg-wash px-1.5 py-px text-[11px] font-medium text-ink-2" title={computed ? COMPUTED : 'An AI wrote this, and nobody has accepted it yet.'}>Suggested</span>;
 
 /** How many rows were kept, and the query behind each chart. Folded, because most readers never need it. */
 export function WhatsRunning({ tiles, titleOf, rows }: { tiles: Tile[]; titleOf: (id: string) => string; rows: number | null }) {

@@ -40,6 +40,8 @@ const grouped = (l: ListQuery, where = '') => `SELECT ${l.key} AS key, ${l.value
 interface Source { reset(): void; picked: unknown[]; /** The query of the list on screen now, if there is one. */ on: string | null }
 const sources = new Map<string, Source>();
 const sourceOf = (keep: string) => { const s = sources.get(keep) ?? { reset: () => {}, picked: [], on: null }; sources.set(keep, s); return s; };
+/** What a Tile's ticks come from, to tell them from the other charts' selections. */
+export const listSource = (tile: string): unknown => sources.get(tile);
 /** The dashboard is not on screen, so its lists are away, not gone. */
 const away = () => { const s = useApp.getState(); return s.panel !== 'dashboard' || !!s.settings; };
 

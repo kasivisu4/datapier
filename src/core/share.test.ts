@@ -29,7 +29,7 @@ describe('share links', () => {
 
   it('takes the headings, text and takeaways along, and leaves notes behind', () => {
     const block = (id: string, source: unknown) => ({ id, source, patch: {} });
-    const layout = { tiles: [block('h', { kind: 'heading', text: 'Where' }), block('w', { kind: 'text', text: 'How', style: 'callout', suggested: true }), block('n', { kind: 'text', text: 'Ask Priya', style: 'note' }), { ...tile({}), takeaway: { text: 'Up', suggested: true } }], header: { title: 'Loans', takeaway: { text: 'Fewer', suggested: true } }, rail: ['grade'], presets: { kept: [{ name: 'North 2025', filters: [{ column: 'region', keep: ['North'], label: 'North' }, { column: 'day', min: '2025-01-01' }] }], removed: [{ id: 'a:b', name: 'Other' }] } };
+    const layout = { tiles: [block('h', { kind: 'heading', text: 'Where' }), block('w', { kind: 'text', text: 'How', style: 'callout', suggested: true }), block('n', { kind: 'text', text: 'Ask Priya', style: 'note' }), { ...tile({}), takeaway: { text: 'Up', suggested: true, rows: 'k3x9a' } }], header: { title: 'Loans', takeaway: { text: 'Fewer', suggested: true } }, rail: ['grade'], presets: { kept: [{ name: 'North 2025', filters: [{ column: 'region', keep: ['North'], label: 'North' }, { column: 'day', min: '2025-01-01' }] }], removed: [{ id: 'a:b', name: 'Other' }] } };
     const out = sent(toShare('generic', { brief: drafted(), layout: layout as never }, profile.columns));
     expect(JSON.stringify(out)).not.toContain('Priya');
     const back = readShare(out, ids).layout;

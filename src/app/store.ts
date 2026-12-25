@@ -629,7 +629,7 @@ export async function approveEdits(edits: Edit[]) {
 
 /** The same change without "Suggested" on its words: the person who approves it accepts them. */
 function accepted(op: LayoutOp): LayoutOp {
-  const plain = <T extends object>(x: T): T => { const { suggested: _, ...rest } = x as T & { suggested?: true }; return rest as T; };
+  const plain = <T extends object>(x: T): T => { const { suggested: _, rows: _rows, ...rest } = x as T & { suggested?: true; rows?: string }; return rest as T; };
   if (op.type === 'takeaway' && op.takeaway) return { ...op, takeaway: plain(op.takeaway) };
   if (op.type === 'header' && op.header.takeaway) return { ...op, header: { ...op.header, takeaway: plain(op.header.takeaway) } };
   if (op.type === 'block') return { ...op, source: plain(op.source) };
@@ -755,6 +755,9 @@ export function viewFor(tileId?: string): string {
   const v = get().views;
   return (tileId && v?.tiles[tileId]) || v?.shown || pack().viewName;
 }
+
+/** Which rows a filtered view keeps, as a takeaway remembers them: the hash in its name, or '' for all rows. */
+export const writtenFor = (shown: string | undefined): string => (shown ? shown.slice(`${pack().viewName}_f`.length) : '');
 
 /**
  * Create the views the Filters need. A view's name carries a hash of its WHERE clause: Mosaic caches

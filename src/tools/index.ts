@@ -14,7 +14,7 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type TextStyle, type Tile } from '../core/layout';
+import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { blockHeight } from '../spec/buildSpec';
 import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
@@ -35,7 +35,7 @@ import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDT
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -631,7 +631,12 @@ const tile = {
 // ---------- block: words between the charts ----------
 
 /** One line of words, or null when it is empty. What a model writes is only suggested until a person accepts it. */
-const written = (text: string, by: Caller) => (text.trim() ? { text: text.trim(), ...(by === 'model' ? { suggested: true as const } : {}) } : undefined);
+const written = (text: string, by: Caller): Takeaway | undefined => {
+  if (!text.trim()) return undefined;
+  // What the filters keep now is what the model read: its words hold for those rows.
+  const rows = by === 'model' ? writtenFor(useApp.getState().views?.shown) : '';
+  return { text: text.trim(), ...(by === 'model' ? { suggested: true as const } : {}), ...(rows ? { rows } : {}) };
+};
 
 const blocksOf = (kind: BlockSource['kind']) => tiles().filter((t) => t.source.kind === kind).map((t) => t.id);
 /** Tiles something can go above. With none on show, the choice is left out rather than empty, which would switch the Tool off. */

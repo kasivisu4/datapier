@@ -6,7 +6,8 @@ import { partWords } from '../core/chartParts';
 import { optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
-import { isBlock, isChanged, reduceLayout, type Takeaway, type Tile } from '../core/layout';
+import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
+import type { ShownTakeaway } from '../core/takeaway';
 import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
@@ -32,6 +33,7 @@ import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
 import { readable } from '../core/number';
 import { pickQuestions } from '../core/questions';
+import { useTakeaways } from './takeaways';
 import { useWidth } from './width';
 import { Icon } from './icons';
 import { closeIfGone, fullFrame, fullInset, useFullScreen, useFullView } from './fullView';
@@ -212,6 +214,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const chartById = useMemo(() => new Map(charts.map((c) => [c.id, c])), [charts]);
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
+  const takeawayOf = useTakeaways({ tiles, pack, kpis, version });
 
   const profile = useApp((s) => s.profile), live = !!profile?.live;
   const firstGoal = useMemo(() => (profile ? goalsOf({ brief, pack, profile })[0]?.id : undefined), [brief, pack, profile]);
@@ -254,7 +257,6 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
-  const narrowed = filterActive || !!views?.shown;
   // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
   const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
 
@@ -307,7 +309,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
             </>
           );
-          const says = reading ? <ReadingTakeaway takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} /> : <ChartTakeaway tile={t.id} takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} editing={saying === t.id} onClose={() => setSaying(null)} />;
+          const says = reading ? <ReadingTakeaway takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} /> : <ChartTakeaway tile={t.id} takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} editing={saying === t.id} onClose={() => setSaying(null)} />;
           if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
@@ -362,7 +364,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   if (reading) {
     return (
       <div className={cx('reading flex min-h-full flex-col gap-7', presenting && 'presenting')}>
-        <ReadingTitle narrowed={narrowed} />
+        <ReadingTitle takeaway={takeawayOf('dashboard')} />
         {!presenting && <FilterStrip />}
         <div className={cx(lit && 'dimmed')}>{numbers()}</div>
         <div ref={ref} className="min-w-0 space-y-4">
@@ -397,7 +399,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     <div className="space-y-6">
       {/* On the workspace's own line. At full screen that line is away, so the trust is on the page. */}
       {focus ? <div className="flex min-h-7 items-center pr-40">{trust}</div> : <>{status && createPortal(trust, status)}{more && createPortal(menuOf, more)}</>}
-      <DashboardTitle narrowed={narrowed} writing={line} done={() => setLine(null)} />
+      <DashboardTitle takeaway={takeawayOf('dashboard')} writing={line} done={() => setLine(null)} />
       {/* Nothing in it, no room for it. */}
       <div className="space-y-2 empty:hidden">
         {asking && <Questions />}
@@ -475,11 +477,11 @@ function DrawnRows({ tile, height, children }: { tile: string; height: number; c
 }
 
 /** What to take from a chart, beside a rule so it reads as the point being made. Two lines, always as high, so plots in a row stay level. */
-function ReadingTakeaway({ takeaway, room, narrowed }: { takeaway?: Takeaway; room: boolean; narrowed: boolean }) {
+function ReadingTakeaway({ takeaway, room }: { takeaway?: ShownTakeaway; room: boolean }) {
   if (!takeaway) return room ? <div aria-hidden className="mt-2 h-11" /> : null;
   return (
     <p data-takeaway className="mt-2 flex h-11 items-start border-l-2 border-ink pl-3 text-[14px] leading-[22px] text-ink" title={takeaway.text}>
-      <span className="line-clamp-2">{takeaway.text}{takeaway.suggested && <SuggestedMark />}{narrowed && <span className="ml-1.5 text-[11px] text-muted">Written for all rows</span>}</span>
+      <span className="line-clamp-2">{takeaway.text}{takeaway.suggested && <SuggestedMark computed={takeaway.computed} />}</span>
     </p>
   );
 }
