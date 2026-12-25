@@ -3,11 +3,12 @@
 // measured token budget, and what the model sees of results follows the privacy rule.
 import { databaseName } from '../core/dialect';
 import { partName } from '../core/drill';
-import { FORECAST_RULES, MODEL_RULES, asksOnly, earlierText, madeUpLine, measureHint, sameCall } from './turns';
+import { FORECAST_RULES, MODEL_RULES, PAST_OR_FUTURE, asksOnly, earlierText, madeUpLine, measureHint, messageSoFar, nextQuestions, sameCall, unreadValues } from './turns';
+import { isBlock, type Takeaway } from '../core/layout';
 import { columnsInPrompt, profileText } from './profileText';
 import { describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { searchTools } from '../core/toolIndex';
-import { fieldTypes, pack, useApp, brief as currentBrief, tiles as currentTiles, tileSpec } from '../app/store';
+import { fieldTypes, pack, selectedRows, useApp, brief as currentBrief, tiles as currentTiles, tileSpec } from '../app/store';
 import { refKind, refName, settingsOf } from '../core/chartSpec';
 import { logEvent } from '../app/log';
 import { RUN_TOOLS, TOOLS, describeTool, runById, toolIndex } from '../tools';
@@ -17,7 +18,7 @@ import { optionLabel } from '../core/brief';
 import { withoutValues } from '../core/privacy';
 
 /** Token budget per part of a step, for an 8k-context model. Measured as characters / 4. */
-export const BUDGET = { fixed: 450, tools: 1500, names: 400, state: 1300, results: 800 } as const;
+export const BUDGET = { fixed: 450, tools: 1500, names: 400, state: 1300, results: 1200 } as const;
 
 /** @guide prompts 20 Ask for anything else
  * With a [model](models) connected, ask in your own words: "which state is highest?", "add a target line at 5". An answer comes with a chart you can [[Pin to dashboard]] and the query behind it.
@@ -46,23 +47,50 @@ export interface RunCall {
 export interface RunOutcome {
   calls: RunCall[];
   message: string;
+  /** What stopped it, in the words the model was told. For the person to open, never the message itself. */
+  why?: string;
   steps: number;
+  /** Questions to ask next, from the model. */
+  next?: string[];
 }
 
 interface StepReply {
   calls: { tool: string; args: Record<string, unknown> }[];
   done: boolean;
   message: string;
+  next?: string[];
 }
 
 const SEARCH = 'tools.search';
+/** Asks for the answer itself, once a run has it and can call nothing more. */
+const SAY_IT = 'You can call nothing more. Set calls to [] and done to true, and answer the prompt in "message" from the results above. Name no tools.';
+
+/** Tools whose result holds the numbers an answer is written from. */
+const READS = /^(answer\.|data\.query$)/;
+
+/** Both ends of a long result: the last periods of a trend matter as much as the first, and so does the bottom of a ranking. */
+function endsOf(rows: unknown[]) {
+  if (rows.length <= LIMITS.rows) return { rows };
+  const half = LIMITS.rows / 2;
+  return { ofAllRows: extremes(rows as Record<string, unknown>[]), firstRows: rows.slice(0, half), notShown: `${rows.length - LIMITS.rows} rows between these. The highest and lowest of all rows are in ofAllRows`, lastRows: rows.slice(-half) };
+}
+
+/** The rows with the lowest and highest value of each number column: read from the ends alone, a model would name the wrong ones. */
+function extremes(rows: Record<string, unknown>[]) {
+  const numbers = Object.keys(rows[0] ?? {}).filter((c) => rows.some((r) => typeof r[c] === 'number') && rows.every((r) => r[c] == null || typeof r[c] === 'number'));
+  return Object.fromEntries(numbers.slice(0, 3).map((c) => {
+    const known = rows.filter((r) => r[c] != null);
+    const pick = (better: (a: number, b: number) => boolean) => known.reduce((best, r) => (better(r[c] as number, best[c] as number) ? r : best));
+    return [c, { lowest: pick((a, b) => a < b), highest: pick((a, b) => a > b) }];
+  }));
+}
 
 /** What the model may see of a Tool's result. Cloud models get only the shape unless values may be shared. */
 export function forModel(tool: string, result: unknown, share: boolean, most: number = LIMITS.resultChars): string {
   let r = result;
   if (r && typeof r === 'object' && 'rows' in r && Array.isArray((r as { rows: unknown[] }).rows)) {
     const { rows, ...rest } = r as { rows: unknown[] };
-    r = share ? { ...rest, rows: rows.slice(0, LIMITS.rows), rowCount: rows.length } : { ...rest, rowCount: rows.length };
+    r = share ? { ...rest, ...endsOf(rows), rowCount: rows.length } : { ...rest, rowCount: rows.length };
   }
   // What an answer was filtered by names values too: the person's filters, or the part they zoomed in on.
   const by = r && typeof r === 'object' ? (r as { filtered?: { applied: boolean; filters: string[] } }).filtered : undefined;
@@ -86,7 +114,8 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
   }
   const text = r === undefined ? 'ok' : JSON.stringify(r);
   // A setup names columns and why they are left out before its counts. Cut short, a model makes the counts up.
-  if (tool.startsWith('model.')) most = Math.max(most, 1600);
+  // Rows cut short hide the end of a ranking, so "which is lowest" would be a guess.
+  if (tool.startsWith('model.') || READS.test(tool)) most = Math.max(most, 1600);
   return text.length > most ? `${text.slice(0, most)}… (cut)` : text;
 }
 
@@ -102,7 +131,10 @@ function filterColumnLabel(f: Filter): string {
 }
 
 function stateText(target: string | undefined, loaded: string[], share: boolean, mentions: string[] = [], prompt = ''): string {
+  const said = (x?: Takeaway) => (x ? ` | takeaway: "${x.text}"` : '');
   const tileLines = currentTiles().map((t) => {
+    // Words on the page. A person's own notes can hold anything, so a model that may not see values is told only that they are there.
+    if (isBlock(t)) return `- ${t.id} | ${t.source.kind === 'heading' ? 'heading' : t.source.style === 'note' ? 'scratch note' : 'text'} | ${share || t.source.kind === 'heading' ? `"${t.source.text.replace(/\s+/g, ' ').slice(0, 200)}"` : '(you may not see it)'}${t.patch.look?.hidden ? ' | hidden' : ''}`;
     const spec = tileSpec(t);
     const set = settingsOf(spec);
     const title = set.title || (t.source.kind === 'sql' ? 'SQL tile' : 'Answer');
@@ -114,7 +146,7 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
       set.top !== undefined && `top=${set.top === 0 ? 'all' : set.top}`, set.sort && `sort=${set.sort}`, set.hidden && 'hidden'].filter(Boolean).join(' ');
     const own = (spec.filter ?? []).map((f) => filterText(f, share)).join('; ');
     const zoom = spec.drill?.length ? (share ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : ' | zoomed in') + (set.hidden ? '' : ' (so is the whole dashboard)') : '';
-    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}`;
+    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}${share ? said(t.takeaway) : ''}`;
   });
   const b = currentBrief();
   // With brief.set loaded, the model needs each field's choices; otherwise one short line is enough.
@@ -150,9 +182,13 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
     ? `\nMeasures${writesSql ? ' (not columns: in SQL write the formula)' : ''}: ${pack().measures(b).map((m) => (writesSql ? `${m.id} "${m.label}" = ${m.sql}` : `${m.id} = ${m.label}`)).join('; ')}${writesSql && pack().promptNotes ? `\n${pack().promptNotes}` : ''}`
     : '';
   const values = share ? '' : '\n(You see the shape of query results, not their values.)';
+  const header = useApp.getState().history.present.layout.header;
+  const selected = selectedRows()?.words;
   return [
+    header?.title ? `Dashboard title: "${header.title}"${share ? said(header.takeaway) : ''}` : '',
     `Dashboard tiles (id | title | what it shows | how it is drawn):`,
     ...tileLines,
+    selected ? `The person selected part of the data on the dashboard: ${share ? selected : '(you may not see which)'}. Answers read only those rows: say so.` : '',
     `Dashboard filters: ${(useApp.getState().history.present.layout.filters ?? []).map((f) => filterText(f, share)).join('; ') || 'none'}`,
     `Brief: ${brief}`,
     target ? `The person means tile ${target}.` : '',
@@ -166,7 +202,7 @@ export const describeDashboard = (share: boolean) => [`File: ${useApp.getState()
 function fixedText(): string {
   return [
     'You change and explain a data dashboard by calling tools.',
-    'Reply only with JSON: {"calls": [{"tool": id, "args": {...}}], "done": true|false, "message": text}.',
+    'Reply only with JSON: {"calls": [{"tool": id, "args": {...}}], "done": true|false, "message": text, "next": [text]}.',
     '- Call only tools listed under "Loaded tools". To use another, call tools.search with a few words describing it, then call it next step.',
     '- Use tile ids exactly as listed. Make every change the prompt asks for, and nothing else.',
     '- Only call a tool that does what the prompt asks. If no loaded tool does, call tools.search once. If still none does, make no calls, set done to true, and say plainly that you cannot do that yet.',
@@ -180,11 +216,13 @@ function fixedText(): string {
     '- To narrow the rows shown ("filter out", "only", "without", "since 2024"), use filter.set: on "dashboard" for every chart, or on one chart. Write values exactly as the column\'s values are listed. To undo filters, filter.clear. Never use top, color or a new chart to narrow rows: that is what a filter is for.',
     `- To answer a question about the data, call answer.show with one ${databaseName()} SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
     '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters in your SQL. When a result says filtered, say so in your message.',
-    '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result.',
+    '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result. Start with the finding, not with "I answered", and don\'t describe the chart: the person sees it.',
+    '- Asked which is highest, lowest, best or worst, query every one of them in order, not only the winner, so the person can compare. Then name the winner in your message.',
     '- answer.show puts a temporary card in the conversation, not on the dashboard: never say you added or put it on the dashboard.',
     FORECAST_RULES,
     MODEL_RULES,
-    '- When finished, set done to true and say in one or two plain sentences what you did, for a person: chart titles, not tool names or ids. Never claim a change you did not make.',
+    '- When finished, set done to true and say in one or two plain sentences what you did, to the person ("you", never "the person"): chart titles, not tool names or ids. Never claim a change you did not make.',
+    '- next: after answering a question, two or three short questions the person may want to ask next, about columns this data has. Otherwise [].',
     '- If no tool can do what is asked, set done to true and say so plainly.',
   ].join('\n');
 }
@@ -223,24 +261,31 @@ function toolsText(loaded: string[]): { tools: string; names: string } {
   };
 }
 
-/** Older results shrink to one line each; the latest step stays whole. */
-function resultsText(history: { step: number; calls: RunCall[] }[]): string {
+/**
+ * Older results shrink to one line each; the latest step stays whole, and so does every answer or query. Without
+ * its rows, a model that took one more step after a query would make the numbers up.
+ */
+export function resultsText(history: { step: number; calls: RunCall[] }[]): string {
   const lines = history.flatMap((h, i) =>
     h.calls.map((c) => {
       const brief = `${c.tool} ${JSON.stringify(c.args)} → ${c.ok ? 'ok' : 'error'}`;
-      return i === history.length - 1 ? `${brief}: ${c.result}` : brief;
+      const latest = i === history.length - 1;
+      return { brief, latest, text: latest || (c.ok && READS.test(c.tool)) ? `${brief}: ${c.result}` : brief };
     }),
   );
-  let text = lines.length ? `Results so far:\n${lines.join('\n')}` : '';
-  while (approxTokens(text) > BUDGET.results && lines.length > 1) {
-    lines.shift();
-    text = `Results so far (oldest left out):\n${lines.join('\n')}`;
+  let left = '';
+  const write = () => (lines.length ? `Results so far${left}:\n${lines.map((l) => l.text).join('\n')}` : '');
+  while (approxTokens(write()) > BUDGET.results && lines.length > 1) {
+    // Rows from earlier steps go first, oldest first, then whole lines.
+    const long = lines.find((l) => !l.latest && l.text !== l.brief);
+    if (long) long.text = long.brief;
+    else { lines.shift(); left = ' (oldest left out)'; }
   }
-  return text;
+  return write();
 }
 
-/** The reply schema: each call is one of the loaded Tools with its own argument schema. */
-function stepSchema(loaded: string[]) {
+/** The reply schema: each call is one of the loaded Tools with its own argument schema. With `wordsOnly` it can call nothing. */
+function stepSchema(loaded: string[], wordsOnly: boolean) {
   const options = [
     { type: 'object', additionalProperties: false, required: ['tool', 'args'], properties: { tool: { const: SEARCH }, args: { type: 'object', additionalProperties: false, required: ['query'], properties: { query: { type: 'string' } } } } },
     ...loaded.map((id) => describeTool(id)).filter((d) => d?.usable).map((d) => ({
@@ -250,8 +295,8 @@ function stepSchema(loaded: string[]) {
   return {
     name: 'run_step',
     schema: {
-      type: 'object', additionalProperties: false, required: ['calls', 'done', 'message'],
-      properties: { calls: { type: 'array', maxItems: LIMITS.callsPerStep, items: { anyOf: options } }, done: { type: 'boolean' }, message: { type: 'string' } },
+      type: 'object', additionalProperties: false, required: ['calls', 'done', 'message', 'next'],
+      properties: { calls: { type: 'array', maxItems: wordsOnly ? 0 : LIMITS.callsPerStep, items: { anyOf: options } }, done: { type: 'boolean' }, message: { type: 'string' }, next: { type: 'array', maxItems: 3, items: { type: 'string' } } },
     },
   };
 }
@@ -282,6 +327,10 @@ export async function runModel(
   turns: { prompt: string; reply: string }[] = [],
   /** The run's chat id, so its reply can show the prompts sent for it. */
   runId?: string,
+  /** Hears the final message while it is being written. */
+  onMessage?: (soFar: string) => void,
+  /** The person pressed Stop: throws before anything else is asked or changed. */
+  signal?: AbortSignal,
 ): Promise<RunOutcome> {
   const share = trustOf(s) === 'local' || s.shareValues;
   const index = toolIndex();
@@ -290,15 +339,25 @@ export async function runModel(
   // A question about the future often doesn't sound like one ("what could it be in 2026?"), and without this Tool in
   // sight a model answers it with a query.
   if (found.includes('answer.show') && !found.includes('answer.forecast')) found.push('answer.forecast');
-  let loaded = load([], [...found, ...scoped]);
+  // Nor does every question sound like one the data can answer ("is it rising?" finds only the forecast), so a question
+  // always has the Tool that answers from the data. Last, so it is the last to be unloaded.
+  let loaded = load([], [...found, ...scoped, ...(asksOnly(text) ? ['answer.show'] : [])]);
   const history: { step: number; calls: RunCall[] }[] = [];
   const all: RunCall[] = [];
   /** Whether the model already had a step to read query results; once is enough. */
   let readBack = false;
   /** Whether the model was already shown a result it asked for twice; once is enough. */
   let shownAgain = false;
+  /** Whether the model was already told it named values without a query; once is enough. */
+  let toldToQuery = false;
+  /** Whether the model was already told to stop repeating a call that fails; once is enough. */
+  let toldToStop = false;
+  /** The answer is in: the next reply is words and nothing else, so a question always gets some. */
+  let wordsOnly = false;
+  const answered = () => all.some((c) => c.ok && READS.test(c.tool));
 
   for (let step = 1; step <= LIMITS.steps; step++) {
+    signal?.throwIfAborted();
     const fixed = fixedText();
     let { tools, names } = toolsText(loaded);
     // Over budget: unload the least recently used schemas first.
@@ -310,22 +369,24 @@ export async function runModel(
     if (approxTokens(state) > BUDGET.state) state = `${state.slice(0, BUDGET.state * 4)}\n… (state cut to fit)`;
     const results = resultsText(history);
     const earlier = earlierText(turns);
+    // The last step of a question that has its answer is for saying it.
+    if (step === LIMITS.steps && asksOnly(text) && answered()) wordsOnly = true;
     const messages: ChatMessage[] = [
       { role: 'system', content: `${fixed}\n\n${tools}${names ? `\n\n${names}` : ''}` },
-      { role: 'user', content: [earlier, state, `Prompt: ${text}`, results].filter(Boolean).join('\n\n') },
+      { role: 'user', content: [earlier, state, `Prompt: ${text}`, results, wordsOnly && SAY_IT].filter(Boolean).join('\n\n') },
     ];
     logEvent({
       kind: 'tool', source: 'Model', title: `run step ${step}: ~${approxTokens(messages.map((m) => m.content).join(''))} tokens`, status: 'ok',
       request: { tokens: { fixed: approxTokens(fixed), tools: approxTokens(tools), names: approxTokens(names), earlier: approxTokens(earlier), state: approxTokens(state), results: approxTokens(results), prompt: approxTokens(text) }, loaded },
     });
 
-    const reply = await chatJson<StepReply>(s, messages, stepSchema(loaded), { purpose: `Run step ${step}: ${text}`, run: runId });
+    const reply = await chatJson<StepReply>(s, messages, stepSchema(loaded, wordsOnly), { purpose: `Run step ${step}: ${text}`, run: runId, signal, onText: onMessage && ((soFar) => { const m = messageSoFar(soFar); if (m) onMessage(m); }) });
     const calls: RunCall[] = [];
     const searched: string[] = [];
     let repeats = 0;
     let failedAgain: RunCall | undefined;
     const again: RunCall[] = [];
-    for (const c of (reply.calls ?? []).slice(0, LIMITS.callsPerStep)) {
+    for (const c of (wordsOnly ? [] : reply.calls ?? []).slice(0, LIMITS.callsPerStep)) {
       const args = c.args ?? {};
       // A small model can loop on one call. A repeat of a call that already ran is skipped: it would
       // succeed with no effect, or fail again with the same error.
@@ -349,7 +410,7 @@ export async function runModel(
       // Answers change nothing: a question can't restyle, annotate or filter the dashboard on the side.
       const effect = (TOOLS as Record<string, { effect: string }>)[c.tool]?.effect;
       if ((effect === 'view' || effect === 'meaning') && asksOnly(text)) {
-        calls.push({ tool: c.tool, args, ok: false, result: 'The person asked a question, so nothing on the dashboard may change. Answer it with answer.show.' });
+        calls.push({ tool: c.tool, args, ok: false, result: `The person asked a question, so nothing on the dashboard may change. ${answered() || calls.some((x) => x.ok && READS.test(x.tool)) ? 'You already have the answer: say it in your message, and call nothing.' : 'Answer it with answer.show.'}` });
         continue;
       }
       const madeUp = madeUpLine(c.tool, args, text);
@@ -357,12 +418,15 @@ export async function runModel(
         calls.push({ tool: c.tool, args, ok: false, result: madeUp });
         continue;
       }
+      signal?.throwIfAborted();
       const r = await exec(c.tool, args);
       calls.push({ tool: c.tool, args, ok: r.ok, result: r.ok ? forModel(c.tool, r.result, share) : measureHint(share ? r.error : withoutValues(r.error, args), pack().measures(currentBrief())) });
     }
     // Only the latest step's results are kept whole, so a model may ask again for one it can no longer read.
     // Show it that result instead of ending the run on a half-finished message.
-    if (!reply.done && !calls.length && again.length && !shownAgain && step < LIMITS.steps) {
+    // Even a reply that says it is done was written blind when the rows it asks for weren't in its prompt.
+    const unseen = again.some((c) => READS.test(c.tool) && !results.includes(c.result));
+    if ((!reply.done || unseen) && !calls.length && again.length && !shownAgain && step < LIMITS.steps) {
       shownAgain = true;
       history.push({ step, calls: again.map((c) => ({ ...c, result: `${c.result} (You already ran this. Use this result: answer the person now.)` })) });
       continue;
@@ -382,15 +446,39 @@ export async function runModel(
       readBack ||= blind;
       continue;
     }
-    // Retrying a call that already failed, unchanged, can only fail again: stop and say why, honestly.
+    // Retrying a call that already failed, unchanged, can only fail again.
     if (!calls.length && failedAgain) {
-      // A question that failed wasn't a change.
-      const asked = failedAgain.tool.startsWith('answer.') || failedAgain.tool.startsWith('data.');
-      return { calls: all, message: `I couldn't ${asked ? 'answer that' : failedAgain.tool.startsWith('model.') ? 'set that up' : 'make that change'}. ${failedAgain.result}`, steps: step };
+      const predicts = failedAgain.tool === 'answer.forecast';
+      const asked = asksOnly(text) || failedAgain.tool.startsWith('answer.') || failedAgain.tool.startsWith('data.');
+      // A question gets one more try: in words when its answer is in, else another way.
+      if (asked && !toldToStop && step < LIMITS.steps) {
+        toldToStop = true;
+        wordsOnly = answered();
+        if (!wordsOnly) loaded = load(loaded, ['answer.show'], new Set(['answer.show']));
+        history.push({ step, calls: [{ ...failedAgain, result: `${failedAgain.result} (You already tried this, so don't call it again.${wordsOnly ? '' : ` ${predicts ? PAST_OR_FUTURE : 'Answer another way, or say plainly that you can\'t.'}`})` }] });
+        continue;
+      }
+      // Then stop, honestly. What went wrong was written for the model, so the person opens it if they want it.
+      return { calls: all, message: `I couldn't ${predicts ? 'make a prediction for this' : asked ? 'answer that' : failedAgain.tool.startsWith('model.') ? 'set that up' : 'make that change'}.`, why: failedAgain.result, steps: step };
     }
     if (reply.done || !calls.length) {
-      const message = reply.message?.trim() || (repeats ? 'I stopped: I was repeating myself.' : 'Done.');
-      return { calls: all, message, steps: step };
+      let message = reply.message?.trim() || (wordsOnly ? 'The chart has the answer.' : repeats ? 'I stopped: I was repeating myself.' : 'Done.');
+      const read = all.some((c) => c.ok && (READS.test(c.tool) || c.tool.startsWith('model.')));
+      if (!read) {
+        const values = (useApp.getState().profile?.columns ?? []).flatMap((c) => (c.top ?? []).map((t) => String(t.value)));
+        // A highlight prints its own winners on the chart; what the model says they are is still a guess. An earlier reply
+        // proves nothing either: it may have been one.
+        const seen = [text, ...turns.map((t) => t.prompt), ...all.filter((c) => c.tool !== 'chart.annotate').map((c) => `${JSON.stringify(c.args)} ${c.result}`)].join('\n');
+        const guessed = unreadValues(message, values, seen);
+        if (guessed.length && !toldToQuery && step < LIMITS.steps) {
+          toldToQuery = true;
+          loaded = load(loaded, ['answer.show'], new Set(['answer.show']));
+          history.push({ step, calls: [{ tool: 'answer.show', args: {}, ok: false, result: `You named ${guessed.slice(0, 5).join(', ')} without a query, so that is a guess. Call answer.show now, then answer from its rows. What you already changed stays: don't change it again.` }] });
+          continue;
+        }
+        if (guessed.length) message += ' I did not run a query for this, so check it before you use it.';
+      }
+      return { calls: all, message, steps: step, next: nextQuestions(reply.next, [text, ...turns.map((t) => t.prompt)]) };
     }
   }
   return { calls: all, message: `I stopped after ${LIMITS.steps} steps. Here is what I did so far.`, steps: LIMITS.steps };

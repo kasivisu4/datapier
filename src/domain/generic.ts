@@ -125,27 +125,12 @@ export const genericPack: DomainPack = {
   kpis(brief) {
     const measure = valueOf(brief, 'measure');
     return [
-      { label: 'Rows', sql: 'count(*)', format: 'int' },
+      { id: 'rows', label: 'Rows', sql: 'count(*)', format: 'int', means: 'How many rows there are.', formula: 'Count of rows', grain: 'One row of the file', uses: [] },
       ...(measure ? [
-        ...(averaged(measure) ? [] : [{ label: `Total ${measure}`, sql: `sum(${q(measure)})`, format: 'number' as const }]),
-        { label: `Average ${measure}`, sql: `avg(${q(measure)})`, format: 'number' as const },
+        ...(averaged(measure) ? [] : [{ id: 'total', label: `Total ${measure}`, sql: `sum(${q(measure)})`, format: 'number' as const, means: `Every ${measure} added up.`, formula: `Sum of ${measure}`, grain: 'One row of the file', uses: ['measure'] }]),
+        { id: 'average', label: `Average ${measure}`, sql: `avg(${q(measure)})`, format: 'number' as const, means: `The ${measure} of a typical row. Rows without one are left out.`, formula: `Sum of ${measure} ÷ rows that have one`, grain: 'One row of the file', uses: ['measure'] },
       ] : []),
     ];
-  },
-  summary(brief) {
-    const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');
-    const named = (v: unknown) => (unitOf(brief) === 'quarter' ? periodName(new Date(`${String(v).slice(0, 10)}T00:00:00Z`), 'quarter') : String(v).slice(0, unitOf(brief) === 'year' ? 4 : 7));
-    return {
-      sql: `SELECT count(*) AS rows, min(period_month) AS first, max(period_month) AS last
-        ${measure ? `, sum(${q(measure)}) AS total, avg(${q(measure)}) AS mean` : ''}
-        ${category ? `, (SELECT ${q(category)} FROM ${VIEW} GROUP BY 1 ORDER BY count(*) DESC LIMIT 1) AS top` : ''}
-        FROM ${VIEW}`,
-      sentences: (r) => [
-        `${fmt(n(r.rows))} rows${date && r.first ? `, from ${named(r.first)} to ${named(r.last)}` : ''}.`,
-        ...(measure ? [averaged(measure) ? `${measure} averages ${fmt(n(r.mean))} per row.` : `${measure} totals ${fmt(Math.round(n(r.total)))}, averaging ${fmt(n(r.mean))} per row.`] : []),
-        ...(category && r.top != null ? [`The most common ${category} is ${r.top}.`] : []),
-      ],
-    };
   },
   suggestedQuestions(brief) {
     const date = valueOf(brief, 'date'), measure = valueOf(brief, 'measure'), category = valueOf(brief, 'category');

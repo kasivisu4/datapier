@@ -11,6 +11,12 @@ import type { ChartSpec, TimeUnit } from './chartSpec';
 /** The table every loaded file becomes. Never changed after loading. */
 export const RAW_TABLE = 'raw';
 
+/** The file's rows that a pack's view leaves out. Copies count: a row kept once of two is left out once. */
+export const leftOutSql = (view: string, columns: string[]) => {
+  const list = columns.map(quoteIdent).join(', ');
+  return `SELECT ${list}\nFROM ${RAW_TABLE}\nEXCEPT ALL\nSELECT ${list}\nFROM ${quoteIdent(view)}`;
+};
+
 export type ColumnKind = 'date' | 'number' | 'text' | 'any';
 
 export function kindOf(type: string): ColumnKind {
@@ -41,7 +47,7 @@ export interface DerivedColumn {
 }
 
 /** @guide checks 0
- * Checks look for problems in the data each time the dashboard is built. They are fixed queries, not an AI's opinion. The result is at the top of the dashboard, and [[Summary]] has the details.
+ * Checks look for problems in the data each time the dashboard is built. They are fixed queries, not an AI's opinion. The result is at the top of the dashboard, and [[Review]], in Build, has the details.
  *
  * A check that passes is no proof that a number is right: it only means that this problem wasn't found.
  */
@@ -67,6 +73,8 @@ export interface Measure {
   /** An aggregate SQL expression over the view. */
   sql: string;
   unit: '%' | 'count' | 'number';
+  /** What goes around its value when it is written on a chart, e.g. "$" and "M" for millions of dollars. */
+  written?: { before?: string; after?: string };
   /**
    * A sum or count: its value over every row is the total of the categories, not something they spread
    * around. "vs average" compares these with the average per category instead.
@@ -79,6 +87,8 @@ export interface Measure {
    */
   matures?: {
     base: string; hits: string; asOf: { of: string; from: string };
+    /** Months before it can happen at all. Until then a month says nothing, and its line is dashed. */
+    after: number;
     /** What its age is counted from, e.g. "months since the order was placed". */
     since: string;
     /** Said under a chart of it over time, so that a fall in recent months isn't read as an improvement. */
@@ -127,10 +137,18 @@ export interface PackChart {
 }
 
 export interface Kpi {
+  id: string;
   label: string;
   /** An aggregate SQL expression over the view. */
   sql: string;
   format: 'int' | 'money' | 'pct' | 'number';
+  /** The rest is for its help: what it says in one sentence, and how it is worked out, in words. */
+  means: string;
+  formula: string;
+  /** What one row is: "One order". */
+  grain: string;
+  /** Brief fields it rests on, for its status. */
+  uses: string[];
 }
 
 export interface ImpactMetric {
@@ -164,8 +182,6 @@ export interface DomainPack {
   /** What a model can be trained to predict for each row, besides any plain column. */
   targets?(brief: Brief, profile: DatasetProfile, months?: number): PredictTarget[];
   kpis(brief: Brief): Kpi[];
-  /** Plain-sentence summary: one query, then sentences built from its single row. */
-  summary(brief: Brief): { sql: string; sentences: (row: Record<string, unknown>) => string[] };
   suggestedQuestions(brief: Brief): string[];
   sqlExamples(brief: Brief): { label: string; sql: string }[];
   /** Extra guidance for the model, e.g. which formula to use for a rate. */

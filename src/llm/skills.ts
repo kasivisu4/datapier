@@ -1,10 +1,12 @@
 // Skills: jobs that use a model. Each one is checked by Tools before anything is shown.
-import { NO_FORECAST } from './turns';
+import { NO_FORECAST, nextQuestions } from './turns';
 import { databaseName } from '../core/dialect';
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { describeForModel } from '../core/privacy';
 import { optionLabel } from '../core/brief';
 import { RAW_TABLE, type DomainPack } from '../core/pack';
+import { CONTROL_IDS, FILTER_CONTROLS, type ControlKind, type FilterControl } from '../core/filterControls';
+import { KPI_DETAIL_IDS, KPI_DETAILS, type KpiDetail } from '../core/kpis';
 import { chatJson, trustOf, type ChatMessage, type LlmSettings } from './client';
 
 // ---------- Draft the Brief ----------
@@ -81,6 +83,52 @@ export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, prof
   return [...roleFields, ...defFields];
 }
 
+// ---------- Starter questions ----------
+
+/** Three questions someone new to this data would ask first. Throws when the model fails; the caller has the pack's own. */
+export async function starterQuestions(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile): Promise<string[]> {
+  const reply = await chatJson<{ questions: string[] }>(s, [
+    { role: 'system', content: 'You help someone who runs a business read a dataset. Reply with three short questions (under 12 words each) they would ask first. Each must be answerable with one query over the columns listed: a total, a rate, a trend or a comparison. Plain words, no column names in code style. No questions about the future.' },
+    { role: 'user', content: `${schemaPrompt(pack, brief, profile, s)}\n\nReply as JSON: {"questions": [text, text, text]}` },
+  ], { name: 'starter_questions', schema: { type: 'object', additionalProperties: false, required: ['questions'], properties: { questions: { type: 'array', maxItems: 3, items: { type: 'string' } } } } }, { purpose: 'Suggest first questions' });
+  return nextQuestions(reply.questions, []);
+}
+
+/**
+ * Which columns someone reading the dashboard would filter by, and what each is filtered with. `offered` has the
+ * controls that work on each column. Throws when the model fails: the columns' types decide then.
+ */
+export async function filterControls(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile, offered: { column: string; controls: ControlKind[] }[]): Promise<FilterControl[]> {
+  const kinds = FILTER_CONTROLS.map((c) => `- ${c.id}: ${c.about}`).join('\n');
+  const columns = offered.map((o) => `- ${o.column}: ${o.controls.join(', ')}`).join('\n');
+  const reply = await chatJson<{ filters: { column: string; control: ControlKind }[] }>(s, [
+    { role: 'system', content: `You set up the filters of a dashboard. Choose the three or four columns its reader would most want to narrow by: groups that mean something to a business, such as a segment, region or status, when something happened, or an amount that matters. Most useful first. For each, choose the control that fits its data best, from the ones listed beside it.\nControls:\n${kinds}` },
+    { role: 'user', content: `${schemaPrompt(pack, brief, profile, s)}\n\nColumns to choose from, with the controls that work on each:\n${columns}\n\nReply as JSON: {"filters": [{"column": name, "control": id}]}` },
+  ], {
+    name: 'filter_controls',
+    schema: { type: 'object', additionalProperties: false, required: ['filters'], properties: { filters: { type: 'array', maxItems: 4, items: { type: 'object', additionalProperties: false, required: ['column', 'control'], properties: { column: { type: 'string', enum: offered.map((o) => o.column) }, control: { type: 'string', enum: CONTROL_IDS } } } } } },
+  }, { purpose: 'Choose the filters of the dashboard' });
+  const picked = new Map((reply.filters ?? []).map((f) => [f.column, f.control]));
+  return [...picked].flatMap(([column, control]) => {
+    const can = offered.find((o) => o.column === column)?.controls ?? [];
+    return can.length ? [{ column, as: can.includes(control) ? control : can[0] }] : [];
+  }).slice(0, 4);
+}
+
+/** How much each headline number should say. Throws when the model fails: they are all Standard then. */
+export async function kpiDetails(s: LlmSettings, pack: DomainPack, brief: Brief): Promise<Record<string, KpiDetail>> {
+  const kpis = pack.kpis(brief), measures = pack.measures(brief);
+  const lines = kpis.map((k) => { const note = measures.find((m) => m.sql === k.sql)?.matures?.note; return `- ${k.id}: ${k.label}. ${k.means}${note ? ` ${note}` : ''}`; }).join('\n');
+  const reply = await chatJson<{ numbers: { id: string; detail: KpiDetail }[] }>(s, [
+    { role: 'system', content: `You set up the headline numbers on top of a dashboard, for someone who runs the business. For each, choose how much it says:\n${KPI_DETAILS.map((d) => `- ${d.id}: ${d.about}`).join('\n')}\nThe one or two they would act on, or could misread, say the most. Plain totals can say little. Don't make them all detailed.` },
+    { role: 'user', content: `The numbers:\n${lines}\n\nReply as JSON: {"numbers": [{"id": id, "detail": choice}]}` },
+  ], {
+    name: 'kpi_details',
+    schema: { type: 'object', additionalProperties: false, required: ['numbers'], properties: { numbers: { type: 'array', maxItems: kpis.length, items: { type: 'object', additionalProperties: false, required: ['id', 'detail'], properties: { id: { type: 'string', enum: kpis.map((k) => k.id) }, detail: { type: 'string', enum: KPI_DETAIL_IDS } } } } } },
+  }, { purpose: 'Choose how much the headline numbers say' });
+  return Object.fromEntries((reply.numbers ?? []).filter((n) => kpis.some((k) => k.id === n.id) && KPI_DETAIL_IDS.includes(n.detail)).map((n) => [n.id, n.detail]));
+}
+
 // ---------- Answer a question ----------
 
 export interface AnswerPlan {
@@ -140,10 +188,10 @@ Rules:
 - Show rates as percentages (multiply by 100) and round to 2 decimals.
 ${NO_FORECAST}
 - "uses" lists the Brief fields the answer depends on.
-- "explanation" is one plain sentence on how the number is worked out.
+- "explanation" is one plain sentence on how the number is worked out. Never say what the result is: the query hasn't run yet.
 - Fill unused text fields with "" and unused arrays with [].`;
 
-export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile, question: string, opts: { noClarify?: boolean; previousError?: { sql: string; error: string }; run?: string } = {}): Promise<AnswerPlan> {
+export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief, profile: DatasetProfile, question: string, opts: { noClarify?: boolean; previousError?: { sql: string; error: string }; run?: string; signal?: AbortSignal } = {}): Promise<AnswerPlan> {
   const messages: ChatMessage[] = [
     { role: 'system' as const, content: `${answerRules(pack.viewName)}\n\n${schemaPrompt(pack, brief, profile, s)}` },
     { role: 'user' as const, content: opts.noClarify ? `${question}\n(The meaning is settled: do not ask, write the SQL.)` : question },
@@ -154,5 +202,5 @@ export async function planAnswer(s: LlmSettings, pack: DomainPack, brief: Brief,
       { role: 'user' as const, content: `That SQL failed: ${opts.previousError.error}\nFix it and reply with the full JSON again.` },
     );
   }
-  return chatJson<AnswerPlan>(s, messages, answerSchema(brief.order), { purpose: opts.previousError ? `Fix SQL: ${question}` : `Answer: ${question}`, run: opts.run });
+  return chatJson<AnswerPlan>(s, messages, answerSchema(brief.order), { purpose: opts.previousError ? `Fix SQL: ${question}` : `Answer: ${question}`, run: opts.run, signal: opts.signal });
 }

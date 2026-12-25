@@ -97,6 +97,8 @@ export function thinkingSplitter(now: () => number = () => performance.now()) {
       }
       if (typeof part.content === 'string' && part.content) content(part.content);
     },
+    /** The answer as far as it has come, without any thinking. */
+    soFar: () => answer,
     /** `timed`: the reply came in chunks, so how long the thinking took is known. */
     done(timed = false): Split {
       // A reply cut off while thinking: what came is thinking, and there is no answer.
@@ -166,6 +168,8 @@ export function streamReader(now: () => number = () => performance.now()) {
       buffer = lines.pop() ?? '';
       lines.forEach(line);
     },
+    /** The answer as far as it has come. */
+    soFar: () => split.soFar(),
     /** The completion as a non-streamed reply would have looked (word for word, tags and all), and its thinking apart. */
     done(): { body: Record<string, unknown>; split: Split } {
       if (buffer) line(buffer);

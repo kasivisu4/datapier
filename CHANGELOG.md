@@ -13,6 +13,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 - The start page has a new look: plain type in the Geist font, the four ways to open data as rows between thin rules, and one filled button per step. The ClickHouse steps follow it. The header now says DataBrief, the product's new name; the docs and the rest of the app still say DataPier for now.
 - A chart's options open beside the dashboard, not in a window over it: **Data**, **Mark**, **Style** and **Filter**, with the chart changing as you choose. One **Undo** takes back everything done there. To change a chart in words, use the prompt box; **Edit as spec…** is in the chart's ⋯ menu.
+- Asked which is highest or lowest, a connected model shows all of them in order and names the winner.
 - A share link holds the dashboard's title, takeaways, headings and text. Links made before still open.
 - Asked about the future ("what could the default rate be in 2026?"), the chat no longer makes up a projection in SQL. The model runner predicts (see Added); without one, the chat says there is no prediction and how to get one.
 - An answer in the chat is no longer described as being on the dashboard.
@@ -28,10 +29,18 @@ Versions are `major.minor.patch`. Until 1.0:
 ### Fixed
 
 - Clicking a bar again works when its tooltip covers it. Before, the click hit the tooltip, so the bar could not be picked again.
+- A chart of the default rate over time in an answer, and the line beside that number on the dashboard, now say that newer loans have had less time to default. DataPier says it itself, whatever the model writes.
 - The average line of an amount has its unit, "Average $47.59M". Tooltips name what they show ("Grade C", not "x C") and round it.
+- An answer's line chart draws every period, where it stopped at 60. Bars still stop there, and now say so.
+- Asked for the highest or lowest in a long result, a model is told the true ones. Before, it could name the highest of the few rows it was shown.
+- **Stop** ends what a model is working on and puts back anything half done. An answer can be pinned once it is written.
+- A message written for the model or by a server is never the answer. A question that has its rows gets an answer in words, and when something doesn't work you read a plain sentence, with the exact reason folded under **Why**.
+- "Is it rising?" is answered from your data, as a line over every period. Before, the model was offered only a forecast, and said it couldn't answer. It also reads the latest periods of a long result, not only the first 20 rows.
+- An answer could come with a second sentence naming a different winner. That sentence was written before the query ran; it no longer shows under a reply, and models are told not to guess the result in it.
 - What you clicked on a chart stays when a filter redraws it: the chart shows all its bars, and a click on another bar replaces the first one.
 - After **Clear selection**, clicking the same bar again selects it. Before, the first click did nothing.
 - The chat no longer shows the same answer several times when a model repeats a query with a reworded title, and no longer stops at "Checking…" when a model asks again for a result it already had.
+- An answer in words could name the wrong winners while its chart was right: when a model took another step after its query, the rows were no longer in front of it. They now stay, every row of a short ranking included. A model that names values from your data without a query is sent back to run one, and if it still doesn't, the reply says so.
 
 ### Added
 

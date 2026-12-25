@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORECAST_RULES, NO_FORECAST, asksOnly, earlierText, madeUpLine, measureHint, promptNumbers, sameCall } from './turns';
+import { FORECAST_RULES, NO_FORECAST, asksOnly, earlierText, madeUpLine, measureHint, promptNumbers, sameCall, messageSoFar, nextQuestions, unreadValues } from './turns';
 
 describe('Numbers a model may place on a chart', () => {
   it('reads the numbers in a prompt', () => {
@@ -63,6 +63,13 @@ describe('The same call again', () => {
   });
 });
 
+describe('Questions about a change over time', () => {
+  it('are questions, so they change nothing on the dashboard', () => {
+    for (const q of ['Has the default rate gone up lately?', 'Have the rates gone up?', 'Had it fallen by 2024?', 'Will it rise next year?']) expect(asksOnly(q), q).toBe(true);
+    for (const q of ['Have the bars in green', 'Has the title wrong, change it']) expect(asksOnly(q), q).toBe(false);
+  });
+});
+
 describe('Forecast rules', () => {
   it('leave every prediction to the model runner, and name no domain', () => {
     expect(FORECAST_RULES).toContain('answer.forecast');
@@ -71,4 +78,38 @@ describe('Forecast rules', () => {
       expect(rules).not.toMatch(/loan|default|credit/i);
     }
   });
+  it('leave a rise or fall so far to the data, with what makes recent periods differ', () => {
+    expect(FORECAST_RULES).toMatch(/rising, falling or changing is about the past: call answer\.show/);
+    expect(FORECAST_RULES).toContain("can't be compared with older ones");
+  });
+});
+
+describe('A message shown while it is written', () => {
+  it('shows it once the step is known to call nothing', () => {
+    expect(messageSoFar('{"calls": [], "done": true, "message": "Grade G is hi')).toBe('Grade G is hi');
+    expect(messageSoFar('{"calls":[],"message":"a \\"b\\" c\\n')).toBe('a "b" c\n');
+  });
+  it('never shows one beside a call: its numbers are guesses', () => {
+    expect(messageSoFar('{"calls": [{"tool":"answer.show","args":{}}], "done": true, "message": "It is 12%')).toBeNull();
+    expect(messageSoFar('{"calls": [')).toBeNull();
+  });
+  it('waits for the rest of a character cut in half', () => {
+    expect(messageSoFar('{"calls":[],"done":true,"message":"caf\\u00')).toBe('caf');
+    expect(messageSoFar('{"calls":[],"done":true,"message":"x\\')).toBe('x');
+  });
+});
+
+describe('Questions to ask next', () => {
+  it('drops repeats, blanks and what was already asked', () => {
+    expect(nextQuestions(['Which state?', 'which state', '', 3, 'By grade?'], ['By grade'])).toEqual(['Which state?']);
+    expect(nextQuestions(undefined, [])).toEqual([]);
+  });
+});
+
+describe('values a reply names without having read them', () => {
+  const states = ['CA', 'TX', 'NY', 'A'];
+  it('finds a guess', () => expect(unreadValues('The top states are CA, TX, and NY.', states, 'top 3 states?')).toEqual(['CA', 'TX', 'NY']));
+  it('leaves out what the person or a result said', () => expect(unreadValues('Only CA and TX are shown.', states, 'keep CA {"keep":["TX"]}')).toEqual([]));
+  it('does not match inside a word, or a one-letter value', () => expect(unreadValues('A CAT in TXT.', states, '')).toEqual([]));
+  it('takes values with signs in them', () => expect(unreadValues('Most are C++ (new).', ['C++ (new)'], '')).toEqual(['C++ (new)']));
 });
