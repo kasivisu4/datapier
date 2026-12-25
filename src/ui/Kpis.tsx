@@ -81,7 +81,7 @@ function useModelDetails(pack: DomainPack, kpis: Kpi[], ask: boolean): Record<st
   return got?.key === key ? got.details : null;
 }
 
-export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, onRows }: { tail?: ReactNode; /** What starts the line under the numbers: Explore's filters, while they are folded. */ lead?: ReactNode; version: number; pack: DomainPack; kpis: Kpi[]; view: string; /** Brief: larger, and its help has no SQL. */ reading: boolean; /** What is selected on the charts, for the page to say in words. */ onPick: (p: Picked | null) => void; onRows: (n: number | null) => void }) {
+export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, onPick, onRows }: { /** Explore: the filters in force, to take off one by one. They take the place of their words. */ filters?: ReactNode; tail?: ReactNode; /** What starts the line under the numbers: Explore's filters, while they are folded. */ lead?: ReactNode; version: number; pack: DomainPack; kpis: Kpi[]; view: string; /** Brief: larger, and its help has no SQL. */ reading: boolean; /** What is selected on the charts, for the page to say in words. */ onPick: (p: Picked | null) => void; onRows: (n: number | null) => void }) {
   const brief = useApp((s) => s.history.present.brief);
   const choices = useApp((s) => s.history.present.layout.kpis);
   const profile = useApp((s) => s.profile);
@@ -137,7 +137,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, o
 
   const matures = useMemo(() => new Map(pack.measures(brief).flatMap((m) => (m.matures ? [[m.sql, m.matures] as const] : []))), [pack, brief]);
   const narrowed = filtered || !!sel;
-  const says = [...settled.says, ...(sel?.words ? [sel.words] : [])];
+  const says = [...settled.says, ...(sel?.words ? [sel.words] : [])], said = filters ? says.slice(settled.says.length) : says;
   const through = dataThrough(brief, profile);
   const scope = rows == null || all == null ? '' : narrowed ? `${int(rows)} of ${int(all)} rows` : `All ${int(all)} rows`;
   // By the room there is, not the window: the inspector or the answers beside it take some. A number is never cut short.
@@ -162,7 +162,8 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, o
       {/* As high with the filters on it as without, so the charts stay put when they fold. */}
       <div className={cx('mt-2 flex items-center gap-3', !reading && 'min-h-7')}>
         {lead}
-        <p className={cx('min-h-4 min-w-0 truncate text-[12px] leading-4 text-muted transition-opacity duration-150', settled.pending && now && 'opacity-60')} title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
+        <p className={cx('min-h-4 truncate text-[12px] leading-4 text-muted transition-opacity duration-150', filters ? 'shrink-0 max-sm:max-w-[60%]' : 'min-w-0', settled.pending && now && 'opacity-60')} title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{said.length > 0 && ` · ${said.join(' · ')}`}{narrowed && !filters && ' · compared with all rows'}</>}</p>
+        {filters}
         {tail}
       </div>
     </section>

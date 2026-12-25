@@ -669,7 +669,7 @@ type Filter = ({ role: string } | { field: string }) & {
 
 - Example prompts with their arguments: "filter out the east coast", "only 2024", "just grades A and B on this chart", "remove the filters".
 - Prompt rules, no model: "clear filters" and "remove the filter".
-- **Effect is view, but it is never quiet.** A filter changes every number on screen, so a filter bar above the KPIs shows each dashboard filter as a chip (with ✕); a filtered chart gets a chip under its title. In Grill mode it is proposed like any view change. The KPI strip says "Filtered" while any filter or brush is on.
+- **Effect is view, but it is never quiet.** A filter changes every number on screen, so the line under the KPIs shows each dashboard filter as a chip (with ✕); a filtered chart gets a chip under its title. In Grill mode it is proposed like any view change. The KPI strip says "Filtered" while any filter or brush is on.
 - **The model's state** lists the dashboard filters and each chart's own filter in one line each. The "not built yet" line in the instructions drops filtering.
 
 ### Cross-filter, later
@@ -683,7 +683,7 @@ The brush stays Mosaic's and stays temporary. Two later steps join it to the abo
 - `core/filter.ts`: the type, checks, `filterWhere`, `describeFilter`, `setFilter`. `Layout.filters` with a `filters` op; `ChartSpec.filter`.
 - Views: `syncViews` in the store makes `<view>_f<hash>` for dashboard filters and `<shown>_t<hash>` per filtered chart; `viewFor(tileId)` is read by charts, KPIs, Tile facts, highlights, overall values and the note checks. A filter that no longer fits is left out and its chip is struck through with why.
 - `filter.set` / `filter.clear`. Values the data doesn't have are left out and named in the result; none at all is an error that lists the real values (the model retried "New York" as "NY" from it). "Clear filters" is a prompt rule.
-- **The filter bar** above the KPIs lists every filter in force: the whole dashboard's, each chart's own (by chart title), and a brush or click selection ("Selection on a chart", not saved). Every chip has ✕; "Clear all" clears filters and the selection. A filtered chart also shows "This chart only: …" chips under its title. Hovering a chip lists every value.
+- **The filters in force** are chips in the line under the KPIs, which is always there and one line high, so the filters and charts stay under the pointer. They are: the whole dashboard's, each chart's own (by chart title), and a brush or click selection ("Selection on a chart", not saved). Every chip has ✕; "Clear all" clears filters and the selection. A filtered chart also shows "This chart only: …" chips under its title. Hovering a chip lists every value.
 - When a prompt names a chart, the filter tools are loaded with the chart tools; `chart.update`'s description says narrowing rows is `filter.set`'s job. Without that, the model coloured the chart by grade with top 2 instead of filtering.
 - Checked with qwen3.6-35b: "can you filter out the east coast?" → State not NY, FL, MA, NJ, PA (KPIs 56,371 → 39,122 loans); "@"Default rate by month" filter this chart to grades A and B only" → a chart filter; ✕ and "clear filters" undo them.
 

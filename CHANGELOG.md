@@ -39,7 +39,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
-- Filters picked quickly one after another are all kept. Before, the second click could replace the first.
+- Filters picked quickly one after another are all kept. Before, the second click could replace the first. The filters in force are now in the line under Explore's headline numbers, so the filters and charts no longer move down when the first one is set.
 - A column holding `NaN` or infinity no longer breaks its charts and numbers: those values count as missing. Totals above 9 quadrillion show, instead of loading forever.
 - A file with column names but no rows is refused with the reason, and so is a text file that isn't UTF-8, with how to save it again.
 - In **Edit as spec**, a mistake made right after a change was applied shows its error again.

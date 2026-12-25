@@ -247,7 +247,8 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
 
   /** `lead` starts the line under them, `tail` ends it. */
-  const numbers = (lead?: ReactNode, tail?: ReactNode) => <Kpis lead={lead} tail={tail} version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
+  const chips = <>{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}<FilterBar inline tiles={visible.flatMap((t) => (specs.get(t.id)?.filter?.length ? [{ id: t.id, title: settings(t).title || titles.get(t.id) || 'Chart', filters: specs.get(t.id)!.filter! }] : []))} /></>;
+  const numbers = (lead?: ReactNode, tail?: ReactNode) => <Kpis lead={lead} tail={tail} filters={reading ? undefined : chips} version={version} pack={pack} kpis={kpis} view={views?.shown || pack.viewName} reading={reading} onPick={setPicked} onRows={setUsed} />;
   const titleFor = (id: string) => chartById.get(id)?.title ?? failedById.get(id)?.title ?? settings({ id }).title ?? titles.get(id) ?? 'Chart';
   /** The definitions behind a chart. Your own SQL and answers have none. */
   const usesOf = (id: string) => chartById.get(id)?.uses.flatMap((u) => (brief.fields[u] ? [brief.fields[u]] : [])) ?? NO_FIELDS;
@@ -387,10 +388,6 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
       {/* Nothing in it, no room for it. */}
       <div className="space-y-2 empty:hidden">
         {asking && <Questions />}
-        {zooms.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}</div>}
-        <FilterBar
-          tiles={visible.flatMap((t) => (specs.get(t.id)?.filter?.length ? [{ id: t.id, title: settings(t).title || titles.get(t.id) || 'Chart', filters: specs.get(t.id)!.filter! }] : []))}
-        />
       </div>
 
       {numbers(!rail && <FilterTab onOpen={toggleFilters} />, picked && <button aria-label="Clear the selection" title={`Selected on a chart, not saved: ${picked.where}`} className="shrink-0 cursor-pointer text-[12px] text-ink-2 underline decoration-edge underline-offset-2 hover:text-ink" onClick={() => dashboardFilter.reset()}>Clear selection</button>)}
@@ -675,11 +672,11 @@ function FilterChip({ on, filter }: { on: string; filter: Filter }) {
 }
 
 /**
- * Every saved filter in force, in one row above the KPIs: the dashboard's and each chart's own. A selection
- * made by clicking or brushing a chart is in the row above, which is always there: a bar that appears in the
- * middle of a drag would push the chart out from under the pointer. Each can be removed alone; Clear all removes every one.
+ * Every saved filter in force: the dashboard's and each chart's own. Each can be removed alone; Clear all removes
+ * every one. `inline` is Explore's: in the line under the numbers, which is always there and stays one line high,
+ * scrolling sideways. A bar of its own would push the filters and charts out from under the pointer.
  */
-export function FilterBar({ tiles, asked }: { tiles: { id: string; title: string; filters: Filter[] }[]; /** Over a question: what was selected on the dashboard narrows the answer too. */ asked?: boolean }) {
+export function FilterBar({ tiles, asked, inline }: { inline?: boolean; tiles: { id: string; title: string; filters: Filter[] }[]; /** Over a question: what was selected on the dashboard narrows the answer too. */ asked?: boolean }) {
   const picked = useApp((s) => (asked ? s.selection : null));
   const dashboard = useApp((s) => s.history.present.layout.filters) ?? NO_FILTERS;
   if (!dashboard.length && !tiles.length && !picked) return null;
@@ -688,11 +685,12 @@ export function FilterBar({ tiles, asked }: { tiles: { id: string; title: string
     dashboardFilter.reset();
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-faint px-3 py-2 text-xs">
-      <span className="font-medium text-ink">Filtered</span>
+    <div role="group" aria-label="Filters in force" className={inline ? 'flex min-w-0 items-center gap-3 text-[12px] [&_*]:flex-nowrap [&_span]:shrink-0' : 'flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-line bg-faint px-3 py-2 text-xs'}>
+      <div className={inline ? 'flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'contents'}>
+      {!inline && <span className="font-medium text-ink">Filtered</span>}
       {dashboard.length > 0 && (
         <span className="flex flex-wrap items-center gap-1">
-          <span className="text-muted">Whole dashboard:</span>
+          {!inline && <span className="text-muted">Whole dashboard:</span>}
           {dashboard.map((f, i) => <FilterChip key={i} on="dashboard" filter={f} />)}
         </span>
       )}
@@ -708,14 +706,15 @@ export function FilterBar({ tiles, asked }: { tiles: { id: string; title: string
           <span className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-ink" title="Selected on the dashboard. Answers read only these rows.">{picked.words}<button aria-label="Clear the selection" title="Clear the selection" className="cursor-pointer text-muted hover:text-ink" onClick={() => dashboardFilter.reset()}>✕</button></span>
         </span>
       )}
-      <button className="ml-auto cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={clearAll}>Clear all</button>
+      </div>
+      <button className={cx('shrink-0 cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink', !inline && 'ml-auto')} onClick={clearAll}>Clear all</button>
     </div>
   );
 }
 
 /** Says that the dashboard shows only the part one chart is zoomed in on, and goes back out. In the row that is always there, so nothing moves between two double-clicks. */
 const ZoomChip = ({ zoom, title }: { zoom: Zoom; title: string }) => (
-  <span className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-ink" title={`Zoomed in on "${title}". Every chart shows only this part.`}>
+  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-ink" title={`Zoomed in on "${title}". Every chart shows only this part.`}>
     Zoomed to {zoom.name}
     <button aria-label="Zoom out" title="Zoom out" className="cursor-pointer text-muted hover:text-ink" onClick={() => void run('chart.zoom', { tile: zoom.tile, keep: 0 })}>✕</button>
   </span>
