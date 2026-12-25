@@ -4,7 +4,8 @@ import { sqlBehind, useApp } from '../app/store';
 import { run, titleOf } from '../tools';
 import { optionLabel } from '../core/brief';
 import { dataThrough } from '../core/freshness';
-import { MAX_TEXT, type BlockSource, type Takeaway, type TextStyle, type Tile } from '../core/layout';
+import { MAX_TEXT, type BlockSource, type TextStyle, type Tile } from '../core/layout';
+import type { ShownTakeaway } from '../core/takeaway';
 import type { BriefField } from '../core/types';
 import type { CardTile } from './primitives';
 import { Icon, type IconName } from './icons';
@@ -19,7 +20,7 @@ import { int } from './format';
  * - **Headings and text.** The same menu puts a heading or a text between the charts. Text takes simple Markdown: lists, **bold**, links.
  * - **Takeaways.** [[Add a takeaway]] in a chart's ⋯ menu puts one line under its title.
  *
- * Words an AI wrote are marked [[Suggested]] until you accept or edit them. They don't change when you filter, so while a filter is on they say [[Written for all rows]].
+ * Words an AI wrote are marked [[Suggested]] until you accept or edit them. While a filter or a selection is on, each gives way to a line DataPier works out from the rows you see; the AI's words come back when you clear it, and that is when you can accept them. What you wrote, edited or accepted never changes.
  */
 
 /** @guide arrange 45 Keep notes beside the charts
@@ -126,12 +127,14 @@ export function BlockTile({ tile, source, card, className }: { tile: Tile; sourc
   );
 }
 
-/** Says that an AI wrote these words, until a person accepts them. */
-function Suggested({ on }: { on: string }) {
+/** What "Suggested" says while a line about the rows on screen stands in for an AI's words. */
+export const COMPUTED = "Worked out from the rows shown now. The AI's own words are back, to accept or edit, when you clear the filters and the selection.";
+/** Says that an AI wrote these words, until a person accepts them. `computed`: its words are away, so there is nothing to accept. */
+function Suggested({ on, computed }: { on: string; computed?: boolean }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px]">
-      <span className="rounded bg-wash px-1.5 py-px font-medium text-ink-2" title="An AI wrote this. Check it against the chart.">Suggested</span>
-      <button className="cursor-pointer text-ink-2 underline decoration-edge underline-offset-2 hover:text-ink" onClick={() => void run('block.accept', { on })}>Accept</button>
+      <span className="rounded bg-wash px-1.5 py-px font-medium text-ink-2" title={computed ? COMPUTED : 'An AI wrote this. Check it against the chart.'}>Suggested</span>
+      {!computed && <button className="cursor-pointer text-ink-2 underline decoration-edge underline-offset-2 hover:text-ink" onClick={() => void run('block.accept', { on })}>Accept</button>}
     </span>
   );
 }
@@ -140,13 +143,15 @@ function Suggested({ on }: { on: string }) {
 function LineEdit({ value, label, placeholder, className, max, save, open, onClose, lines = 1 }: { value: string; label: string; placeholder: string; className?: string; max: number; save: (text: string) => unknown; open?: boolean; onClose?: () => void; /** How many lines it shows before it is cut short. */ lines?: 1 | 2 }) {
   const [draft, setDraft] = useState<string | null>(open ? value : null);
   const cancelled = useRef(false);
+  /** The words it opened with: a filter can change what is shown while it is open, and that is no edit. */
+  const start = useRef(value);
   const close = () => { setDraft(null); onClose?.(); };
-  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; setDraft(value); }} className={cx('block max-w-full cursor-text rounded text-left hover:bg-wash', lines === 2 ? 'line-clamp-2' : 'truncate', !value && 'text-hint', className)}>{value || placeholder}</button>;
+  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; start.current = value; setDraft(value); }} className={cx('block max-w-full cursor-text rounded text-left hover:bg-wash', lines === 2 ? 'line-clamp-2' : 'truncate', !value && 'text-hint', className)}>{value || placeholder}</button>;
   return (
     <input
       autoFocus value={draft} maxLength={max} aria-label={label} placeholder={placeholder} className={cx('block w-full rounded bg-transparent outline-none ring-1 ring-edge', className)}
       onPointerDown={(e) => e.stopPropagation()} onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => { if (!cancelled.current && draft.trim() !== value) save(draft.trim()); close(); }}
+      onBlur={() => { if (!cancelled.current && draft.trim() !== start.current) save(draft.trim()); close(); }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; close(); }
@@ -159,19 +164,17 @@ function LineEdit({ value, label, placeholder, className, max, save, open, onClo
  * What to take from a chart, under its title beside a rule, set as Brief sets it, and written in place. Two lines, always
  * as high. `room`: a card beside it has one, so this one keeps the space and the plots stay level.
  */
-export function ChartTakeaway({ tile, takeaway, room, narrowed, editing, onClose }: { tile: string; takeaway?: Takeaway; room: boolean; narrowed: boolean; editing: boolean; onClose: () => void }) {
+export function ChartTakeaway({ tile, takeaway, room, editing, onClose }: { tile: string; takeaway?: ShownTakeaway; room: boolean; editing: boolean; onClose: () => void }) {
   if (!takeaway && !editing) return room ? <div aria-hidden className="mt-2 h-11" /> : null;
   return (
     <div data-takeaway className="mt-2 flex h-11 min-w-0 items-start gap-2 border-l-2 border-ink pl-3" onPointerDown={(e) => e.stopPropagation()}>
       <div className="min-w-0 flex-1">
         <LineEdit key={String(editing)} open={editing} onClose={onClose} value={takeaway?.text ?? ''} label="Takeaway" placeholder="What should someone take from this chart?" max={160} lines={2} className="text-[14px] leading-[22px] text-ink" save={(text) => run('chart.takeaway', { tile, text })} />
       </div>
-      {!editing && (takeaway?.suggested || narrowed) && <span className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5">{takeaway?.suggested && <Suggested on={tile} />}{narrowed && <Stale />}</span>}
+      {!editing && takeaway?.suggested && <span className="flex shrink-0 pt-0.5"><Suggested on={tile} computed={takeaway.computed} /></span>}
     </div>
   );
 }
-
-const Stale = () => <span className="shrink-0 text-[11px] text-muted" title="These words don't change with a filter or a selection. The chart does.">Written for all rows</span>;
 
 /** What a chart's numbers mean: each definition behind it, and whether anyone confirmed it. */
 export function ChartInfo({ title, fields }: { title: string; fields: BriefField[] }) {
@@ -258,19 +261,18 @@ export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile
 }
 
 /** Its name and what to remember, once someone has written them: the data's own name is on the workspace line. */
-export function DashboardTitle({ narrowed, writing, done }: { narrowed: boolean; /** The line being written for the first time. */ writing: 'title' | 'takeaway' | null; done: () => void }) {
+export function DashboardTitle({ takeaway, writing, done }: { /** As it reads now (ui/takeaways.ts). */ takeaway?: ShownTakeaway; /** The line being written for the first time. */ writing: 'title' | 'takeaway' | null; done: () => void }) {
   const header = useApp((s) => s.history.present.layout.header);
-  if (!header?.title && !header?.takeaway && !writing) return null;
+  if (!header?.title && !takeaway && !writing) return null;
   return (
     <header className="min-w-0">
       {(header?.title || writing === 'title') && (
         <h1><LineEdit key={String(writing === 'title')} open={writing === 'title'} onClose={done} value={header?.title ?? ''} label="Dashboard title" placeholder="Name this dashboard" max={80} className="text-[20px] font-semibold leading-7 tracking-[-0.015em]" save={(text) => run('layout.header', { title: text })} /></h1>
       )}
-      {(header?.takeaway || writing === 'takeaway') && (
+      {(takeaway || writing === 'takeaway') && (
         <div className="mt-0.5 flex min-w-0 items-center gap-2">
-          <div className={writing === 'takeaway' ? 'min-w-0 flex-1' : 'min-w-0'}><LineEdit key={String(writing === 'takeaway')} open={writing === 'takeaway'} onClose={done} value={header?.takeaway?.text ?? ''} label="Dashboard takeaway" placeholder="What should someone remember?" max={160} className="text-[14px] leading-6 text-ink-2" save={(text) => run('layout.header', { takeaway: text })} /></div>
-          {writing !== 'takeaway' && header?.takeaway?.suggested && <Suggested on="dashboard" />}
-          {writing !== 'takeaway' && narrowed && <Stale />}
+          <div className={writing === 'takeaway' ? 'min-w-0 flex-1' : 'min-w-0'}><LineEdit key={String(writing === 'takeaway')} open={writing === 'takeaway'} onClose={done} value={takeaway?.text ?? ''} label="Dashboard takeaway" placeholder="What should someone remember?" max={160} className="text-[14px] leading-6 text-ink-2" save={(text) => run('layout.header', { takeaway: text })} /></div>
+          {writing !== 'takeaway' && takeaway?.suggested && <Suggested on="dashboard" computed={takeaway.computed} />}
         </div>
       )}
     </header>

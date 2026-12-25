@@ -21,6 +21,9 @@
   --color-muted: light-dark(#63636b, #a1a1aa);
   /* The interface is ink on paper; color is kept for data and status. */
   --color-on-ink: light-dark(#ffffff, #18181b);
+  /* DataPier's own mark and name, and nothing else: "Pier" and the horizon in indigo, the rest in ink. */
+  --color-brand: light-dark(#4f46e5, #6366f1);
+  --color-brand-ink: light-dark(#18181b, #f4f4f5);
   --color-accent: var(--color-ink);
   --color-accent-soft: var(--color-wash);
   /* Blue says "selected here" or "typing goes here", and nothing else. */
@@ -298,6 +301,11 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 .drag-says:empty { display: none; }
 /* A color legend goes under its plot, not beside it: the plot is drawn at the card's full width. */
 .mosaic-chart .plot { flex-direction: column; }
+/* Clear of the axis's title above it, with a little air between its lines. The room is padding, so measuring the legend counts it. */
+.mosaic-chart .legend { padding-top: 6px; }
+.mosaic-chart .legend [class$="-swatches-wrap"] { min-height: 0; margin: 0; row-gap: 3px; font: 11px/15px var(--font-sans); color: var(--color-ink-2); }
+.mosaic-chart .legend [class$="-swatch"] { margin-right: 12px; }
+.mosaic-chart .legend [class$="-swatch"] > svg { width: 10px; height: 10px; margin-right: 5px; border-radius: 2px; }
 .mosaic-chart svg { overflow: visible; font-family: var(--font-sans); color: var(--color-ink-2); }
 .mosaic-chart [aria-label="y-grid"] line, .mosaic-chart [aria-label="x-grid"] line { stroke: var(--chart-grid); stroke-opacity: 1; }
 .mosaic-chart g[data-index] > rect:hover { fill-opacity: 0.82; }

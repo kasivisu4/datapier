@@ -1,10 +1,14 @@
-// The filters a dashboard offers, each with the control its data asks for (core/filterControls.ts). Explore has them in
-// a column beside the charts, with counts and shapes; Brief in one line over them. Both change the same Filters.
+// Explore's suggested filters: slices that set several filters in one click (core/filterPresets.ts), then the columns
+// to filter by one at a time (core/suggestedFilters.ts), each with the control its data asks for
+// (core/filterControls.ts). Explore has them in a column beside the charts, with counts and shapes; Brief in one line
+// over them. Both change the same Filters.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { brief as currentBrief, fieldTypes, useApp, usePack } from '../app/store';
+import { brief as currentBrief, fieldTypes, historyNow, inOneStep, tileSpec, undo, useApp, usePack, useTiles } from '../app/store';
 import { containsSql, quantileContSql, textSql } from '../core/dialect';
 import { filterColumn, filterCondition, filterEnd, filterValues, type Filter, type RangeWords } from '../core/filter';
-import { dateSpans, defaultControls, FILTER_CONTROLS, MAX_CHIPS, MAX_CONTROLS, RANGE_BARS, rangeAt, rangeEnds, rangeScale, spanOf, toggleValues, usable, type ControlKind, type FilterControl, type RangeScale } from '../core/filterControls';
+import { FILTER_CONTROLS, MAX_CHIPS, MAX_CONTROLS, RANGE_BARS, rangeAt, rangeEnds, rangeScale, spanOf, spansOf, toggleValues, type ControlKind, type FilterControl, type RangeScale } from '../core/filterControls';
+import { columnLabel, presetClick, presetOn, type FilterPreset } from '../core/filterPresets';
+import { heldFilters, RECENT, shownFilters, type SuggestionContext } from '../core/suggestedFilters';
 import { readable } from '../core/number';
 import { quoteIdent } from '../core/pack';
 import { query } from '../engine/duckdb';
@@ -14,6 +18,8 @@ import { and, column as sqlColumn, gte, literal, lte } from '@uwdata/mosaic-sql'
 import { dashboardFilter } from './Charts';
 import { dragging } from './Kpis';
 import { filterTurns, type FilterChange } from './filterTurns';
+import { PresetReview, ReviewButton } from './PresetReview';
+import { rowsOf, usePresets, type Presets as PresetList } from './usePresets';
 import { liveRange, type LiveRange } from './liveRange';
 import { Icon } from './icons';
 import { cx, useDismiss } from './primitives';
@@ -21,11 +27,7 @@ import { int, pct } from './format';
 
 const NO_FILTERS: Filter[] = [];
 /** A column's name as people would say it: the Brief's word for it, or the column's own. */
-function nameOf(column: string): string {
-  const role = Object.values(currentBrief().fields).find((f) => f.kind === 'role' && f.value === column);
-  const words = role?.label ?? column.replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
+const nameOf = (column: string) => columnLabel(currentBrief(), column);
 const columnIn = (f: Filter) => { try { return filterColumn(f, currentBrief()); } catch { return null; } };
 const useFilters = () => useApp((s) => s.history.present.layout.filters) ?? NO_FILTERS;
 const turns = filterTurns((column, to) => (to ? run('filter.set', { on: 'dashboard', column, ...to } as never) : run('filter.clear', { on: 'dashboard', column })));
@@ -35,8 +37,38 @@ const clear = (column: string) => void turns.change(column, null);
 /** What a model chose for this data, asked once however often a page opens. */
 const chosen = new Map<string, Promise<FilterControl[]>>();
 
-/** The filters to show: the ones someone chose, else the model's. With no model, the Brief's columns by their type. */
-function useControls(): { offered: { column: string; controls: ControlKind[] }[]; list: FilterControl[] } {
+/** What was asked lately, in the chat and by the answers on the dashboard: the latest first. */
+function useAsked(): { text: string; uses?: string[] }[] {
+  const chat = useApp((s) => s.chat);
+  const answers = useApp((s) => s.answers);
+  return useMemo(() => {
+    const out: { text: string; uses?: string[] }[] = [];
+    for (let i = chat.length - 1; i >= 0 && out.length < RECENT; i--) {
+      const c = chat[i];
+      const answer = c.kind === 'answer' ? answers[c.answerId] : undefined, text = c.kind === 'user' ? c.text : answer?.question;
+      if (!text) continue;
+      // A question and its answer are two items: one question.
+      const before = out.at(-1);
+      if (before && c.kind === 'user' && before.text === text) continue;
+      out.push({ text, uses: answer?.plan?.uses });
+    }
+    return out;
+  }, [chat, answers]);
+}
+
+interface Controls {
+  offered: { column: string; controls: ControlKind[] }[];
+  list: FilterControl[];
+  /** What the dashboard shows and what was asked. */
+  context: SuggestionContext;
+  /** Whether the list is held as it is now. */
+  held: boolean;
+  /** For the element the filters are in: while the pointer or the keyboard is there, the list stays as it is. */
+  hold: { onPointerEnter: () => void; onPointerLeave: (e: React.PointerEvent) => void; onFocus: () => void; onBlur: (e: React.FocusEvent) => void };
+}
+
+/** The filters to show: the ones someone chose, else the ones that fit the data, the charts and the questions now. */
+function useControls(): Controls {
   const layout = useApp((s) => s.history.present.layout);
   const brief = useApp((s) => s.history.present.brief);
   const profile = useApp((s) => s.profile);
@@ -59,16 +91,79 @@ function useControls(): { offered: { column: string; controls: ControlKind[] }[]
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, status, !kept]);
-  const list = useMemo(() => {
-    if (kept) return usable(kept.map((column) => ({ column, as: layout.controls?.find((c) => c.column === column)?.as })), fields);
-    const picked = model?.key === key ? usable(model.list, fields) : [];
-    return picked.length ? picked : defaultControls(brief, fields);
-  }, [kept, layout.controls, model, key, fields, brief]);
-  return { offered, list };
+  const tiles = useTiles(), asked = useAsked(), filters = useFilters();
+  const context = useMemo((): SuggestionContext => {
+    const shown = tiles.filter((t) => !t.patch.look?.hidden);
+    return {
+      brief, fields, filters, columns: profile?.columns ?? [], rows: profile?.rows ?? 0,
+      derived: pack.derivedColumns, measures: pack.measures(brief), kpis: pack.kpis(brief),
+      charts: shown.filter((t) => t.source.kind === 'brief' || t.source.kind === 'chart').map(tileSpec),
+      queries: shown.flatMap((t) => (t.source.kind === 'sql' || t.source.kind === 'answer' ? [t.source.sql] : [])),
+      // Pinned answers were asked too, before what is in the chat now.
+      asked: [...asked, ...shown.flatMap((t) => (t.source.kind === 'answer' && !asked.some((a) => a.text === (t.source as { question: string }).question) ? [{ text: t.source.question, uses: t.source.uses }] : []))],
+      definitions: pack.slices?.(brief), groupings: pack.groupings, notAmounts: pack.notAmounts,
+      model: model?.key === key ? model.list : undefined,
+    };
+  }, [brief, fields, filters, profile, pack, tiles, asked, model, key]);
+  const now = useMemo(() => shownFilters({ rail: kept, controls: layout.controls }, context), [kept, layout.controls, context]);
+
+  // In use, the list keeps still: a chart that changes, or an answer that comes, never moves a control from under the hand.
+  const [held, setHeld] = useState<{ data: string | undefined; list: FilterControl[] } | null>(null);
+  const over = useRef(false);
+  const data = profile?.fingerprint;
+  const list = useMemo(() => (held && held.data === data && !kept ? heldFilters(held.list, now, context) : now), [held, data, kept, now, context]);
+  const grab = () => setHeld((h) => (h?.data === data ? h : { data, list }));
+  const hold: Controls['hold'] = {
+    onPointerEnter: () => { over.current = true; grab(); },
+    onPointerLeave: (e) => { over.current = false; if (!e.currentTarget.contains(document.activeElement)) setHeld(null); },
+    onFocus: grab,
+    onBlur: (e) => { if (!over.current && !e.currentTarget.contains(e.relatedTarget)) setHeld(null); },
+  };
+  return { offered, list, hold, context, held: !!held && held.data === data };
+}
+
+// ---------- Presets: several filters in one click ----------
+
+/** Put a preset on, or take it off: all its filters together, as one step to undo. */
+function clickPreset(p: FilterPreset, all: readonly FilterPreset[]) {
+  // What it does is worked out when its turn comes: a second click finds what the first one did.
+  return turns.together(async () => {
+    const start = historyNow().present;
+    const { clear: off, set: on } = presetClick(p, all, start.layout.filters ?? [], currentBrief());
+    const went = await inOneStep(async () => {
+      for (const column of off) if (!(await run('filter.clear', { on: 'dashboard', column })).ok) return false;
+      for (const f of on) if (!(await run('filter.set', { on: 'dashboard', ...f } as never)).ok) return false;
+      return true;
+    });
+    // Half a preset is another question.
+    if (!went && historyNow().present !== start) await undo();
+  });
+}
+
+function Presets({ of }: { of: PresetList }) {
+  const filters = useFilters(), brief = useApp((s) => s.history.present.brief);
+  return (
+    <ul className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
+      {of.shown.map((p) => {
+        const on = presetOn(p, filters, brief), n = rowsOf(p.id);
+        return (
+          <li key={p.id} className="min-w-0">
+            <button
+              data-preset aria-pressed={on} title={`${p.detail}${n === undefined ? '' : `\n${int(n)} rows`}\n${on ? 'Click to take these filters off' : 'Click to set these filters'}`} onClick={() => void clickPreset(p, of.all)}
+              className={cx('block h-full w-full cursor-pointer rounded-lg border px-2.5 py-1.5 text-left transition-colors duration-[120ms]', on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-panel hover:border-edge hover:bg-wash')}
+            >
+              <span className="block text-[13px] font-medium leading-[18px]">{p.name}</span>
+              <span className={cx('mt-0.5 line-clamp-3 text-[11px] leading-[14px]', on ? 'opacity-75' : 'text-muted')}>{p.preview}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Every column that can be filtered by, to list or not, and what each listed one is filtered with. */
-function Choices({ offered, list }: ReturnType<typeof useControls>) {
+function Choices({ offered, list }: Pick<Controls, 'offered' | 'list'>) {
   const save = (next: FilterControl[]) => void run('layout.filterRail', { columns: next.map((c) => c.column), controls: next });
   return (
     <div className="space-y-0.5">
@@ -94,39 +189,77 @@ function Choices({ offered, list }: ReturnType<typeof useControls>) {
 
 const link = 'cursor-pointer text-[12px] text-ink-2 hover:text-ink hover:underline hover:underline-offset-2';
 
-function Choose({ of }: { of: ReturnType<typeof useControls> }) {
+function Choose({ of }: { of: Controls }) {
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   return (
     <div ref={box} className="relative">
       <button aria-expanded={open} className={link} title="Choose which columns to filter by, and how" onClick={() => setOpen(!open)}>Choose</button>
-      {open && <div className="menu absolute left-0 top-7 z-30 max-h-80 w-72 overflow-y-auto p-2 max-sm:left-auto max-sm:right-0"><Choices {...of} /></div>}
+      {open && <div className="menu absolute left-0 top-7 z-30 max-h-80 w-72 overflow-y-auto p-2 max-sm:left-auto max-sm:right-0"><Choices offered={of.offered} list={of.list} /></div>}
     </div>
   );
 }
 
 const clearAll = (filters: Filter[]) => { void turns.clear(() => filters.length && run('filter.clear', { on: 'dashboard' })); dashboardFilter.reset(); };
 
-/** Explore's filters: a column with counts, shapes and exact ends. */
+/**
+ * The filters in force, whoever set them, at the top. Their first line is there even with none, and a preset takes one
+ * line however many filters it sets, so the first click doesn't push what was clicked down.
+ */
+function InForce({ filters, selecting, preset, all }: { filters: Filter[]; selecting: boolean; preset?: FilterPreset; all: readonly FilterPreset[] }) {
+  const any = filters.length > 0;
+  const rest = filters.filter((f) => !preset?.filters.some((p) => p.column === columnIn(f)));
+  const row = 'flex h-7 min-w-0 flex-1 items-center rounded-md bg-wash px-2 *:min-w-0 *:flex-1';
+  const lines = [
+    ...(preset ? [<div key="preset" className={row}><span className="flex items-center gap-2 text-[12px]"><span className="min-w-0 flex-1 truncate" title={preset.detail}>{preset.name}</span><button aria-label={`Remove these filters: ${preset.name}`} className="cursor-pointer text-muted hover:text-ink" onClick={() => void clickPreset(preset, all)}>✕</button></span></div>] : []),
+    ...rest.map((f, i) => <div key={i} className={row}><Kept filter={f} /></div>),
+  ];
+  return (
+    <section aria-label={any ? `Filters in use (${filters.length})` : 'Filters in use'} className="mt-2 space-y-1 border-b border-line pb-3">
+      <div className="flex h-7 items-center gap-3">
+        {lines[0] ?? <p className="mr-auto text-[12px] text-muted">{selecting ? 'A selection on a chart' : 'None in use'}</p>}
+        {(any || selecting) && <button className={link} onClick={() => clearAll(filters)}>Clear</button>}
+      </div>
+      {lines.slice(1).map((l) => <div key={l.key} className="flex">{l}</div>)}
+    </section>
+  );
+}
+
+/** Explore's filters: the ones in use, the suggested presets, then a column at a time with counts, shapes and exact ends. */
 export function FilterRail({ onClose }: { onClose: () => void }) {
   const filters = useFilters();
   const selecting = useApp((s) => s.filterActive);
   const of = useControls();
+  const presets = usePresets(of, filters);
+  const [reviewing, setReviewing] = useState(false);
   if (!of.offered.length) return null;
-  const others = filters.filter((f) => !of.list.some((c) => c.column === columnIn(f)));
+  const on = presets?.shown.find((p) => presetOn(p, filters, of.context.brief));
   return (
-    <aside id="filter-rail" aria-label="Filters" className="card p-4">
+    <aside id="filter-rail" aria-label="Suggested filters" className="card p-4" {...of.hold}>
       <div className="flex h-6 items-center gap-3">
-        <h2 className="mr-auto text-[13px] font-semibold">Filters</h2>
-        {(filters.length > 0 || selecting) && <button className={link} onClick={() => clearAll(filters)}>Clear</button>}
-        {of.list.length > 0 && <Choose of={of} />}
-        <button data-rail-toggle aria-expanded="true" aria-controls="filter-rail" className="cursor-pointer text-muted hover:text-ink" aria-label="Hide the filters" title="Hide the filters. The ones in use stay." onClick={onClose}>⟨</button>
+        <h2 className="mr-auto whitespace-nowrap text-[13px] font-semibold">Suggested filters</h2>
+        <button data-rail-toggle aria-expanded="true" aria-controls="filter-rail" className="cursor-pointer text-muted hover:text-ink" aria-label="Hide the suggested filters" title="Hide the suggested filters. The ones in use stay." onClick={onClose}>⟨</button>
       </div>
-      {of.list.length === 0 && <div className="mt-2"><p className="mb-1.5 text-[12px] text-muted">What do you want to filter by?</p><Choices {...of} /></div>}
-      {others.length > 0 && <ul className="mt-3 space-y-1">{others.map((f, i) => <li key={i}><Kept filter={f} /></li>)}</ul>}
-      {of.list.map((c) => (
-        <section key={c.column} data-control={c.as} className="mt-5" aria-label={nameOf(c.column)}>
-          <h3 className="mb-1.5 text-[12px] text-muted">{nameOf(c.column)}</h3>
+      <InForce filters={filters} selecting={selecting} preset={on} all={presets?.all ?? []} />
+      {!presets && <div aria-hidden className="mt-3 space-y-1.5">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="shimmer h-12 rounded-lg" />)}</div>}
+      {presets && (
+        <div className="mt-3">
+          {reviewing ? <PresetReview of={presets} context={of.context} filters={filters} onDone={() => setReviewing(false)} /> : (
+            <>
+              <Presets of={presets} />
+              <div className={presets.shown.length ? 'mt-1.5' : ''}><ReviewButton of={presets} onOpen={() => setReviewing(true)} /></div>
+            </>
+          )}
+        </div>
+      )}
+      <div className="mt-5 flex items-center border-t border-line pt-3">
+        <h3 className="mr-auto text-[12px] font-medium text-ink-2">Filter by column</h3>
+        {of.list.length > 0 && <Choose of={of} />}
+      </div>
+      {of.list.length === 0 && <div className="mt-2"><Choices offered={of.offered} list={of.list} /></div>}
+      {of.list.map((c, i) => (
+        <section key={c.column} data-control={c.as} className={i ? 'mt-5' : 'mt-3'} aria-label={nameOf(c.column)}>
+          <h4 className="mb-1.5 text-[12px] text-muted">{nameOf(c.column)}</h4>
           <Control {...c} />
         </section>
       ))}
@@ -145,11 +278,11 @@ export function FilterTab({ onOpen }: { onOpen: () => void }) {
   const what = [on ? `${on} on` : '', selecting ? 'a selection' : ''].filter(Boolean).join(', ');
   return (
     <button
-      data-rail-toggle aria-expanded="false" aria-controls="filter-rail" aria-label={`Show the filters${what ? ` (${what})` : ''}`}
-      title={words ? `Show the filters. Selected: ${words}` : 'Show the filters'} onClick={onOpen}
-      className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 text-[12px] font-medium text-ink-2 hover:bg-wash hover:text-ink"
+      data-rail-toggle aria-expanded="false" aria-controls="filter-rail" aria-label={`Show the suggested filters${what ? ` (${what})` : ''}`}
+      title={words ? `Show the suggested filters. Selected: ${words}` : 'Show the suggested filters'} onClick={onOpen}
+      className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-line bg-panel px-2.5 text-[12px] font-medium text-ink-2 hover:bg-wash hover:text-ink"
     >
-      <Icon name="filter" size={13} />Filters
+      <Icon name="filter" size={13} />Suggested filters
       {on > 0 && <span className="rounded-full bg-ink px-1.5 text-[11px] leading-[18px] text-on-ink">{on}</span>}
       {selecting && <span className="h-1.5 w-1.5 rounded-full bg-select" title="A selection narrows the dashboard" />}
     </button>
@@ -164,7 +297,7 @@ export function FilterStrip() {
   if (!of.offered.length) return null;
   const others = filters.filter((f) => !of.list.some((c) => c.column === columnIn(f)));
   return (
-    <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div role="group" aria-label="Suggested filters" className="flex flex-wrap items-center gap-x-5 gap-y-2" {...of.hold}>
       {of.list.map((c) => {
         const own = filters.find((f) => columnIn(f) === c.column);
         if (c.as === 'chips') return <FewChips key={c.column} control={c} own={own} />;
@@ -226,13 +359,15 @@ function Folded({ control: c, own }: { control: FilterControl; own?: Filter }) {
   );
 }
 
-/** A filter on a column that isn't listed, such as one set in the chat. */
+/** A filter in force, in words, with a way to take it off. */
 function Kept({ filter }: { filter: Filter }) {
-  const column = columnIn(filter);
+  const column = columnIn(filter), name = column ? nameOf(column) : 'Filter';
+  const span = spanOf(filter, useSpans(column ?? ''));
+  const words = span?.label ?? says(filter);
   return (
     <span className="flex items-center gap-2 text-[12px]">
-      <span className="min-w-0 flex-1 truncate" title={`${column ?? ''}: ${says(filter)}`}><span className="text-muted">{column ? nameOf(column) : 'Filter'}</span> {says(filter)}</span>
-      <button aria-label="Remove this filter" className="cursor-pointer text-muted hover:text-ink" onClick={() => clear('role' in filter ? filter.role : filter.field)}>✕</button>
+      <span className="min-w-0 flex-1 truncate" title={`${column ?? ''}: ${words}`}><span className="text-muted">{name}</span> {words}</span>
+      <button aria-label={`Remove this filter: ${name}`} className="cursor-pointer text-muted hover:text-ink" onClick={() => clear('role' in filter ? filter.role : filter.field)}>✕</button>
     </span>
   );
 }
@@ -467,12 +602,7 @@ function RangeOver({ column, own, r, others, past }: { column: string; own?: Fil
 /** The spans of time this column's dates cover. */
 function useSpans(column: string) {
   const c = useApp((s) => s.profile?.columns.find((x) => x.name === column));
-  return useMemo(() => {
-    const grain = fieldTypes()[column]?.grain;
-    const spans = dateSpans(String(c?.min ?? ''), String(c?.max ?? ''), grain === 'month' || grain === 'quarter');
-    // Quarters have no months, and years have neither.
-    return grain === 'year' ? spans.filter((s) => s.id === 'year' || s.id === 'before') : grain === 'quarter' ? spans.filter((s) => s.id !== '1m') : spans;
-  }, [c, column]);
+  return useMemo(() => spansOf(c, fieldTypes()[column]?.grain), [c, column]);
 }
 
 function Dates({ column, own }: Of) {

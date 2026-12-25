@@ -1,4 +1,4 @@
-import type { Brief, BriefField, Impact, Source } from './types';
+import type { Brief, BriefField, Impact, SavedGrouping, Source } from './types';
 
 /** @guide brief 0
  * Two people can read the same file and get different numbers, because they define them differently. The **Brief** writes those definitions down, and every chart is built from it. Open it from the line at the top of the dashboard, or under [[Review]] in Build.
@@ -16,6 +16,8 @@ export type BriefAction =
   | { type: 'set'; id: string; value: string | null; by: Source; reason?: string; fingerprint?: string }
   /** Accept the current value. Only a user action can confirm. */
   | { type: 'confirm'; id: string; by: 'user'; fingerprint: string }
+  /** Replace the saved groupings. They change which slices are offered, and no number. */
+  | { type: 'groupings'; groupings: SavedGrouping[]; by: 'user' }
   | { type: 'impact'; id: string; impact: Impact }
   /** The data changed: confirmed fields go back to assumed until re-confirmed. */
   | { type: 'dataChanged'; fingerprint: string };
@@ -64,6 +66,11 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
         confirmedOn: action.fingerprint,
         note: undefined,
       });
+    }
+    case 'groupings': {
+      const { groupings: was = [], ...rest } = brief;
+      if (JSON.stringify(was) === JSON.stringify(action.groupings)) return brief;
+      return { ...rest, version: brief.version + 1, ...(action.groupings.length ? { groupings: action.groupings } : {}) };
     }
     case 'impact':
       return {

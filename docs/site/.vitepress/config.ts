@@ -55,6 +55,8 @@ export default defineConfig({
   },
   themeConfig: {
     logo: '/logo.svg',
+    // The name as the app writes it (Wordmark in src/ui/People.tsx).
+    siteTitle: '<span class="wordmark" role="img" aria-label="DataPier">Data<b>Pier</b></span>',
     search: { provider: 'local' },
     outline: { level: [2, 3], label: 'On this page' },
     nav: [

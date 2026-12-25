@@ -14,7 +14,7 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type TextStyle, type Tile } from '../core/layout';
+import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { blockHeight } from '../spec/buildSpec';
 import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
@@ -22,7 +22,10 @@ import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
 import { quoteIdent } from '../core/pack';
+import { MAX_KEPT, MAX_NAME, presetCondition, type SavedPreset, type SavedPresets } from '../core/filterPresets';
 import { CONTROL_IDS, controlsFor, FILTER_CONTROLS, MAX_CONTROLS, type ControlKind, type FilterControl } from '../core/filterControls';
+import type { SavedGrouping } from '../core/types';
+import { groupingKey, MAX_GROUPINGS, MAX_GROUPS } from '../core/groupings';
 import { chooseOne, KPI_DETAIL_IDS, KPI_DETAILS, type KpiDetail } from '../core/kpis';
 import { andWhere, checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
 import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
@@ -31,8 +34,8 @@ import type { RuleCall, RuleTile } from '../core/promptRules';
 import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, type State,
+  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
 } from '../app/store';
 
 export interface ToolContext {
@@ -186,6 +189,32 @@ const brief = {
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
   }),
+  'brief.groupings': defineTool<{ groupings: SavedGrouping[] }, ToolContext>({
+    // Person only: what belongs together is for someone who knows the data to say.
+    id: 'brief.groupings', group: 'brief', effect: 'view', model: false,
+    keywords: ['group values', 'regions', 'grouping', 'save the grouping', 'category mapping'],
+    summary: "Replace the groupings saved in the Brief: a column's values put in named groups, which suggested filters are made from. The Domain pack's own stay. Changes no number.",
+    args: () => s.object({ groupings: s.array(s.object({
+      column: s.string({ maxLength: 200 }), name: s.string({ minLength: 1, maxLength: 40 }),
+      groups: s.array(s.object({ name: s.string({ minLength: 1, maxLength: 40 }), values: s.array(s.string({ maxLength: 1000 }), { maxItems: 500 }) }), { maxItems: MAX_GROUPS }),
+    }), { maxItems: MAX_GROUPINGS }) }) as never,
+    run: async ({ groupings }, c) => {
+      const was = new Set((c.state.history.present.brief.groupings ?? []).map((g) => JSON.stringify(g))), fields = fieldTypes();
+      if (new Set(groupings.map(groupingKey)).size < groupings.length) throw new Error('Two groupings of one column have the same name.');
+      for (const g of groupings) {
+        // One saved before stays as it is, whatever the data has now.
+        if (was.has(JSON.stringify(g))) continue;
+        if (fields[g.column]?.type !== 'category') throw new Error(`"${g.column}" isn't a column with values to group.`);
+        const all = g.groups.flatMap((x) => x.values);
+        if (!g.groups.length || g.groups.some((x) => !x.values.length)) throw new Error('Each group needs at least one value.');
+        if (new Set(all).size < all.length) throw new Error('A value can be in one group only.');
+        const { missing } = await checkFilterValues(g.column, all);
+        if (missing.length) throw new Error(`"${g.column}" has no ${missing.join(', ')}.`);
+      }
+      dispatch({ type: 'groupings', groupings, by: 'user' });
+      return { saved: groupings.length };
+    },
+  }),
   'brief.switchPack': defineTool({
     // Person only: switching packs redrafts the whole Brief and resets the Layout, which no Proposal can hold back.
     id: 'brief.switchPack', group: 'brief', effect: 'meaning', model: false,
@@ -309,6 +338,44 @@ const layout = {
       const bad = as?.find((c) => !controlsFor(fields[c.column]).includes(c.as));
       if (bad) throw new Error(`"${bad.column}" can't be filtered with ${bad.as}. These work on it: ${controlsFor(fields[bad.column]).join(', ')}.`);
       return editLayout({ type: 'rail', columns: named, ...(as ? { controls: as } : {}) });
+    },
+  }),
+  'layout.presets': defineTool<SavedPresets, ToolContext>({
+    // Person only: a confirmed preset says that someone who knows the data stands behind it.
+    id: 'layout.presets', group: 'layout', effect: 'view', model: false,
+    keywords: ['suggested filters', 'confirm the suggestions', 'preset', 'rename a preset', 'review suggestions'],
+    summary: 'Settle the suggested filters: the presets to offer readers, each a name and two filters or more, and the suggestions not to show again. Replaces what was settled before; with nothing kept, the generated ones show.',
+    args: () => s.object({
+      kept: s.array(s.object({
+        name: s.string({ maxLength: MAX_NAME }),
+        filters: s.array(s.object({ column: s.string({ maxLength: 200 }), keep: s.array(s.string({ maxLength: 1000 }), { maxItems: 60 }), min: s.string({ maxLength: 40 }), max: s.string({ maxLength: 40 }), label: s.string({ maxLength: 40 }) }, ['keep', 'min', 'max', 'label']), { maxItems: 6 }),
+      }), { maxItems: MAX_KEPT }),
+      removed: s.array(s.object({ id: s.string({ maxLength: 20_000 }), name: s.string({ maxLength: 200 }) }), { maxItems: 200 }),
+    }) as never,
+    run: async ({ kept, removed }, c) => {
+      const was = new Set((c.state.history.present.layout.presets?.kept ?? []).map((p) => JSON.stringify(p)));
+      const ctx = { brief: currentBrief(), fields: fieldTypes() };
+      const names = kept.map((p) => p.name.trim().toLowerCase());
+      if (names.some((n) => !n)) throw new Error('Give it a name.');
+      const twice = kept.find((p, i) => names.indexOf(p.name.trim().toLowerCase()) !== i);
+      if (twice) throw new Error(`There are two called "${twice.name}". Give one another name.`);
+      const next: SavedPreset[] = [];
+      for (const p of kept) {
+        // One that was settled before is kept as it is, even while the data open now lacks its column.
+        if (was.has(JSON.stringify(p))) { next.push(p); continue; }
+        if (new Set(p.filters.map((f) => f.column)).size < 2 || new Set(p.filters.map((f) => f.column)).size < p.filters.length) throw new Error('Use two filters or more, each on another column.');
+        for (const f of p.filters) {
+          if (!ctx.fields[f.column]) throw new Error(`This data has no column "${f.column}".`);
+          if (f.keep?.length) {
+            const { missing } = await checkFilterValues(f.column, f.keep);
+            if (missing.length) throw new Error(`"${f.column}" has no ${missing.join(', ')}.`);
+          }
+        }
+        const rows = await query(`SELECT count(*) AS n FROM ${quoteIdent(pack().viewName)} WHERE ${presetCondition(p, ctx)}`, `Check a preset: ${p.name}`);
+        if (!Number(rows[0]?.n)) throw new Error('No rows match all of these filters together.');
+        next.push({ ...p, name: p.name.trim() });
+      }
+      return editLayout({ type: 'presets', presets: { kept: next, removed } });
     },
   }),
   'layout.kpis': defineTool<{ detail: KpiDetail | 'auto'; kpi?: string }, ToolContext>({
@@ -564,7 +631,12 @@ const tile = {
 // ---------- block: words between the charts ----------
 
 /** One line of words, or null when it is empty. What a model writes is only suggested until a person accepts it. */
-const written = (text: string, by: Caller) => (text.trim() ? { text: text.trim(), ...(by === 'model' ? { suggested: true as const } : {}) } : undefined);
+const written = (text: string, by: Caller): Takeaway | undefined => {
+  if (!text.trim()) return undefined;
+  // What the filters keep now is what the model read: its words hold for those rows.
+  const rows = by === 'model' ? writtenFor(useApp.getState().views?.shown) : '';
+  return { text: text.trim(), ...(by === 'model' ? { suggested: true as const } : {}), ...(rows ? { rows } : {}) };
+};
 
 const blocksOf = (kind: BlockSource['kind']) => tiles().filter((t) => t.source.kind === kind).map((t) => t.id);
 /** Tiles something can go above. With none on show, the choice is left out rather than empty, which would switch the Tool off. */
@@ -1014,7 +1086,7 @@ const filters = {
       max: s.string({ maxLength: 40, description: 'range end, included: a number or an ISO date' }),
       contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
       missing: s.oneOf(['drop', 'only'] as const),
-      label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "West coast"; no numbers' }),
+      label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "Main sites"; no numbers' }),
     }, ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']) as never,
     run: async ({ on, column, keep, drop, min, max, contains, missing, label }) => {
       const target = filterTarget(column);

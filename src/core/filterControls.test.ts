@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlsFor, dateSpans, defaultControls, rangeAt, rangeEnds, rangeScale, spanOf, toggleValues, usable } from './filterControls';
+import { controlsFor, dateSpans, rangeAt, rangeEnds, rangeScale, spanOf, toggleValues, usable } from './filterControls';
 import { describeFilter, filterCondition, FilterError } from './filter';
 import type { FieldInfo } from './semantic';
 import type { Brief } from './types';
@@ -23,10 +23,6 @@ describe('the control a column gets', () => {
   it('keeps a choice that works on the column and replaces one that cannot', () => {
     expect(usable([{ column: 'state', as: 'search' }, { column: 'rate', as: 'toggle' }, { column: 'gone' }, { column: 'same' }, { column: 'state' }], fields))
       .toEqual([{ column: 'state', as: 'search' }, { column: 'rate', as: 'range' }]);
-  });
-
-  it('falls back to the columns the Brief uses, without text to search', () => {
-    expect(defaultControls(brief, fields)).toEqual([{ column: 'issued', as: 'dates' }, { column: 'grade', as: 'chips' }]);
   });
 });
 

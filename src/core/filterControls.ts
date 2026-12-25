@@ -1,7 +1,6 @@
 // What a column is filtered with: two buttons for a yes/no, pills for a few values, a list to search for many, a range
-// for numbers, spans of time for dates, a search for text. A model picks the columns and their controls, or a person
-// does. With neither, the column's type decides. Whichever it is, what comes out is the same Filter. Pure: no DOM, no I/O.
-import type { Brief } from './types';
+// for numbers, spans of time for dates, a search for text. The columns are suggested (suggestedFilters.ts) or a person
+// picks them, and the column's type decides the control unless someone chose one. Whichever it is, what comes out is the same Filter. Pure: no DOM, no I/O.
 import type { FieldInfo } from './semantic';
 import type { Filter, FilterValue } from './filter';
 
@@ -10,7 +9,9 @@ import type { Filter, FilterValue } from './filter';
  *
  * {{filterControls}}
  *
- * They are in a column beside the charts in **Explore**, with how many rows each value has, and in one line over them in **Brief**. It is the same filter in both. With a [model](models) connected, the model picks the columns and the control for each; without one, the type of the column decides. [[Choose]] changes them, or say it: "let me filter by region and price".
+ * In **Explore** they are under **Filter by column**, below the suggested filters, with how many rows each value has. The filters in use are at the top. In **Brief** they are in one line over the charts. It is the same filter in both.
+ *
+ * The columns listed follow what you are looking at: columns that make useful groups, dates and amounts, then the ones your charts and headline numbers use, and the ones you asked about lately. They change as those do, but never while you are using them, and a column with a filter on it stays. A connected [model](models) can add to the ranking; it works without one. [[Choose]] picks the columns yourself, and then they stay as you chose. Or say it: "let me filter by region and price".
  */
 export const FILTER_CONTROLS = [
   { id: 'toggle', label: 'Switch', about: 'Two values, such as yes and no: one, the other or both' },
@@ -57,14 +58,6 @@ export function usable(list: readonly { column: string; as?: ControlKind }[], fi
   });
 }
 
-/** With nobody to choose: the columns the Brief already uses, in its order, each with the control its type suggests. */
-export function defaultControls(brief: Brief, fields: Record<string, FieldInfo>): FilterControl[] {
-  const used = brief.order.flatMap((id) => { const f = brief.fields[id]; return f.kind === 'role' && f.value ? [{ column: f.value }] : []; });
-  // One span of time and one range are enough to start with, and text to search says nothing at a glance. All are offered.
-  const all = usable(used, fields), first = (as: ControlKind) => all.find((c) => c.as === as);
-  return all.filter((c) => (c.as === 'dates' || c.as === 'range' ? c === first(c.as) : c.as !== 'search')).slice(0, 5);
-}
-
 // ---------- Dates ----------
 
 const DAY = 86_400_000;
@@ -103,6 +96,12 @@ export function dateSpans(first: string, last: string, monthly = false): DateSpa
     seen.add(key);
     return true;
   });
+}
+
+/** The spans a date column has, by its first and last day in the profile. Quarters have no months, and years have neither. */
+export function spansOf(c: { min?: string; max?: string } | undefined, grain?: FieldInfo['grain']): DateSpan[] {
+  const spans = dateSpans(String(c?.min ?? ''), String(c?.max ?? ''), grain === 'month' || grain === 'quarter');
+  return grain === 'year' ? spans.filter((s) => s.id === 'year' || s.id === 'before') : grain === 'quarter' ? spans.filter((s) => s.id !== '1m') : spans;
 }
 
 /** The span a filter is, if it is one of them. */

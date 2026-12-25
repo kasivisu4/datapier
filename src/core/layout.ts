@@ -3,6 +3,7 @@
 import { combinePatches, samePatch, type ChartPatch, type Look } from './chartSpec';
 import type { Filter } from './filter';
 import type { ControlKind } from './filterControls';
+import type { SavedPresets } from './filterPresets';
 import type { KpiChoices } from './kpis';
 
 export type TileSource =
@@ -28,8 +29,12 @@ export type BlockSource =
   | { kind: 'heading'; text: string }
   | { kind: 'text'; text: string; style: TextStyle; /** Written by AI, and nobody has accepted it yet. */ suggested?: true };
 
-/** One line someone wrote about what the data shows. It can go out of date while its chart moves on. */
-export interface Takeaway { text: string; /** Written by AI, and nobody has accepted it yet. */ suggested?: true }
+/**
+ * One line someone wrote about what the data shows. `suggested`: an AI wrote it, and nobody has accepted it yet; under a
+ * filter it gives way to a line about the rows on screen (core/takeaway.ts). `rows`: the filters it was written under, by
+ * their hash. Left out, it was written for all rows.
+ */
+export interface Takeaway { text: string; suggested?: true; rows?: string }
 
 /** What stands above the charts. Without a title, the dashboard is named after its file. */
 export interface Header { title?: string; takeaway?: Takeaway }
@@ -55,6 +60,8 @@ export interface Layout {
   rail?: string[];
   /** What some of them are filtered with, where someone chose. The rest follow their column's type (core/filterControls.ts). */
   controls?: { column: string; as: ControlKind }[];
+  /** The suggested filters someone confirmed, changed or removed (core/filterPresets.ts). Left out: nobody reviewed them. */
+  presets?: SavedPresets;
   /** How much the headline numbers say, where a person chose (core/kpis.ts). Left out: Auto. */
   kpis?: KpiChoices;
 }
@@ -79,6 +86,8 @@ export type LayoutOp =
   | { type: 'header'; header: Header }
   /** `controls` left out keeps what was chosen for the columns that stay. */
   | { type: 'rail'; columns: string[]; controls?: { column: string; as: ControlKind }[] }
+  /** Replace what was settled about the suggested filters. */
+  | { type: 'presets'; presets: SavedPresets }
   | { type: 'kpis'; kpis: KpiChoices };
 
 export const isBlock = (t: Tile): t is Tile & { source: BlockSource } => t.source.kind === 'heading' || t.source.kind === 'text';
@@ -183,6 +192,10 @@ export function reduceLayout(layout: Layout, op: LayoutOp, current: Tile[]): Lay
     case 'kpis': {
       const { kpis: was = {}, ...rest } = layout;
       return same(was, op.kpis) ? layout : Object.keys(op.kpis).length ? { ...rest, kpis: op.kpis } : rest;
+    }
+    case 'presets': {
+      const { presets: was = { kept: [], removed: [] }, ...rest } = layout;
+      return same(was, op.presets) ? layout : op.presets.kept.length || op.presets.removed.length ? { ...rest, presets: op.presets } : rest;
     }
     case 'rail': {
       const columns = [...new Set(op.columns)];

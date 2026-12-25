@@ -6,7 +6,8 @@ import { partWords } from '../core/chartParts';
 import { optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
-import { isBlock, isChanged, reduceLayout, type Takeaway, type Tile } from '../core/layout';
+import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
+import type { ShownTakeaway } from '../core/takeaway';
 import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
@@ -32,6 +33,7 @@ import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
 import { useArranging } from './drag';
 import { readable } from '../core/number';
 import { pickQuestions } from '../core/questions';
+import { useTakeaways } from './takeaways';
 import { useWidth } from './width';
 import { Icon } from './icons';
 import { closeIfGone, fullFrame, fullInset, useFullScreen, useFullView } from './fullView';
@@ -77,12 +79,16 @@ export function useChartInputs() {
   return { drawFacts, fields, views };
 }
 
-/** Measures what each card holds besides its plot: the header, and the words under the chart. It doesn't depend on the plot's height. */
-function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, set: React.Dispatch<React.SetStateAction<Record<string, number>>>) {
+/** What each card holds besides its plot, in pixels, and how much of that is its header. */
+interface Measured { all: Record<string, number>; heads: Record<string, number> }
+const moved = (was: Record<string, number>, now: Record<string, number>) => Object.keys(now).some((k) => Math.abs((was[k] ?? 0) - now[k]) > 1);
+
+/** Measures what each card holds besides its plot: the header, a color legend, and the words under the chart. It doesn't depend on the plot's height. */
+function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, set: React.Dispatch<React.SetStateAction<Measured>>) {
   useEffect(() => {
     if (!grid.current) return;
     const measure = () => {
-      const now: Record<string, number> = {};
+      const now: Record<string, number> = {}, heads: Record<string, number> = {};
       for (const card of grid.current?.querySelectorAll<HTMLElement>(':scope > [data-tile]') ?? []) {
         // A chart filling the window is drawn for the window: its card says nothing about its place in the grid.
         if (card.dataset.full !== undefined) continue;
@@ -90,12 +96,19 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
         const words = card.dataset.block && card.querySelector<HTMLElement>(':scope > [data-body]');
         if (words) { now[card.dataset.tile!] = words.offsetHeight + (card.offsetHeight - card.clientHeight); continue; }
         const plot = card.querySelector<HTMLElement>('[data-plot]'), body = card.querySelector<HTMLElement>(':scope > [data-body]');
-        if (plot && body) now[card.dataset.tile!] = Math.round(body.offsetTop + body.offsetHeight - plot.offsetHeight) + 2;
+        if (!plot || !body) continue;
+        const header = card.querySelector<HTMLElement>(':scope > header');
+        // Its own height, not the one it is given to be level with the cards beside it.
+        const head = header ? Math.max(...[...header.children].map((e) => (e as HTMLElement).offsetHeight)) + parseFloat(getComputedStyle(header).paddingTop) : 0;
+        // The legend is drawn with the plot, but the plot's height doesn't count it.
+        const legend = plot.querySelector<HTMLElement>('.legend')?.offsetHeight ?? 0;
+        heads[card.dataset.tile!] = Math.round(head);
+        now[card.dataset.tile!] = Math.round(body.offsetTop - (header?.offsetHeight ?? 0) + head + body.offsetHeight - plot.offsetHeight + legend) + 2;
       }
-      set((was) => (Object.keys(now).some((k) => Math.abs((was[k] ?? 0) - now[k]) > 1) ? { ...was, ...now } : was));
+      set((was) => (moved(was.all, now) || moved(was.heads, heads) ? { all: { ...was.all, ...now }, heads: { ...was.heads, ...heads } } : was));
     };
     const seen = new ResizeObserver(measure);
-    for (const body of grid.current.querySelectorAll(':scope > [data-tile] > [data-body]')) seen.observe(body);
+    for (const body of grid.current.querySelectorAll(':scope > [data-tile] > [data-body], :scope > [data-tile] > header > *')) seen.observe(body);
     return () => seen.disconnect();
   }, [grid, ids, set]);
 }
@@ -193,14 +206,15 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const [used, setUsed] = useState<number | null>(null);
   const tileRows = useApp((s) => s.tileRows);
   // What each card needs besides its plot: the rest of its height is the chart's.
-  const [chrome, setChrome] = useState<Record<string, number>>({});
-  const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome, undefined, !reading),
+  const [{ all: chrome, heads }, setChrome] = useState<Measured>({ all: {}, heads: {} });
+  const { charts, cells, slots, failed: broken = [] } = useMemo(() => buildSpec(pack, brief, placed, w, drawFacts, fields, viewFor, chrome, undefined, !reading, reading ? undefined : heads),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pack, brief, placed, w, drawFacts, fields, views, chrome, reading]);
+    [pack, brief, placed, w, drawFacts, fields, views, chrome, heads, reading]);
   const failedById = useMemo(() => new Map(broken.map((f) => [f.id, f])), [broken]);
   const chartById = useMemo(() => new Map(charts.map((c) => [c.id, c])), [charts]);
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
+  const takeawayOf = useTakeaways({ tiles, pack, kpis, version });
 
   const profile = useApp((s) => s.profile), live = !!profile?.live;
   const firstGoal = useMemo(() => (profile ? goalsOf({ brief, pack, profile })[0]?.id : undefined), [brief, pack, profile]);
@@ -243,7 +257,6 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
-  const narrowed = filterActive || !!views?.shown;
   // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
   const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
 
@@ -269,7 +282,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           const parts: PartHands = { on: part?.part ?? null, pick: (p, name) => (p ? selectTile(t.id, { part: p, name }) : unpick(t.id)) };
           const isFull = full === t.id;
           // At full screen nothing moves or resizes, and the chart is drawn for the window.
-          const tile: CardTile = isFull ? { id: t.id, place: placeOf(cell.box), full: true } : reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), edges: arranging.edges(t.id, { height: !isBlock(t) }) };
+          const tile: CardTile = isFull ? { id: t.id, place: placeOf(cell.box), full: true } : reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), head: cell.head, edges: arranging.edges(t.id, { height: !isBlock(t) }) };
           if (isBlock(t)) return <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
           const at: Cell = isFull ? { ...cell, ...fullFrame(view, chrome[t.id] ?? CHROME, cell.frame, fullInset(view.width)) } : cell;
           const expand = (
@@ -296,7 +309,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
             </>
           );
-          const says = reading ? <ReadingTakeaway takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} /> : <ChartTakeaway tile={t.id} takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} editing={saying === t.id} onClose={() => setSaying(null)} />;
+          const says = reading ? <ReadingTakeaway takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} /> : <ChartTakeaway tile={t.id} takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} editing={saying === t.id} onClose={() => setSaying(null)} />;
           if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
@@ -318,7 +331,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               ) : c.list ? (
                 <ListChart keep={t.id} list={c.list} frame={at.frame} hue={specs.get(t.id)?.look?.hue} version={version} onPick={(name) => parts.pick(name ? 'marks' : null, name ?? undefined)} />
               ) : (
-                <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={isFull ? { ...c.spec, width: at.width, height: at.frame.height } : c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={at.width} frame={at.frame} />
+                <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(saidOfX(c.spec.xLabel) ?? nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={isFull ? { ...c.spec, width: at.width, height: at.frame.height } : c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={at.width} frame={at.frame} />
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
               {(used === 0 || tileRows[t.id] === 0) && <p className="mt-2 text-[12px] text-ink-2">No rows match the filters.</p>}
@@ -351,7 +364,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   if (reading) {
     return (
       <div className={cx('reading flex min-h-full flex-col gap-7', presenting && 'presenting')}>
-        <ReadingTitle narrowed={narrowed} />
+        <ReadingTitle takeaway={takeawayOf('dashboard')} />
         {!presenting && <FilterStrip />}
         <div className={cx(lit && 'dimmed')}>{numbers()}</div>
         <div ref={ref} className="min-w-0 space-y-4">
@@ -386,7 +399,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     <div className="space-y-6">
       {/* On the workspace's own line. At full screen that line is away, so the trust is on the page. */}
       {focus ? <div className="flex min-h-7 items-center pr-40">{trust}</div> : <>{status && createPortal(trust, status)}{more && createPortal(menuOf, more)}</>}
-      <DashboardTitle narrowed={narrowed} writing={line} done={() => setLine(null)} />
+      <DashboardTitle takeaway={takeawayOf('dashboard')} writing={line} done={() => setLine(null)} />
       {/* Nothing in it, no room for it. */}
       <div className="space-y-2 empty:hidden">
         {asking && <Questions />}
@@ -464,11 +477,11 @@ function DrawnRows({ tile, height, children }: { tile: string; height: number; c
 }
 
 /** What to take from a chart, beside a rule so it reads as the point being made. Two lines, always as high, so plots in a row stay level. */
-function ReadingTakeaway({ takeaway, room, narrowed }: { takeaway?: Takeaway; room: boolean; narrowed: boolean }) {
+function ReadingTakeaway({ takeaway, room }: { takeaway?: ShownTakeaway; room: boolean }) {
   if (!takeaway) return room ? <div aria-hidden className="mt-2 h-11" /> : null;
   return (
     <p data-takeaway className="mt-2 flex h-11 items-start border-l-2 border-ink pl-3 text-[14px] leading-[22px] text-ink" title={takeaway.text}>
-      <span className="line-clamp-2">{takeaway.text}{takeaway.suggested && <SuggestedMark />}{narrowed && <span className="ml-1.5 text-[11px] text-muted">Written for all rows</span>}</span>
+      <span className="line-clamp-2">{takeaway.text}{takeaway.suggested && <SuggestedMark computed={takeaway.computed} />}</span>
     </p>
   );
 }
@@ -582,13 +595,25 @@ function ZoomChart({ tile, of, ctx, words, quiet, ...chart }: { parts: PartHands
           )}
           {steps.length > 0 && unit && unit !== 'each' && <span>by {unit}</span>}
           {next ? <Button size="sm" className="h-5! truncate" onClick={() => void go(picked!)}>Zoom in to {partName(next)}</Button>
-            : (words || deeper) && !quiet && <span className="hint truncate" title={hint}>{steps.length > 0 && '· '}{words ?? hint}</span>}
+            : (words || deeper) && !quiet && <Hint title={hint}>{steps.length > 0 && '· '}{words ?? hint}</Hint>}
           {error && <span role="alert" className="text-bad">{error}</span>}
         </div>
       )}
     </>
   );
 }
+
+/**
+ * One line of words, a whole sentence at a time: one that doesn't fit wraps out of sight instead of stopping halfway.
+ * A first sentence too long for the line ends in "…". The title has them all.
+ */
+function Hint({ title, children }: { title: string; children: React.ReactNode }) {
+  const text = [children].flat().filter((c) => typeof c === 'string').join('');
+  return <span className="hint flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden leading-4" title={title}>{text.split(/(?<=\.) /).map((s, i) => <span key={i} className="max-w-full truncate">{`${s} `}</span>)}</span>;
+}
+
+/** What a histogram's axis says it is of, without the unit. */
+const saidOfX = (label: unknown) => (typeof label === 'string' ? label.replace(/ \([^)]*\)$/, '') : undefined);
 
 /** The column a histogram is of. */
 const nameOfX = (spec: ChartSpec) => columnOf(spec.x, currentBrief()) ?? 'the values';

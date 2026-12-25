@@ -21,6 +21,8 @@ export const dashboardFilter = Selection.crossfilter();
 onDatabaseChange(() => dashboardFilter.reset());
 /** Each dashboard chart's last drawing: closed and opened again, a chart still knows what was selected on it. */
 const lastDrawn = new Map<string, DrawnPlot>();
+/** The plot a Tile was last drawn as, to tell its own selection from the other charts'. */
+export const drawnFrom = (tile: string): unknown => lastDrawn.get(tile);
 // Other data: nothing selected before means anything there.
 useApp.subscribe((s, was) => { if (s.profile !== was.profile && was.profile) { lastDrawn.clear(); dashboardFilter.reset(); } });
 const sharedParams = () => new Map<string, unknown>([['filter', dashboardFilter]]);

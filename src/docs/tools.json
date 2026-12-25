@@ -333,6 +333,74 @@
       }
     },
     {
+      "id": "brief.groupings",
+      "group": "brief",
+      "summary": "Replace the groupings saved in the Brief: a column's values put in named groups, which suggested filters are made from. The Domain pack's own stay. Changes no number.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "groupings"
+        ],
+        "properties": {
+          "groupings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "column",
+                "name",
+                "groups"
+              ],
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "values"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "values": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "maxItems": 500
+                      }
+                    }
+                  },
+                  "maxItems": 30
+                }
+              }
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    {
       "id": "brief.switchPack",
       "group": "brief",
       "summary": "Draft the Brief again with another Domain pack.",
@@ -616,6 +684,101 @@
               }
             },
             "maxItems": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "layout.presets",
+      "group": "layout",
+      "summary": "Settle the suggested filters: the presets to offer readers, each a name and two filters or more, and the suggestions not to show again. Replaces what was settled before; with nothing kept, the generated ones show.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kept",
+          "removed"
+        ],
+        "properties": {
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "filters"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "column"
+                    ],
+                    "properties": {
+                      "column": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "keep": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "maxItems": 60
+                      },
+                      "min": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "max": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    }
+                  },
+                  "maxItems": 6
+                }
+              }
+            },
+            "maxItems": 12
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            },
+            "maxItems": 200
           }
         }
       }
@@ -2337,7 +2500,7 @@
           "label": {
             "type": "string",
             "maxLength": 40,
-            "description": "what the person called it, e.g. \"West coast\"; no numbers"
+            "description": "what the person called it, e.g. \"Main sites\"; no numbers"
           }
         }
       }

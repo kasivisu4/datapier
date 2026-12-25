@@ -3,7 +3,7 @@
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
 import { dateCastSql, nullDateSql, truncSql } from '../core/dialect';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
+import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Grouping, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
 import { draftRoles, fmt, n, roleFit } from './shared';
 
 const VIEW = 'loans';
@@ -76,6 +76,37 @@ function latestMonthPartial(profile: DatasetProfile, issueCol: string | null): s
   return d.getUTCDate() < 25 ? d.toISOString().slice(0, 10) : null;
 }
 
+/** Statuses that mean the loan was written off, in any definition of a default. */
+const WRITTEN_OFF = 'charged|default|written|write.?off';
+
+/** US states as lenders write them: the letters or the name. */
+const states = (list: string) => list.split(', ').flatMap((s) => [s.slice(0, 2), s.slice(3)]);
+
+/**
+ * How lenders group the values of a column. Suggested filters read these, as data. The regions are for US states: with
+ * `covers`, a column of other places that happen to share a few letters isn't taken for one.
+ */
+const GROUPINGS: Grouping[] = [
+  {
+    on: { role: 'state' }, name: 'Region', covers: 0.8,
+    groups: [
+      { name: 'East Coast', values: states('ME Maine, NH New Hampshire, MA Massachusetts, RI Rhode Island, CT Connecticut, NY New York, NJ New Jersey, DE Delaware, MD Maryland, DC District of Columbia, VA Virginia, NC North Carolina, SC South Carolina, GA Georgia, FL Florida') },
+      { name: 'West Coast', values: states('CA California, OR Oregon, WA Washington') },
+      { name: 'Midwest', values: states('OH Ohio, MI Michigan, IN Indiana, IL Illinois, WI Wisconsin, MN Minnesota, IA Iowa, MO Missouri, ND North Dakota, SD South Dakota, NE Nebraska, KS Kansas') },
+      { name: 'Mountain West', values: states('MT Montana, ID Idaho, WY Wyoming, NV Nevada, UT Utah, CO Colorado, AZ Arizona, NM New Mexico') },
+      { name: 'South Central', values: states('TX Texas, OK Oklahoma, AR Arkansas, LA Louisiana, MS Mississippi, AL Alabama, TN Tennessee, KY Kentucky') },
+    ],
+    rest: states('PA Pennsylvania, WV West Virginia, VT Vermont, AK Alaska, HI Hawaii, PR Puerto Rico'),
+  },
+  {
+    on: { role: 'status' }, name: 'Trouble',
+    groups: [
+      { name: 'Charged-off', rows: 'Charged-off loans', match: WRITTEN_OFF, watch: true },
+      { name: 'Late', rows: 'Late loans', match: '^(?!.*\\b(not|never|no)\\b).*(\\blate\\b|past.?due|overdue|delinq)', watch: true },
+    ],
+  },
+];
+
 function compileSelect(brief: Brief): string {
   const v = (id: string) => valueOf(brief, id);
   const status = v('status');
@@ -83,7 +114,7 @@ function compileSelect(brief: Brief): string {
   const amount = v('amount');
   const cohortCol = v(v('cohort_date') ?? 'issue_date') ?? v('issue_date');
 
-  const chargedOff = status ? `regexp_matches(lower(CAST(${q(status)} AS VARCHAR)), 'charged|default|written|write.?off')` : 'FALSE';
+  const chargedOff = status ? `regexp_matches(lower(CAST(${q(status)} AS VARCHAR)), '${WRITTEN_OFF}')` : 'FALSE';
   const days = (d: number) => (dpd ? `coalesce(${q(dpd)}, 0) >= ${d}` : 'FALSE');
   const isDefault = { dpd90: `(${days(90)} OR ${chargedOff})`, dpd60: `(${days(60)} OR ${chargedOff})`, chargeoff: chargedOff }[v('default_def') ?? 'chargeoff'] ?? chargedOff;
   const weight = v('rate_basis') === 'amount' && amount ? `CAST(${q(amount)} AS DOUBLE)` : '1.0';
@@ -267,6 +298,13 @@ export const lendingPack: DomainPack = {
     { name: 'default_weight', type: 'DOUBLE', from: ['default_def', 'rate_basis'], meaning: 'is_default * rate_weight' },
     { name: 'cohort_month', type: 'DATE', from: ['cohort_date'], meaning: 'First day of the month the loan is grouped in', grain: 'month' },
   ],
+  groupings: GROUPINGS,
+  // The view's own column, so a preset keeps exactly the rows the default rate counts.
+  slices(brief) {
+    const reads = ['status', 'dpd'].flatMap((id) => valueOf(brief, id) ?? []);
+    if (!reads.length || !valueOf(brief, 'default_def')) return [];
+    return [{ field: 'default_def', name: 'Defaulted loans', filter: { column: 'is_default', keep: ['1'], label: 'Defaulted' }, reads, takes: WRITTEN_OFF }];
+  },
   viewFilters: ['partial_month'],
   impactMetric(fieldId) {
     switch (fieldId) {

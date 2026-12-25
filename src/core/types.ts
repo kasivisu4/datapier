@@ -42,10 +42,15 @@ export interface BriefField {
   note?: string;
 }
 
+/** A column's values put in named groups, by a person who knows the data. The values are the data's own. */
+export interface SavedGrouping { column: string; name: string; groups: { name: string; values: string[] }[] }
+
 export interface Brief {
   fields: Record<string, BriefField>;
   order: string[];
   version: number;
+  /** Groupings someone saved, beside the Domain pack's (core/groupings.ts). Left out: none. */
+  groupings?: SavedGrouping[];
 }
 
 export type QuestionMode = 'hybrid' | 'auto' | 'grill';

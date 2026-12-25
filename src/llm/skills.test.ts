@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const reply = vi.hoisted(() => ({ value: {} as unknown }));
-vi.mock('./client', async (real) => ({ ...(await real<typeof import('./client')>()), chatJson: async () => reply.value }));
+const reply = vi.hoisted(() => ({ value: {} as unknown, sent: '' }));
+vi.mock('./client', async (real) => ({ ...(await real<typeof import('./client')>()), chatJson: async (_s: unknown, messages: { content: string }[]) => { reply.sent = messages.map((m) => m.content).join('\n'); return reply.value; } }));
 
-const { draftBriefWithModel } = await import('./skills');
+const { draftBriefWithModel, proposePresets } = await import('./skills');
 const { genericPack } = await import('../domain/generic');
 
 const profile = { table: 'raw', fileName: 'm.csv', rows: 100, fingerprint: 'f', columns: [
@@ -71,5 +71,42 @@ describe('The model picks the definitions', async () => {
   it('leaves a definition open when the model gives no choice', async () => {
     const fields = await draft({ rate_basis: 'count' });
     expect(field(fields, 'default_def')).toMatchObject({ value: null, source: 'model' });
+  });
+});
+
+describe('The model proposes filter presets', async () => {
+  const { lendingPack } = await import('../domain/lending');
+  const { semanticTypes } = await import('../core/semantic');
+  const field = (id: string, kind: string, label: string, value: string, status: string, options: object[] = []) => ({ id, kind, label, value, status, options });
+  const brief = { order: ['status', 'default_def'], version: 1, fields: {
+    status: field('status', 'role', 'Loan status', 'loan_status', 'confirmed'),
+    default_def: field('default_def', 'definition', 'What counts as a default', 'chargeoff', 'confirmed', [{ id: 'chargeoff', label: 'Charged off only' }]),
+  } } as never;
+  const data = { table: 'raw', fileName: 'loans.csv', rows: 1000, fingerprint: 'l', columns: [
+    { name: 'issue_date', type: 'DATE', nullPct: 0, distinct: 300, min: '2023-01-01', max: '2025-10-12' }, { name: 'loan_status', type: 'VARCHAR', nullPct: 0, distinct: 5, top: [{ value: 'Current', n: 5 }] },
+  ] };
+  const ctx = { brief, columns: data.columns, rows: 1000, fields: semanticTypes(data, lendingPack.derivedColumns, brief), definitions: lendingPack.slices!(brief), asked: [{ text: 'How is 2025 going?' }] };
+  const facts = { loan_status: { values: [{ v: 'Secret status', n: 3 }] } };
+  it('from the schema, the Brief and the questions in its prompt', async () => {
+    reply.value = { presets: [{ name: 'x', filters: [] }] };
+    expect(await proposePresets(llm, lendingPack, brief, data, ctx, facts)).toEqual({ presets: [{ name: 'x', filters: [] }], groupings: [] });
+    for (const part of ['issue_date', 'called "Loan status"', '"Secret status"', '"Defaulted loans" means Charged off only [confirmed]', 'How is 2025 going?']) expect(reply.sent).toContain(part);
+  });
+  it('with the spec’s groups to use by name, and a request to group what it doesn’t', async () => {
+    const seen = { loan_status: { values: ['Current', 'Charged Off', 'Late (31-60 days)', 'Fully Paid'].map((v) => ({ v, n: 1 })) } };
+    await proposePresets(llm, lendingPack, brief, data, { ...ctx, groupings: lendingPack.groupings }, seen);
+    expect(reply.sent).toContain('loan_status, by Trouble: "Charged-off" (Charged Off), "Late" (Late (31-60 days))');
+    expect(reply.sent).not.toContain('Not grouped yet');
+    reply.value = { presets: [], groupings: [{ column: 'loan_status', name: 'State', groups: [] }] };
+    expect((await proposePresets(llm, lendingPack, brief, data, ctx, seen)).groupings).toHaveLength(1);
+    expect(reply.sent).toContain('Not grouped yet: loan_status');
+    // A model that may not see values is told the names of the groups, and can't group anything itself.
+    await proposePresets({ ...llm, baseUrl: 'https://api.example.com/v1' }, lendingPack, brief, data, { ...ctx, groupings: lendingPack.groupings }, seen);
+    expect(reply.sent).toContain('"Late"');
+    for (const x of ['Charged Off', '31-60', 'Not grouped yet']) expect(reply.sent).not.toContain(x);
+  });
+  it('without showing a cloud model any value', async () => {
+    await proposePresets({ ...llm, baseUrl: 'https://api.example.com/v1' }, lendingPack, brief, data, ctx, facts);
+    for (const value of ['Secret status', '"Current"', '2023-01-01']) expect(reply.sent).not.toContain(value);
   });
 });

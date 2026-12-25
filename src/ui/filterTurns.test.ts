@@ -29,6 +29,13 @@ describe('Filters clicked faster than they are saved', () => {
     await turns.toggle('grade', ['A'], 'B');
     expect([...now]).toEqual([['grade', { keep: ['A', 'B'] }], ['state', { keep: ['TX', 'CA'] }]]);
   });
+  it('wait for a group set together, and are waited for by it', async () => {
+    const { now, seen, turns } = slow();
+    void turns.toggle('grade', [], 'A');
+    void turns.together(async () => { seen.push(`group after ${[...now.keys()].join()}`); });
+    await turns.toggle('state', [], 'CA');
+    expect(seen).toEqual(['grade A', 'group after grade', 'state CA']);
+  });
   it('drop what is still waiting when everything is cleared, and go on after a refusal', async () => {
     const { now, seen, turns } = slow();
     void turns.toggle('grade', [], 'A');

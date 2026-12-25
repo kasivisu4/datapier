@@ -379,6 +379,10 @@ For brainstorming and sharing a screen on a call:
 
 ### Phase 1.5: A calmer dashboard and a Brief to present
 
+**Status: FROZEN as of Dec 25, 2026.** No further enhancements go into Phase 1.5. All future enhancements move to Phase 2.
+
+Work from here on follows the [Phase 2 Standing UX Design Principles](#phase-2-standing-ux-design-principles).
+
 Approved after using phase 1. It replaces three things phase 1 built: Brief as a chat first, "Open full dashboard", and the settings menu at the top right. Decision 7 is settled by it: the dashboard has the full width, and the answers fold.
 
 - [x] Filter controls that fit their data, chosen by the model, in Explore's rail and Brief's line
@@ -389,10 +393,67 @@ Approved after using phase 1. It replaces three things phase 1 built: Brief as a
 - [x] Brief in larger type, with **Present**
 - [x] The answers beside or below the dashboard, with a line to drag, folded until the first question
 - [x] Every part of a chart can be selected
-- [ ] Text written on a chart: left for a later phase
-- [ ] What Brief should show before any data is open: to discuss
+- [ ] Text written on a chart: left for a later phase. **Deferred to Phase 2**
+- [ ] What Brief should show before any data is open: to discuss. **Deferred to Phase 2**
+
+#### Final Phase 1.5 item list (frozen)
+
+What the checklist above came to, with what was added while using it:
+
+1. **Suggested filters:** named slices of the data to click, each setting two or more filters at once as one Undo step. They are worked out from the dataset's columns, the Brief's labels and definitions, the groups in the data pack or saved in the Brief, the charts on the dashboard and recent questions. A connected model can fill gaps, and its proposals are checked against the data. An engineer can confirm, rename, change, remove or add one under **Review suggestions**. Single columns are under **Filter by column**, and the dashboard and its row count follow a range slider while it is dragged. Folded, the filters are a small button on the line just above where they were, so the charts get the full width
+2. **Headline numbers:** cards of equal height, a small line by month with new months dashed, and a comparison with all rows. Compact or Detailed, for all of them or one at a time, or left to the model. Only the arrow and the change beside it have a color: soft green up, soft red down
+3. **Chart options docked on the right**, replacing the dialog with five tabs. **Where these numbers come from** is in the same pane: the file and its rows, the definitions and the query
+4. **Chart cards in Explore** that read like Brief's, and any one chart full screen in both
+5. **One line with no border** at the top of each workspace, replacing the 48px bar
+6. **Brief to present:** larger type, **Present**, and each answer with its chart. The answers open to the right of the dashboard, with a thin line to drag, a centered start before the first question, and a box to ask in that floats at the bottom. On a narrow screen they open below instead
+7. **Settings** at the foot of the left menu, on a page of its own
+8. **Every part of a chart can be selected**
+9. **DataPier's Vantage Point logo** (Perspective Jetty: a pier running out to the horizon), the name in two colors, and the line "Where data teams and decision-makers meet". The open left menu shows all three; folded, it shows the mark alone
+10. **Six fixes from testing phase 1:** clean axes and flat bars when a value is zero, slider handles that stay inside the panel, a chart's row count that follows its own filter, filter numbers written the same way everywhere, no old numbers under a new filter, and filtering while a slider is dragged
+
+#### Deferred from Phase 1.5 to Phase 2
+
+- Signing in before using DataPier, with Supabase, and saving work automatically as metadata in Postgres. Today signing in is only for share links, and work is saved in the browser ([decision 12](#12-how-is-saved-work-stored) has the storage)
+- Text boxes and notes written on a chart ("Text written on a chart" above)
+- Starting in Brief before any data is open ("What Brief should show before any data is open" above)
+- Any enhancement asked for after the freeze
+
+### Phase 2 Standing UX Design Principles
+
+Every screen from phase 2 on must meet these. They are requirements, not advice: a screen that breaks one is not done. They are Ben Shneiderman's Eight Golden Rules of Interface Design and his Visual Information-Seeking Mantra. The [style guidelines](./style-guidelines.md) say how things look; these say how they behave.
+
+1. **Strive for consistency.** The same steps, actions, words and layout for the same thing in every workspace.
+2. **Seek universal usability.** Serve the engineer and the executive equally well, without either wading through the other's tools.
+3. **Offer informative feedback.** Every action gets a clear answer, in proportion to what it did.
+4. **Design dialogs to yield closure.** Each workflow has a clear beginning, middle and end.
+5. **Prevent errors.** Limits and guardrails first, and a confirmation before anything destructive or with consequences.
+6. **Permit easy reversal of actions.** Undo everywhere.
+7. **Keep users in control.** Explicit choices, with no mode that traps and nothing that flips by surprise.
+8. **Reduce short-term memory load.** Displays are simple and quick to scan.
+
+**The mantra: "Overview first, zoom and filter, then details-on-demand."**
+
+- **Dashboards:** headline numbers and charts first, then filters and selections, then definitions, rows and SQL when asked for.
+- **Charts:** the whole shape first, then zoom or select a part, then exact values and where they come from.
+- **Explore and Brief:** both open on the dashboard. Explore goes further into filters and options; Brief keeps the detail behind a question or a click.
+
+#### Current UI areas that partially violate these rules (tracked for Phase 2)
+
+From the [usability report](./reports/2026-12-25-usability-report.md) and a read of the code on Dec 25, 2026. None is fixed yet.
+
+- **Clear saved work** in Settings acts on one click, with no confirmation and no way back. Saving also stays off until other data is opened (rules 5 and 6)
+- **Undo** has no button in Brief, though filters can be changed there (rules 1 and 6)
+- **Status** differs for the same file: "Draft" in Explore, "Draft · 1 failed check" in Build, and only the row count at the top of Brief, where "Draft — not verified" is in the footer (rule 1)
+- **A question without a model** gets "Connect LM Studio or Ollama in Model settings" in Explore, with nothing to click. Brief has a link (rules 1 and 4)
+- **Arrow colors** go by direction alone, so a falling default rate is red although falling is good (rule 3)
+- **Share** can be clicked where sign-in isn't switched on, and only then says links can't be made (rule 5)
+- **Chart actions**, and − and + on Explore's headline numbers, show only on hover or keyboard focus, except on touch screens (rules 2 and 8)
+- **On a phone**, only part of the first active filter fits, and the rest need a sideways swipe (rules 2 and 8)
+- **Privacy** says "Model: none at http://localhost:1234/v1" when no model is connected (rule 3)
 
 ### Phase 2: Publish and read
+
+Phase 2 also takes what was [deferred from phase 1.5](#deferred-from-phase-15-to-phase-2), and every screen follows the [standing UX design principles](#phase-2-standing-ux-design-principles).
 
 For: all four (G1, G2, G4). Build publishing and reading first, then the hosted model on top.
 

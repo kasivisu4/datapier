@@ -22,14 +22,14 @@ import { Shimmer } from './Sketch';
 import { SqlBlock } from './SqlBlock';
 import { useWidth } from './width';
 
-const formatKpi = (v: unknown, f: Kpi['format']) => (v == null || !Number.isFinite(Number(v)) ? '–' : f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : readable(Number(v)));
+export const formatKpi = (v: unknown, f: Kpi['format']) => (v == null || !Number.isFinite(Number(v)) ? '–' : f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : readable(Number(v)));
 
 /** The source of what a range filter being dragged narrows for now (ui/liveRange.ts). It is no selection: it has no words and nothing to clear. */
 export const dragging = { dragging: true };
 const clauses = (live: boolean) => dashboardFilter.clauses.filter((c) => c.predicate != null && (live || c.source !== dragging));
-/** What is selected on the charts, as SQL. `live`: with what a dragged filter narrows for now, for the numbers to follow it. */
-export const selectedSql = (live = false): string => {
-  const parts = clauses(live).map((c) => c.predicate).filter((x) => x != null && (x as unknown) !== true && (x as unknown) !== '').map(predicateSql);
+/** What is selected on the charts, as SQL. `live`: with what a dragged filter narrows for now, for the numbers to follow it. `keep`: only these clauses. */
+export const selectedSql = (live = false, keep: (c: (typeof dashboardFilter.clauses)[number]) => boolean = () => true): string => {
+  const parts = clauses(live).filter(keep).map((c) => c.predicate).filter((x) => x != null && (x as unknown) !== true && (x as unknown) !== '').map(predicateSql);
   return parts.map((x) => `(${x})`).join(' AND ');
 };
 const filterWhere = (live = false): string => { const sql = selectedSql(live); return sql && `WHERE ${sql}`; };

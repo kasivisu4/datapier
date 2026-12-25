@@ -17,12 +17,24 @@ export function MyAvatar({ size }: { size?: 18 | 24 | 28 }) {
   return <Avatar person={useAccount((s) => s.user)} size={size} />;
 }
 
-/** DataPier's mark. Beside an answer it says the assistant wrote it. */
+/** DataPier's one line about itself. index.html has it too, as the page's description. */
+export const TAGLINE = 'Where data teams and decision-makers meet';
+
+/**
+ * DataPier's mark: a pier running out to the horizon. Beside an answer it says the assistant wrote it.
+ * The gaps between its planks are holes, so it works on any background. public/favicon.svg and the docs' logo.svg are
+ * the same shapes on a dark tile.
+ */
 export function Mark({ size, label }: { size: number; label?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" className="shrink-0" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
-      <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--color-ink)" />
-      <path d="M6 16h12M8 16V9M12 16V6.5M16 16v-4.5" stroke="var(--color-on-ink)" strokeWidth="2" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="0 0 32 32" className="shrink-0" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      <path d="M3 9Q16 3 29 9V11Q16 5 3 11Z" fill="var(--color-brand)" />
+      <path fillRule="evenodd" d="M13 13H19L26 30H6ZM11.6 17H20.4L20.8 18H11.2ZM10.2 21H21.8L22.2 22H9.8ZM8.8 25H23.2L23.6 26H8.4Z" fill="var(--color-brand-ink)" />
     </svg>
   );
 }
+
+/** The name as it is always written: "Data" in ink, "Pier" in indigo. Read out as one word. */
+export const Wordmark = () => (
+  <span role="img" aria-label="DataPier" className="font-semibold tracking-[-0.03em] text-brand-ink">Data<span className="text-brand">Pier</span></span>
+);
