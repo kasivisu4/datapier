@@ -598,12 +598,12 @@ export async function exportCsv(sql: string, source: string): Promise<Uint8Array
 }
 
 /** The loaded data as gzipped CSV, and its columns. Only sharing calls this. */
-export async function exportData(): Promise<{ data: Blob; columns: SharedColumn[] }> {
+export async function exportData(purpose = 'Copy the data for sharing'): Promise<{ data: Blob; columns: SharedColumn[] }> {
   const { db } = await getDB();
-  const columns = sharedColumns((await query(`DESCRIBE ${RAW_TABLE}`, 'Read the columns to share')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
+  const columns = sharedColumns((await query(`DESCRIBE ${RAW_TABLE}`, 'Read the columns to copy')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
   const name = `share_${Date.now()}.csv`;
   try {
-    await exec(writeCsvSql(RAW_TABLE, columns, name), 'Copy the data for sharing');
+    await exec(writeCsvSql(RAW_TABLE, columns, name), purpose);
     const csv = await db.copyFileToBuffer(name);
     const data = await new Response(new Blob([csv as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
     return { data, columns };
