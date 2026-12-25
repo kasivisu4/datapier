@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartShape } from './chartShape';
-import { dashboardLine, lineOf, lineOfRows, needsLine, NO_LINE, NO_ROWS, shownTakeaway } from './takeaway';
+import { dashboardLine, lineOf, lineOfRows, needsLine, NO_LINE, NO_ROWS, ownTakeaway, shownTakeaway } from './takeaway';
 
 const ai = { text: 'The north sells most', suggested: true as const };
 const bars: ChartShape = { type: 'bar-by-category', x: 'region', y: 'avg(price)', yLabel: 'Average price' };
@@ -30,6 +30,18 @@ describe('A takeaway while the dashboard is narrowed', () => {
     expect(shownTakeaway(under, '', 'All')?.text).toBe('All');
   });
   it('is nothing without a takeaway', () => { expect(shownTakeaway(undefined, 'abc', 'x')).toBeUndefined(); });
+});
+
+describe('A chart nobody wrote about', () => {
+  it('has the line worked out from its rows, filtered or not, and never as an AI\'s', () => {
+    for (const rows of ['', 'abc']) expect(ownTakeaway(rows, 'Rows is highest for East, at 2.')).toEqual({ text: 'Rows is highest for East, at 2.', computed: true });
+  });
+  it('says nothing while there is no line, and blames no filter when there is none', () => {
+    expect(ownTakeaway('')).toBeUndefined();
+    expect(ownTakeaway('abc', NO_LINE)).toBeUndefined();
+    expect(ownTakeaway('', NO_ROWS)).toBeUndefined();
+    expect(ownTakeaway('abc', NO_ROWS)?.text).toBe(NO_ROWS);
+  });
 });
 
 describe('The line worked out from the rows', () => {

@@ -89,7 +89,8 @@ const BELOW = 40;
 export const PLOT = { normal: 190, large: 300, most: 560 };
 /** The box of an ordinary chart, for what stands in for one before its data is in. */
 export const PLOT_FRAME: Frame = { height: TOP + PLOT.normal + BELOW, marginTop: TOP, marginBottom: BELOW };
-const PER_BAR = { normal: 18, large: 22, least: 13 };
+/** `level`: a line may be this tight when that keeps a plot level with the one beside it. */
+const PER_BAR = { normal: 18, large: 22, least: 13, level: 12 };
 /** The same where charts are dense. 144 fits an ordinary card into whole rows, with nothing left over under the plot. */
 const DENSE = { plot: { normal: 144, large: 240 }, bar: { normal: 14, large: 18 } };
 /** A card's header, padding and border, until it has been measured. */
@@ -119,7 +120,7 @@ function wants(s: Slot, large: boolean): number {
   return Math.max(needs(s), rowsFor(plot, s.chrome, s.below));
 }
 /** The shortest plot it can be read at: a line for each category's name. */
-const leastPlot = (s: Slot) => (s.bars ? Math.max(LEAST_PLOT, Math.min(PLOT.most, s.bars * PER_BAR.least)) : LEAST_PLOT);
+const leastPlot = (s: Slot, perBar = PER_BAR.least) => (s.bars ? Math.max(LEAST_PLOT, Math.min(PLOT.most, s.bars * perBar)) : LEAST_PLOT);
 /** The fewest rows it can be read at. */
 const needs = (s: Slot) => s.rows ?? rowsFor(leastPlot(s), s.chrome, s.below);
 
@@ -304,8 +305,9 @@ export function arrange(slots: Slot[], width: number): Cell[] {
     // taller: pulling its edge must not redraw the chart beside it.
     const row = roomOf(mine.rows ? [mine] : grid.filter((o) => o.y === t.y).map((o) => byId.get(o.id)!));
     // Except where that leaves too little to read it by: then it keeps only what it needs itself.
-    const least = mine.rows ? LEAST_PLOT : leastPlot(mine);
-    const plot = Math.max(plotOf(t.h, row.chrome, row.below), Math.min(least, plotOf(t.h, ownChrome(mine, row.head), row.below)));
+    const shared = plotOf(t.h, row.chrome, row.below);
+    const readable = mine.rows || shared >= leastPlot(mine, PER_BAR.level);
+    const plot = readable ? shared : Math.max(shared, Math.min(leastPlot(mine), plotOf(t.h, ownChrome(mine, row.head), row.below)));
     return { id: t.id, box: clean(t), width: Math.max(120, Math.floor(pixels(t.w, width) - CARD_INSET)), frame: frameOf(plot, row.below), ...(row.head != null && !mine.rows ? { head: row.head } : {}) };
   });
 }

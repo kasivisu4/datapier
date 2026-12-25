@@ -26,6 +26,9 @@ describe('Takeaways on the dashboard', () => {
   it("carry no mark when they are a person's", () => {
     for (const html of everywhere({ text: 'Mine' })) expect(html).not.toMatch(/Suggested|Accept/);
   });
+  it('carry no mark when DataPier worked them out for a chart nobody wrote about', () => {
+    for (const html of everywhere({ text: 'Counted', computed: true })) { expect(html).toContain('Counted'); expect(html).not.toMatch(/Suggested|Accept/); }
+  });
   it("offer Accept for an AI's words, and not for a line worked out in their place", () => {
     const [chart, title] = everywhere({ text: 'By AI', suggested: true });
     expect(chart).toContain('Accept'); expect(title).toContain('Accept');

@@ -91,7 +91,7 @@ export interface Measure {
     after: number;
     /** What its age is counted from, e.g. "months since the order was placed". */
     since: string;
-    /** Said under a chart of it over time, so that a fall in recent months isn't read as an improvement. */
+    /** Said under a chart of it over time, so that a fall in recent months isn't read as an improvement. Left out while there is no such fall (core/maturing.ts). */
     note: string;
   };
   /** Brief fields it rests on, for trust labels. */
