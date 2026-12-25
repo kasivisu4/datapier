@@ -117,6 +117,8 @@ export const genericPack: DomainPack = {
   definitionFields: () => [],
   compileSelect,
   derivedColumns: [{ name: 'period_month', type: 'DATE', from: ['date'], meaning: 'First day of the month of the date column', grain: 'month' }],
+  // Coordinates and parts of a date: a high one is not a lot of anything.
+  notAmounts: '(^|[_\\s-])(lat|lng|lon|latitude|longitude|year|month|day|week|hour)$',
   viewFilters: [],
   impactMetric: () => ({ metric: 'Rows', unit: 'count', sql: `SELECT count(*) AS v FROM ${VIEW}` }),
   checks,

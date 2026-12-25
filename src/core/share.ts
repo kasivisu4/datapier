@@ -6,13 +6,15 @@ import { AGGREGATES, MARKS, TIME_UNITS, type Channel, type ChartPatch, type Char
 import type { Doc } from './edit';
 import type { Filter, FilterValue } from './filter';
 import { CONTROL_IDS, MAX_CONTROLS } from './filterControls';
+import type { SavedPresets } from './filterPresets';
+import { MAX_GROUPINGS, MAX_GROUPS } from './groupings';
 import { KPI_DETAIL_IDS } from './kpis';
 import { isNote, MAX_TEXT, TEXT_STYLES, type Layout, type Tile, type TileSource } from './layout';
 import { quoteIdent, type DomainPack } from './pack';
 import { s, type Schema } from './schema';
 import { columnOf } from './chartEdit';
 import { logScales } from './tileFacts';
-import type { Brief, BriefField, DatasetProfile, Source } from './types';
+import type { Brief, BriefField, DatasetProfile, Source, SavedGrouping } from './types';
 
 /** The limits the database enforces (supabase/migrations), for saying them up front. */
 export const MAX_MB = 10;
@@ -40,6 +42,8 @@ export interface SharedDoc {
   columns: SharedColumn[];
   pack: string;
   brief: SharedField[];
+  /** The groupings someone saved in the Brief. A link made before there were any has none. */
+  groupings?: SavedGrouping[];
   layout: Layout;
 }
 
@@ -55,6 +59,7 @@ export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): Shar
       const f = doc.brief.fields[id];
       return { id, value: f.value, confirmed: f.status === 'confirmed', by: f.source ?? 'rule' };
     }),
+    ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
     layout: { ...doc.layout, tiles: doc.layout.tiles.filter((t) => !isNote(t)) },
   };
 }
@@ -153,6 +158,11 @@ const takeaway = s.object({ text: text(), suggested: only(true) }, ['suggested']
 
 const tile = s.object({ id: text(), source, patch, dismissed: s.array(text(), { maxItems: 50 }), takeaway }, ['dismissed', 'takeaway']) as Schema<Tile>;
 
+const presets = s.object({
+  kept: s.array(s.object({ name: text(), filters: s.array(s.object({ column: text(1000), keep: s.array(text(1000), { maxItems: 2000 }), min: text(), max: text(), label: text() }, ['keep', 'min', 'max', 'label']), { maxItems: 10 }) }), { maxItems: 50 }),
+  removed: s.array(s.object({ id: text(20_000), name: text(1000) }), { maxItems: 500 }),
+}) as Schema<SavedPresets>;
+
 const columnType: Schema<string> = { json: { type: 'string' }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
 
 const shared = s.object({
@@ -160,8 +170,9 @@ const shared = s.object({
   columns: s.array(s.object({ name: text(1000), type: columnType }), { maxItems: 5000 }),
   pack: text(),
   brief: s.array(s.object({ id: text(), value: s.nullable(text(1000)), confirmed: s.bool(), by: s.oneOf(['user', 'model', 'rule'] as const) }), { maxItems: 200 }),
-  layout: s.object({ tiles: s.array(tile, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'kpis']),
-});
+  groupings: s.array(s.object({ column: text(1000), name: text(), groups: s.array(s.object({ name: text(), values: s.array(text(1000), { maxItems: 2000 }) }), { maxItems: MAX_GROUPS }) }), { maxItems: MAX_GROUPINGS }),
+  layout: s.object({ tiles: s.array(tile, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), presets, kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'presets', 'kpis']),
+}, ['groupings']);
 
 export function readShare(json: unknown, packIds: readonly string[]): SharedDoc {
   const v = (json as { v?: unknown } | null)?.v;
@@ -198,7 +209,8 @@ export function briefFrom(share: SharedDoc, pack: DomainPack, profile: DatasetPr
     if (c.value !== brief.fields[f.id].value) brief = reduceBrief(brief, { type: 'set', id: f.id, value: c.value, by: c.by === 'user' ? 'rule' : c.by });
     if (c.confirmed && brief.fields[f.id].value === c.value) brief = reduceBrief(brief, { type: 'confirm', id: f.id, by: 'user', fingerprint: profile.fingerprint });
   }
-  return brief;
+  const groupings = (share.groupings ?? []).filter((g) => columns.has(g.column));
+  return groupings.length ? reduceBrief(brief, { type: 'groupings', groupings, by: 'user' }) : brief;
 }
 
 /** A dashboard shared by 0.2.0 kept its scales in `look`: read them as what they meant on each chart. */

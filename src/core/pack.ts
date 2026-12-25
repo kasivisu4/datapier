@@ -158,6 +158,51 @@ export interface ImpactMetric {
   sql: string;
 }
 
+/**
+ * A definition of the Brief as a Filter: the rows it means, ready to put in a preset. `reads` are the columns it is worked
+ * out from, and `takes` says whether it already settles what a value in them means.
+ */
+export interface DefinitionSlice {
+  /** The Brief field it stands for. */
+  field: string;
+  /** The rows, in words: "Late orders". */
+  name: string;
+  filter: { column: string; keep?: string[]; min?: string; max?: string; label?: string };
+  reads: string[];
+  /** A pattern, as text: the values in those columns whose meaning it settles. */
+  takes: string;
+}
+
+/**
+ * Values that belong together under a name people use. This is data about a field, so it is written in a Domain pack, never
+ * in the code that reads it (core/groupings.ts).
+ */
+export interface Group {
+  /** "North". */
+  name: string;
+  /** The rows in it, in words, if the name alone doesn't say it: "Late orders". */
+  rows?: string;
+  /** The values, each as it can be written. Capitals don't count. */
+  values?: string[];
+  /** Or a pattern the values fit, as text. */
+  match?: string;
+  /** Rows someone should look into, so they go well with a high amount. */
+  watch?: true;
+}
+
+/** A column's values put in groups, the most useful group first. */
+export interface Grouping {
+  /** The Brief's role, or the column. */
+  on: { role: string } | { column: string };
+  /** What the groups are: "Region". */
+  name: string;
+  groups: Group[];
+  /** Values it knows that are in no group. */
+  rest?: string[];
+  /** The share of the column's values it has to know (0 to 1), so that it isn't used on values that only look alike. */
+  covers?: number;
+}
+
 export interface DomainPack {
   id: string;
   label: string;
@@ -182,6 +227,12 @@ export interface DomainPack {
   /** What a model can be trained to predict for each row, besides any plain column. */
   targets?(brief: Brief, profile: DatasetProfile, months?: number): PredictTarget[];
   kpis(brief: Brief): Kpi[];
+  /** Definitions that say which rows are of a kind. */
+  slices?(brief: Brief): DefinitionSlice[];
+  /** Named groups of a column's values. Suggested filters are made from these. */
+  groupings?: readonly Grouping[];
+  /** A pattern, as text: number columns, by name, that say where or when and not how much. "High" means nothing for them. */
+  notAmounts?: string;
   suggestedQuestions(brief: Brief): string[];
   sqlExamples(brief: Brief): { label: string; sql: string }[];
   /** Extra guidance for the model, e.g. which formula to use for a rate. */

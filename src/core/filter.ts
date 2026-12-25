@@ -37,7 +37,7 @@ export type Filter = ({ role: string } | { field: string }) & {
   contains?: string;
   /** Rows with no value: leave them out, or show only them. */
   missing?: 'drop' | 'only';
-  /** What the person called it ("East coast"). No numbers, like Notes. */
+  /** What the person called it ("Main sites"). No numbers, like Notes. */
   label?: string;
 };
 
@@ -143,7 +143,7 @@ export function filterEnd(v: FilterValue | undefined, as: RangeWords = 'grouped'
   return `${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${part ? `.${part}` : ''}`;
 }
 
-/** A filter in a few words, for a chip and the model: "State: not East coast (14)", "Issue date: 2024-01-01 to 2024-12-31". */
+/** A filter in a few words, for a chip and the model: "Store: not Main sites (14)", "Issue date: 2024-01-01 to 2024-12-31". */
 export function describeFilter(f: Filter, columnLabel: string, as: RangeWords = 'grouped'): string {
   const named = (list: FilterValue[]) => (f.label ? `${f.label} (${list.length})` : list.length <= 5 ? list.join(', ') : `${list.slice(0, 4).join(', ')} +${list.length - 4}`);
   if (f.keep?.length) return `${columnLabel}: ${named(f.keep)}`;

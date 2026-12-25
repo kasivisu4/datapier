@@ -6,6 +6,23 @@ import { emptyLayout, reduceLayout, resolveTiles, type Layout, type Tile } from 
 const ids = (tiles: Tile[]) => tiles.map((t) => t.id);
 const sqlTile = (id: string): Tile => ({ id, source: { kind: 'sql', sql: 'SELECT 1' }, patch: {} });
 
+describe('Settled presets', () => {
+  const kept = [{ name: 'North 2025', filters: [{ column: 'region', keep: ['North'] }, { column: 'day', min: '2025-01-01' }] }];
+  it('are kept in the Layout, change nothing when they are the same, and go when nothing is settled', () => {
+    const on = reduceLayout(emptyLayout(), { type: 'presets', presets: { kept, removed: [] } }, []);
+    expect(on.presets?.kept).toEqual(kept);
+    expect(reduceLayout(on, { type: 'presets', presets: { kept, removed: [] } }, [])).toBe(on);
+    expect(reduceLayout(on, { type: 'presets', presets: { kept: [], removed: [] } }, [])).toEqual(emptyLayout());
+  });
+  it('are one step to undo each', () => {
+    const start = { past: [], present: { brief: emptyBrief(), layout: emptyLayout() } } as DocHistory;
+    const op = (presets: { kept: typeof kept; removed: { id: string; name: string }[] }) => ({ on: 'layout' as const, op: { type: 'presets' as const, presets } });
+    const one = withHistory(start, [op({ kept, removed: [] })], () => []), two = withHistory(one, [op({ kept: [], removed: [{ id: 'x', name: 'X' }] })], () => []);
+    expect(two.present.layout.presets?.kept).toEqual([]);
+    expect(withHistory(two, 'undo', () => []).present.layout.presets?.kept).toEqual(kept);
+  });
+});
+
 describe('Layout', () => {
   it('shows every pack chart in pack order when nothing is stored', () => {
     expect(ids(resolveTiles(emptyLayout(), ['a', 'b', 'c']))).toEqual(['a', 'b', 'c']);

@@ -29,13 +29,24 @@ describe('share links', () => {
 
   it('takes the headings, text and takeaways along, and leaves notes behind', () => {
     const block = (id: string, source: unknown) => ({ id, source, patch: {} });
-    const layout = { tiles: [block('h', { kind: 'heading', text: 'Where' }), block('w', { kind: 'text', text: 'How', style: 'callout', suggested: true }), block('n', { kind: 'text', text: 'Ask Priya', style: 'note' }), { ...tile({}), takeaway: { text: 'Up' } }], header: { title: 'Loans', takeaway: { text: 'Fewer', suggested: true } }, rail: ['grade'] };
+    const layout = { tiles: [block('h', { kind: 'heading', text: 'Where' }), block('w', { kind: 'text', text: 'How', style: 'callout', suggested: true }), block('n', { kind: 'text', text: 'Ask Priya', style: 'note' }), { ...tile({}), takeaway: { text: 'Up', suggested: true } }], header: { title: 'Loans', takeaway: { text: 'Fewer', suggested: true } }, rail: ['grade'], presets: { kept: [{ name: 'North 2025', filters: [{ column: 'region', keep: ['North'], label: 'North' }, { column: 'day', min: '2025-01-01' }] }], removed: [{ id: 'a:b', name: 'Other' }] } };
     const out = sent(toShare('generic', { brief: drafted(), layout: layout as never }, profile.columns));
     expect(JSON.stringify(out)).not.toContain('Priya');
     const back = readShare(out, ids).layout;
     expect(back.tiles.map((t) => t.id)).toEqual(['h', 'w', 't']);
     expect(back.header).toEqual(layout.header);
     expect(back.rail).toEqual(['grade']);
+    expect(back.presets).toEqual(layout.presets);
+  });
+
+  it('takes the saved groupings along, and opens a link made before there were any', () => {
+    const groupings = [{ column: 'region', name: 'Side', groups: [{ name: 'Inland', values: ['North'] }] }], brief = { ...drafted(), groupings };
+    const out = sent(toShare('generic', { brief, layout: { tiles: [] } }, profile.columns));
+    expect(briefFrom(readShare(out, ids), pack, profile).groupings).toEqual(groupings);
+    expect(briefFrom(readShare({ ...(out as object), groupings: [{ ...groupings[0], column: 'gone' }] }, ids), pack, profile).groupings).toBeUndefined();
+    const before = sent(toShare('generic', { brief: drafted(), layout: { tiles: [] } }, profile.columns));
+    expect(before).not.toHaveProperty('groupings');
+    expect(briefFrom(readShare(before, ids), pack, profile).groupings).toBeUndefined();
   });
 
   it('brings back the Layout as it was', () => {

@@ -568,7 +568,7 @@ function logBriefChange(action: BriefAction | { type: 'undo' }, beforeDoc: Doc, 
   if (action.type === 'undo' && changed.length === 0) return;
   logEvent({
     kind: 'brief', source: 'by' in action ? (action.by === 'user' ? 'You' : action.by === 'model' ? 'Model' : 'Rule') : action.type === 'undo' ? 'You' : 'Tool',
-    title: `${action.type}${'id' in action ? ` ${action.id}` : ''}: ${changed.length} field${changed.length === 1 ? '' : 's'} changed`,
+    title: action.type === 'groupings' ? `groupings: ${action.groupings.length} saved` : `${action.type}${'id' in action ? ` ${action.id}` : ''}: ${changed.length} field${changed.length === 1 ? '' : 's'} changed`,
     status: 'ok', request: action,
     response: { changed: changed.map((id) => ({ id, from: before.fields[id] ? { value: before.fields[id].value, status: before.fields[id].status } : null, to: { value: after.fields[id].value, status: after.fields[id].status } })) },
   });

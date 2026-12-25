@@ -26,6 +26,11 @@ export function filterTurns(apply: (column: string, to: FilterChange) => Promise
       const keep = on.includes(value) ? on.filter((x) => x !== value) : [...on, value];
       return change(column, keep.length ? { keep } : null);
     },
+    /** `group` once every change before it is through, with none of them forgotten: several filters set or taken off together. */
+    together(group: () => Promise<unknown>) {
+      turn = turn.then(group).catch(() => {});
+      return turn;
+    },
     /** `done` once every change before it is through, forgetting those that haven't started. */
     clear(done: () => unknown) {
       wanted.clear();
