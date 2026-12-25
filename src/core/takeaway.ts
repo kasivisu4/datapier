@@ -1,6 +1,7 @@
 // What a takeaway says while the dashboard is narrowed. A person's words stay as they wrote them. Words an AI wrote were
 // about other rows, so in their place comes one line worked out from the rows on screen: fixed rules over the data, no
 // model. The saved words are never changed, so they are back as soon as the rows they were written for are.
+// A chart nobody wrote about has such a line all the time.
 // Pure: no DOM, no I/O.
 import type { ChartShape } from './chartShape';
 import { quantileContSql } from './dialect';
@@ -9,7 +10,7 @@ import { readable } from './number';
 import { quoteIdent } from './pack';
 import { periodName, type Period } from './period';
 
-/** A takeaway as it is shown now. `computed`: worked out from the rows on screen, not the saved words. */
+/** A takeaway as it is shown now. `computed`: worked out from the rows on screen, not the saved words. `suggested`: an AI's words, or the line in their place. */
 export interface ShownTakeaway { text: string; suggested?: true; computed?: true }
 
 /** Whether a line has to be worked out: an AI wrote the saved one, for other rows than these. `rows` is '' for all of them. */
@@ -25,6 +26,12 @@ export function shownTakeaway(saved: Takeaway | undefined, rows: string, line?: 
 /** When a line can't be worked out: true, and no number of its own. */
 export const NO_LINE = 'This shows only the rows that match the filters or the selection.';
 export const NO_ROWS = 'No rows match the filters or the selection.';
+
+/**
+ * What a chart without a saved takeaway shows: the line worked out from its rows, or nothing while there is none to give.
+ * `rows` is '' for all of them, and then no filter can be why there are none.
+ */
+export const ownTakeaway = (rows: string, line?: string): ShownTakeaway | undefined => (!line || line === NO_LINE || (line === NO_ROWS && !rows) ? undefined : { text: line, computed: true });
 
 /** What a chart's value is called and how it is written. */
 export interface ValueWords {

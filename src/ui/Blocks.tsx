@@ -18,7 +18,7 @@ import { int } from './format';
 /** @guide arrange 40 Make it read like a report
  * - **Title and takeaway.** Open the ⋯ at the top right of the dashboard. Under [[Add]], a **Title** names it, and a **Takeaway** is one line under that: what someone should remember.
  * - **Headings and text.** The same menu puts a heading or a text between the charts. Text takes simple Markdown: lists, **bold**, links.
- * - **Takeaways.** [[Add a takeaway]] in a chart's ⋯ menu puts one line under its title.
+ * - **Takeaways.** Each chart has a line under its title that DataPier works out from the rows you see, with or without a model. It follows your filters and selections. Click it, or [[Add a takeaway]] in the chart's ⋯ menu, to write your own in its place.
  *
  * Words an AI wrote are marked [[Suggested]] until you accept or edit them. While a filter or a selection is on, each gives way to a line DataPier works out from the rows you see; the AI's words come back when you clear it, and that is when you can accept them. What you wrote, edited or accepted never changes.
  */

@@ -157,12 +157,6 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const { drawFacts, fields, views } = useChartInputs();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const editContext = useMemo<EditContext>(() => ({ brief, measures: pack.measures(brief), fields, derived: pack.derivedColumns }), [brief, pack, fields]);
-  /** What to say under a chart over time of something that takes time to happen. */
-  const maturing = (spec?: ChartSpec) => {
-    const x = spec && drawnSpec(spec).x, y = spec?.y;
-    return x && 'field' in x && pack.derivedColumns.some((c) => c.grain && c.name === x.field) && y && 'measure' in y
-      ? editContext.measures.find((m) => m.id === y.measure)?.matures?.note : undefined;
-  };
   /** The chart whose spec is open as text. */
   const [asSpec, setAsSpec] = useState<string | null>(null);
   /** The kind of block being written, before it is on the grid. */
@@ -214,7 +208,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const chartById = useMemo(() => new Map(charts.map((c) => [c.id, c])), [charts]);
   const titles = useMemo(() => new Map(pack.charts(brief).map((c) => [c.id, c.title])), [pack, brief]);
   const kpis = useMemo(() => pack.kpis(brief), [pack, brief]);
-  const takeawayOf = useTakeaways({ tiles, pack, kpis, version });
+  const takeaways = useTakeaways({ tiles, pack, kpis, version });
 
   const profile = useApp((s) => s.profile), live = !!profile?.live;
   const firstGoal = useMemo(() => (profile ? goalsOf({ brief, pack, profile })[0]?.id : undefined), [brief, pack, profile]);
@@ -258,7 +252,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
   // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
-  const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway).map((c) => c.box.y));
+  const levels = new Set(cells.filter((c) => c.id === saying || tileById.get(c.id)?.takeaway || takeaways.own(c.id)).map((c) => c.box.y));
 
   /** `lead` starts the line under them, `tail` ends it. */
   const chips = <>{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={chartById.get(z.tile)?.title ?? 'A chart'} />)}<FilterBar inline tiles={visible.flatMap((t) => (specs.get(t.id)?.filter?.length ? [{ id: t.id, title: settings(t).title || titles.get(t.id) || 'Chart', filters: specs.get(t.id)!.filter! }] : []))} /></>;
@@ -309,7 +303,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
             </>
           );
-          const says = reading ? <ReadingTakeaway takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} /> : <ChartTakeaway tile={t.id} takeaway={takeawayOf(t.id)} room={levels.has(cell.box.y)} editing={saying === t.id} onClose={() => setSaying(null)} />;
+          const says = reading ? <ReadingTakeaway takeaway={takeaways.of(t.id)} room={levels.has(cell.box.y)} /> : <ChartTakeaway tile={t.id} takeaway={takeaways.of(t.id)} room={levels.has(cell.box.y)} editing={saying === t.id} onClose={() => setSaying(null)} />;
           if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
@@ -335,7 +329,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
               {(used === 0 || tileRows[t.id] === 0) && <p className="mt-2 text-[12px] text-ink-2">No rows match the filters.</p>}
-              {maturing(specs.get(t.id)) && <p className="mt-2 text-[12px] leading-[1.4] text-muted">{maturing(specs.get(t.id))}</p>}
+              {takeaways.note(t.id) && <p data-caveat className="mt-2 text-[12px] leading-[1.4] text-muted">{takeaways.note(t.id)}</p>}
               {!!specs.get(t.id)?.filter?.length && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
                   <span className="text-[11px] text-muted">This chart only:</span>
@@ -364,7 +358,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   if (reading) {
     return (
       <div className={cx('reading flex min-h-full flex-col gap-7', presenting && 'presenting')}>
-        <ReadingTitle takeaway={takeawayOf('dashboard')} />
+        <ReadingTitle takeaway={takeaways.of('dashboard')} />
         {!presenting && <FilterStrip />}
         <div className={cx(lit && 'dimmed')}>{numbers()}</div>
         <div ref={ref} className="min-w-0 space-y-4">
@@ -399,7 +393,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     <div className="space-y-6">
       {/* On the workspace's own line. At full screen that line is away, so the trust is on the page. */}
       {focus ? <div className="flex min-h-7 items-center pr-40">{trust}</div> : <>{status && createPortal(trust, status)}{more && createPortal(menuOf, more)}</>}
-      <DashboardTitle takeaway={takeawayOf('dashboard')} writing={line} done={() => setLine(null)} />
+      <DashboardTitle takeaway={takeaways.of('dashboard')} writing={line} done={() => setLine(null)} />
       {/* Nothing in it, no room for it. */}
       <div className="space-y-2 empty:hidden">
         {asking && <Questions />}
