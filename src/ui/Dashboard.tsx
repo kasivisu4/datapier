@@ -618,7 +618,7 @@ function FilterChip({ on, filter }: { on: string; filter: Filter }) {
   const hover = problem ? `Not applied: ${problem}` : `${col}${how ? ` · ${how}: ${values.join(', ')}` : ''}`;
   return (
     <span title={hover} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]', problem ? 'border-warn text-warn line-through' : 'border-line bg-panel text-ink')}>
-      {describeFilter(filter, filterLabel(filter))}
+      {describeFilter(filter, filterLabel(filter), fieldTypes()[col]?.grain === 'year' ? 'year' : 'grouped')}
       <button
         aria-label="Remove this filter" title="Remove this filter"
         className="cursor-pointer text-muted hover:text-ink"

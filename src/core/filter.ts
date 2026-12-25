@@ -81,6 +81,9 @@ export function checkFilter(f: Filter, ctx: FilterContext): string {
   if ((f.min !== undefined || f.max !== undefined) && info && info.type !== 'number' && info.type !== 'time') {
     throw new FilterError(`"${col}" is a ${info.type}: a range needs numbers or dates. Use keep or drop.`);
   }
+  for (const end of info?.type === 'number' ? [f.min, f.max] : []) {
+    if (end !== undefined && (String(end).trim() === '' || !Number.isFinite(Number(end)))) throw new FilterError(`"${end}" is not a plain number. Write it with digits only, such as 10000 or 0.5.`);
+  }
   if (f.label && hasNumber(f.label)) throw new FilterError(`A filter's label can't contain numbers ("${f.label}"); the values it uses are shown beside it.`);
   return col;
 }
@@ -129,14 +132,25 @@ export function readsAround(sql: string, rawTable: string): boolean {
 /** The values a keep or drop filter names. */
 export const filterValues = (f: Filter): FilterValue[] => f.keep ?? f.drop ?? [];
 
+/** How the ends of a range are written: grouped for people ("10,000"), a year as a year ("2020"), or as they are, for a model, which may send them back. */
+export type RangeWords = 'grouped' | 'year' | 'exact';
+
+/** One end of a range. Every digit stays, however it is written: an end that is rounded names other rows. Dates are as they are. */
+export function filterEnd(v: FilterValue | undefined, as: RangeWords = 'grouped'): string {
+  const text = String(v).trim();
+  if (as !== 'grouped' || !/^-?\d+(\.\d+)?$/.test(text)) return text;
+  const [whole, part] = text.split('.');
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, ',')}${part ? `.${part}` : ''}`;
+}
+
 /** A filter in a few words, for a chip and the model: "State: not East coast (14)", "Issue date: 2024-01-01 to 2024-12-31". */
-export function describeFilter(f: Filter, columnLabel: string): string {
+export function describeFilter(f: Filter, columnLabel: string, as: RangeWords = 'grouped'): string {
   const named = (list: FilterValue[]) => (f.label ? `${f.label} (${list.length})` : list.length <= 5 ? list.join(', ') : `${list.slice(0, 4).join(', ')} +${list.length - 4}`);
   if (f.keep?.length) return `${columnLabel}: ${named(f.keep)}`;
   if (f.drop?.length) return `${columnLabel}: not ${named(f.drop)}`;
   if (f.contains) return `${columnLabel}: contains “${f.contains}”`;
   if (f.missing) return `${columnLabel}: ${f.missing === 'only' ? 'only missing' : 'not missing'}`;
-  const range = f.min !== undefined && f.max !== undefined ? `${f.min} to ${f.max}` : f.min !== undefined ? `from ${f.min}` : `up to ${f.max}`;
+  const range = f.min !== undefined && f.max !== undefined ? `${filterEnd(f.min, as)} to ${filterEnd(f.max, as)}` : f.min !== undefined ? `from ${filterEnd(f.min, as)}` : `up to ${filterEnd(f.max, as)}`;
   return `${columnLabel}: ${f.label ? `${f.label} (${range})` : range}`;
 }
 

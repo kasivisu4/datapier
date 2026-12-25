@@ -797,7 +797,8 @@ export function narrowing(except?: string): { where: string; says: string[] } {
   const b = brief();
   const { fit, where } = usableFilters(get().history.present.layout.filters);
   const zooms = zoomsOf(tiles().filter((t) => t.id !== except).map((t) => ({ id: t.id, spec: tileSpec(t) })), { brief: b, fields: fieldTypes() });
-  const says = fit.map((f) => describeFilter(f, ('role' in f ? b.fields[f.role]?.label : undefined) ?? filterColumn(f, b)));
+  const fields = fieldTypes();
+  const says = fit.map((f) => describeFilter(f, ('role' in f ? b.fields[f.role]?.label : undefined) ?? filterColumn(f, b), fields[filterColumn(f, b)]?.grain === 'year' ? 'year' : 'grouped'));
   return { where: zooms.reduce((w, z) => andWhere(w, z.where), where), says: [...says, ...zooms.map((z) => z.name)] };
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { brief as currentBrief, fieldTypes, useApp, usePack } from '../app/store';
 import { containsSql, quantileContSql, textSql } from '../core/dialect';
-import { filterColumn, filterCondition, filterValues, type Filter } from '../core/filter';
+import { filterColumn, filterCondition, filterEnd, filterValues, type Filter, type RangeWords } from '../core/filter';
 import { dateSpans, defaultControls, FILTER_CONTROLS, MAX_CHIPS, MAX_CONTROLS, RANGE_BARS, rangeAt, rangeEnds, rangeScale, spanOf, toggleValues, usable, type ControlKind, type FilterControl, type RangeScale } from '../core/filterControls';
 import { readable } from '../core/number';
 import { quoteIdent } from '../core/pack';
@@ -174,8 +174,9 @@ function says(f: Filter | undefined): string {
   if (values.length) return `${f.drop?.length ? 'not ' : ''}${values.length > 2 ? `${values[0]} +${values.length - 1}` : values.join(', ')}`;
   if (f.contains) return `“${f.contains}”`;
   if (f.missing) return f.missing === 'only' ? 'missing' : 'not missing';
-  const n = (v: unknown) => (typeof v === 'number' ? readable(v) : String(v));
-  return f.min !== undefined && f.max !== undefined ? `${n(f.min)} – ${n(f.max)}` : f.min !== undefined ? `from ${n(f.min)}` : `up to ${n(f.max)}`;
+  let as: RangeWords = 'grouped';
+  try { if (fieldTypes()[filterColumn(f, currentBrief())]?.grain === 'year') as = 'year'; } catch { /* It no longer fits the data: written as any number. */ }
+  return f.min !== undefined && f.max !== undefined ? `${filterEnd(f.min, as)} – ${filterEnd(f.max, as)}` : f.min !== undefined ? `from ${filterEnd(f.min, as)}` : `up to ${filterEnd(f.max, as)}`;
 }
 
 function Folded({ control: c, own }: { control: FilterControl; own?: Filter }) {

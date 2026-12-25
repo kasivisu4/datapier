@@ -1036,7 +1036,7 @@ const filters = {
       checkFilter(f, { brief: currentBrief(), fields: fieldTypes() });
       await writeFilters(on, setFilter(filtersOn(on), f));
       return {
-        on, filter: describeFilter(f, col),
+        on, filter: describeFilter(f, col, 'exact'),
         ...(check?.missing.length ? { leftOut: `Not in the data, so left out: ${check.missing.join(', ')}` } : {}),
       };
     },
