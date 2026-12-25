@@ -194,12 +194,13 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 @media (hover: none) { .grip, .hint { opacity: 1; } }
 
 /* A range with two ends: two sliders on one track. Only their thumbs take the pointer, so either can be reached. */
-.range2 { position: relative; height: 16px; }
+/* The track sits half a thumb in from each side, so the round ends never stand past the card. */
+.range2 { position: relative; height: 16px; margin-inline: 7px; }
 .range2::before, .range2-on { content: ""; position: absolute; inset-inline: 0; top: 7px; height: 2px; border-radius: 2px; background: var(--color-line); }
 .range2-on { background: var(--color-ink); }
 .range2 input { position: absolute; inset: 0; width: calc(100% + 14px); height: 16px; margin: 0 -7px; appearance: none; background: none; pointer-events: none; outline: none; }
-.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; cursor: grab; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
-.range2 input::-moz-range-thumb { pointer-events: auto; cursor: grab; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; cursor: grab; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
+.range2 input::-moz-range-thumb { pointer-events: auto; cursor: grab; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-ink); background: var(--color-panel); }
 .range2 input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
 .range2 input:focus-visible::-moz-range-thumb { outline: 2px solid var(--color-select); outline-offset: 2px; }
 

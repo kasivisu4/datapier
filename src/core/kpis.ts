@@ -71,3 +71,17 @@ export function trendFacts(points: readonly TrendPoint[]): { high: TrendPoint; l
   if (ok.length < 3) return null;
   return { high: ok.reduce((a, b) => (b.value > a.value ? b : a)), low: ok.reduce((a, b) => (b.value < a.value ? b : a)), last: ok.at(-1)! };
 }
+
+/** Headline numbers as they came back, with the view they were read from and the words for what narrowed it then. */
+export interface KpiReading<R> { view: string; key: string; row: R; says: string[] }
+
+/**
+ * What the headline numbers show: the last reading that came back, with the words it was read under. While a new
+ * filter is still being read, the old numbers keep their old words (marked pending), so new words never sit over old numbers.
+ * `key`: which numbers are asked for; a reading of other numbers shows nothing. `all`: the view of every row.
+ */
+export function settledKpis<R>(reading: KpiReading<R> | null, now: { view: string; key: string }, all: string): { row: R | null; says: string[]; filtered: boolean; pending: boolean } {
+  const ok = reading && reading.key === now.key ? reading : null;
+  if (!ok) return { row: null, says: [], filtered: now.view !== all, pending: true };
+  return { row: ok.row, says: ok.says, filtered: ok.view !== all, pending: ok.view !== now.view };
+}

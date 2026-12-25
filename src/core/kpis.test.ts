@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseOne, detailOf, stepDetail, tooNew, trendFacts, trendOf } from './kpis';
+import { chooseOne, detailOf, settledKpis, stepDetail, tooNew, trendFacts, trendOf } from './kpis';
 
 describe('how much a headline number says', () => {
   it('is what a person chose for it, then for all, then the model, then Standard', () => {
@@ -45,5 +45,26 @@ describe('months too new to judge', () => {
     expect(trendOf(rows, '2025-10-12').map((p) => p.open)).toEqual([false, true]);
     expect(trendOf(rows, '2025-10-31').map((p) => p.open)).toEqual([false, false]);
     expect(trendOf(rows, '2025-10-31 08:00:00').map((p) => p.open)).toEqual([false, false]);
+  });
+});
+
+describe('headline numbers while a filter changes', () => {
+  const all = 'v', key = 'k';
+  const unfiltered = { view: all, key, row: { n: 100 }, says: [] };
+  const only2024 = { view: 'v_f1', key, row: { n: 30 }, says: ['Date: 2024-01-01 to 2024-12-31'] };
+
+  it('keep the old numbers with their old words until the new ones come, never new words over old numbers', () => {
+    expect(settledKpis(unfiltered, { view: 'v_f1', key }, all)).toEqual({ row: { n: 100 }, says: [], filtered: false, pending: true });
+    expect(settledKpis(only2024, { view: 'v_f1', key }, all)).toEqual({ row: { n: 30 }, says: only2024.says, filtered: true, pending: false });
+  });
+
+  it('keep the filtered numbers and their words after Clear all, until every row is read', () => {
+    expect(settledKpis(only2024, { view: all, key }, all)).toEqual({ row: { n: 30 }, says: only2024.says, filtered: true, pending: true });
+    expect(settledKpis(unfiltered, { view: all, key }, all)).toEqual({ row: { n: 100 }, says: [], filtered: false, pending: false });
+  });
+
+  it('show nothing from a reading of other numbers', () => {
+    expect(settledKpis({ ...unfiltered, key: 'other' }, { view: all, key }, all)).toMatchObject({ row: null, pending: true });
+    expect(settledKpis(null, { view: all, key }, all)).toMatchObject({ row: null, says: [], pending: true });
   });
 });

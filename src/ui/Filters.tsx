@@ -10,7 +10,10 @@ import { quoteIdent } from '../core/pack';
 import { query } from '../engine/duckdb';
 import { filterControls } from '../llm/skills';
 import { offeredFilters, run } from '../tools';
+import { and, column as sqlColumn, gte, literal, lte } from '@uwdata/mosaic-sql';
 import { dashboardFilter } from './Charts';
+import { dragging } from './Kpis';
+import { liveRange, type LiveRange } from './liveRange';
 import { cx, useDismiss } from './primitives';
 import { int, pct } from './format';
 
@@ -355,7 +358,17 @@ function useDraft<T>(now: T, save: (v: T) => void) {
   // The filter has caught up, or was changed from somewhere else.
   useEffect(() => setDraft(null), [key]);
   useEffect(() => () => clearTimeout(timer.current), []);
-  return [draft ?? now, (v: T) => { setDraft(v); clearTimeout(timer.current); timer.current = setTimeout(() => latest.current(v), PAUSE); }] as const;
+  const change = (v: T) => { setDraft(v); clearTimeout(timer.current); timer.current = setTimeout(() => latest.current(v), PAUSE); };
+  /** Move what is on screen only: something else sets the filter, such as a drag when it is let go. */
+  const hold = (v: T) => { clearTimeout(timer.current); setDraft(v); };
+  return [draft ?? now, change, hold] as const;
+}
+
+/** What a dragged range narrows for now, as a passing selection on the dashboard: the ends the filter would get. */
+function previewRange(column: string, ends: { min?: string; max?: string } | null) {
+  const field = sqlColumn(column);
+  const parts = ends ? [ends.min !== undefined && gte(field, literal(Number(ends.min))), ends.max !== undefined && lte(field, literal(Number(ends.max)))].filter((p) => p !== false) : [];
+  dashboardFilter.update({ source: dragging, fields: [field], value: ends, predicate: parts.length ? and(...parts) : null } as never);
 }
 
 function Range({ column, own }: Of) {
@@ -376,7 +389,19 @@ function RangeOver({ column, own, r, others, past }: { column: string; own?: Fil
   const bars = useRows(`SELECT least(${RANGE_BARS - 1}, greatest(0, floor((CAST(${quoteIdent(column)} AS DOUBLE) - ${r.lo}) / ${width}))) AS b, count(*) AS n FROM "${pack.viewName}" WHERE ${quoteIdent(column)} IS NOT NULL${others && ` AND ${others}`} GROUP BY 1`, `Filter: ${column}`);
   const heights = useMemo(() => { const h = Array<number>(RANGE_BARS).fill(0); for (const x of bars ?? []) h[Number(x.b)] = Number(x.n); return h; }, [bars]);
   const most = Math.max(1, ...heights);
-  const [[a, b], change] = useDraft(rangeAt(own, r), (v) => { const ends = rangeEnds(v, r); if (ends) set(column, ends); else if (own) clear(column); });
+  const save = (v: [number, number]) => { const ends = rangeEnds(v, r); return ends ? run('filter.set', { on: 'dashboard', column, ...ends } as never) : own ? run('filter.clear', { on: 'dashboard', column }) : undefined; };
+  const [[a, b], change, hold] = useDraft(rangeAt(own, r), (v) => void save(v));
+  // A drag narrows the dashboard as it goes, and sets the filter once when let go: one step to undo. Keys still wait for a pause.
+  const drag = useRef<LiveRange<[number, number]> | null>(null);
+  const grab = () => {
+    if (drag.current) return;
+    const live = liveRange<[number, number]>({ preview: (v) => previewRange(column, v && rangeEnds(v, r)), commit: save });
+    drag.current = live;
+    const letGo = () => { window.removeEventListener('pointerup', letGo); window.removeEventListener('pointercancel', letGo); drag.current = null; void live.release(); };
+    window.addEventListener('pointerup', letGo);
+    window.addEventListener('pointercancel', letGo);
+  };
+  const move = (v: [number, number]) => { if (drag.current) { hold(v); drag.current.move(v); } else change(v); };
   const at = (v: number) => (100 * (v - r.lo)) / (r.hi - r.lo);
   const words = (v: number, end: 'low' | 'high') => `${readable(v)}${v === r[end === 'low' ? 'lo' : 'hi'] && past[end] ? (end === 'low' ? ' or less' : ' or more') : ''}`;
   const typed = (v: string, end: 0 | 1) => {
@@ -388,13 +413,13 @@ function RangeOver({ column, own, r, others, past }: { column: string; own?: Fil
   };
   return (
     <div>
-      <div aria-hidden className="flex h-9 items-end gap-px">
+      <div aria-hidden className="mx-[7px] flex h-9 items-end gap-px">
         {heights.map((n, i) => { const mid = r.lo + (i + 0.5) * width; return <span key={i} className={cx('flex-1 rounded-t-[1px]', mid >= a && mid <= b ? 'bg-chart-primary' : 'bg-chart-muted')} style={{ height: `${n ? Math.max(4, (100 * n) / most) : 0}%` }} />; })}
       </div>
       <div className="range2">
         <span aria-hidden className="range2-on" style={{ left: `${at(a)}%`, right: `${100 - at(b)}%` }} />
-        <input type="range" aria-label={`${name}, from`} aria-valuetext={words(a, 'low')} min={r.lo} max={r.hi} step={r.step} value={a} style={{ zIndex: a > (r.lo + r.hi) / 2 ? 2 : 1 }} onChange={(e) => change([Math.min(Number(e.target.value), b), b])} />
-        <input type="range" aria-label={`${name}, to`} aria-valuetext={words(b, 'high')} min={r.lo} max={r.hi} step={r.step} value={b} style={{ zIndex: 1 }} onChange={(e) => change([a, Math.max(Number(e.target.value), a)])} />
+        <input type="range" aria-label={`${name}, from`} aria-valuetext={words(a, 'low')} min={r.lo} max={r.hi} step={r.step} value={a} style={{ zIndex: a > (r.lo + r.hi) / 2 ? 2 : 1 }} onPointerDown={grab} onChange={(e) => move([Math.min(Number(e.target.value), b), b])} />
+        <input type="range" aria-label={`${name}, to`} aria-valuetext={words(b, 'high')} min={r.lo} max={r.hi} step={r.step} value={b} style={{ zIndex: 1 }} onPointerDown={grab} onChange={(e) => move([a, Math.max(Number(e.target.value), a)])} />
       </div>
       <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-muted">
         {([0, 1] as const).map((end) => {

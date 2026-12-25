@@ -6,7 +6,7 @@ import { optionLabel } from '../core/brief';
 import { dateCastSql, dateTextSql, truncSql } from '../core/dialect';
 import { andWhere } from '../core/filter';
 import { dataThrough, dateColumn } from '../core/freshness';
-import { detailOf, KPI_DETAILS, stepDetail, trendFacts, trendOf, type KpiDetail, type TrendPoint } from '../core/kpis';
+import { detailOf, KPI_DETAILS, settledKpis, stepDetail, trendFacts, trendOf, type KpiDetail, type KpiReading, type TrendPoint } from '../core/kpis';
 import { readable } from '../core/number';
 import { quoteIdent, type DomainPack, type Kpi } from '../core/pack';
 import { clauseWords, kpiContext } from '../core/selectionWords';
@@ -23,14 +23,17 @@ import { useWidth } from './width';
 
 const formatKpi = (v: unknown, f: Kpi['format']) => (v == null || !Number.isFinite(Number(v)) ? '–' : f === 'int' ? int(Number(v)) : f === 'money' ? money(Number(v)) : f === 'pct' ? pct(Number(v)) : readable(Number(v)));
 
-export const selectedSql = (): string => {
-  const p = dashboardFilter.predicate(null);
-  const parts = (Array.isArray(p) ? p : [p]).filter((x) => x != null && x !== true && x !== '').map(predicateSql);
+/** The source of what a range filter being dragged narrows for now (ui/liveRange.ts). It is no selection: it has no words and nothing to clear. */
+export const dragging = { dragging: true };
+const clauses = (live: boolean) => dashboardFilter.clauses.filter((c) => c.predicate != null && (live || c.source !== dragging));
+/** What is selected on the charts, as SQL. `live`: with what a dragged filter narrows for now, for the numbers to follow it. */
+export const selectedSql = (live = false): string => {
+  const parts = clauses(live).map((c) => c.predicate).filter((x) => x != null && (x as unknown) !== true && (x as unknown) !== '').map(predicateSql);
   return parts.map((x) => `(${x})`).join(' AND ');
 };
-const filterWhere = (): string => { const sql = selectedSql(); return sql && `WHERE ${sql}`; };
+const filterWhere = (live = false): string => { const sql = selectedSql(live); return sql && `WHERE ${sql}`; };
 /** Each part of the selection in words: the column it narrows and what was picked. */
-export const selectionWords = () => dashboardFilter.clauses.filter((c) => c.predicate != null).map((c) => clauseWords(String(c.predicate), c.value));
+export const selectionWords = () => clauses(false).map((c) => clauseWords(String(c.predicate), c.value));
 
 export interface Picked { rows: number; all: number; words: string; /** The same as SQL. */ where: string }
 
@@ -46,7 +49,7 @@ function useMonths(on: boolean, version: number, kpis: Kpi[], view: string) {
     if (!column) { setRows([]); return; }
     let alive = true;
     const read = async () => {
-      const month = truncSql('month', dateCastSql(quoteIdent(column))), where = filterWhere();
+      const month = truncSql('month', dateCastSql(quoteIdent(column))), where = filterWhere(true);
       const r = await query(`SELECT ${dateTextSql(month, '%Y-%m')} AS m, ${kpis.map((k, i) => `${k.sql} AS k${i}`).join(', ')} FROM "${view}" ${where ? `${where} AND` : 'WHERE'} ${quoteIdent(column)} IS NOT NULL GROUP BY 1 ORDER BY 1`, 'KPIs by month');
       if (alive) setRows(r);
     };
@@ -86,25 +89,29 @@ export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { v
   const months = useMonths(details.some((d) => d.as !== 'compact'), version, kpis, view);
   /** Every row the Brief keeps: what a filtered number is compared with. */
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
-  /** The rows the saved filters and zooms keep. */
-  const [shown, setShown] = useState<Record<string, unknown> | null>(null);
-  /** The rows selected on a chart, of those. */
-  const [picked, setPicked] = useState<{ row: Record<string, unknown>; words: string } | null>(null);
+  /** The rows the saved filters and zooms keep, read with the words for them at the time: the two change together. */
+  const [got, setGot] = useState<KpiReading<Record<string, unknown>> | null>(null);
+  /**
+   * The rows selected on a chart, of those. With no words, only a filter being dragged narrows them; `gone`: let go of,
+   * kept until the filter it became is read, so the numbers don't jump back to all rows in between.
+   */
+  const [picked, setPicked] = useState<{ view: string; row: Record<string, unknown>; words: string; gone?: true } | null>(null);
   const key = JSON.stringify(kpis);
   const select = [...kpis.map((k, i) => `${k.sql} AS k${i}`), 'count(*) AS n'].join(', ');
-  const filtered = view !== pack.viewName;
   useEffect(() => {
     let alive = true;
-    void query(`SELECT ${select} FROM "${pack.viewName}"`, 'KPIs').then((r) => { if (alive) { setBase(r[0]); if (!filtered) setShown(r[0]); } }, () => {});
-    if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) setShown(r[0]); }, () => {});
+    const filtered = view !== pack.viewName, words = filtered ? narrowing().says : [];
+    const keep = (row: Record<string, unknown>) => setGot({ view, key, row, says: words });
+    void query(`SELECT ${select} FROM "${pack.viewName}"`, 'KPIs').then((r) => { if (alive) { setBase(r[0]); if (!filtered) keep(r[0]); } }, () => {});
+    if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) keep(r[0]); }, () => {});
     let last = 0;
     const read = async () => {
-      const where = filterWhere(), at = ++last;
-      useApp.setState({ filterActive: !!where });
-      if (!where) { setPicked(null); return; }
+      const where = filterWhere(true), at = ++last;
+      useApp.setState({ filterActive: !!selectedSql() });
+      if (!where) { setPicked((p) => (p && !p.words ? { ...p, gone: true } : null)); return; }
       const [row] = await query(`SELECT ${select} FROM "${view}" ${where}`, 'KPIs (selected)');
       // A quick drag asks many times: only the latest answer counts.
-      if (alive && at === last) setPicked({ row, words: selectionWords().join(' · ') });
+      if (alive && at === last) setPicked({ view, row, words: selectionWords().join(' · ') });
     };
     const onChange = () => void read().catch(() => {});
     onChange();
@@ -113,18 +120,23 @@ export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, key, view]);
 
-  const now = picked?.row ?? shown;
+  const settled = settledKpis(got, { view, key }, pack.viewName);
+  const shown = settled.row, filtered = settled.filtered;
+  // A selection read from another view than the numbers shown waits for them. What a drag narrowed stays until its filter is read.
+  const sel = !picked ? null : !picked.words ? (picked.gone && !settled.pending ? null : picked) : picked.view === got?.view ? picked : null;
+  const now = sel?.row ?? shown;
   const n = (r: Record<string, unknown> | null, k: string) => (r?.[k] == null ? null : Number(r[k]));
   const rows = n(now, 'n'), kept = n(shown, 'n'), all = n(base, 'n');
   useEffect(() => {
     onRows(kept);
-    onPick(picked && rows != null && kept ? { rows, all: kept, words: picked.words, where: filterWhere() } : null);
+    // A filter being dragged narrows the numbers, but selects nothing.
+    onPick(sel?.words && rows != null && kept ? { rows, all: kept, words: sel.words, where: filterWhere() } : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, rows, kept]);
+  }, [sel, rows, kept]);
 
   const matures = useMemo(() => new Map(pack.measures(brief).flatMap((m) => (m.matures ? [[m.sql, m.matures] as const] : []))), [pack, brief]);
-  const narrowed = filtered || !!picked;
-  const says = [...(filtered ? narrowing().says : []), ...(picked ? [picked.words] : [])];
+  const narrowed = filtered || !!sel;
+  const says = [...settled.says, ...(sel?.words ? [sel.words] : [])];
   const through = dataThrough(brief, profile);
   const scope = rows == null || all == null ? '' : narrowed ? `${int(rows)} of ${int(all)} rows` : `All ${int(all)} rows`;
   // By the room there is, not the window: the inspector or the answers beside it take some. A number is never cut short.
@@ -132,8 +144,8 @@ export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { v
   const across = Math.max(1, Math.min(4, kpis.length)), room = (width - 12 * (across - 1)) / across;
   const columns = across > 2 && room < (reading ? 210 : 160) ? 2 : across;
   return (
-    <section ref={ref} aria-label="Headline numbers">
-      <div className="grid items-stretch gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+    <section ref={ref} aria-label="Headline numbers" aria-busy={settled.pending && !!now} data-pending={settled.pending && !!now ? '' : undefined}>
+      <div className={cx('grid items-stretch gap-3 transition-opacity duration-150', settled.pending && now && 'opacity-60')} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {kpis.map((k, i) => {
           const mat = matures.get(k.sql);
           const points = trendOf(months.rows.map((r) => ({ month: String(r.m), value: r[`k${i}`] })), months.asOf, mat?.after);
@@ -146,7 +158,7 @@ export function Kpis({ version, pack, kpis, view, reading, onPick, onRows }: { v
           );
         })}
       </div>
-      <p className="mt-2 min-h-4 truncate text-[12px] leading-4 text-muted" title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
+      <p className={cx('mt-2 min-h-4 truncate text-[12px] leading-4 text-muted transition-opacity duration-150', settled.pending && now && 'opacity-60')} title={says.join(' · ') || undefined}>{scope && <><span className="tabular-nums">{scope}</span>{says.length > 0 && ` · ${says.join(' · ')}`}{narrowed && ' · compared with all rows'}</>}</p>
     </section>
   );
 }
