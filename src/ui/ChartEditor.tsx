@@ -1,67 +1,77 @@
-// The chart editor: everything that can be changed about one chart, beside a large live picture of it. Every control
-// is a Tool call, the same one a prompt makes, so the dashboard follows at once and each change can be undone.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { brief as currentBrief, fieldTypes, historyNow, inOneStep, pack, rankQuery, resetHistory, tileShape, tileSpec, undo, useApp, viewFor, type TileData } from '../app/store';
-import { prompt } from '../app/prompt';
+// The chart inspector: everything that can be changed about one chart, docked beside the dashboard. The chart itself is
+// the picture. Every control is a Tool call, the same one a prompt makes, so each change shows at once and can be undone.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { asOneStep, brief as currentBrief, fieldTypes, historyNow, inOneStep, letGo, pack, rankQuery, resetHistory, tileShape, tileSpec, undo, useApp, viewFor } from '../app/store';
 import { filterColumn, filterValues } from '../core/filter';
 import { quoteIdent } from '../core/pack';
 import { containsSql, textSql } from '../core/dialect';
 import { isChanged, type Tile } from '../core/layout';
 import type { ShapeType } from '../core/chartShape';
-import { GROUP_SCHEMES, HUE_NAMES, isValue, LINEAR, RAMP_SCHEMES, refName, settingsOf, type Aggregate, type AxisScale, type Channel, type ChannelName, type ChartPatch, type Look, type Mark, type Note, type ScaleType, type Scheme, type TimeUnit, type ChartSpec } from '../core/chartSpec';
+import { GROUP_SCHEMES, HUE_CHOICES, isValue, LINEAR, RAMP_SCHEMES, refName, settingsOf, type Aggregate, type AxisScale, type Channel, type ChannelName, type ChartPatch, type Look, type Mark, type Note, type ScaleType, type Scheme, type TimeUnit, type ChartSpec } from '../core/chartSpec';
 import { aggregatesFor, canShade, columnOf, columnsFor, EDITOR_TABS, grains, CHART_KINDS, MAX_COLORS, slotsOf, withBins, withColumn, withGrain, withLabel, withMark, withValue, notesThatFit, type EditContext } from '../core/chartEdit';
+import { partInfo, type InspectorTab, type PartId } from '../core/chartParts';
 import type { FieldInfo } from '../core/semantic';
 import { filtersOn, run } from '../tools';
 import type { ToolResult } from '../core/tool';
 import { DRAW_OPTIONS } from '../spec/compile';
-import { buildSpec, rotates, type DrawFacts } from '../spec/buildSpec';
-import { CARD_INSET, PLOT, PLOT_FRAME } from '../spec/arrange';
+import { rotates } from '../spec/buildSpec';
 import { query } from '../engine/duckdb';
-import { AutoChart, MosaicChart, tableKind } from './Charts';
-import { ListChart } from './ListChart';
-import { ChatItemView } from './Chat';
+import { tableKind } from './Charts';
 import { ChartSpecPanel } from './SpecPanel';
 import { schemeColors } from './schemes';
-import { useWidth } from './width';
 import { Button, cx } from './primitives';
 
 const HOW: Record<Aggregate, string> = { mean: 'Average', sum: 'Total', median: 'Median', min: 'Lowest', max: 'Highest', count: 'Filled-in rows', distinct: 'Different values' };
 const KINDS: [FieldInfo['type'][], string][] = [[['category', 'flag'], 'Categories'], [['time'], 'Dates'], [['number'], 'Numbers'], [['id'], 'Nearly all different']];
-const FIELD = 'h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-accent';
+const FIELD = 'h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-select';
 
-/** What the editor needs to know about how the chart is drawn now. */
+/** What the inspector needs to know about how the chart is drawn now. */
 export interface Drawn { type?: ShapeType; shown?: number; cutOff?: string; sideways?: boolean; longestLabel?: number; categories?: number; across?: number }
 
 type Kind = (typeof CHART_KINDS)[number]['id'];
-type Tab = (typeof EDITOR_TABS)[number]['id'];
 
-const Icon = ({ d }: { d: string }) => <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
+const Icon = ({ d }: { d: string }) => <svg aria-hidden width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>;
 
-export function EditButton({ onClick }: { onClick: () => void }) {
-  return <button onClick={onClick} aria-label="Tile options" title="Change this chart" className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink"><Icon d="M10.5 3l2.5 2.5L6 12.5l-3 .5.5-3zM9 4.5L11.5 7" /></button>;
+export function EditButton({ onClick, on = false }: { onClick: () => void; on?: boolean }) {
+  return <button onClick={onClick} aria-label="Tile options" aria-expanded={on} title={on ? 'Close the options' : 'Change this chart'} className={cx('flex h-6 w-6 cursor-pointer items-center justify-center rounded-md hover:bg-wash hover:text-ink', on ? 'bg-wash text-ink' : 'text-muted')}><Icon d="M10.5 3l2.5 2.5L6 12.5l-3 .5.5-3zM9 4.5L11.5 7" /></button>;
 }
 
-interface Inputs { drawFacts: Record<string, DrawFacts>; fields: Record<string, FieldInfo> }
-
 /** @guide home 2 Change any chart
- * Click the pencil for every option beside a live picture, or type what you want. [Change a chart](charts)
+ * Click the pencil for every option beside the live chart, or type what you want. [Change a chart](charts)
  *
- * ![The chart editor](/editor.webp)
+ * ![A chart's options beside the dashboard](/editor.webp)
  */
 
-export function ChartEditor({ tile, title, data, drawn, inputs, before, after, start, close }: { tile: Tile; title: string; data?: TileData; drawn?: Drawn; inputs: Inputs; before?: string; after?: string; start: Tab; close: () => void }) {
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    box.current?.showModal();
-    box.current?.focus();
-  }, []);
-  const [tab, setTab] = useState<Tab>(start);
-  /** The dashboard as it was when this opened: Discard goes back to it. */
+/** `dock`: where it goes, beside the page that scrolls. */
+export function ChartInspector({ dock, ...rest }: { dock: HTMLElement | null } & InspectorProps) {
+  // One for each chart: turning to another one ends this one's session.
+  return dock && createPortal(<Inspector key={rest.tile.id} {...rest} />, dock);
+}
+
+interface InspectorProps { tile: Tile; title: string; drawn?: Drawn; before?: string; after?: string }
+
+function Inspector({ tile, title, drawn, before, after }: InspectorProps) {
+  const [tab, setTab] = useState<InspectorTab>('data');
+  const box = useRef<HTMLElement>(null);
+  /** The dashboard as it was when this opened: Undo all goes back to it, and closing makes one undo step of the rest. */
   const [opened] = useState(historyNow);
-  const history = useApp((s) => s.history);
-  const changed = history.past.length > opened.past.length;
+  useEffect(() => () => asOneStep(opened), [opened]);
+  const past = useApp((s) => s.history.past);
+  const changed = past.includes(opened.present);
+  // The pencil that opened it keeps no focus to go back to: the options come next.
+  useEffect(() => { if (!document.activeElement?.matches('[data-prompt]')) box.current?.focus({ preventScroll: true }); }, []);
 
   const id = tile.id;
+  // Selecting a part of the chart turns to the options for it.
+  const part = useApp((s) => (s.selectedPart?.tile === id ? s.selectedPart.part : null));
+  useEffect(() => {
+    if (!part) return;
+    setTab(partInfo(part).tab);
+    const found = requestAnimationFrame(() => box.current?.querySelector(`[data-part="${part}"]`)?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(found);
+  }, [part]);
+
   const spec = tileSpec(tile);
   const isChart = tile.source.kind === 'brief' || tile.source.kind === 'chart';
   const ctx: EditContext = { brief: currentBrief(), measures: pack().measures(currentBrief()), fields: fieldTypes(), derived: pack().derivedColumns };
@@ -119,113 +129,75 @@ export function ChartEditor({ tile, title, data, drawn, inputs, before, after, s
     picked.current = made ? JSON.stringify([made.mark, made.x, made.y, made.color]) : null;
   };
   const why = (k: Kind) => (toKind(k) ? '' : k === 'line' || k === 'area' ? 'This data has no date' : k === 'histogram' ? 'This data has no number column' : 'This data has no column to group by');
-  // Only ideas this chart can follow.
-  const options = drawn?.type ? DRAW_OPTIONS[drawn.type] : [];
-  const bars = drawn?.type === 'bar-by-category' || drawn?.type === 'ranked-bars' || drawn?.type === 'dot-plot';
-  const ideas = [
-    ...((drawn?.categories ?? 0) > 10 && options.includes('topN') ? ['top 10'] : []), ...(options.includes('scale') ? [spec.scales?.value?.type === 'log' ? 'linear scale' : 'log scale', ...(spec.scales?.value?.type === 'sqrt' ? [] : ['square root scale'])] : []),
-    ...(bars ? ['highlight the highest'] : []), ...(options.includes('relative') && !spec.x?.relative && !spec.y?.relative ? ['compared to the average'] : []), ...(spec.mark === 'bar' ? ['as dots'] : []),
-    ...(drawn?.type && !spec.color ? [spec.look?.hue === 'green' ? 'make it blue' : 'make it green'] : []), ...(drawn?.type && settingsOf(spec).grid ? ['no grid lines'] : []),
-  ];
-  // A table or a number has no axes: there the tab is only about its columns.
-  const tabs = EDITOR_TABS.filter(({ id: t }) => t === 'prompt' || (isChart && (t !== 'marks' || drawn?.type))).map((t) => (t.id === 'axes' && !drawn?.type ? { ...t, label: 'Columns' } : t));
-  const shown = tabs.some(({ id: t }) => t === tab) ? tab : 'prompt';
+  // A chart of your own SQL, or of an answer, shows what the query returned: only its kind and title can change.
+  const tabs = EDITOR_TABS.filter((t) => isChart || t.id === 'mark' || t.id === 'style');
+  const shown = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
+  const props = { tile, spec, ctx, drawn, change, tell };
 
   return (
-    <dialog
-      ref={box} role="dialog" aria-label="Change this chart" data-for={id} tabIndex={-1}
-      onCancel={(e) => { e.preventDefault(); close(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}
-      onMouseDown={(e) => {
-        // Only a press outside the box: its own edge is part of it.
-        const r = e.currentTarget.getBoundingClientRect();
-        if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
-      }}
-      className="editor m-auto h-[min(92vh,900px)] max-h-none w-[min(96vw,1360px)] max-w-none overflow-hidden rounded-2xl border border-line bg-panel p-0 text-xs text-ink shadow-2xl outline-none"
-    >
-      <div className="flex h-full flex-col">
-        <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-data/10 text-data"><Icon d={CHART_KINDS.find((k) => k.id === kind)!.icon} /></span>
-          <div className="min-w-0 flex-1"><TextBox name="Title" value={title} placeholder="Its own title" large save={(t) => void tell(run('tile.title', { tile: id, title: t }))} /></div>
-          <Button size="sm" variant="ghost" disabled={!changed} onClick={() => void undo()}>↶ Undo</Button>
-          {changed && <Button size="sm" variant="ghost" title="Put the dashboard back as it was when you opened this" onClick={() => { void resetHistory(opened); close(); }}>Discard</Button>}
-          <Button variant="primary" onClick={close}>Done</Button>
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-          <div className="flex min-h-0 shrink-0 flex-col gap-4 border-line bg-surface p-5 lg:w-[58%] lg:shrink lg:overflow-y-auto lg:border-r">
+    <aside ref={box} aria-label={`Options for ${title}`} data-for={id} tabIndex={-1} className="inspector flex w-[340px] shrink-0 flex-col border-l border-line bg-panel text-xs text-ink outline-none">
+      <header className="flex shrink-0 items-center gap-2 px-4 pb-1 pt-3">
+        <span className="text-ink-2"><Icon d={CHART_KINDS.find((k) => k.id === (isChart ? kind : tableKind(spec.mark)))!.icon} /></span>
+        <h2 className="min-w-0 flex-1 truncate text-[13px] font-semibold" title={title}>{title}</h2>
+        <button onClick={letGo} aria-label="Close the options" title="Close (Esc)" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink">✕</button>
+      </header>
+      <div role="tablist" aria-label="Options" className="flex shrink-0 gap-4 border-b border-line px-4">
+        {tabs.map(({ id: t, label: name, about }) => (
+          <button
+            key={t} role="tab" aria-selected={shown === t} data-tab={t} title={about} tabIndex={shown === t ? 0 : -1} onClick={() => setTab(t)}
+            onKeyDown={(e) => {
+              const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+              if (!by) return;
+              e.preventDefault();
+              const next = tabs[(tabs.findIndex((x) => x.id === t) + by + tabs.length) % tabs.length].id;
+              setTab(next);
+              box.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+            }}
+            className={cx('-mb-px h-9 cursor-pointer border-b-2 text-[13px]', shown === t ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-2 hover:text-ink')}
+          >{name}{t === 'filter' && !!spec.filter?.length && <em className="ml-1 not-italic text-muted">{spec.filter.length}</em>}</button>
+        ))}
+      </div>
+      <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-4">
+        {problem && <p role="alert" className="mb-3 rounded-lg bg-bad-soft px-3 py-2 text-bad">{problem}</p>}
+        {shown === 'data' && <><DataTab {...{ ...props, dragged, setProblem }} /><Columns ctx={ctx} drag={setDragged} /></>}
+        {shown === 'mark' && (
+          <div className="space-y-4">
             <Choice label="Chart" large value={isChart ? kind : tableKind(spec.mark)}
               options={isChart ? CHART_KINDS.map((k) => [k.id, k.label, why(k.id), k.icon]) : CHART_KINDS.filter((k) => ['bar', 'line', 'table', 'number'].includes(k.id)).map((k) => [k.id, k.label, '', k.icon])}
               pick={(k) => { if (!isChart) void tell(run('tile.chart', { tile: id, chart: k as 'bar' })); else void pickKind(k as Kind); }} />
-            <Preview tile={tile} data={data} inputs={inputs} across={drawn?.across} />
-            {problem && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-bad">{problem}</p>}
-            <div className="flex items-center gap-1 border-t border-line pt-3">
-              <Button size="sm" variant="ghost" disabled={!before} onClick={() => void run('tile.place', { tile: id, on: before!, side: 'swap' })} aria-label="Move earlier" title="Trade places with the chart before">←</Button>
-              <Button size="sm" variant="ghost" disabled={!after} onClick={() => void run('tile.place', { tile: id, on: after!, side: 'swap' })} aria-label="Move later" title="Trade places with the chart after">→</Button>
-              <span className="flex-1" />
-              {tile.source.kind === 'brief' && isChanged(tile) && <Button size="sm" variant="ghost" title="Put this chart back the way it was first drawn" onClick={() => void tell(run('tile.reset', { tile: id }))}>Reset</Button>}
-              <Button size="sm" variant="ghost" onClick={() => { close(); void run('tile.hide', { tile: id, hidden: 'yes' }); }}>Hide tile</Button>
-              {tile.source.kind !== 'brief' && <Button size="sm" variant="danger" onClick={() => { close(); void run('layout.removeTile', { tile: id }); }}>Remove</Button>}
-            </div>
+            {isChart && drawn?.type && <MarksTab {...props} />}
           </div>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div role="tablist" className="flex shrink-0 gap-1 border-b border-line px-5 pt-2">
-              {tabs.map(({ id: t, label: name }) => (
-                <button key={t} role="tab" aria-selected={shown === t} data-tab={t} onClick={() => setTab(t)} className={cx('-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13px] font-medium', shown === t ? 'border-ink text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>{name}{t === 'filter' && !!spec.filter?.length && <em className="ml-1 not-italic text-muted">{spec.filter.length}</em>}</button>
-              ))}
-            </div>
-            <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-5">
-              {shown === 'prompt' && <PromptTab tile={id} ideas={ideas} />}
-              {shown === 'axes' && <><AxesTab {...{ tile, spec, ctx, drawn, change, tell, dragged, setProblem }} /><Columns ctx={ctx} drag={setDragged} /></>}
-              {shown === 'filter' && <div className="space-y-3"><AddFilter tile={id} ctx={ctx} tell={tell} /></div>}
-              {shown === 'marks' && <MarksTab {...{ tile, spec, drawn, change, tell }} />}
-              {shown === 'spec' && <ChartSpecPanel tile={id} spec={spec} />}
-            </div>
-          </div>
-        </div>
+        )}
+        {shown === 'style' && <StyleTab {...props} title={title} />}
+        {shown === 'filter' && <div className="space-y-3"><AddFilter tile={id} ctx={ctx} tell={tell} /></div>}
       </div>
-    </dialog>
+      <footer className="flex shrink-0 flex-wrap items-center gap-1 border-t border-line px-3 py-2">
+        <Button size="sm" variant="ghost" disabled={!changed} title="Take back the last change" onClick={() => void undo()}>Undo</Button>
+        <Button size="sm" variant="ghost" disabled={!changed} title="Put the dashboard back as it was when you opened these options" onClick={() => void resetHistory(opened)}>Undo all</Button>
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" className="px-2!" disabled={!before} onClick={() => void run('tile.place', { tile: id, on: before!, side: 'swap' })} aria-label="Move earlier" title="Trade places with the chart before">←</Button>
+        <Button size="sm" variant="ghost" className="px-2!" disabled={!after} onClick={() => void run('tile.place', { tile: id, on: after!, side: 'swap' })} aria-label="Move later" title="Trade places with the chart after">→</Button>
+        {tile.source.kind === 'brief' ? isChanged(tile) && <Button size="sm" variant="ghost" title="Put this chart back the way it was first drawn" onClick={() => void tell(run('tile.reset', { tile: id }))}>Reset</Button>
+          : <Button size="sm" variant="danger" onClick={() => { letGo(); void run('layout.removeTile', { tile: id }); }}>Remove</Button>}
+      </footer>
+    </aside>
   );
 }
 
-/** The chart as it is now, as large as fits. It is for looking: a click or a drag here selects nothing. */
-function Preview({ tile, data, inputs, across }: { tile: Tile; data?: TileData; inputs: Inputs; across?: number }) {
-  const version = useApp((s) => s.viewVersion);
-  const [ref, width] = useWidth<HTMLDivElement>(0);
-  const w = Math.floor(width / 10) * 10;
-  // The box takes the height that is left, whatever is in it, and the chart fills the box.
-  const box = useRef<HTMLElement>(null);
-  const [room, setRoom] = useState(300);
-  useLayoutEffect(() => {
-    const fit = () => setRoom(Math.floor(Math.min(620, Math.max(220, box.current!.clientHeight - 32)) / 10) * 10);
-    const ro = new ResizeObserver(fit);
-    fit();
-    ro.observe(box.current!);
-    return () => ro.disconnect();
-  }, []);
-  const { charts, cells, failed } = useMemo(() => {
-    const alone = { ...tile, patch: { ...tile.patch, look: { ...tile.patch.look, hidden: false } } };
-    // Names run the way they do on the dashboard, though there is more room for them here.
-    const facts = { ...inputs.drawFacts, [tile.id]: { ...inputs.drawFacts[tile.id], across } };
-    // A ramp's legend has numbers under it, so it is taller than one of groups.
-    const tall = room - (isValue(tileSpec(tile).color) ? 20 : 0);
-    const at = (plot: number) => buildSpec(pack(), currentBrief(), [alone], w + CARD_INSET, facts, inputs.fields, viewFor, {}, { width: w, plot });
-    const guess = tall - (PLOT_FRAME.height - PLOT.normal), first = at(guess);
-    // Turned names need more room below, which comes off the plot.
-    const over = (first.cells[0]?.frame.height ?? tall) - tall;
-    return over > 0 ? at(Math.max(120, guess - over)) : first;
-  }, [tile, w, room, inputs, across]);
-  const chart = charts[0], frame = cells[0]?.frame ?? PLOT_FRAME;
-  const still = (e: { stopPropagation(): void }) => e.stopPropagation();
+/** A chart's spec as text, over the page: from the chart's ⋯ menu. */
+export function SpecDialog({ tile, title, close }: { tile: Tile; title: string; close: () => void }) {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => { box.current?.showModal(); }, []);
   return (
-    <section ref={box} aria-label="Preview" className="card min-h-[280px] shrink-0 grow basis-0 overflow-auto p-4">
-      <div ref={ref} onPointerDownCapture={still} onMouseDownCapture={still} onClickCapture={still} onDoubleClickCapture={still}>
-        {w > 0 && (failed?.length ? <p className="text-ink-2">{failed[0].error}</p>
-          : !chart || chart.query ? (
-            !data ? <p className="text-muted">Running…</p> : data.error ? <p className="text-bad">{data.error}</p>
-              : <AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tileSpec(tile).mark)} width={w} frame={frame} />
-          ) : chart.list ? <ListChart list={chart.list} frame={frame} hue={tileSpec(tile).look?.hue} version={version} />
-            : <MosaicChart spec={chart.spec} version={version} width={w} frame={frame} />)}
-      </div>
-    </section>
+    <dialog
+      ref={box} role="dialog" aria-label={`Spec of ${title}`} data-spec={tile.id}
+      onCancel={(e) => { e.preventDefault(); close(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}
+      onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close(); }}
+      className="editor m-auto max-h-[88vh] w-[min(94vw,820px)] overflow-y-auto rounded-2xl border border-line bg-panel p-5 text-xs text-ink shadow-2xl outline-none"
+    >
+      <header className="mb-3 flex items-center gap-3"><h2 className="min-w-0 flex-1 truncate text-[16px] font-semibold">{title}</h2><Button onClick={close}>Done</Button></header>
+      <ChartSpecPanel tile={tile.id} spec={tileSpec(tile)} />
+    </dialog>
   );
 }
 
@@ -241,9 +213,9 @@ function Columns({ ctx, drag }: { ctx: EditContext; drag: (column: string | null
           <span
             key={f.name} draggable title={KINDS.find(([t]) => t.includes(f.type))?.[1]}
             onDragStart={(e) => { e.dataTransfer.setData('text/plain', f.name); e.dataTransfer.effectAllowed = 'copy'; const c = f.name; setTimeout(() => drag(c)); }} onDragEnd={() => drag(null)}
-            className="inline-flex cursor-grab items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 font-mono text-[11px] hover:border-data"
+            className="inline-flex max-w-full cursor-grab items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 font-mono text-[11px] hover:border-edge"
           >
-            <i aria-hidden className="text-[10px] not-italic text-muted">{TYPE_MARKS[f.type]}</i>{f.name}
+            <i aria-hidden className="text-[11px] not-italic text-muted">{TYPE_MARKS[f.type]}</i><span className="truncate">{f.name}</span>
           </span>
         ))}
       </div>
@@ -251,7 +223,11 @@ function Columns({ ctx, drag }: { ctx: EditContext; drag: (column: string | null
   );
 }
 
-const BOX = 'space-y-2 rounded-xl border border-line p-3';
+/** A box of options. The one for the part selected on the chart is outlined. */
+function Box({ name, part, children }: { name: string; part?: PartId; children: ReactNode }) {
+  const on = useApp((s) => !!part && s.selectedPart?.part === part);
+  return <section aria-label={name} data-part={part} className={cx('space-y-2 rounded-xl border p-3', on ? 'border-select' : 'border-line')}>{children}</section>;
+}
 
 /** A place a column can be dropped. */
 function Drop({ name, active, drop, children }: { name: string; active: boolean; drop: (column: string) => void; children: ReactNode }) {
@@ -262,49 +238,26 @@ function Drop({ name, active, drop, children }: { name: string; active: boolean;
       onDragOver={(e) => { if (active) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); } }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); const c = e.dataTransfer.getData('text/plain'); if (c) drop(c); }}
-      className={cx('space-y-2 rounded-xl border p-3 transition-colors', over ? 'border-data bg-data/10' : active ? 'border-dashed border-data/60 bg-data/5' : 'border-line')}
+      className={cx('space-y-2 rounded-xl border p-3 transition-colors', over ? 'border-select bg-wash' : active ? 'border-dashed border-edge bg-faint' : 'border-line')}
     >
       {children}
     </div>
   );
 }
 
-function PromptTab({ tile, ideas }: { tile: string; ideas: string[] }) {
-  const chat = useApp((s) => s.chat);
-  const hasModel = useApp((s) => s.llmStatus === 'ok');
-  const [text, setText] = useState('');
-  /** Only what was said since this opened. */
-  const [from] = useState(chat.length);
-  const said = chat.slice(from);
-  const busy = said.some((c) => c.kind === 'run' && c.status === 'running');
-  const send = (t: string) => { if (t.trim() && !busy) { setText(''); void prompt(t.trim(), tile); } };
-  return (
-    <div className="space-y-4">
-      <form onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        <label className="text-muted" htmlFor="chart-prompt">Say what this chart should show, or how it should look</label>
-        <textarea
-          id="chart-prompt" aria-label="Change this chart by prompt" rows={3} value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }}
-          placeholder={hasModel ? 'For example: the average by region, as dots, in green' : `For example: ${ideas[0] ?? 'hide it'}`}
-          className="mt-1.5 w-full resize-none rounded-xl border border-line px-3 py-2.5 text-[13px] leading-relaxed outline-none focus:border-accent"
-        />
-        <Button type="submit" variant="primary" className="mt-2 w-full" disabled={!text.trim() || busy}>{busy ? 'Working…' : 'Change the chart'}</Button>
-        {!hasModel && <p className="mt-1.5 text-[11px] text-muted">Without a model, only set phrases work, such as these.</p>}
-      </form>
-      <div className="flex flex-wrap gap-1.5">{ideas.map((i) => <button key={i} disabled={busy} onClick={() => send(i)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-edge hover:text-ink">{i}</button>)}</div>
-      {said.length > 0 && <div className="space-y-2 rounded-xl border border-line bg-surface p-2">{said.map((c) => <ChatItemView key={c.id} compact item={c.kind === 'user' ? { ...c, text: c.text.replace(/ \(on ".*"\)$/, '') } : c} />)}</div>}
-    </div>
-  );
-}
+type TabProps = { tile: Tile; spec: ChartSpec; ctx: EditContext; drawn?: Drawn; change: (p: ChartPatch) => void; tell: (r: Promise<ToolResult>) => Promise<void> };
 
-type TabProps = { tile: Tile; spec: ChartSpec; drawn?: Drawn; change: (p: ChartPatch) => void; tell: (r: Promise<ToolResult>) => Promise<void> };
-
-/** Each axis and the color in a box of its own, with everything that decides it: the column first, then its scale. */
-function AxesTab({ tile, spec, ctx, drawn, change, tell, dragged, setProblem }: TabProps & { ctx: EditContext; dragged: string | null; setProblem: (p: string) => void }) {
+/** Rows are named after what is seen: a chart whose categories run down the left has them on its Y axis, whatever its spec says. */
+function axesOf(spec: ChartSpec, drawn?: Drawn) {
   const { dim, value } = slotsOf(spec);
-  // The rows are named after what is seen: a chart whose categories run down the left has them on its Y axis.
   const flipped = (spec.mark === 'bar' || spec.mark === 'point') && !!dim && (drawn?.sideways ?? dim === 'y') !== (dim === 'y');
-  const seen = (k: 'x' | 'y'): ChannelName => (flipped ? (k === 'x' ? 'y' : 'x') : k);
+  return { dim, value, flipped, seen: (k: 'x' | 'y'): ChannelName => (flipped ? (k === 'x' ? 'y' : 'x') : k) };
+}
+const canDraw = (drawn: Drawn | undefined, o: (typeof DRAW_OPTIONS)[ShapeType][number]) => drawn?.type != null && DRAW_OPTIONS[drawn.type].includes(o);
+
+/** What each axis and the color show: the column, how it is combined, and which and how many of its values. */
+function DataTab({ tile, spec, ctx, drawn, change, tell, dragged, setProblem }: TabProps & { dragged: string | null; setProblem: (p: string) => void }) {
+  const { dim, value, flipped, seen } = axesOf(spec, drawn);
   const turn = () => {
     // Upright with many long names, the chart would turn itself back: turned labels keep it upright.
     const upright = drawn?.sideways ?? dim === 'y';
@@ -317,40 +270,22 @@ function AxesTab({ tile, spec, ctx, drawn, change, tell, dragged, setProblem }: 
     }
     change(as === 'value' ? withValue(spec, at, { column }, ctx) : withColumn(spec, at, column, ctx));
   };
-  const id = tile.id, set = settingsOf(spec), plotted = !!drawn?.type;
-  const can = (o: (typeof DRAW_OPTIONS)[ShapeType][number]) => drawn?.type != null && DRAW_OPTIONS[drawn.type].includes(o);
-  const grid = <Choice label="Grid" value={set.grid ? 'on' : 'off'} options={[['on', 'Lines'], ['off', 'None']]} pick={(x) => change({ look: { grid: x === 'on' } })} />;
-  const scale = (on: 'value' | 'rows') => <ScaleRows {...{ spec, on, change, cutOff: drawn?.cutOff }} />;
-  const name = (at: ChannelName) => plotted && <Row label="Name"><TextBox name="Axis name" value={spec[at]?.label ?? ''} placeholder="Its own name" save={(label) => change(withLabel(spec, at, label))} /></Row>;
-
-  const category = (at: ChannelName) => (
+  const id = tile.id, set = settingsOf(spec);
+  const category = (
     <>
-      {can('sort') && <Choice label="Sort" value={set.sort ?? (drawn?.sideways ? 'value' : 'label')} options={[['label', 'Label'], ['value', 'Value']]} pick={(x) => void tell(run('tile.sort', { tile: id, by: x as 'value' | 'label' }))} />}
-      {can('topN') && <Choice label="Show" value={drawn?.shown ? String(drawn.shown) : 'all'} options={[['all', 'All'], ['10', 'Top 10'], ['15', '15'], ['25', '25']]} pick={(x) => void tell(run('tile.topN', x === 'all' ? { tile: id } : { tile: id, n: Number(x) }))} />}
-      {can('labels') && <Choice label="Labels" value={set.labels} options={[['auto', 'Auto'], ['rotate', 'Rotate'], ['hide', 'Hide']]} pick={(x) => void tell(run('tile.labels', { tile: id, labels: x as 'auto' | 'rotate' | 'hide' }))} />}
-      {spec.mark === 'histogram' && <>
-        {spec.scales?.value?.type !== 'log' && <Choice label="Bars" value={String(typeof spec.x?.bin === 'number' ? spec.x.bin : 'auto')} options={[['auto', 'Auto'], ['10', '10'], ['20', '20'], ['50', '50'], ['100', '100']]} pick={(x) => change(withBins(spec, x === 'auto' ? undefined : Number(x)))} />}
-        {scale('value')}
-        {name(at)}
-      </>}
-    </>
-  );
-  const measure = (at: ChannelName) => (
-    <>
-      {can('relative') && <Choice label="Values" value={spec[at]?.relative ? 'relative' : 'plain'} options={[['plain', 'As is'], ['relative', 'vs average']]} pick={(x) => void tell(run('tile.relative', { tile: id, relative: x === 'relative' ? 'average' : 'none' }))} />}
-      {can('scale') && scale('value')}
-      {name(at)}
-      {plotted && grid}
+      {canDraw(drawn, 'sort') && <Choice label="Sort" value={set.sort ?? (drawn?.sideways ? 'value' : 'label')} options={[['label', 'Label'], ['value', 'Value']]} pick={(x) => void tell(run('tile.sort', { tile: id, by: x as 'value' | 'label' }))} />}
+      {canDraw(drawn, 'topN') && <Choice label="Show" value={drawn?.shown ? String(drawn.shown) : 'all'} options={[['all', 'All'], ['10', 'Top 10'], ['15', '15'], ['25', '25']]} pick={(x) => void tell(run('tile.topN', x === 'all' ? { tile: id } : { tile: id, n: Number(x) }))} />}
+      {spec.mark === 'histogram' && spec.scales?.value?.type !== 'log' && <Choice label="Bars" value={String(typeof spec.x?.bin === 'number' ? spec.x.bin : 'auto')} options={[['auto', 'Auto'], ['10', '10'], ['20', '20'], ['50', '50'], ['100', '100']]} pick={(x) => change(withBins(spec, x === 'auto' ? undefined : Number(x)))} />}
     </>
   );
   const channel = (label: string, at: ChannelName) => (
     <Drop key={label} name={label} active={!!dragged} drop={drop(at, isValue(spec[at]) ? 'value' : 'dim')}>
       {isValue(spec[at]) ? <>
         <ValueRow name={label} channel={spec[at]!} ctx={ctx} pick={(p) => change(withValue(spec, at, p, ctx))} />
-        {measure(at)}
+        {canDraw(drawn, 'relative') && <Choice label="Values" value={spec[at]?.relative ? 'relative' : 'plain'} options={[['plain', 'As is'], ['relative', 'vs average']]} pick={(x) => void tell(run('tile.relative', { tile: id, relative: x === 'relative' ? 'average' : 'none' }))} />}
       </> : <>
         <ColumnRow name={label} channel={spec[at]} mark={spec.mark} ctx={ctx} pick={(c) => change(withColumn(spec, at, c, ctx))} grain={(t) => change(withGrain(spec, at, t, ctx))} />
-        {category(at)}
+        {category}
       </>}
     </Drop>
   );
@@ -360,12 +295,42 @@ function AxesTab({ tile, spec, ctx, drawn, change, tell, dragged, setProblem }: 
         : spec.mark === 'table' ? <>{dim && channel('Group by', dim)}{value && channel('Value', value)}</>
           : <>
             {channel('X axis', seen('x'))}
-            {spec.mark === 'histogram'
-              ? <section aria-label="Y axis" className={BOX}><Row label="Y axis" strong><span className="pt-1.5">How many rows are in each bar</span></Row>{scale('rows')}{grid}</section>
-              : channel('Y axis', seen('y'))}
+            {spec.mark === 'histogram' ? <Box name="Y axis"><Row label="Y axis" strong><span className="pt-1.5">How many rows are in each bar</span></Row></Box> : channel('Y axis', seen('y'))}
             {spec.mark === 'bar' && <button className="block cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink" onClick={turn}>Swap X and Y</button>}
           </>}
-      {spec.mark !== 'number' && <Drop name="Color" active={!!dragged} drop={drop('color', 'color')}><ColorRows {...{ spec, ctx, change, plotted }} /></Drop>}
+      {spec.mark !== 'number' && <Drop name="Color" active={!!dragged} drop={drop('color', 'color')}><ColorColumn {...{ spec, ctx, change, plotted: !!drawn?.type }} /></Drop>}
+    </div>
+  );
+}
+
+/** How the chart looks: its title, then a box for each axis, then the colors. */
+function StyleTab({ tile, title, spec, drawn, change, tell }: TabProps & { title: string }) {
+  const { seen } = axesOf(spec, drawn), set = settingsOf(spec), plotted = !!drawn?.type, id = tile.id;
+  const scale = (on: 'value' | 'rows') => <ScaleRows {...{ spec, on, change, cutOff: drawn?.cutOff }} />;
+  const name = (at: ChannelName) => <Row label="Name"><TextBox name="Axis name" value={spec[at]?.label ?? ''} placeholder="Its own name" save={(label) => change(withLabel(spec, at, label))} /></Row>;
+  const axis = (part: 'x' | 'y') => {
+    const at = seen(part), label = part === 'x' ? 'X axis' : 'Y axis';
+    if (!spec[at] && !(spec.mark === 'histogram' && part === 'y')) return null;
+    return (
+      <Box key={part} name={label} part={part}>
+        <p className="font-semibold">{label}</p>
+        {spec.mark === 'histogram' ? (part === 'x' ? <>{name(at)}{scale('value')}</> : scale('rows'))
+          : <>
+            {name(at)}
+            {isValue(spec[at]) ? canDraw(drawn, 'scale') && scale('value')
+              : canDraw(drawn, 'labels') && <Choice label="Labels" value={set.labels} options={[['auto', 'Auto'], ['rotate', 'Rotate'], ['hide', 'Hide']]} pick={(x) => void tell(run('tile.labels', { tile: id, labels: x as 'auto' | 'rotate' | 'hide' }))} />}
+          </>}
+      </Box>
+    );
+  };
+  return (
+    <div className="space-y-3">
+      <Box name="Title" part="title"><Row label="Title" strong><TextBox name="Title" value={title} placeholder="Its own title" save={(t) => void tell(run('tile.title', { tile: id, title: t }))} /></Row></Box>
+      {plotted && <>
+        {axis('x')}{axis('y')}
+        <Box name="Colors" part="legend"><Colors {...{ spec, change }} /></Box>
+        <Choice label="Grid" value={set.grid ? 'on' : 'off'} options={[['on', 'Lines'], ['off', 'None']]} pick={(x) => change({ look: { grid: x === 'on' } })} />
+      </>}
     </div>
   );
 }
@@ -402,69 +367,72 @@ function EndBox({ name, value, fixed, save }: { name: string; value?: number; fi
   const [text, setText] = useState(now);
   useEffect(() => setText(now), [now]);
   const done = () => { if (text.trim() !== now) save(text.trim() === '' ? null : Number(text)); };
-  return <input aria-label={name} type="number" step="any" disabled={!!fixed} title={fixed && 'Bars start at zero: their length is the value'} placeholder={fixed ?? 'Auto'} className={cx(FIELD, 'w-24 disabled:bg-faint disabled:text-muted')} value={text} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />;
+  return <input aria-label={name} type="number" step="any" disabled={!!fixed} title={fixed && 'Bars start at zero: their length is the value'} placeholder={fixed ?? 'Auto'} className={cx(FIELD, 'w-20 disabled:bg-faint disabled:text-muted')} value={text} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />;
 }
 
-/** What color shows: nothing (one color for all), the groups of a column, or a number from low to high. Under it, the colors to choose from. */
-function ColorRows({ spec, ctx, change, plotted }: { spec: ChartSpec; ctx: EditContext; change: (p: ChartPatch) => void; plotted: boolean }) {
+/** What color shows: nothing (one color for all), the groups of a column, or a number from low to high. */
+function ColorColumn({ spec, ctx, change, plotted }: { spec: ChartSpec; ctx: EditContext; change: (p: ChartPatch) => void; plotted: boolean }) {
   const name = spec.mark === 'table' ? 'Then by' : 'Color';
   const channel = spec.color, column = columnOf(channel, ctx.brief), shaded = isValue(channel);
   const columns = columnsFor('color', spec.mark, ctx), groups = columns.filter((c) => c.type !== 'number'), numbers = columns.filter((c) => c.type === 'number');
   const pick = (v: string) => change(!v ? { color: null } : v.startsWith('m:') ? { color: { measure: v.slice(2) } } : withColumn(spec, 'color', v.slice(2), ctx));
   const current = !channel ? '' : column ? `c:${column}` : `m:${refName(channel)}`;
   const listed = !column || columns.some((c) => c.name === column);
+  return (
+    <Row label={name} strong>
+      {shaded && column && (
+        <select aria-label="Color: how to combine" className={FIELD} value={channel!.aggregate} onChange={(e) => change(withValue(spec, 'color', { column, aggregate: e.target.value as Aggregate }, ctx))}>
+          {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{HOW[a]}</option>)}
+        </select>
+      )}
+      <select aria-label={name} title={`Columns with up to ${MAX_COLORS} values${canShade(spec.mark) ? ', or a number' : ''}`} className={cx(FIELD, 'flex-1')} value={current} onChange={(e) => pick(e.target.value)}>
+        <option value="">{plotted ? 'One color' : 'None'}</option>
+        {!listed && <option value={current}>{column}</option>}
+        {groups.length > 0 && <optgroup label="A color for each">{groups.map((c) => <option key={c.name} value={`c:${c.name}`}>{c.name}</option>)}</optgroup>}
+        {canShade(spec.mark) && <optgroup label="From low to high">{ctx.measures.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.label}</option>)}{numbers.map((c) => <option key={c.name} value={`c:${c.name}`}>{c.name}</option>)}</optgroup>}
+      </select>
+    </Row>
+  );
+}
+
+/** The colors to choose from: one for the whole chart, or a scheme for its groups or its numbers. */
+function Colors({ spec, change }: { spec: ChartSpec; change: (p: ChartPatch) => void }) {
+  const channel = spec.color, shaded = isValue(channel);
   const scheme = spec.scales?.color?.scheme ?? undefined;
   const schemes: readonly Scheme[] = shaded ? RAMP_SCHEMES : GROUP_SCHEMES;
   const own = shaded ? 'blues' : undefined;
-  const hue: Look['hue'] = spec.look?.hue ?? 'blue';
+  const hue: Look['hue'] = spec.look?.hue ?? 'palette';
+  if (!channel) return (
+    <Row label="Color" strong>
+      {HUE_CHOICES.map((h) => <button key={h} aria-label={h} title={h === 'palette' ? 'From the palette' : h} aria-pressed={hue === h} onClick={() => change({ look: { hue: h } })} className={cx('h-7 w-7 cursor-pointer rounded-full border-2', hue === h ? 'border-ink' : 'border-panel hover:border-line')} style={{ background: h !== 'palette' ? `var(--hue-${h})` : `var(--chart-${spec.mark === 'line' ? 'line' : 'primary'})`, boxShadow: 'inset 0 0 0 2px var(--color-panel)' }} />)}
+    </Row>
+  );
   return (
-    <>
-      <Row label={name} strong>
-        {shaded && column && (
-          <select aria-label="Color: how to combine" className={FIELD} value={channel!.aggregate} onChange={(e) => change(withValue(spec, 'color', { column, aggregate: e.target.value as Aggregate }, ctx))}>
-            {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{HOW[a]}</option>)}
-          </select>
-        )}
-        <select aria-label={name} title={`Columns with up to ${MAX_COLORS} values${canShade(spec.mark) ? ', or a number' : ''}`} className={cx(FIELD, 'flex-1')} value={current} onChange={(e) => pick(e.target.value)}>
-          <option value="">{plotted ? 'One color' : 'None'}</option>
-          {!listed && <option value={current}>{column}</option>}
-          {groups.length > 0 && <optgroup label="A color for each">{groups.map((c) => <option key={c.name} value={`c:${c.name}`}>{c.name}</option>)}</optgroup>}
-          {canShade(spec.mark) && <optgroup label="From low to high">{ctx.measures.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.label}</option>)}{numbers.map((c) => <option key={c.name} value={`c:${c.name}`}>{c.name}</option>)}</optgroup>}
-        </select>
-      </Row>
-      {plotted && !channel && (
-        <Row label="">
-          {HUE_NAMES.map((h) => <button key={h} aria-label={h} title={h} aria-pressed={hue === h} onClick={() => change({ look: { hue: h } })} className={cx('h-7 w-7 cursor-pointer rounded-full border-2', hue === h ? 'border-ink' : 'border-panel hover:border-line')} style={{ background: `var(--hue-${h})`, boxShadow: 'inset 0 0 0 2px var(--color-panel)' }} />)}
-        </Row>
-      )}
-      {plotted && channel && (
-        <Row label="Colors">
-          <div role="group" aria-label="Color scheme" className="grid w-full grid-cols-2 gap-1.5">
-            {[...(own ? [] : [undefined]), ...schemes].map((s) => {
-              const on = (scheme ?? own) === s;
-              return (
-                <button key={s ?? 'own'} aria-label={s ?? 'datapier'} aria-pressed={on} onClick={() => change({ scales: { color: { scheme: s && s !== own ? s : null } } })} className={cx('cursor-pointer rounded-lg border p-1.5 text-left', on ? 'border-ink' : 'border-line hover:border-edge')}>
-                  <span aria-hidden className="flex h-3.5 overflow-hidden rounded">{schemeColors(s).map((c, i) => <i key={i} className="flex-1" style={{ background: c }} />)}</span>
-                  <span className={cx('mt-1 block text-[11px]', on ? 'text-ink' : 'text-muted')}>{SCHEME_NAMES[s ?? 'own']}</span>
-                </button>
-              );
-            })}
-          </div>
-        </Row>
-      )}
-    </>
+    <Row label="Colors" strong>
+      <div role="group" aria-label="Color scheme" className="grid w-full grid-cols-2 gap-1.5">
+        {[...(own ? [] : [undefined]), ...schemes].map((s) => {
+          const on = (scheme ?? own) === s;
+          return (
+            <button key={s ?? 'own'} aria-label={s ?? 'palette'} aria-pressed={on} onClick={() => change({ scales: { color: { scheme: s && s !== own ? s : null } } })} className={cx('cursor-pointer rounded-lg border p-1.5 text-left', on ? 'border-ink' : 'border-line hover:border-edge')}>
+              <span aria-hidden className="flex h-3.5 overflow-hidden rounded">{schemeColors(s).map((c, i) => <i key={i} className="flex-1" style={{ background: c }} />)}</span>
+              <span className={cx('mt-1 block text-[11px]', on ? 'text-ink' : 'text-muted')}>{SCHEME_NAMES[s ?? 'own']}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Row>
   );
 }
 
 const SCHEME_NAMES: Record<Scheme | 'own', string> = {
-  own: 'DataPier', observable10: 'Observable 10', tableau10: 'Tableau 10', category10: 'Category 10', dark2: 'Dark 2', set2: 'Set 2',
+  own: 'Palette', observable10: 'Observable 10', tableau10: 'Tableau 10', category10: 'Category 10', dark2: 'Dark 2', set2: 'Set 2',
   blues: 'Blues', greens: 'Greens', oranges: 'Oranges', purples: 'Purples', ylgnbu: 'Yellow, green, blue', ylorrd: 'Yellow, orange, red', viridis: 'Viridis', cividis: 'Cividis',
 };
 
 function MarksTab({ tile, spec, drawn, change, tell }: TabProps) {
   const type = drawn?.type;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-part="marks">
       {spec.mark === 'line' && <Choice label="Line" value={spec.look?.curve ?? 'straight'} options={[['straight', 'Straight'], ['smooth', 'Smooth']]} pick={(x) => change({ look: { curve: x as 'straight' | 'smooth' } })} />}
       <Notes tile={tile} notes={spec.notes ?? []} categories={type !== 'line-over-time' && type !== 'histogram'} tell={tell} />
     </div>
@@ -477,7 +445,7 @@ function MarksTab({ tile, spec, drawn, change, tell }: TabProps) {
 function Row({ label, children, strong }: { label: string; children: ReactNode; strong?: boolean }) {
   return (
     <div className="flex items-start gap-2">
-      <span className={cx('w-[66px] shrink-0 pt-2', strong ? 'font-semibold text-ink' : 'text-muted')}>{label}</span>
+      <span className={cx('w-[56px] shrink-0 pt-2', strong ? 'font-semibold text-ink' : 'text-muted')}>{label}</span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">{children}</div>
     </div>
   );
@@ -486,26 +454,28 @@ function Row({ label, children, strong }: { label: string; children: ReactNode; 
 /** `options`: id, words, why it can't be picked, if it can't, and a small picture. */
 function Choice({ label, value, options, pick, large }: { label: string; value: string; options: [string, string, string?, string?][]; pick: (v: string) => unknown; large?: boolean }) {
   return (
-    <div className={large ? '' : 'flex items-center gap-2'}>
-      <span className={large ? 'mb-1.5 block text-muted' : 'w-[66px] shrink-0 text-muted'}>{label}</span>
-      {options.map(([id, text, why, d]) => (
-        <button
-          key={id} disabled={!!why} title={why || undefined} aria-pressed={id === value} onClick={() => void pick(id)}
-          className={cx('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium', large && 'mb-1 mr-1.5', why ? 'cursor-not-allowed border-line bg-faint text-edge' : 'cursor-pointer', !why && (id === value ? 'border-ink bg-ink text-on-ink' : 'border-line bg-panel text-ink-2 hover:border-edge hover:text-ink'))}
-        >
-          {d && <Icon d={d} />}{text}
-        </button>
-      ))}
+    <div className={large ? '' : 'flex items-start gap-2'}>
+      <span className={large ? 'mb-1.5 block text-muted' : 'w-[56px] shrink-0 pt-1.5 text-muted'}>{label}</span>
+      <div className={large ? 'grid grid-cols-2 gap-1.5' : 'flex min-w-0 flex-1 flex-wrap gap-1.5'}>
+        {options.map(([id, text, why, d]) => (
+          <button
+            key={id} disabled={!!why} title={why || undefined} aria-pressed={id === value} onClick={() => void pick(id)}
+            className={cx('inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 font-medium', why ? 'cursor-not-allowed border-line bg-faint text-edge' : 'cursor-pointer', !why && (id === value ? 'border-ink bg-ink text-on-ink' : 'border-line bg-panel text-ink-2 hover:border-edge hover:text-ink'))}
+          >
+            {d && <Icon d={d} />}{text}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
 /** Saved when you leave it or press Enter, so each keystroke isn't a step to undo. */
-function TextBox({ name, value, placeholder, save, large }: { name: string; value: string; placeholder: string; save: (v: string) => void; large?: boolean }) {
+function TextBox({ name, value, placeholder, save }: { name: string; value: string; placeholder: string; save: (v: string) => void }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const done = () => { if (text.trim() !== value) save(text); };
-  return <input aria-label={name} className={large ? 'h-8 w-full rounded-lg border border-transparent px-2 text-sm font-semibold outline-none hover:border-line focus:border-accent' : cx(FIELD, 'w-full')} maxLength={80} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />;
+  return <input aria-label={name} className={cx(FIELD, 'w-full')} maxLength={80} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => e.key === 'Enter' && done()} />;
 }
 
 /** Columns in a drop-down, grouped by what they hold. */
@@ -583,23 +553,27 @@ function Notes({ tile, notes, categories, tell }: { tile: Tile; notes: Note[]; c
   return (
     <>
       {categories && <Choice label="Highlight" value={!rank ? 'none' : rank.top && rank.bottom ? 'both' : rank.top ? 'high' : 'low'} options={[['none', 'None'], ['high', '3 highest'], ['low', '3 lowest'], ['both', 'Both']]} pick={highlight} />}
-      <form onSubmit={(e) => { e.preventDefault(); void write([...notes, { kind: 'line', value: Number(line.value), label: line.label.trim() }]).then(() => setLine({ value: '', label: '' })); }}>
-        <Row label="Line at">
-          <input aria-label="Line value" type="number" step="any" required placeholder="Value" className={cx(FIELD, 'w-24')} value={line.value} onChange={(e) => setLine({ ...line, value: e.target.value })} />
-          <input aria-label="Line name" required maxLength={40} placeholder="Name, e.g. Target" className={cx(FIELD, 'w-36')} value={line.label} onChange={(e) => setLine({ ...line, label: e.target.value })} />
-          <button className="cursor-pointer font-medium text-accent hover:underline">Add line</button>
-        </Row>
-      </form>
-      {categories && (
-        <form onSubmit={(e) => { e.preventDefault(); void write([...notes, { kind: 'callout', category: callout.category, text: callout.text.trim() }]).then(() => setCallout({ category: '', text: '' })); }}>
-          <Row label="Note on">
-            <select aria-label="Note on" required className={cx(FIELD, 'w-24')} value={callout.category} onChange={(e) => setCallout({ ...callout, category: e.target.value })}>
-              <option value="">Which</option>{names.map((n) => <option key={n}>{n}</option>)}
-            </select>
-            <input aria-label="Note text" required maxLength={40} placeholder="A few words" className={cx(FIELD, 'w-36')} value={callout.text} onChange={(e) => setCallout({ ...callout, text: e.target.value })} />
-            <button className="cursor-pointer font-medium text-accent hover:underline">Add note</button>
+      <Box name="Reference line" part="line">
+        <form onSubmit={(e) => { e.preventDefault(); void write([...notes, { kind: 'line', value: Number(line.value), label: line.label.trim() }]).then(() => setLine({ value: '', label: '' })); }}>
+          <Row label="Line at" strong>
+            <input aria-label="Line value" type="number" step="any" required placeholder="Value" className={cx(FIELD, 'w-20')} value={line.value} onChange={(e) => setLine({ ...line, value: e.target.value })} />
+            <input aria-label="Line name" required maxLength={40} placeholder="Name, e.g. Target" className={cx(FIELD, 'flex-1')} value={line.label} onChange={(e) => setLine({ ...line, label: e.target.value })} />
+            <button className="cursor-pointer font-medium text-accent hover:underline">Add line</button>
           </Row>
         </form>
+      </Box>
+      {categories && (
+        <Box name="Note" part="note">
+          <form onSubmit={(e) => { e.preventDefault(); void write([...notes, { kind: 'callout', category: callout.category, text: callout.text.trim() }]).then(() => setCallout({ category: '', text: '' })); }}>
+            <Row label="Note on" strong>
+              <select aria-label="Note on" required className={cx(FIELD, 'w-20')} value={callout.category} onChange={(e) => setCallout({ ...callout, category: e.target.value })}>
+                <option value="">Which</option>{names.map((n) => <option key={n}>{n}</option>)}
+              </select>
+              <input aria-label="Note text" required maxLength={40} placeholder="A few words" className={cx(FIELD, 'flex-1')} value={callout.text} onChange={(e) => setCallout({ ...callout, text: e.target.value })} />
+              <button className="cursor-pointer font-medium text-accent hover:underline">Add note</button>
+            </Row>
+          </form>
+        </Box>
       )}
       {others.length > 0 && (
         <ul className="space-y-1">
@@ -659,13 +633,13 @@ function AddFilter({ tile, ctx, tell }: { tile: string; ctx: EditContext; tell: 
       </Row>
       {column && (ranged ? (
         <Row label="Between">
-          {(['min', 'max'] as const).map((k) => <input key={k} aria-label={k === 'min' ? 'From' : 'To'} type={f!.type === 'time' ? 'date' : 'number'} step={f!.type === 'time' ? undefined : 'any'} placeholder={k === 'min' ? 'From' : 'To'} className={cx(FIELD, 'w-36')} value={range[k]} onChange={(e) => setRange({ ...range, [k]: e.target.value })} />)}
+          {(['min', 'max'] as const).map((k) => <input key={k} aria-label={k === 'min' ? 'From' : 'To'} type={f!.type === 'time' ? 'date' : 'number'} step={f!.type === 'time' ? undefined : 'any'} placeholder={k === 'min' ? 'From' : 'To'} className={cx(FIELD, 'w-28 flex-1')} value={range[k]} onChange={(e) => setRange({ ...range, [k]: e.target.value })} />)}
         </Row>
       ) : (
         <>
           <Choice label="Rows" value={how} options={[['keep', 'Only these'], ['drop', 'All except these']]} pick={(x) => setHow(x as 'keep' | 'drop')} />
           <input aria-label="Find a value" placeholder="Find a value" className={cx(FIELD, 'w-full')} value={find} onChange={(e) => setFind(e.target.value)} />
-          <div className="max-h-36 overflow-y-auto rounded border border-line p-1.5">
+          <div className="max-h-60 overflow-y-auto rounded border border-line p-1.5">
             {!values ? <p className="text-muted">Loading…</p> : !listed.length ? <p className="text-muted">No value matches.</p> : listed.map((v) => (
               <label key={v} className="flex cursor-pointer items-center gap-1.5 py-0.5">
                 <input type="checkbox" checked={picked.includes(v)} disabled={!picked.includes(v) && picked.length >= MOST_PICKED} onChange={(e) => setPicked(e.target.checked ? [...picked, v] : picked.filter((x) => x !== v))} />

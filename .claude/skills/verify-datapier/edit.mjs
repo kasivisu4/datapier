@@ -294,7 +294,8 @@ export async function checkEditor({ page, out }, drive) {
   // A new chart, then all of it undone.
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   const before = await ev(`document.querySelectorAll('section[data-tile]').length`);
-  await clickOn(page, '+ Add chart', button('Add chart'));
+  await clickOn(page, 'the dashboard menu', `document.querySelector('button[aria-label="More for this dashboard"]')`);
+  await clickOn(page, 'Add chart', `document.querySelector('button[aria-label="Add chart"]')`);
   await until('its editor to open', () => ev(`document.querySelectorAll('section[data-tile]').length === ${before + 1} && !!document.querySelector('[role=dialog]')`), 8000);
   tile = await ev(`document.querySelector('[role=dialog]').dataset.for`);
   await choice('Chart', 'Table');

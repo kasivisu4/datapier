@@ -7,17 +7,21 @@ import type { FieldInfo } from './semantic';
 import { AGGREGATES, isDimension, isValue, refName, TIME_UNITS, type Aggregate, type Channel, type ChannelName, type ChannelRef, type ChartPatch, type ChartSpec, type Mark, type Note, type TimeUnit } from './chartSpec';
 
 /** @guide charts 0
- * Click the pencil on a chart. Every change shows on the picture as you make it. [[Discard]] puts the dashboard back as it was when you opened the editor.
+ * Click the pencil on a chart in Explore. Its options open on the right, beside the dashboard, and the chart itself changes as you go. Select another chart to change that one.
  *
- * ![The chart editor: the picture on the left, the options on the right](/editor.webp)
+ * ![A chart's options, docked beside the dashboard](/editor.webp)
  *
  * {{editorTabs}}
+ *
+ * While it is open, [[Undo]] takes back one change at a time and [[Undo all]] takes back everything since you opened it. Once it is closed, one [[Undo]] does.
+ *
+ * To say it in words instead, type in the bar at the bottom: it is aimed at the selected chart. The chart's spec, as text, is under [[Edit as spec]] in its ⋯ menu.
  */
 
 /** @guide charts 10 Kinds of chart
  * {{kinds}}
  *
- * [[+ Add chart]] on the dashboard makes a new one.
+ * [[Add]] a **Chart** on the dashboard makes a new one.
  */
 
 export interface EditContext {
@@ -39,12 +43,12 @@ export const CHART_KINDS: { id: Mark | 'area' | 'list'; label: string; goodFor: 
   { id: 'number', label: 'Number', goodFor: 'One headline figure', icon: 'M6 3L4 13M12 3l-2 10M3 6h11M2 10h11' },
 ];
 
+/** The tabs of the chart inspector, in order. */
 export const EDITOR_TABS = [
-  { id: 'prompt', label: 'Prompt', about: 'Say what to change, in words' },
-  { id: 'axes', label: 'Axes & color', about: 'For each axis and the color: its column, how values are combined, its scale and range, sorting and labels' },
+  { id: 'data', label: 'Data', about: 'The column on each axis and in the color, how values are combined, sorting, and how many are shown' },
+  { id: 'mark', label: 'Mark', about: 'The kind of chart, the shape of a line, highlights, target lines and notes' },
+  { id: 'style', label: 'Style', about: 'The title, the name, scale and range of each axis, labels, grid lines and colors' },
   { id: 'filter', label: 'Filter', about: 'Which rows this chart, or the whole dashboard, shows' },
-  { id: 'marks', label: 'Marks', about: 'The shape of a line, highlights, target lines and notes' },
-  { id: 'spec', label: 'Spec', about: 'The chart spec as text: change it and apply. Its Mosaic spec is there to copy or export' },
 ] as const;
 
 /** Most groups a color channel may hold: the categorical palette has 8 validated hues, used in order. */

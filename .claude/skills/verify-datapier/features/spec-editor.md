@@ -19,10 +19,10 @@ The Spec tab: a chart's Mosaic spec as YAML, with the chart it draws beside it.
 
 Preconditions: the baseline. `retype <old> => <new>` selects text in the editor with the mouse and types over it.
 
-- **Edit and reset.** `drive.mjs steps "click Spec" "see No problems" "pick Chart to edit | Default rate by grade" "see No problems" "retype #4269d0 => #d97706" "see Edited" "see Drawing…" "see No problems" "shot orange" "click Reset" "gone Edited"`
-- **Mistake.** `drive.mjs steps "click Spec" "see No problems" "retype lineY => lineZ" "see Unrecognized mark type: lineZ" "shot wrong"`
-- **Side pane.** `drive.mjs steps "click Spec" "pick Chart to edit | Whole dashboard" "see Shown at" "shot pane" --width 760`
-- **Read-only.** `drive.mjs steps "click Spec" "see No problems" "retype from: loans => from: secrets" "see not a loaded dataset"`
+- **Edit and reset.** `drive.mjs steps "go Build" "click Spec" "see No problems" "pick Chart to edit | Default rate by grade" "see No problems" "retype #4269d0 => #d97706" "see Edited" "see Drawing…" "see No problems" "shot orange" "click Reset" "gone Edited"`
+- **Mistake.** `drive.mjs steps "go Build" "click Spec" "see No problems" "retype lineY => lineZ" "see Unrecognized mark type: lineZ" "shot wrong"`
+- **Side pane.** `drive.mjs steps "go Build" "click Spec" "pick Chart to edit | Whole dashboard" "see Shown at" "shot pane" --width 760`
+- **Read-only.** `drive.mjs steps "go Build" "click Spec" "see No problems" "retype from: loans => from: secrets" "see not a loaded dataset"`
 
 ## Gotchas
 
