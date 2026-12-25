@@ -37,7 +37,7 @@ export function Button({ variant = 'default', size = 'md', className, ...p }: Bu
 }
 
 /** A card on the dashboard: which Tile it is, its place in the grid, what a press on its header starts (a drag), and the edges to pull. Without those two it stays where it is. */
-export interface CardTile { id: string; place?: CSSProperties; grab?: (e: PointerEvent) => void; edges?: ReactNode }
+export interface CardTile { id: string; place?: CSSProperties; grab?: (e: PointerEvent) => void; edges?: ReactNode; /** It fills the window (ui/fullView.ts). */ full?: boolean }
 
 /**
  * A card. On the dashboard its header has the title, `info` beside it and the one-line `takeaway` under it; `actions`
@@ -45,9 +45,10 @@ export interface CardTile { id: string; place?: CSSProperties; grab?: (e: Pointe
  */
 export function Card({ title, right, children, className, tone, tile, info, takeaway, actions }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; tone?: 'dashed'; tile?: CardTile; info?: ReactNode; takeaway?: ReactNode; actions?: ReactNode }) {
   return (
-    <section data-tile={tile?.id} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-edge!', className)}>
+    <section data-tile={tile?.id} data-full={tile?.full ? '' : undefined} role={tile?.full ? 'dialog' : undefined} aria-modal={tile?.full || undefined} style={tile?.place} className={cx(tile && 'group/card relative min-w-0', 'card', tone === 'dashed' && 'border-dashed! border-edge!', className)}>
       {(title || right) && (
-        <header className="flex items-start justify-between gap-2 px-4 pt-3 pb-1">
+        // On the dashboard, as Brief sets it: room above the title, and the same 16px on each side, which CARD_INSET counts.
+        <header className={cx('flex items-start justify-between gap-2 px-4', tile ? 'pt-[18px]' : 'pt-3 pb-1')}>
           {tile ? (
             <div className={cx('relative min-w-0 max-w-full shrink-0 grow', tile.grab && 'cursor-grab')} onPointerDown={tile.grab} title={tile.grab && 'Drag to move this chart'}>
               {tile.grab && <span data-grip aria-hidden className="grip absolute -left-3 top-0 flex h-6 w-3 touch-none items-center justify-center text-hint">
@@ -55,18 +56,19 @@ export function Card({ title, right, children, className, tone, tile, info, take
               </span>}
               <div className="min-w-0 pt-0.5">
                 <div className="flex items-start gap-1">
-                  <h3 className="line-clamp-2 min-w-0 text-[13px] font-semibold text-ink">{title}</h3>
+                  <h3 className="line-clamp-2 min-w-0 text-[16px] font-semibold leading-6 text-ink">{title}</h3>
                   {info}
                 </div>
                 {takeaway}
               </div>
             </div>
           ) : <h3 className="text-[13px] font-semibold text-ink">{title}</h3>}
-          <div className={cx('flex min-h-6 items-center justify-end gap-1.5', tile ? 'min-w-0' : 'shrink-0')}>{right}</div>
+          {/* What a card says about itself besides its title waits for the pointer or the keyboard, so a card at rest is calm. */}
+          <div className={cx('flex min-h-6 items-center justify-end gap-1.5', tile ? 'calm min-w-0' : 'shrink-0')}>{right}</div>
         </header>
       )}
       {actions && <div className="quiet">{actions}</div>}
-      <div className="px-4 pb-3 pt-1" data-body>{children}</div>
+      <div className={cx('px-4', tile ? 'pb-[18px] pt-2' : 'pb-3 pt-1')} data-body>{children}</div>
       {tile?.edges}
     </section>
   );

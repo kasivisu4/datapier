@@ -61,6 +61,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Expand this chart**, in Explore and Brief, shows one chart full screen, drawn again at that size. **Exit full screen** or Esc puts it back; nothing on the dashboard moves, and it isn't undone or shared. In Explore, chart cards now read like Brief's: larger titles, more room, the takeaway beside a rule, and badges only when you point at or select a chart. The line with the file and its rows is off the cards: it is in the pane on the right, with the definitions and the query, once a chart is selected.
 - Filters that fit their data: a toggle for yes or no, chips for a few values, a searchable list for many, a slider over a small histogram for numbers, presets for dates and a search box for text. In a list beside the charts in Explore, in one line in Brief. A connected model chooses the columns and controls; without one, the column's type does. `layout.filterRail` takes `controls`.
 - Choose how much the headline numbers say: **Auto** leaves it to the model, or pick Compact, Standard or Detailed for all of them, or − and + on one. **Reset to AI** hands it back. New Tool: `layout.kpis`.
 - Click any part of a chart to select it: a bar, a point, a line, an axis, the legend or the average line. A bar still filters the other charts. With the chart's options open, they go to that part. Tab and the arrow keys work too.

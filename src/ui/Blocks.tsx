@@ -137,11 +137,11 @@ function Suggested({ on }: { on: string }) {
 }
 
 /** A line of text that turns into a box when clicked. An empty one takes the line away. */
-function LineEdit({ value, label, placeholder, className, max, save, open, onClose }: { value: string; label: string; placeholder: string; className?: string; max: number; save: (text: string) => unknown; open?: boolean; onClose?: () => void }) {
+function LineEdit({ value, label, placeholder, className, max, save, open, onClose, lines = 1 }: { value: string; label: string; placeholder: string; className?: string; max: number; save: (text: string) => unknown; open?: boolean; onClose?: () => void; /** How many lines it shows before it is cut short. */ lines?: 1 | 2 }) {
   const [draft, setDraft] = useState<string | null>(open ? value : null);
   const cancelled = useRef(false);
   const close = () => { setDraft(null); onClose?.(); };
-  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; setDraft(value); }} className={cx('block max-w-full cursor-text truncate rounded text-left hover:bg-wash', !value && 'text-hint', className)}>{value || placeholder}</button>;
+  if (draft === null) return <button type="button" title={value ? `${value}\nClick to edit` : label} aria-label={value ? `${label}: ${value}` : label} onClick={() => { cancelled.current = false; setDraft(value); }} className={cx('block max-w-full cursor-text rounded text-left hover:bg-wash', lines === 2 ? 'line-clamp-2' : 'truncate', !value && 'text-hint', className)}>{value || placeholder}</button>;
   return (
     <input
       autoFocus value={draft} maxLength={max} aria-label={label} placeholder={placeholder} className={cx('block w-full rounded bg-transparent outline-none ring-1 ring-edge', className)}
@@ -155,16 +155,18 @@ function LineEdit({ value, label, placeholder, className, max, save, open, onClo
   );
 }
 
-/** The line under a chart's title. `room`: a card beside it has one, so this one keeps the space and the plots stay level. */
+/**
+ * What to take from a chart, under its title beside a rule, set as Brief sets it, and written in place. Two lines, always
+ * as high. `room`: a card beside it has one, so this one keeps the space and the plots stay level.
+ */
 export function ChartTakeaway({ tile, takeaway, room, narrowed, editing, onClose }: { tile: string; takeaway?: Takeaway; room: boolean; narrowed: boolean; editing: boolean; onClose: () => void }) {
-  if (!takeaway && !editing) return room ? <div aria-hidden className="h-5" /> : null;
+  if (!takeaway && !editing) return room ? <div aria-hidden className="mt-2 h-11" /> : null;
   return (
-    <div className="flex h-5 min-w-0 items-center gap-2" onPointerDown={(e) => e.stopPropagation()}>
+    <div data-takeaway className="mt-2 flex h-11 min-w-0 items-start gap-2 border-l-2 border-ink pl-3" onPointerDown={(e) => e.stopPropagation()}>
       <div className="min-w-0 flex-1">
-        <LineEdit key={String(editing)} open={editing} onClose={onClose} value={takeaway?.text ?? ''} label="Takeaway" placeholder="What should someone take from this chart?" max={160} className="text-[12px] leading-5 text-ink-2" save={(text) => run('chart.takeaway', { tile, text })} />
+        <LineEdit key={String(editing)} open={editing} onClose={onClose} value={takeaway?.text ?? ''} label="Takeaway" placeholder="What should someone take from this chart?" max={160} lines={2} className="text-[14px] leading-[22px] text-ink" save={(text) => run('chart.takeaway', { tile, text })} />
       </div>
-      {!editing && takeaway?.suggested && <Suggested on={tile} />}
-      {!editing && narrowed && <Stale />}
+      {!editing && (takeaway?.suggested || narrowed) && <span className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5">{takeaway?.suggested && <Suggested on={tile} />}{narrowed && <Stale />}</span>}
     </div>
   );
 }

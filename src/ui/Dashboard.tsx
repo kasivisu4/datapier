@@ -17,7 +17,7 @@ import { Maturing, Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
 import type { Suggestion, TileFacts } from '../core/tileFacts';
 import { buildSpec, drawFactsOf, type DrawFacts } from '../spec/buildSpec';
-import { COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
+import { CHROME, COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
 import { autoTitle } from '../spec/compile';
 import type { EditContext } from '../core/chartEdit';
 import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog } from './ChartEditor';
@@ -31,6 +31,8 @@ import { useArranging } from './drag';
 import { readable } from '../core/number';
 import { pickQuestions } from '../core/questions';
 import { useWidth } from './width';
+import { Icon } from './icons';
+import { closeIfGone, fullFrame, fullInset, useFullScreen, useFullView } from './fullView';
 
 // Kept up to date with no dashboard on screen too: a question in Brief reads it, and can let go of it there.
 dashboardFilter.addEventListener('value', () => {
@@ -80,6 +82,8 @@ function useChrome(grid: React.RefObject<HTMLDivElement | null>, ids: string, se
     const measure = () => {
       const now: Record<string, number> = {};
       for (const card of grid.current?.querySelectorAll<HTMLElement>(':scope > [data-tile]') ?? []) {
+        // A chart filling the window is drawn for the window: its card says nothing about its place in the grid.
+        if (card.dataset.full !== undefined) continue;
         // A block is only its words: their height is all the room it needs.
         const words = card.dataset.block && card.querySelector<HTMLElement>(':scope > [data-body]');
         if (words) { now[card.dataset.tile!] = words.offsetHeight + (card.offsetHeight - card.clientHeight); continue; }
@@ -200,7 +204,14 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
 
   const arranging = useArranging({ slots, cells, width: w, setPreview });
   const shownIds = cells.map((c) => c.id);
-  useChrome(arranging.grid, built ? `${shownIds.join()} ${presenting}` : '', setChrome);
+  // One chart filling the window, if it is still on the dashboard. Leaving the page closes it.
+  const wantFull = useFullView((s) => s.tile);
+  const full = wantFull && shownIds.includes(wantFull) && !presenting ? wantFull : null;
+  const view = useFullScreen(full);
+  // Hidden, removed or put away while it filled the window: it doesn't fill it again when it comes back.
+  useEffect(() => { if (wantFull && !full) closeIfGone(shownIds, presenting); });
+  useEffect(() => () => useFullView.getState().close(), []);
+  useChrome(arranging.grid, built ? `${shownIds.join()} ${presenting} ${full}` : '', setChrome);
 
   // Presenting, → and ← light up one chart after another.
   const stops = shownIds.filter((id) => { const t = tiles.find((x) => x.id === id); return t && !isBlock(t); }).join('\n');
@@ -251,23 +262,37 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
           const part = selectedPart?.tile === t.id ? selectedPart : null;
           const ring = cx(isSelected && 'ring-1 ring-select', arranging.moving === t.id && 'landing', lit && !isSelected && 'dimmed');
           const parts: PartHands = { on: part?.part ?? null, pick: (p, name) => (p ? selectTile(t.id, { part: p, name }) : unpick(t.id)) };
-          const tile: CardTile = reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), edges: arranging.edges(t.id, { height: !isBlock(t) }) };
+          const isFull = full === t.id;
+          // At full screen nothing moves or resizes, and the chart is drawn for the window.
+          const tile: CardTile = isFull ? { id: t.id, place: placeOf(cell.box), full: true } : reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), edges: arranging.edges(t.id, { height: !isBlock(t) }) };
           if (isBlock(t)) return <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
+          const at: Cell = isFull ? { ...cell, ...fullFrame(view, chrome[t.id] ?? CHROME, cell.frame, fullInset(view.width)) } : cell;
+          const expand = (
+            <button
+              type="button" data-expand={isFull ? undefined : ''} data-exit-full={isFull ? '' : undefined}
+              aria-label={isFull ? 'Exit full screen' : 'Expand this chart'} title={isFull ? 'Exit full screen (Esc)' : 'Expand this chart'}
+              onClick={() => (isFull ? useFullView.getState().close() : useFullView.getState().open(t.id))}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink"
+            ><Icon name={isFull ? 'compress' : 'expand'} size={14} /></button>
+          );
+          // Asking goes to the prompt box, which the full-screen chart covers: it closes first.
+          const ask = (then: () => void) => () => { useFullView.getState().close(); if (!isSelected) selectTile(t.id); then(); };
           const chart = t.source.kind === 'brief' || t.source.kind === 'chart';
           const what = part && <span data-part-name className="max-w-40 truncate px-1.5 text-[12px] font-medium text-select" title="Selected on this chart. Esc lets go">{partWords(part)}</span>;
           const menu = presenting ? null : reading ? (
-            <>{what}<IconButton icon="ask" label="Ask about this" onClick={() => { if (!isSelected) selectTile(t.id); openAnswers(true); requestAnimationFrame(focusPrompt); }} /></>
+            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{expand}</>
           ) : (
             <>
               {what}
-              <IconButton icon="ask" label="Ask about this" onClick={() => { if (!isSelected) selectTile(t.id); focusPrompt(); }} />
-              <EditButton on={inspected === t.id} onClick={() => (inspected === t.id ? letGo() : inspect(t.id))} />
+              <IconButton icon="ask" label="Ask about this" onClick={ask(focusPrompt)} />
+              {!isFull && <EditButton on={inspected === t.id} onClick={() => (inspected === t.id ? letGo() : inspect(t.id))} />}
+              {expand}
               <SuggestionBadge tile={t.id} list={suggestions.get(t.id) ?? []} />
               <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
             </>
           );
           const says = reading ? <ReadingTakeaway takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} /> : <ChartTakeaway tile={t.id} takeaway={t.takeaway} room={levels.has(cell.box.y)} narrowed={narrowed} editing={saying === t.id} onClose={() => setSaying(null)} />;
-          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={cell} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
+          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
           const c = chartById.get(t.id);
@@ -284,11 +309,11 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
                 // Number and table charts are drawn from rows, not a Mosaic plot.
                 !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>
-                    : <DrawnRows tile={t.id} height={cell.frame.height}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={cell.width} frame={cell.frame} /></DrawnRows>
+                    : <DrawnRows tile={t.id} height={at.frame.height}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={at.width} frame={at.frame} /></DrawnRows>
               ) : c.list ? (
-                <ListChart keep={t.id} list={c.list} frame={cell.frame} hue={specs.get(t.id)?.look?.hue} version={version} onPick={(name) => parts.pick(name ? 'marks' : null, name ?? undefined)} />
+                <ListChart keep={t.id} list={c.list} frame={at.frame} hue={specs.get(t.id)?.look?.hue} version={version} onPick={(name) => parts.pick(name ? 'marks' : null, name ?? undefined)} />
               ) : (
-                <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={cell.width} frame={cell.frame} />
+                <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={isFull ? { ...c.spec, width: at.width, height: at.frame.height } : c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={at.width} frame={at.frame} />
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
               {maturing(specs.get(t.id)) && <p className="mt-2 text-[12px] leading-[1.4] text-muted">{maturing(specs.get(t.id))}</p>}
@@ -308,6 +333,7 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
             </Card>
           );
         })}
+        {full && <div className="full-veil" aria-hidden onClick={() => useFullView.getState().close()} />}
         {/* An empty space shows itself while a chart is being moved, and takes a new one otherwise. */}
         {!reading && arranging.holes.map((h) => (
           <div key={`${h.x}-${h.y}`} data-hole style={placeOf(h)} className={cx('group/hole flex items-center justify-center rounded-xl border border-dashed text-xs transition-colors', arranging.moving ? 'border-edge bg-faint' : 'border-transparent hover:border-line')}>
@@ -371,7 +397,7 @@ export function Dashboard({ reading = false, dock = null, onDefinitions = () => 
           before={shownIds[shownIds.indexOf(inspected) - 1]} after={shownIds[shownIds.indexOf(inspected) + 1]}
         />
       )}
-      {sourced && shownIds.includes(sourced) && !isBlock(tileById.get(sourced)!) && (
+      {sourced && !full && shownIds.includes(sourced) && !isBlock(tileById.get(sourced)!) && (
         <ChartSourcePanel dock={dock} tile={tileById.get(sourced)!} title={titleFor(sourced)} fields={usesOf(sourced)} onEdit={() => inspect(sourced)} />
       )}
       {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}

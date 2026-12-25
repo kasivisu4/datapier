@@ -192,10 +192,19 @@ mark { background: transparent; color: var(--color-ink); font-weight: 600; text-
 /* With a part of the chart selected they stay: its name is there, and what can be done with it. */
 .quiet:has([data-part-name]) { opacity: 1; }
 [data-lifted] > .quiet { visibility: hidden; }
-/* How to move or zoom a chart: there when the pointer is on it, and out of the way when reading. */
-.grip, .hint { opacity: 0; transition: opacity 120ms ease-out; }
-.group\/card:hover .grip, .group\/card:hover .hint, .group\/card:focus-within .grip, .group\/card:focus-within .hint, [data-lifted] .grip { opacity: 1; }
-@media (hover: none) { .grip, .hint { opacity: 1; } }
+/* How to move or zoom a chart, and where its numbers come from: there when the pointer or the keyboard is on it, or it is
+   selected, and out of the way at rest. On touch they always show. */
+.grip, .hint, .calm { opacity: 0; transition: opacity 120ms ease-out; }
+.group\/card:hover :is(.grip, .hint, .calm), .group\/card:focus-within :is(.grip, .hint, .calm), .group\/card.ring-select .calm, [data-full] .calm, .calm:has([aria-expanded="true"]), [data-lifted] .grip { opacity: 1; }
+@media (hover: none) { .grip, .hint, .calm { opacity: 1; } }
+
+/* One chart filling the window (ui/fullView.ts), over a veil. Its actions stay in sight, inside its top edge. */
+[data-tile][data-full] { position: fixed; inset: 24px; z-index: 70; overflow: auto; overscroll-behavior: contain; box-shadow: 0 24px 64px -12px light-dark(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.6)); animation: menu-in 150ms ease-out; }
+[data-tile][data-full] > header { padding-right: 168px; }
+[data-tile][data-full] > .quiet { top: 14px; right: 14px; opacity: 1; visibility: visible; }
+/* The same room as fullInset() in ui/fullView.ts, which the chart is drawn for. */
+@media (max-width: 639px) { [data-tile][data-full] { inset: 8px; } [data-tile][data-full] > header { padding-right: 16px; padding-top: 52px; } }
+.full-veil { position: fixed; inset: 0; z-index: 69; background: light-dark(rgb(24 24 27 / 0.32), rgb(0 0 0 / 0.6)); backdrop-filter: blur(2px); animation: answers-in 150ms ease-out; }
 
 /* A range with two ends: two sliders on one track. Only their thumbs take the pointer, so either can be reached. */
 /* The track sits half a thumb in from each side, so the round ends never stand past the card. */
