@@ -103,8 +103,8 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, onPick, o
     let alive = true;
     const filtered = view !== pack.viewName, words = filtered ? narrowing().says : [];
     const keep = (row: Record<string, unknown>) => setGot({ view, key, row, says: words });
-    void query(`SELECT ${select} FROM "${pack.viewName}"`, 'KPIs').then((r) => { if (alive) { setBase(r[0]); if (!filtered) keep(r[0]); } }, () => {});
-    if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) keep(r[0]); }, () => {});
+    void query(`SELECT ${select} FROM "${pack.viewName}"`, 'KPIs').then((r) => { if (alive) { setBase(r[0]); if (!filtered) keep(r[0]); } }, () => { if (alive && !filtered) keep({}); });
+    if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) keep(r[0]); }, () => { if (alive) keep({}); }); // Unread: a dash, not a shimmer that never ends.
     let last = 0;
     const read = async () => {
       const where = filterWhere(true), at = ++last;

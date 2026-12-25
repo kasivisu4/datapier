@@ -21,6 +21,7 @@ import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
 import { storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { plainNumber } from '../core/number';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
 import { ArrowMessages, arrowPiece } from '../core/clickhouse';
@@ -244,10 +245,8 @@ export async function exec(sql: string, source = 'DataPier'): Promise<void> {
 function normalise(row: Row): Row {
   const out: Row = {};
   for (const [k, v] of Object.entries(row)) {
-    if (typeof v === 'bigint') out[k] = Number(v);
-    else if (v instanceof Date) out[k] = v.toISOString().slice(0, 10);
-    else if (v && typeof v === 'object' && 'valueOf' in v && typeof (v as { valueOf(): unknown }).valueOf() === 'number') out[k] = Number(v);
-    else out[k] = v;
+    if (v instanceof Date) out[k] = v.toISOString().slice(0, 10);
+    else out[k] = plainNumber(v);
   }
   return out;
 }

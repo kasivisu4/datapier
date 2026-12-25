@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { csvProblem, csvRowsToCheck, findBrokenRowSql, storedColumn } from './dataFormat';
 import { readableSql } from './dialect';
+import { plainNumber } from './number';
 
 const require = createRequire(import.meta.url);
 let db, query;
@@ -72,5 +73,11 @@ describe('Numbers that would spoil every total', () => {
   it('writes a label for a value that is not finite instead of failing the chart', () => {
     const label = (v) => query(`SELECT ${readableSql('x', "'small'")} AS t FROM (SELECT ${v} AS x)`)[0].t;
     expect(["'NaN'::DOUBLE", "'inf'::DOUBLE", '2e15', '3'].map(label)).toEqual(['–', '–', '2.00 × 10¹⁵', 'small']);
+  });
+  it('reads a total too large to be exact as the nearest number', () => {
+    db.registerFileBuffer('large.csv', new TextEncoder().encode('id\n9007199254740993\n9007199254740995\n'));
+    expect(plainNumber(query(`SELECT sum(id) AS s FROM read_csv('large.csv')`)[0].s)).toBeCloseTo(18014398509481988, -2);
+    expect(plainNumber(12n)).toBe(12);
+    expect(plainNumber('text')).toBe('text');
   });
 });

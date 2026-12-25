@@ -38,3 +38,19 @@ export function tick(v: number, powers = false): string {
   return String(grouped(v, 6));
 }
 
+
+/**
+ * A whole number as the database hands it over, as a plain number; anything else as it is. One too large to be exact
+ * (above 2⁵³) becomes the nearest number: Arrow throws on those, and one such total would take the whole result with it.
+ */
+export function plainNumber(v: unknown): unknown {
+  if (typeof v === 'bigint') return Number(v);
+  if (!v || typeof v !== 'object' || !('valueOf' in v)) return v;
+  try {
+    const n = v.valueOf();
+    return typeof n === 'number' || typeof n === 'bigint' ? Number(n) : v;
+  } catch {
+    const text = String(v);
+    return /^-?\d+$/.test(text) ? Number(text) : v;
+  }
+}
