@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { METADATA_SCHEMA } from '../core/metadata';
 
-const FILE = 'supabase/migrations/20261226010100_metadata_schema.sql';
+const FILE = 'supabase/migrations/20261226023138_metadata_schema.sql';
 const sql = `-- What the metadata of a Data Product may hold. Written from src/core/metadata.ts by src/app/metadataSchema.test.ts.
 insert into private.metadata_schemas (v, schema) values (1, $schema$${JSON.stringify(METADATA_SCHEMA)}$schema$)
 on conflict (v) do update set schema = excluded.schema;
