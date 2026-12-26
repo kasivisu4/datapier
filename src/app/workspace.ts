@@ -19,7 +19,10 @@ interface Kept { user: string; spaces: Space[]; current: string }
 /** Nothing outlives the tab here: no account, and no database. */
 export const LOCAL = !canShare;
 const TEST_ACCOUNT = { userId: '00000000-0000-4000-8000-000000000001', name: 'You', email: 'you@example.com' };
-const local = LOCAL ? memoryCloud() : null;
+/** The workspace in memory is made anew on each load, always with this id: the browser finds the work saved in it again, and doesn't take it for another workspace. */
+const LOCAL_WORKSPACE = '00000000-0000-4000-8000-000000000002';
+let first = true;
+const local = LOCAL ? memoryCloud({ newId: () => { if (!first) return crypto.randomUUID(); first = false; return LOCAL_WORKSPACE; } }) : null;
 
 const online = cloudStores(cloud, (title) => {
   const done = logStart({ kind: 'app', source: 'Workspace', title });
@@ -31,6 +34,7 @@ export const stores = (): Stores => (local ? local.as(TEST_ACCOUNT) : online);
 export const asked = (): Ask => ({ requestId: crypto.randomUUID() });
 
 function keptFor(user: string): Kept | null {
+  if (local) return null;
   try {
     const k = JSON.parse(localStorage.getItem(KEPT) ?? 'null') as Kept | null;
     return k?.user === user && k.spaces.some((s) => s.id === k.current) ? k : null;
