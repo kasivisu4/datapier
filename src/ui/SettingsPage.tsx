@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goBack, useApp } from '../app/store';
 import { canShare } from '../app/cloud';
 import { clearSaved, useAutosave } from '../app/autosave';
+import { DEMO } from '../app/demo';
 import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
 import { useLog } from '../app/log';
 import { PALETTES, setTheme, THEMES, usePalette, useTheme, type Theme } from '../app/theme';
@@ -48,7 +49,7 @@ export function SettingsPage({ at }: { at: SettingsId }) {
     privacy: <PrivacyPanel folded />,
     appearance: <><Row label="Theme"><Segmented<Theme> label="Theme" value={useTheme((s) => s.theme)} onChange={setTheme} options={THEMES} /></Row><PaletteRow /></>,
     agents: <><AgentsRow /><Predictions /></>,
-    sharing: canShare ? <LinksRow /> : <p className="text-[13px] text-muted">Sharing isn't set up on this site.</p>,
+    sharing: canShare ? <LinksRow /> : <p className="text-[13px] text-muted">{DEMO ? 'Links need an account. Sign in to make one.' : "Sharing isn't set up on this site."}</p>,
     logs: <LogsRow />,
   };
   return (
@@ -114,7 +115,7 @@ function PackRow() {
 function SavedRow() {
   const { status, why, account } = useAutosave();
   const [sure, setSure] = useState(false);
-  if (status === 'off') return null;
+  if (status === 'off' || DEMO) return null;
   const kept = status === 'saved' || status === 'partly' || status === 'saving';
   return (
     <Row label="Saved work" hint={[why || (kept ? 'Your data, definitions, charts and questions stay in this browser, so a reload loses nothing. Passwords are never saved.' : 'Nothing is kept. Saving starts again with the next data you open.'), kept && (account ? `Your account doesn't have the last changes: ${account}` : 'Your account keeps the dashboard without its data.')].filter(Boolean).join(' ')}>

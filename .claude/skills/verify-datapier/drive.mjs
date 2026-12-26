@@ -16,6 +16,7 @@ import { checkPublishing } from './publish.mjs';
 import { checkReading } from './read.mjs';
 import { checkOwning } from './own.mjs';
 import { checkStory, readerModel } from './story.mjs';
+import { checkDemo } from './demo.mjs';
 import { fakeWeb } from './fake-web.mjs';
 import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
@@ -680,6 +681,18 @@ const commands = {
     await withApp(async ({ page, out, url, cloud }) => {
       try {
         await checkPeople({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    }, { signedOut: true });
+  },
+  /** The app without an account, on a site that has them, with `--dark` in the dark theme. The checks are in demo.mjs. */
+  async demo() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkDemo({ page, out, url, cloud, dark: process.argv.includes('--dark') }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

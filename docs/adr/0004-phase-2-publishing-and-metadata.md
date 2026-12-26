@@ -53,7 +53,7 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 
 ### Who can read
 
-16. **Everyone signs in with Supabase first,** in every mode.
+16. **Everyone signs in with Supabase first,** in every mode. The one exception is the demo (added below).
 17. **A Data Product is private to its workspace.** Share links can't be used to get around that.
 18. **Publish to public** is for an Owner, is off by default, says what will be seen, and is audited.
 
@@ -131,3 +131,9 @@ The access rules were read and tried as someone who goes around the app (`src/ap
 - **No Tool that takes SQL runs for a model or an agent on a published version**, not only `answer.show`.
 
 Known and left: anyone who signs in can make workspaces and fill the shared storage up to its limit, which stops new uploads for everyone but loses nothing.
+
+## The demo (added 25 December 2026)
+
+Kasi's decision: a visitor can look around before they make an account. **Try the demo** on the sign-in screen opens the sample in a workspace in memory, for that tab only. It works as a copy without a Supabase project does, so the database rules don't change and nothing in it can reach the project.
+
+We didn't choose one demo account that everybody signs in to: its visitors would see and change each other's work, and could fill the shared storage.

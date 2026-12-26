@@ -45,6 +45,7 @@ node .claude/skills/verify-datapier/drive.mjs publish
 node .claude/skills/verify-datapier/drive.mjs read
 node .claude/skills/verify-datapier/drive.mjs own
 node .claude/skills/verify-datapier/drive.mjs story [--dark]
+node .claude/skills/verify-datapier/drive.mjs demo [--dark]
 node .claude/skills/verify-datapier/drive.mjs share
 node .claude/skills/verify-datapier/drive.mjs agents
 node .claude/skills/verify-datapier/drive.mjs docs
@@ -66,6 +67,7 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `publish` keeps a question, checks and previews a draft, publishes it, and makes the next version on the same data and on new data. Use it after changing `ui/Checking.tsx` as well.
 - `read` opens a published version as a Viewer without a model, and checks its numbers, its trust lines, its link, and that an altered file isn't opened.
 - `own` is an Owner's side: going public, withdrawing, deleting data, the audit log and deleting the workspace, each refused to the other roles.
+- `demo` is the app without an account, from the sign-in screen to a published dashboard, and checks that nothing reaches the project.
 - `story` is Phase 2 as its people live it: an Analyst promotes, an Engineer previews and publishes, a Viewer reads the same numbers without a model, then asks a stand-in one.
 - `share` makes a link, opens it as someone else, compares the charts and deletes it, against `fake-cloud.mjs`.
 - `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts` or `core/catalog.ts`.

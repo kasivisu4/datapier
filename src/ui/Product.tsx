@@ -4,6 +4,7 @@ import { hasChanges, loadProducts, useProducts } from '../app/products';
 import { iMay, roleIn, useAccount, useWorkspace } from '../app/person';
 import { PublishDialog } from './Checking';
 import { useApp } from '../app/store';
+import { LOCAL } from '../app/workspace';
 import { useConnection } from '../app/connection';
 import type { ProductLine } from '../core/stores';
 import { run } from '../tools';
@@ -125,7 +126,7 @@ function PublishedBar() {
         <p className="min-w-0 flex-1 text-ink-2">{changed ? <><b className="font-medium text-ink">Changed on your screen</b> · Nobody else sees this</> : <><b className="font-medium text-ink">Version {at.version}</b>{reading ? ' · What you change stays on your screen' : <> · verified by {at.publishedBy.name} on {day(at.publishedAt)}</>}</>}{gone ? <span className="text-warn"> · Withdrawn: it can't be opened again</span> : live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}</p>
         <span className="flex flex-wrap items-center gap-2">
           {changed && <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.open', { product: at.productId, version: at.version }))}>Show it as published</Button>}
-          {!gone && <Button size="sm" variant="ghost" title="It opens for the people who may read this" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>}
+          {!gone && !LOCAL && <Button size="sm" variant="ghost" title="It opens for the people who may read this" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>}
           {ours && iMay('draft.create') && (line?.draft
             ? <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: at.productId }))}>Open the draft of v{line.draft.version}</Button>
             : <Button size="sm" disabled={busy} title="Readers see no change until it is published" onClick={() => void act(() => run('product.nextVersion', {}))}>{busy ? 'Starting it…' : 'Edit in a new version'}</Button>)}

@@ -4,14 +4,15 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { MAX_LINKS, MAX_MB, ShareError, shareLink, toShare } from '../core/share';
 import { appUrl, exportData } from '../engine/duckdb';
+import { DEMO } from './demo';
 import { logStart } from './log';
 import { useAccount } from './person';
 import { useApp } from './store';
 
 // Both values are public: they say which project to ask, and grant only what its rules allow.
 // To use your own project, set them in .env.local. Development uses none unless you do: nobody signs in, and what a
-// workspace keeps is in memory (app/workspace.ts). An empty VITE_SUPABASE_URL does the same for a build.
-const PROJECT_URL: string = import.meta.env.VITE_SUPABASE_URL ?? (import.meta.env.DEV ? '' : 'https://aiglcqkmoomyqojplfns.supabase.co');
+// workspace keeps is in memory (app/workspace.ts). An empty VITE_SUPABASE_URL does the same for a build, and so does the demo.
+const PROJECT_URL: string = DEMO ? '' : import.meta.env.VITE_SUPABASE_URL ?? (import.meta.env.DEV ? '' : 'https://aiglcqkmoomyqojplfns.supabase.co');
 const PUBLISHABLE_KEY: string = import.meta.env.VITE_SUPABASE_KEY ?? 'sb_publishable_x45HSF1wm-2m_MnGgeUTjA_5GU2nkSj';
 export const canShare = !!PROJECT_URL && !!PUBLISHABLE_KEY;
 

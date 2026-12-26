@@ -1,10 +1,11 @@
 // Before anything else: signing in, then a workspace to be in. The app itself starts only after both.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { PROVIDERS, signIn, signInOptions, type ProviderId } from '../app/cloud';
+import { startDemo } from '../app/demo';
 import { useAccount, useWorkspace } from '../app/person';
 import { loadWorkspaces } from '../app/workspace';
 import { ROLE_INFO } from '../core/roles';
-import { shareIdIn } from '../core/share';
+import { productIdIn, shareIdIn } from '../core/share';
 import type { MyInvite } from '../core/stores';
 import { run } from '../tools';
 import { TAGLINE, Wordmark } from './People';
@@ -35,12 +36,19 @@ export function Welcome() {
 }
 
 function SignIn() {
-  const shared = !!shareIdIn(location.hash);
+  // Someone sent a link came for that dashboard, which the demo doesn't have.
+  const shared = !!shareIdIn(location.hash) || !!productIdIn(location.hash);
   return (
     <>
       <h1 className="mt-6 text-[20px] font-semibold leading-[1.25] tracking-[-0.025em]">{shared ? 'A dashboard was shared with you' : TAGLINE}</h1>
       <p className="mt-2 text-[13px] text-ink-2">{shared ? 'Sign in to open it.' : 'Sign in to start.'}</p>
       <SignInButtons className="mt-5" />
+      {!shared && (
+        <>
+          <Button className="mt-2 h-10 w-full" aria-describedby="demo-about" onClick={startDemo}>Try the demo</Button>
+          <p id="demo-about" className="mt-2 text-[12px] text-muted">Made-up data, no account. Nothing you do there is kept.</p>
+        </>
+      )}
       <p className="mt-5 border-t border-line pt-4 text-[12px] leading-[1.5] text-muted">Your data stays in this browser until you publish or share it. Your account keeps your dashboards: column names, charts, filters and the words on them.</p>
     </>
   );

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectModel, goBack, letGo, openShared, openWorkspace, useApp } from '../app/store';
+import { connectModel, goBack, letGo, loadDataset, openShared, openWorkspace, useApp } from '../app/store';
 import { fetchShare } from '../app/cloud';
 import { startAutosave } from '../app/autosave';
+import { DEMO } from '../app/demo';
+import { PACKS } from '../domain';
 import { openPublished, useProducts } from '../app/products';
 import { productIdIn, shareIdIn } from '../core/share';
 import { run } from '../tools';
@@ -60,7 +62,7 @@ import { Welcome } from './Welcome';
  * In Brief, [[Present]] does the same in larger type. Click a chart, or press → and ←, to light up one at a time.
  */
 
-/** Everyone signs in first, in every workspace. */
+/** Everyone signs in first, in every workspace, or tries the demo. */
 export function App() {
   const ready = useWorkspace((s) => s.status === 'ready');
   useEffect(startWorkspaces, []);
@@ -112,6 +114,8 @@ function Inside() {
     // Work saved in this browser comes back, unless a link was opened to see something else.
     const link = shareIdIn(location.hash) ?? productIdIn(location.hash);
     void startAutosave(!link);
+    const [pack] = PACKS.filter((p) => p.samples.length);
+    if (DEMO && useApp.getState().phase === 'empty') void loadDataset({ name: pack.samples[0].fileName, url: pack.samples[0].url }, pack.id);
     open();
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);

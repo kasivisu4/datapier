@@ -343,7 +343,7 @@ This is stricter than the doc's 1% fan-out limit. With a declared many-to-one jo
 
 **Locked on 25 December:**
 
-- **Everyone signs in first,** with Supabase, from the first screen and in every mode. This replaces the promise that exploring needs no account.
+- **Everyone signs in first,** with Supabase, from the first screen and in every mode. This replaces the promise that exploring needs no account. The one exception, added the same day, is **Try the demo**: made-up data in that tab only, with nothing uploaded or kept ([#65](https://github.com/kasivisu4/datapier/issues/65)).
 - **A Data Product is private to its workspace.** A share link can't be used to get around that: nobody but an Owner can make a product, or data that came from one, public.
 - **"Publish to public"** is for an Owner. It is off by default, says what will be seen and by whom, and is recorded in the audit log.
 

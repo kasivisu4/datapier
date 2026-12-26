@@ -4,11 +4,14 @@ import { memoryCloud } from '../core/memoryStores';
 import type { Ask, Stores } from '../core/stores';
 import { canShare, cloud } from './cloud';
 import { cloudStores, Unreachable } from './cloudStores';
+import { DEMO } from './demo';
 import { logStart } from './log';
 import { useAccount, useWorkspace, type Space } from './person';
 
 /** @guide workspace 0 Sign in
  * You sign in with GitHub or Google, in a small window. The first time, you name a **workspace**, which is your team: its people, and later the Data Products they publish. If someone invited you, you join theirs instead.
+ *
+ * To look around first, [try the demo](start): it needs no account.
  *
  * Your data still stays in your browser. What your account keeps is in [privacy](privacy).
  */
@@ -40,7 +43,7 @@ function keptFor(user: string): Kept | null {
     return k?.user === user && k.spaces.some((s) => s.id === k.current) ? k : null;
   } catch { return null; }
 }
-const keep = (user: string, spaces: Space[], current: string) => { try { localStorage.setItem(KEPT, JSON.stringify({ user, spaces, current } satisfies Kept)); } catch { /* Then it is asked for next time. */ } };
+const keep = (user: string, spaces: Space[], current: string) => { if (local) return; try { localStorage.setItem(KEPT, JSON.stringify({ user, spaces, current } satisfies Kept)); } catch { /* Then it is asked for next time. */ } };
 
 /**
  * Finds the workspaces of whoever is signed in. The ones known from last time are used at once, so the app opens without
@@ -56,7 +59,7 @@ export async function loadWorkspaces(goTo?: string) {
     const m = stores().metadata, [spaces, invites] = await Promise.all([m.listWorkspaces(), m.myInvites()]);
     if (useAccount.getState().user?.id !== user) return;
     const want = goTo ?? useWorkspace.getState().current?.id ?? kept?.current, current = spaces.find((s) => s.id === want) ?? spaces[0] ?? null;
-    if (current) keep(user, spaces, current.id); else localStorage.removeItem(KEPT);
+    if (current) keep(user, spaces, current.id); else if (!local) localStorage.removeItem(KEPT);
     // Another workspace, or none any more: nothing of the one that was open may stay on screen.
     const open = useWorkspace.getState().current;
     if (open && open.id !== current?.id) return location.reload();
@@ -100,7 +103,7 @@ export function startWorkspaces() {
   const look = () => { looked = Date.now(); void loadWorkspaces(); };
   useAccount.subscribe((s, was) => { if (s.user?.id !== was.user?.id) look(); });
   if (local) {
-    void stores().metadata.createWorkspace(asked(), 'On this computer').then(() => useAccount.setState({ user: { id: TEST_ACCOUNT.userId, name: TEST_ACCOUNT.name } }));
+    void stores().metadata.createWorkspace(asked(), DEMO ? 'Demo' : 'On this computer').then(() => useAccount.setState({ user: { id: TEST_ACCOUNT.userId, name: TEST_ACCOUNT.name } }));
     return;
   }
   look();

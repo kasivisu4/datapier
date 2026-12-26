@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { prepare, offerNow, useProducts, type Prepared } from '../app/products';
 import { useWorkspace } from '../app/person';
+import { DEMO } from '../app/demo';
 import { LOCAL } from '../app/workspace';
 import { useApp } from '../app/store';
 import { firstChoice, missingFor, type Chosen, type Offer, type OfferedColumn, type OfferedPart } from '../spec/promote';
@@ -227,7 +228,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
         <p className="mt-1">{[some(charts, 'chart'), words ? some(words, 'heading or text', 'headings and texts') : '', m.questions.length ? some(m.questions.length, 'question') : ''].filter(Boolean).join(', ')}, and what the numbers mean</p>
       </Row>
       <Row label="Who can read it">
-        {LOCAL ? <p>Only you. This copy of DataPier isn't connected to Supabase, so nothing is uploaded: the draft stays in this tab, and is gone when you reload.</p> : <>
+        {LOCAL ? <p>Only you. {DEMO ? 'This is the demo' : "This copy of DataPier isn't connected to Supabase"}, so nothing is uploaded: the draft stays in this tab, and is gone when you reload.</p> : <>
         <p><b className="font-medium text-ink">Now:</b> you, and the Engineers and Owners of {team}. Viewers can't open a draft.</p>
         <p className="mt-1"><b className="font-medium text-ink">Once an Engineer publishes it:</b> everyone in {team}, all {int(rows)} rows.</p>
         <p className="mt-1">It is stored with Supabase, an online database service. The owner of this site can reach it there.</p>

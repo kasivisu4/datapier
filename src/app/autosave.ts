@@ -12,6 +12,7 @@ import { briefFrom, sharedColumns, type SharedColumn } from '../core/share';
 import type { SavedWork as AccountWork } from '../core/stores';
 import { packById } from '../domain';
 import { madeWith } from '../spec/versions';
+import { DEMO } from './demo';
 import { useAccount, useWorkspace } from './person';
 import { settledAnswers, settledChat } from './settled';
 import { closeData, computeImpacts, isGuest, note, onLoaded, resume, tiles, useApp, type SavedState, type State } from './store';
@@ -59,7 +60,14 @@ const database = () => (opened ??= new Promise<IDBDatabase>((resolve, reject) =>
   r.onerror = () => reject(r.error);
 }).catch((e) => { opened = null; throw e; }));
 
+/** The demo keeps its work here instead, for coming back to it from a Data Product. It never sees what is on the disk. */
+const memory = new Map<string, unknown>();
+const inMemory = {
+  get: (k: string) => ({ result: memory.get(k) }), put: (v: unknown, k: string) => { memory.set(k, v); }, delete: (k: string) => { memory.delete(k); },
+} as unknown as IDBObjectStore;
+
 async function transact<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
+  if (DEMO) return work(inMemory)?.result;
   const db = await database();
   return new Promise((resolve, reject) => {
     const t = db.transaction(STORE, mode);
