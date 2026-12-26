@@ -214,8 +214,8 @@ function fixedText(): string {
     '- When values are close together and hard to tell apart, change the mark to "point" (a dot plot), or set relative: "average" on the value. A log scale only helps when a few values are far larger than the rest; it never helps close values.',
     '- Not built yet, so say so if asked: changing an axis range, splitting values like "a,b" into separate categories.',
     '- To narrow the rows shown ("filter out", "only", "without", "since 2024"), use filter.set: on "dashboard" for every chart, or on one chart. Write values exactly as the column\'s values are listed. To undo filters, filter.clear. Never use top, color or a new chart to narrow rows: that is what a filter is for.',
-    `- To answer a question about the data, call answer.show with one ${databaseName()} SELECT over the view "${pack().viewName}": it shows the person the result. data.query is only for checking something yourself; its result is never shown.`,
-    '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters in your SQL. When a result says filtered, say so in your message.',
+    `- To answer a question about the data, call answer.show with spec, a Chart spec with the filters the question names: it shows the person the result. Give it sql instead, one ${databaseName()} SELECT over the view "${pack().viewName}", only when a spec can't say it. data.query is only for checking something yourself; its result is never shown.`,
+    '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters. When a result says filtered, say so in your message.',
     '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result. Start with the finding, not with "I answered", and don\'t describe the chart: the person sees it.',
     '- Asked which is highest, lowest, best or worst, query every one of them in order, not only the winner, so the person can compare. Then name the winner in your message.',
     '- answer.show puts a temporary card in the conversation, not on the dashboard: never say you added or put it on the dashboard.',
@@ -229,15 +229,19 @@ function fixedText(): string {
 
 /** Loaded Tools' signatures, and the names of the rest, grouped. Both shrink to fit the budget. */
 /** The Chart spec in a few lines: the full schema is in the reply format, so the prompt only needs the idea. */
-const CHART_SHEET = [
+const SPEC_SHEET = [
   'Chart spec: {mark: bar|line|histogram|number|table, x, y, color, title, look: {scale, labels, size, hidden}}.',
   'A channel names exactly one of role (follows the Brief), field (a column) or measure (a governed number),',
   '  plus optional aggregate (count|sum|mean|median|min|max|distinct), time (year|quarter|month|week|day), sort (value|label), top (N; 0 = all), label.',
   'bar: one category (no aggregate) and one value (a measure, or a field with an aggregate); category on y gives sideways bars.',
   'point: a dot plot of the same: an axis zoomed to the data and a line at the overall value. Best when values sit close together.',
   'relative: "average" on a value shows each category\'s difference from the overall value, or from the average per category for sums and counts (bars around zero).',
+  'share: "total" on a count or sum shows each category as a percent of the total: use it for "what share" or "what percent of", over every category, never a plain count.',
   'line: a date on x and a value on y. histogram: a number field on x. number: one value. table: categories and values.',
   'color: a category with at most 8 values. Prefer measures and roles over raw fields when they fit.',
+].join('\n');
+const CHART_SHEET = [
+  SPEC_SHEET,
   'To point something out on a chart, use chart.annotate: highlight (top/bottom N, or categories by name), callout (a few words beside one category) or line (a labelled value).',
   'Note text never contains numbers: the chart prints the numbers from the data.',
   'A line sits at overall: true (the average, worked out from the data) or at a number the person gave. Never type a number you worked out.',
@@ -250,6 +254,7 @@ function toolsText(loaded: string[]): { tools: string; names: string } {
     return [`- ${d.signature}: ${d.summary}`, ...ex.slice(0, 2).map((e) => `    e.g. "${e.prompt}" → ${JSON.stringify(e.args)}`)].join('\n');
   });
   if (loaded.some((id) => id.startsWith('chart.'))) lines.unshift(CHART_SHEET);
+  else if (loaded.includes('answer.show')) lines.unshift(SPEC_SHEET);
 
   const groups = new Map<string, string[]>();
   for (const t of RUN_TOOLS()) if (!loaded.includes(t.id)) groups.set(t.group, [...(groups.get(t.group) ?? []), t.id]);

@@ -172,7 +172,7 @@ To verify a Draft and make it the Version readers see, under the name of the per
 _Avoid_: Promote, share, deploy
 
 **Question spec**:
-What a question asks and how its answer is drawn, in the same small language as a Chart spec. The compiler turns it into SQL when it runs; the SQL isn't stored.
+What a question asks and how its answer is drawn, in the same small language as a Chart spec. The compiler turns it into SQL when it runs; the SQL isn't stored. Pinned, it is a Tile with a Chart spec that remembers the question. An answer written as SQL has none, so it can't be promoted.
 _Avoid_: Saved query, SQL answer
 
 **Reviewed question**:

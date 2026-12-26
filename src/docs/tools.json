@@ -132,18 +132,73 @@
     {
       "id": "answer.show",
       "group": "answer",
-      "summary": "Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.",
+      "summary": "Answer a question about the data and show the result as a chart card the person can pin. Give spec, a Chart spec with the filters the question names, and DataPier writes the SQL. Give sql, one read-only SELECT, only for what a spec can't say. Changes nothing.",
       "effect": "read",
       "who": "model",
-      "examples": [],
+      "examples": [
+        {
+          "prompt": "what share of web orders came from the north",
+          "args": {
+            "question": "What share of web orders came from the north?",
+            "title": "Share of web orders by region",
+            "spec": {
+              "filter": [
+                {
+                  "column": "channel",
+                  "keep": [
+                    "web"
+                  ]
+                }
+              ],
+              "mark": "bar",
+              "x": {
+                "field": "region"
+              },
+              "y": {
+                "measure": "rows",
+                "share": "total"
+              }
+            },
+            "explanation": "Web orders in each region, as a percent of all web orders."
+          }
+        },
+        {
+          "prompt": "how did orders over 100 change by month in the north",
+          "args": {
+            "question": "How did orders over 100 change by month in the north?",
+            "title": "Orders over 100 in the north by month",
+            "spec": {
+              "filter": [
+                {
+                  "column": "price",
+                  "min": "100.01"
+                },
+                {
+                  "column": "region",
+                  "keep": [
+                    "North"
+                  ]
+                }
+              ],
+              "mark": "line",
+              "x": {
+                "field": "order_date",
+                "time": "month"
+              },
+              "y": {
+                "measure": "rows"
+              }
+            },
+            "explanation": "Orders with a price over 100, counted by month."
+          }
+        }
+      ],
       "args": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "question",
-          "sql",
           "title",
-          "chart",
           "explanation"
         ],
         "properties": {
@@ -151,14 +206,356 @@
             "type": "string",
             "minLength": 1
           },
-          "sql": {
-            "type": "string",
-            "minLength": 1,
-            "description": "One DuckDB SELECT over the view"
-          },
           "title": {
             "type": "string",
             "maxLength": 80
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "filter",
+              "mark"
+            ],
+            "properties": {
+              "filter": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "a column name or a Brief role"
+                    },
+                    "keep": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "maxItems": 60,
+                      "description": "only these values, written exactly as in the data"
+                    },
+                    "drop": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "maxItems": 60,
+                      "description": "every value except these, written exactly as in the data"
+                    },
+                    "min": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      ],
+                      "description": "range start, included: a number or an ISO date. \"Over 100\" leaves 100 out, so write 100.01"
+                    },
+                    "max": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      ],
+                      "description": "range end, included: a number or an ISO date. \"Under 100\" leaves 100 out, so write 99.99"
+                    },
+                    "contains": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "for a text column: rows whose text holds this, whatever its capitals"
+                    },
+                    "missing": {
+                      "type": "string",
+                      "enum": [
+                        "drop",
+                        "only"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "description": "what the person called it, e.g. \"Main sites\"; no numbers"
+                    }
+                  }
+                },
+                "maxItems": 8,
+                "description": "The rows the question is about, one entry per column: \"for web orders\" is a filter. [] when it is about every row. Not the filters the dashboard has already"
+              },
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "point",
+                  "line",
+                  "number",
+                  "table"
+                ],
+                "description": "bar compares groups: asked which is highest or lowest, leave out top, so that every group is there to compare. line is over time. number is one total"
+              },
+              "x": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              },
+              "y": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              },
+              "color": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              }
+            }
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Instead of spec: one DuckDB SELECT over the view, for what a spec can't say, such as a running total or a ratio that is no measure"
           },
           "chart": {
             "type": "string",
@@ -168,7 +565,7 @@
               "table",
               "number"
             ],
-            "description": "bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total"
+            "description": "With sql: how to draw it"
           },
           "explanation": {
             "type": "string",
@@ -1228,6 +1625,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1309,6 +1713,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1390,6 +1801,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1833,6 +2251,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -1907,6 +2332,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -1981,6 +2413,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -2476,14 +2915,28 @@
             "description": "every value except these, written exactly as in the data"
           },
           "min": {
-            "type": "string",
-            "maxLength": 40,
-            "description": "range start, included: a number or an ISO date"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "description": "range start, included: a number or an ISO date. \"Over 100\" leaves 100 out, so write 100.01"
           },
           "max": {
-            "type": "string",
-            "maxLength": 40,
-            "description": "range end, included: a number or an ISO date"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "description": "range end, included: a number or an ISO date. \"Under 100\" leaves 100 out, so write 99.99"
           },
           "contains": {
             "type": "string",

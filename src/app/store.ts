@@ -11,13 +11,14 @@ import type { ChartShape } from '../core/chartShape';
 import { andWhere, checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
 import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
-import { compile, compileQuery } from '../spec/compile';
+import { compile, compileQuery, compileQuestion } from '../spec/compile';
 import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import type { SelectedPart } from '../core/chartParts';
 import { goTo, showAnswers, showPanel, showSettings, startPlace, stepBack, type PanelId, type Place, type SettingsId, type WorkspaceId } from '../core/workspaces';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
+import { answerKind, questionTile, type QuestionChart, type QuestionSpec } from '../core/questionSpec';
 import { fieldsUsedBy } from '../domain/shared';
 import { resolveLink } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } from '../core/hfDataset';
@@ -45,6 +46,9 @@ export interface Answer {
   id: string;
   question: string;
   status: 'thinking' | 'clarify' | 'done' | 'error';
+  /** What was asked, as a spec. Left out when only SQL can say it: then `plan.sql` was written by a model. */
+  spec?: QuestionSpec;
+  /** `sql` is what ran. */
   plan?: AnswerPlan;
   rows?: Row[];
   columns?: string[];
@@ -1031,14 +1035,21 @@ function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows
   return { status: 'done', plan: p, rows: run.rows, columns: run.columns, uses };
 }
 
-/** Show the answer to a question as a temporary card in the chat, from SQL the model wrote. Throws if the SQL can't run. */
-export async function showAnswer(question: string, sql: string, title: string, chart: ChartKind, explanation: string) {
+/** What the compiler needs to know about the data and the Brief. */
+export const compileContext = (view = pack().viewName) => ({ brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view });
+
+/** Show the answer to a question as a temporary card in the chat, from its spec, or from SQL where a spec can't say it. Throws if it can't run. */
+export async function showAnswer(question: string, title: string, explanation: string, asks: { spec: QuestionChart } | { sql: string; chart: ChartKind }) {
+  const spec: QuestionSpec | undefined = 'spec' in asks ? { question, title, chart: asks.spec, explanation } : undefined;
+  const made = spec ? compileQuestion(spec.chart, compileContext(), pack().viewName) : null;
+  if (made && !made.ok) throw new Error(made.error);
+  const { sql, chart } = 'spec' in asks ? { sql: (made as { sql: string }).sql, chart: answerKind(asks.spec) } : asks;
   const scope = answerScope(sql, true);
   const run = await guardedQuery(sql, readableTables(), `Answer: ${question}`, 1000, scope.wrap);
   if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
-  const answer = { id, question, ...finishAnswer(plan, brief(), run), filtered: scope.filtered } as Answer;
+  const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered } as Answer;
   set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
   return { answer: id, rows: run.rows.length, columns: run.columns, ...(scope.filtered ? { filtered: scope.filtered } : {}) };
 }
@@ -1048,6 +1059,7 @@ export async function pinAnswer(answerId: string) {
   if (!a?.plan || !a.rows) return;
   if (a.forecast) throw new Error("A prediction can't be pinned yet.");
   const id = answerTileId(answerId);
+  if (a.spec) return editLayout({ type: 'add', tile: questionTile(id, a.spec) });
   // Shown at once; fetched again when the dashboard's filters aren't the ones these rows were read under.
   const same = JSON.stringify(answerScope(a.plan.sql).filtered) === JSON.stringify(a.filtered);
   set((s) => ({ tileData: { ...s.tileData, [id]: { rows: a.rows!, columns: a.columns!, sql: a.plan!.sql, where: same ? answerScope(a.plan!.sql).where : undefined } } }));
@@ -1107,12 +1119,12 @@ export const resetTile = (id: string) => editLayout({ type: 'reset', tile: id })
 export const dismissSuggestion = (id: string, suggestion: string) => editLayout({ type: 'dismiss', tile: id, suggestion });
 export const moveTile = (id: string, to: number) => editLayout({ type: 'move', tile: id, to });
 
-/** The query behind a Tile, to read: its own, or for a chart the same columns and filters as a table. */
+/** The query behind a Tile, to read: its own, or for a chart what its spec compiles to, every row of it. */
 export function sqlBehind(t: Tile): string | null {
   const own = tileQuery(t);
   if (own || isBlock(t)) return own;
   const view = viewFor(t.id);
-  const q = compileQuery({ ...tileSpec(t), mark: 'table' }, { brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view }, view);
+  const q = compileQuery({ ...tileSpec(t), mark: 'table' }, compileContext(view), view, true);
   return q.ok ? q.sql : null;
 }
 

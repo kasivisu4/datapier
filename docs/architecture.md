@@ -527,7 +527,7 @@ Twelve Tools, namespaced by the record they act on. Each has a description writt
 | --- | --- | --- |
 | `data.describe` | One look at a column, a chart's Tile facts, the Checks, or the whole dataset | read |
 | `data.query` | A private check with SQL; never shown to the person | read |
-| `answer.show` | Answer a question: SQL, plus a Chart spec for the card | read |
+| `answer.show` | Answer a question from a Question spec; SQL only for what a spec can't say | read |
 | `chart.create` | Add a chart from a Chart spec | view |
 | `chart.update` | Change a chart: a patch to its Chart spec, covering fields, aggregate, filters, look and title | view, or meaning with `split` |
 | `chart.fix` | Apply its suggested readability fixes | view |
@@ -610,7 +610,7 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
    - **Interactions stay on the chart:** Mosaic binds each interactor (toggle, highlight, interval) to the mark just before it. So a chart's mark comes first, then its interactors, then reference lines and notes. A test checks this for every chart kind. Before, a reference line placed between a chart's mark and its interactors broke click-to-filter ("Missing channel: y").
    - **Run safety:** an unchanged retry of a call that already ran is skipped. When that's all the model does, the run stops and says why the change couldn't be made, instead of looping until the step limit. When a patch changes only x or y, the error says what the other channel still is and what the changed one was.
 3. The task set, with your examples, run against your local model.
-4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec.
+4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec (**built**: `core/questionSpec.ts`, and `compileQuestion` in `spec/compile.ts`).
 5. `split` and `top`+`other` in the compiler, which closes the split-values and axis-range gaps. Filters have their own plan: see Filters below.
 
 ## Filters

@@ -1,0 +1,37 @@
+// Question spec: what a question asks and how its answer reads, in the same small language as a Chart spec.
+// The compiler writes the SQL each time it runs (compileQuestion in spec/compile.ts), so the SQL is never what is kept,
+// and an answer needs no model to run again. Pure: no DOM, no I/O.
+import { cleanPatch, type ChartSpec, type Mark } from './chartSpec';
+import type { Tile } from './layout';
+
+/** The marks an answer can have. A histogram is left out: it is drawn from every row, not from one short result. */
+export const QUESTION_MARKS = ['bar', 'point', 'line', 'number', 'table'] as const satisfies readonly Mark[];
+
+/** What is asked for: which numbers, grouped by what, over which rows. */
+export type QuestionChart = Pick<ChartSpec, 'x' | 'y' | 'color' | 'filter'> & { mark: (typeof QUESTION_MARKS)[number] };
+
+export interface QuestionSpec {
+  question: string;
+  /** What the answer's chart is called. */
+  title: string;
+  chart: QuestionChart;
+  /** One sentence on how the number is worked out. */
+  explanation: string;
+}
+
+/** The question as a Tile: a chart like any other, that remembers what was asked. */
+export const questionTile = (id: string, q: QuestionSpec): Tile => ({
+  id, source: { kind: 'chart', asked: { question: q.question, explanation: q.explanation } }, patch: cleanPatch({ ...q.chart, title: q.title || q.question }),
+});
+
+/** How the answer is drawn in the conversation. Groups in a group need two columns of names, which only a table shows. */
+export const answerKind = (c: QuestionChart): 'line' | 'bar' | 'table' | 'number' => (c.color && c.mark !== 'number' ? 'table' : c.mark === 'point' ? 'bar' : c.mark);
+
+/**
+ * Why a Tile can't be part of a Data Product, or null when it can. Its SQL was written by hand or by a model, so
+ * nothing says which definitions it follows, and only specs are published.
+ */
+export const staysHere = (t: Tile): string | null => (t.source.kind === 'sql' || t.source.kind === 'answer' ? "Written as SQL, so it can't be part of a Data Product." : null);
+
+/** Whether a title promises a percentage of something. */
+export const saysShare = (title: string) => /\b(share|percent|percentage|proportion)s?\b|%/i.test(title);

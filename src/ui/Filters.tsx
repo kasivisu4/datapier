@@ -100,7 +100,10 @@ function useControls(): Controls {
       charts: shown.filter((t) => t.source.kind === 'brief' || t.source.kind === 'chart').map(tileSpec),
       queries: shown.flatMap((t) => (t.source.kind === 'sql' || t.source.kind === 'answer' ? [t.source.sql] : [])),
       // Pinned answers were asked too, before what is in the chat now.
-      asked: [...asked, ...shown.flatMap((t) => (t.source.kind === 'answer' && !asked.some((a) => a.text === (t.source as { question: string }).question) ? [{ text: t.source.question, uses: t.source.uses }] : []))],
+      asked: [...asked, ...shown.flatMap((t) => {
+        const was = t.source.kind === 'answer' ? { text: t.source.question, uses: t.source.uses } : t.source.kind === 'chart' && t.source.asked ? { text: t.source.asked.question } : null;
+        return was && !asked.some((a) => a.text === was.text) ? [was] : [];
+      })],
       definitions: pack.slices?.(brief), groupings: pack.groupings, notAmounts: pack.notAmounts,
       model: model?.key === key ? model.list : undefined,
     };

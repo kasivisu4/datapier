@@ -8,6 +8,8 @@ import { dateTextSql, quantileContSql, truncSql } from '../core/dialect';
 import type { FieldInfo } from '../core/semantic';
 import { drawnSpec, hasNumber, isRamp, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
 import { isNumeric, MAX_COLORS } from '../core/chartEdit';
+import { FilterError, filterColumn, filterWhere } from '../core/filter';
+import type { QuestionChart } from '../core/questionSpec';
 import { coarser, type Period } from '../core/period';
 import type { ChartShape, ColorGroup, Dim, Overall, ShapeNotes } from '../core/chartShape';
 
@@ -35,7 +37,7 @@ export type Compiled =
 
 type Resolved =
   | { kind: 'dim'; expr: Dim; column: string; info?: FieldInfo; label: string; uses: string[]; period?: Period }
-  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; percent?: true; written?: Overall['written']; relative?: boolean; overall?: Overall };
+  | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; /** Its parts add up to the whole. */ adds?: boolean; percent?: true; written?: Overall['written']; relative?: boolean; overall?: Overall };
 
 class SpecError extends Error {
   constructor(message: string, public missing?: string) { super(message); }
@@ -50,6 +52,15 @@ const AGG_SQL: Record<Aggregate, (col: string) => string> = {
   max: (c) => `max(${c})`,
   distinct: (c) => `count(DISTINCT ${c})`,
 };
+/**
+ * Whether an aggregate asks for something else than the measure it is written on: "mean" of a total would draw
+ * the total under a title that says average.
+ */
+export const changesMeasure = (measureSql: string, aggregate: Aggregate) => !measureSql.replace(/^\(+/, '').startsWith(AGG_SQL[aggregate]('').split('(')[0] + '(');
+
+/** Whether a channel's values are percentages: a share, or a measure that is a rate. */
+export const isPercent = (ch: Channel, ctx: CompileContext) => !!ch.share || ('measure' in ch && ctx.measures.find((m) => m.id === ch.measure)?.unit === '%');
+
 /** Over every row these give a total or an extreme, so every category would sit on one side of it. */
 const PER_CATEGORY = new Set<Aggregate>(['count', 'sum', 'distinct', 'min', 'max']);
 const AGG_LABEL: Record<Aggregate, string> = { count: 'Count of', sum: 'Total', mean: 'Average', median: 'Median', min: 'Lowest', max: 'Highest', distinct: 'Distinct' };
@@ -57,7 +68,8 @@ const AGG_LABEL: Record<Aggregate, string> = { count: 'Count of', sum: 'Total', 
 const dimSql = (d: Dim) => (typeof d === 'string' ? quoteIdent(d) : d.sql);
 
 function resolve(ch: Channel, ctx: CompileContext, where: string, spec: ChartSpec): Resolved {
-  const r = resolveRef(ch, ctx, where);
+  const plain = resolveRef(ch, ctx, where);
+  const r = ch.share ? shareOf(plain, ch, ctx, where, spec) : plain;
   if (r.kind !== 'value') {
     if (ch.relative) throw new SpecError(`${where}: relative works on a value (a measure, or a column with an aggregate), not on a category.`);
     return r;
@@ -67,13 +79,25 @@ function resolve(ch: Channel, ctx: CompileContext, where: string, spec: ChartSpe
   const overall: Overall | undefined = ctx.view ? { sql: r.sql, view: quoteIdent(ctx.view), ...(r.percent ? { percent: r.percent } : {}), ...(r.written ? { written: r.written } : {}) } : undefined;
   if (ch.relative && !overall) throw new SpecError(`${where}: relative needs the view's name.`);
   const each = overall && r.perCategory ? averagePerCategory(r.sql, overall.view, spec, ctx, !!ch.relative) : undefined;
-  const average = each && r.written ? { ...each, written: r.written } : each;
+  const average = each && { ...each, ...(r.percent ? { percent: r.percent } : {}), ...(r.written ? { written: r.written } : {}) };
   if (!ch.relative) return { ...r, overall: average ?? overall };
   const zero = (average ?? overall)!;
   return {
     ...r, sql: `(${r.sql}) - (SELECT ${zero.sql} FROM ${zero.view})`, label: ch.label ?? `${r.label} vs ${average ? 'average' : 'overall'}`,
     count: false, overall: { ...zero, relative: true }, relative: true,
   };
+}
+
+/** A count or sum as a percent of the total over every row the chart reads. */
+function shareOf(r: Resolved, ch: Channel, ctx: CompileContext, where: string, spec: ChartSpec): Resolved {
+  if (r.kind !== 'value' || !r.adds) throw new SpecError(`${where}: share works on a count or a sum, whose parts add up to a total.`);
+  if (ch.relative) throw new SpecError(`${where}: give share or relative, not both.`);
+  if (spec.mark === 'number') throw new SpecError(`${where}: one number has no parts, so its share would always be 100%. Use a bar chart or table over the column the parts come from, and no filter for that column.`);
+  if (!ctx.view) throw new SpecError(`${where}: share needs the view's name.`);
+  const { written: _, ...rest } = r;
+  // The measure's own name: its axis may be a unit, such as millions of dollars.
+  const of = 'measure' in ch ? ctx.measures.find((m) => m.id === ch.measure)!.label : r.label;
+  return { ...rest, sql: `100.0 * (${r.sql}) / nullif((SELECT ${r.sql} FROM ${quoteIdent(ctx.view)}), 0)`, label: ch.label ?? `Share of ${of.charAt(0).toLowerCase()}${of.slice(1)} (%)`, count: false, percent: true };
 }
 
 /**
@@ -102,7 +126,7 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   if (kind === 'measure') {
     const m = ctx.measures.find((x) => x.id === name);
     if (!m) throw new SpecError(`${where} uses the measure "${name}", which isn't available. Measures: ${ctx.measures.map((x) => x.id).join(', ') || 'none'}.`, name);
-    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', perCategory: m.additive, ...(m.unit === '%' ? { percent: true as const } : {}), ...(m.written ? { written: m.written } : {}), uses: m.uses };
+    return { kind: 'value', sql: m.sql, label: ch.label ?? m.axis ?? m.label, count: m.unit === 'count', perCategory: m.additive, adds: m.additive, ...(m.unit === '%' ? { percent: true as const } : {}), ...(m.written ? { written: m.written } : {}), uses: m.uses };
   }
   let column: string;
   const uses: string[] = [];
@@ -124,7 +148,7 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
     if (!numeric && !['count', 'distinct', 'min', 'max'].includes(ch.aggregate)) {
       throw new SpecError(`${where}: "${column}" is a ${info!.type === 'flag' ? 'yes/no column' : info!.type}, so it can't be ${ch.aggregate === 'mean' ? 'averaged' : ch.aggregate === 'median' ? 'given a median' : 'summed'}. Use count or distinct, or a number column.`);
     }
-    return { kind: 'value', sql: AGG_SQL[ch.aggregate](quoteIdent(column)), label: ch.label ?? `${AGG_LABEL[ch.aggregate]} ${column}`, count: ch.aggregate === 'count' || ch.aggregate === 'distinct', perCategory: PER_CATEGORY.has(ch.aggregate), uses };
+    return { kind: 'value', sql: AGG_SQL[ch.aggregate](quoteIdent(column)), label: ch.label ?? `${AGG_LABEL[ch.aggregate]} ${column}`, count: ch.aggregate === 'count' || ch.aggregate === 'distinct', perCategory: PER_CATEGORY.has(ch.aggregate), adds: ch.aggregate === 'count' || ch.aggregate === 'sum', uses };
   }
   let expr: Dim = column;
   if (ch.time) {
@@ -335,9 +359,10 @@ function namedPeriod({ expr, period }: Extract<Resolved, { kind: 'dim' }>): stri
 /**
  * Number and table charts are drawn from a query rather than a Mosaic plot. Each channel without an
  * aggregate becomes a column to group by, and each value becomes a column. A table is ordered by its
- * first value, largest first, and shows at most `top` rows (50 by default).
+ * first value, largest first, and shows at most `top` rows (50 by default). `whole`: every row there is, for an
+ * answer, with `top` counting categories and not rows.
  */
-export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string): { ok: true; sql: string; uses: string[] } | { ok: false; error: string; missing?: string } {
+export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string, whole = false): { ok: true; sql: string; uses: string[] } | { ok: false; error: string; missing?: string } {
   const spec = drawnSpec(base);
   try {
     const parts = (['x', 'y', 'color'] as const).flatMap((k) => (spec[k] ? [{ k, ch: spec[k]!, r: resolve(spec[k]!, ctx, k, spec) }] : []));
@@ -360,11 +385,57 @@ export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string)
     // Dates read in order; anything else, largest first.
     const first = dims.findIndex((d) => (d.r as Extract<Resolved, { kind: 'dim' }>).period && !d.ch.top);
     const order = !dims.length ? '' : first >= 0 ? ` ORDER BY ${first + 1}` : ` ORDER BY ${dims.length + 1} DESC`;
+    if (whole) return { ok: true, sql: wholeTable(cols, dims.map((d) => ({ top: d.ch.top, byName: d.ch.sort === 'label', sql: dimSql((d.r as Extract<Resolved, { kind: 'dim' }>).expr) })), first, view), uses };
     return { ok: true, sql: `SELECT ${cols.join(', ')} FROM ${quoteIdent(view)}${group}${order} LIMIT ${top || 50}`, uses };
   } catch (e) {
     if (e instanceof SpecError) return { ok: false, error: e.message, ...(e.missing ? { missing: e.missing } : {}) };
     throw e;
   }
+}
+
+/**
+ * Every row of a table, in an order that is the same each time: dates and names in theirs, anything else by the first
+ * value, largest first, and by name where values are equal.
+ */
+function wholeTable(cols: string[], dims: { sql: string; top?: number; byName: boolean }[], date: number, view: string): string {
+  const from = quoteIdent(view);
+  if (!dims.length) return `SELECT ${cols.join(', ')} FROM ${from}`;
+  const value = cols[dims.length].replace(/ AS "(?:[^"]|"")*"$/, '');
+  const top = dims.filter((d) => d.top).map((d) => `${d.sql} IN (SELECT ${d.sql} FROM ${from} GROUP BY 1 ORDER BY ${value} DESC, 1 LIMIT ${d.top})`);
+  const named = date >= 0 ? date : dims.findIndex((d) => d.byName);
+  const names = dims.map((_, i) => i).filter((i) => i !== named).map((i) => String(i + 1));
+  const order = named >= 0 ? [String(named + 1), ...names] : [`${dims.length + 1} DESC`, ...names];
+  return `SELECT ${cols.join(', ')} FROM ${from}${top.length ? ` WHERE ${top.join(' AND ')}` : ''} GROUP BY ALL ORDER BY ${order.join(', ')}`;
+}
+
+/** The rows a question asks about, when it names some. */
+const ASKED = 'asked';
+
+/**
+ * A question as one query over the Brief's view: its groups and numbers, over the rows its own filters keep. It has to
+ * be a chart that can be drawn, so that the answer can go on the dashboard as it is.
+ */
+export function compileQuestion(chart: QuestionChart, ctx: CompileContext, view: string): ReturnType<typeof compileQuery> {
+  let where: string;
+  try {
+    where = filterWhere(chart.filter, ctx);
+  } catch (e) {
+    if (e instanceof FilterError) return { ok: false, error: `filter: ${e.message}` };
+    throw e;
+  }
+  if (chart.x?.share || chart.y?.share) {
+    for (const f of chart.filter ?? []) {
+      const col = filterColumn(f, ctx.brief), own = [chart.x, chart.y].some((c) => c && !c.share && !('measure' in c) && !c.aggregate && filterColumn(c, ctx.brief) === col);
+      if (own) return { ok: false, error: `filter: this is a share by "${col}", so it needs every value of "${col}": kept to some, they add up to 100% of themselves. Leave out the filter for "${col}", and name the one asked about in your message.` };
+    }
+  }
+  const from = where ? ASKED : view, inside = { ...ctx, view: from };
+  if (chart.mark !== 'number' && chart.mark !== 'table') {
+    const drawn = compile(chart, inside);
+    if (!drawn.ok) return drawn;
+  }
+  const q = compileQuery({ ...chart, mark: chart.mark === 'number' ? 'number' : 'table' }, inside, from, true);
+  return q.ok && where ? { ...q, sql: `WITH ${quoteIdent(ASKED)} AS (SELECT * FROM ${quoteIdent(view)} ${where}) ${q.sql}` } : q;
 }
 
 /** The view settings a shape can draw (see the tile menu and tile Tools). */

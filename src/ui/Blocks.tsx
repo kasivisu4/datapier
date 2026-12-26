@@ -224,14 +224,15 @@ export function ChartSource({ tile, fields }: { tile: Tile; fields: BriefField[]
   // Your own SQL reads what it reads; every other chart reads the rows the definitions keep.
   const kept = useApp((s) => (tile.source.kind === 'sql' ? null : s.keptRows));
   const own = useApp((s) => s.tileRows?.[tile.id]);
-  return <SourceDetails fileName={fileName} facts={sourceFacts({ fileName, profile, kept, own })} fields={fields} sql={sqlBehind(tile)} />;
+  return <SourceDetails fileName={fileName} facts={sourceFacts({ fileName, profile, kept, own })} fields={fields} sql={sqlBehind(tile)} asked={tile.source.kind === 'chart' ? tile.source.asked : undefined} />;
 }
 
-export function SourceDetails({ fileName, facts, fields, sql }: { fileName: string; facts: ReturnType<typeof sourceFacts>; fields: BriefField[]; sql: string | null }) {
+export function SourceDetails({ fileName, facts, fields, sql, asked }: { fileName: string; facts: ReturnType<typeof sourceFacts>; fields: BriefField[]; sql: string | null; /** For a pinned answer: the question. */ asked?: { question: string; explanation: string } }) {
   return (
     <section data-source aria-label="Where these numbers come from" className="space-y-2 text-[12px]">
       <h3 className="text-muted">Where these numbers come from</h3>
       <p><b className="font-medium text-ink">{fileName}</b>{facts.rows && <span className="text-ink-2"> · {facts.rows} · {facts.where}</span>}</p>
+      {asked && <p data-asked className="text-ink-2">Asked: <span className="text-ink">{asked.question}</span>{asked.explanation && <> {asked.explanation}</>}</p>}
       {facts.details.length > 0 && <p className="text-ink-2">{facts.details.join(' ')}</p>}
       {fields.length > 0 && <div className="space-y-1"><Definitions fields={fields} /></div>}
       {sql ? <SqlBlock sql={sql} /> : <p className="text-muted">No query: this chart can't be read as a table.</p>}

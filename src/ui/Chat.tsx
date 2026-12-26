@@ -9,7 +9,7 @@ import { answerOpen, approve, choose, discard } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ForecastChart, ImpactBars } from './Charts';
-import { SqlBlock } from './SqlBlock';
+import { AnswerSource, SqlBlock } from './SqlBlock';
 import { ModelDetail, ThinkingBlock } from './Logs';
 import { useLog } from '../app/log';
 import { useWidth } from './width';
@@ -144,7 +144,7 @@ function CompactAnswer({ answer: a, said }: { answer: Answer; said: boolean }) {
       {!a.forecast && <Maturing sql={plan.sql} rows={a.rows} columns={a.columns} />}
       {a.filtered && <p className={cx('text-[12px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')}>{a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}</p>}
       <p className="text-[12px] text-muted" title={assumed.map((u) => `${u.label}: ${u.value}`).join('\n') || undefined}><span className="font-medium text-warn">Draft — not verified</span>{assumed.length > 0 && ` · ${assumed.length} assumed ${assumed.length === 1 ? 'definition' : 'definitions'}`}</p>
-      {showSql && <SqlBlock sql={plan.sql} />}
+      {showSql && <AnswerSource spec={a.spec} sql={plan.sql} />}
       <div className="flex items-center justify-between pt-1">
         {a.forecast || writing ? <span /> : pinned ? <span className="text-[13px] text-muted">Pinned to dashboard</span> : <button className={link} onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</button>}
         <button className={cx(link, 'font-normal! text-ink-2')} onClick={() => setShowSql(!showSql)}>{showSql ? 'Hide SQL' : 'Show SQL'}</button>
@@ -163,7 +163,7 @@ function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answ
   if (a.status === 'thinking') {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-line p-3 text-xs text-ink-2">
-        <span className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" /> Writing SQL and checking it…
+        <span className="h-3 w-3 animate-spin rounded-full border-2 border-accent border-t-transparent" /> Working it out…
       </div>
     );
   }
@@ -215,7 +215,7 @@ function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answ
           {a.uses.map((u) => <Tag key={u.id} tone={u.status === 'confirmed' ? 'accent' : 'warn'}>{u.label}: {u.value} ({u.status})</Tag>)}
         </div>
       ))}
-      {showSql && <SqlBlock sql={plan.sql} className="mt-2" />}
+      {showSql && <AnswerSource spec={a.spec} sql={plan.sql} className="mt-2" />}
       <div className="mt-2 flex items-center gap-1.5">
         {!pinned && !a.forecast && <Button size="sm" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin to dashboard</Button>}
         <button className="cursor-pointer text-[11px] text-muted underline decoration-dotted underline-offset-2 hover:text-ink" onClick={() => setShowSql(!showSql)}>

@@ -53,6 +53,12 @@ describe('The same call again', () => {
     expect(sameCall(show('SELECT 1\n FROM t;'), show('SELECT 1 FROM t', 'Another title'))).toBe(true);
     expect(sameCall(show('SELECT 1 FROM t'), show('SELECT 2 FROM t'))).toBe(false);
   });
+  it('is one with the same spec, whatever the title says', () => {
+    const ask = (grade: string, title = 'A') => ({ tool: 'answer.show', args: { title, spec: { mark: 'number', filter: [{ column: 'grade', keep: [grade] }] } } });
+    expect(sameCall(ask('A'), ask('A', 'Another title'))).toBe(true);
+    expect(sameCall(ask('A'), ask('B'))).toBe(false);
+    expect(sameCall(ask('A'), show('SELECT 1'))).toBe(false);
+  });
   it('is not another tool with that SQL: checking and showing differ', () => {
     expect(sameCall(show('SELECT 1'), { tool: 'data.query', args: { sql: 'SELECT 1' } })).toBe(false);
   });

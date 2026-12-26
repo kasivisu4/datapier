@@ -14,7 +14,7 @@ import { Dashboard, FilterBar } from './Dashboard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Mark, MyAvatar } from './People';
 import { PromptBox } from './PromptBox';
-import { SqlBlock } from './SqlBlock';
+import { AnswerSource } from './SqlBlock';
 import { Divider, useSplit } from './split';
 import { Words } from './Words';
 import { Button, cx } from './primitives';
@@ -319,8 +319,8 @@ function WorkedOn({ turn, runs, answers, shown }: { turn: Turn; runs: RunItem[];
             {calls.map((x, i) => <li key={i} className={cx(!x.ok && 'text-bad', x.note && x.ok && 'text-muted')}>{x.label ?? x.tool}{x.note && ` (${x.note})`} <span className="font-mono text-[11px] text-muted">{x.tool}</span></li>)}
           </ol>
         )}
-        {sql && <SqlBlock sql={sql} />}
-        {earlier.map((a) => <details key={a.id}><summary className="cursor-pointer text-[12px] text-muted">Also ran: {a.plan?.title || a.question}</summary><SqlBlock sql={a.plan!.sql} className="mt-1" /></details>)}
+        {sql && <AnswerSource spec={shown?.spec} sql={sql} />}
+        {earlier.map((a) => <details key={a.id}><summary className="cursor-pointer text-[12px] text-muted">Also ran: {a.plan?.title || a.question}</summary><AnswerSource spec={a.spec} sql={a.plan!.sql} className="mt-1" /></details>)}
         {ids.map((id) => <div key={id} className="space-y-1.5"><Thoughts run={id} /><SentPrompts run={id} /></div>)}
       </div>
     </details>

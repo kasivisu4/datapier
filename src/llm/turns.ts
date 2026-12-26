@@ -17,7 +17,7 @@ export const FORECAST_RULES = [
   `- Questions about the future ("predict", "forecast", "what will", "next year"): call answer.forecast once with the measure that fits. ${NO_GUESS}`,
   '  In your message give its predicted values with their ranges, copied exactly, say they are predictions, and pass on what its note says about how to read them. If the result is by age, say so and never call it the value of a calendar year.',
   '  If answer.forecast fails, say there is no prediction, why, and what they can do, writing to them as "you". Don\'t predict it another way.',
-  '- Whether something is rising, falling or changing is about the past: call answer.show with every period in order, chart "line", and say how it moved. If the notes on the data say recent periods can\'t be compared with older ones, your message must say so and why, and must not call it a real rise or fall.',
+  '- Whether something is rising, falling or changing is about the past: call answer.show with mark "line" and the date on x, and say how it moved. If the notes on the data say recent periods can\'t be compared with older ones, your message must say so and why, and must not call it a real rise or fall.',
 ].join('\n');
 
 /** How a run answers a wish to predict something for each row: it prepares the model, and a person starts it. */
@@ -83,11 +83,12 @@ export function unreadValues(message: string, values: string[], seen: string): s
 }
 
 /**
- * Is this the same call again? A query is the same when its SQL is: a model that repeats itself often rewords the
- * title or the explanation, and the person would get the same card twice.
+ * Is this the same call again? A question is the same when its spec or its SQL is: a model that repeats itself often
+ * rewords the title or the explanation, and the person would get the same card twice.
  */
 export function sameCall(a: { tool: string; args: Record<string, unknown> }, b: { tool: string; args: Record<string, unknown> }): boolean {
   if (a.tool !== b.tool) return false;
+  if (a.tool === 'answer.show' && (a.args.spec || b.args.spec)) return JSON.stringify(a.args.spec) === JSON.stringify(b.args.spec);
   const sql = (x: Record<string, unknown>) => (typeof x.sql === 'string' ? x.sql.replace(/\s+/g, ' ').replace(/;\s*$/, '').trim() : null);
   return sql(a.args) != null ? sql(a.args) === sql(b.args) : JSON.stringify(a.args) === JSON.stringify(b.args);
 }

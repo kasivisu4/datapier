@@ -33,6 +33,8 @@ export type Channel = ChannelRef & {
   label?: string;
   /** For a value: show it as the difference from the overall value, so small gaps between categories show. */
   relative?: 'average';
+  /** For a count or a sum: show it as a percent of the total over the rows the chart reads. */
+  share?: 'total';
 };
 
 /** @guide charts 15 Lists
@@ -411,6 +413,7 @@ export function relativePatch(spec: ChartSpec, relative: boolean): ChartPatch | 
   const v = valueChannel(spec);
   if (!v) return null;
   const next = { ...spec[v]! } as Channel;
+  delete next.share;
   if (relative) next.relative = 'average';
   else delete next.relative;
   return { [v]: next };

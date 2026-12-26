@@ -1,6 +1,8 @@
 // SQL shown for reading and reuse: laid out by clause, keywords marked, with Copy and Open in SQL.
 import { useMemo, useState } from 'react';
+import type { QuestionSpec } from '../core/questionSpec';
 import { formatSql } from '../core/sqlFormat';
+import { specYaml } from '../spec/specYaml';
 import { run } from '../tools';
 import { cx } from './primitives';
 
@@ -28,6 +30,24 @@ function highlight(line: string) {
   });
   push(line.slice(last));
   return out;
+}
+
+/** What an answer was made from: its spec beside the SQL DataPier wrote from it, or the SQL a model wrote. */
+export function AnswerSource({ spec, sql, className }: { spec?: QuestionSpec; sql: string; className?: string }) {
+  if (!spec) return <SqlBlock sql={sql} className={className} />;
+  const { mark, x, y, color, filter } = spec.chart;
+  const text = specYaml(JSON.parse(JSON.stringify({ mark, x, y, color, filter })) as Record<string, unknown>);
+  return (
+    <div className={cx('@container', className)}>
+      <div className="grid gap-2 @lg:grid-cols-2">
+        <div data-answer-spec className="min-w-0 rounded-md border border-line bg-faint">
+          <p className="border-b border-line px-2 py-1 text-[10px] font-medium text-muted" title="What was asked. DataPier writes the SQL from it, with the Brief's definitions">Spec</p>
+          <pre className="max-h-48 overflow-auto px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-2">{text}</pre>
+        </div>
+        <SqlBlock sql={sql} className="min-w-0" />
+      </div>
+    </div>
+  );
 }
 
 export function SqlBlock({ sql, className }: { sql: string; className?: string }) {

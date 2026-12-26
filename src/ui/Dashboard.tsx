@@ -13,6 +13,7 @@ import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
 import { FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
+import { staysHere } from '../core/questionSpec';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
 import { run, shortWords, suggestionsFor } from '../tools';
@@ -533,6 +534,7 @@ function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeawa
       {<p aria-hidden={!filterActive} className={cx('mt-2 text-[11px] text-warn', !filterActive && 'invisible')}>A selection on a chart does not apply to this tile.</p>}
       {unfiltered && <p className="mt-2 text-[11px] text-warn">{sqlTile ? 'Dashboard filters do not apply to your SQL tile.' : 'Not filtered: this answer reads the raw table.'}</p>}
       {sqlTile && <p className="mt-2 text-[11px] text-muted">Your SQL decides what this shows. The Checks do not cover it.</p>}
+      {!reading && <p data-stays className={cx('text-[11px] text-muted', !sqlTile && 'mt-2')}>{staysHere(tile)}</p>}
     </Card>
   );
 }

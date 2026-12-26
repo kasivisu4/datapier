@@ -113,8 +113,8 @@ function either<T>(...of: Schema<unknown>[]): Schema<T> {
 const channel = oneRef<Channel>(s.object({
   role: text(), field: text(), measure: text(), aggregate: s.oneOf(AGGREGATES), time: s.oneOf(TIME_UNITS),
   bin: either<true | number>(s.int({ min: 1, max: 1000 }), only(true)),
-  sort: s.oneOf(['value', 'label'] as const), top: s.int({ min: 0, max: 10_000 }), label: text(), relative: s.oneOf(['average'] as const),
-}, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative']), ['role', 'field', 'measure']);
+  sort: s.oneOf(['value', 'label'] as const), top: s.int({ min: 0, max: 10_000 }), label: text(), relative: s.oneOf(['average'] as const), share: only('total'),
+}, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative', 'share']), ['role', 'field', 'measure']);
 
 function only<const T extends string | boolean>(value: T): Schema<T> {
   return { json: { const: value }, parse: (v, path = '') => (v === value ? { ok: true, value } : { ok: false, error: `${path} must be ${value}.` }) };
@@ -148,7 +148,7 @@ const patch = s.object({
 const sql = s.string({ maxLength: 20_000 });
 const source = either<TileSource>(
   s.object({ kind: only('brief'), chartId: text() }),
-  s.object({ kind: only('chart') }),
+  s.object({ kind: only('chart'), asked: s.object({ question: text(4000), explanation: text(1000) }) }, ['asked']),
   s.object({ kind: only('sql'), sql }),
   s.object({ kind: only('answer'), sql, question: text(4000), uses: s.array(text(), { maxItems: 100 }) }),
   s.object({ kind: only('heading'), text: text() }),

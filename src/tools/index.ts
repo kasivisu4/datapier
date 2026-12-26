@@ -17,7 +17,7 @@ import { goalsOf } from '../core/setup';
 import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { blockHeight } from '../spec/buildSpec';
-import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
+import { AGGREGATES, type Aggregate, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
@@ -25,10 +25,11 @@ import { quoteIdent } from '../core/pack';
 import { MAX_KEPT, MAX_NAME, presetCondition, type SavedPreset, type SavedPresets } from '../core/filterPresets';
 import { CONTROL_IDS, controlsFor, FILTER_CONTROLS, MAX_CONTROLS, type ControlKind, type FilterControl } from '../core/filterControls';
 import type { SavedGrouping } from '../core/types';
+import { QUESTION_MARKS, saysShare, type QuestionChart } from '../core/questionSpec';
 import { groupingKey, MAX_GROUPINGS, MAX_GROUPS } from '../core/groupings';
 import { chooseOne, KPI_DETAIL_IDS, KPI_DETAILS, type KpiDetail } from '../core/kpis';
 import { andWhere, checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
-import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
+import { autoTitle, changesMeasure, isPercent, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
 import { logScales, suggest, type Suggestion } from '../core/tileFacts';
 import type { RuleCall, RuleTile } from '../core/promptRules';
 import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
@@ -36,6 +37,7 @@ import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
+  compileContext,
 } from '../app/store';
 
 export interface ToolContext {
@@ -97,19 +99,37 @@ const data = {
 // ---------- answer: questions about the data ----------
 
 const answer = {
-  'answer.show': defineTool({
+  'answer.show': defineTool<{ question: string; title: string; explanation: string; spec?: Omit<QuestionChart, 'filter'> & { filter?: FilterArgs[] }; sql?: string; chart?: 'line' | 'bar' | 'table' | 'number' }, ToolContext>({
     id: 'answer.show', group: 'answer', effect: 'read', model: true,
     keywords: ['question', 'how many', 'which', 'what', 'when', 'most', 'highest', 'lowest', 'trend', 'compare', 'answer', 'average', 'total'],
-    summary: 'Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.',
-    args: () => s.object({
+    summary: 'Answer a question about the data and show the result as a chart card the person can pin. Give spec, a Chart spec with the filters the question names, and DataPier writes the SQL. Give sql, one read-only SELECT, only for what a spec can\'t say. Changes nothing.',
+    examples: [
+      { prompt: 'what share of web orders came from the north', args: { question: 'What share of web orders came from the north?', title: 'Share of web orders by region', spec: { filter: [{ column: 'channel', keep: ['web'] }], mark: 'bar', x: { field: 'region' }, y: { measure: 'rows', share: 'total' } }, explanation: 'Web orders in each region, as a percent of all web orders.' } },
+      { prompt: 'how did orders over 100 change by month in the north', args: { question: 'How did orders over 100 change by month in the north?', title: 'Orders over 100 in the north by month', spec: { filter: [{ column: 'price', min: '100.01' }, { column: 'region', keep: ['North'] }], mark: 'line', x: { field: 'order_date', time: 'month' }, y: { measure: 'rows' } }, explanation: 'Orders with a price over 100, counted by month.' } },
+    ],
+    args: (() => s.object({
       question: s.string({ minLength: 1 }),
-      sql: s.string({ minLength: 1, description: `One ${databaseName()} SELECT over the view` }),
       title: s.string({ maxLength: 80 }),
-      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total'),
+      spec: s.object({
+        // First, and never left out: written last, a model forgets the rows its own title names.
+        filter: s.array(s.object({ column: s.string({ maxLength: 80, description: 'a column name or a Brief role' }), ...filterArgs() }, FILTER_KEYS), { maxItems: 8, description: 'The rows the question is about, one entry per column: "for web orders" is a filter. [] when it is about every row. Not the filters the dashboard has already' }),
+        mark: s.oneOf(QUESTION_MARKS, 'bar compares groups: asked which is highest or lowest, leave out top, so that every group is there to compare. line is over time. number is one total'),
+        x: channelSchema(), y: channelSchema(), color: channelSchema(),
+      }, ['x', 'y', 'color']),
+      sql: s.string({ minLength: 1, description: `Instead of spec: one ${databaseName()} SELECT over the view, for what a spec can't say, such as a running total or a ratio that is no measure` }),
+      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'With sql: how to draw it'),
       explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out, never what the result is: the query has not run yet' }),
-    }),
-    run: async ({ question, sql, title, chart, explanation }) => {
-      const r = await showAnswer(question, sql, title, chart, explanation);
+    }, ['spec', 'sql', 'chart'])) as never,
+    run: async ({ question, spec, sql, title, chart = 'table', explanation }) => {
+      if (!spec === !sql) throw new Error('Give one of spec and sql: spec when a Chart spec can say it, else sql.');
+      if (spec) {
+        checkRefs(spec);
+        // A count under a title that says share reads as a wrong answer.
+        const ctx = compileContext(pack().viewName);
+        if (saysShare(title) && ![spec.x, spec.y, spec.color].some((c) => c && isPercent(c, ctx))) throw new Error('The title says it is a share, but the spec shows a plain value. For a percent of the total, add share: "total" to the count or sum. Otherwise change the title.');
+      }
+      const asks = spec ? { spec: { ...spec, ...(spec.filter?.length ? { filter: await questionFilters(spec.filter) } : { filter: undefined }) } } : { sql: sql!, chart };
+      const r = await showAnswer(question, title, explanation, asks);
       // The rows let the model say the answer in words; the run's privacy filter decides how much it sees.
       return { ...r, shown: 'in the conversation, not on the dashboard', rows: useApp.getState().answers[r.answer]?.rows ?? [] };
     },
@@ -730,7 +750,8 @@ function channelSchema() {
     top: s.int({ min: 0, max: 500, description: 'For a category: the largest N; 0 means all' }),
     label: s.string({ maxLength: 80 }),
     relative: s.oneOf(['average'] as const, 'For a value: show the difference from the average (for sums and counts, the average per category)'),
-  }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative']);
+    share: s.oneOf(['total'] as const, 'For a count or a sum: show it as a percent of the total. "What share of orders came from the north" is every region, with share on the count: a filter for region would make it 100%'),
+  }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative', 'share']);
 }
 
 const end = (which: string) => s.nullable(s.number({ description: `${which}, in the measure's own units; null for automatic` }));
@@ -763,12 +784,14 @@ function lookSchema() {
 }
 
 /** Check a channel names exactly one thing to draw. */
-function checkRefs(spec: ChartPatch) {
+function checkRefs(spec: Pick<ChartPatch, 'x' | 'y' | 'color'>) {
   for (const k of ['x', 'y', 'color'] as const) {
     const c = spec[k] as Record<string, unknown> | null | undefined;
     if (!c) continue;
     const named = ['role', 'field', 'measure'].filter((r) => c[r] !== undefined);
     if (named.length !== 1) throw new Error(`${k} must name exactly one of role, field or measure${named.length ? `; it names ${named.join(' and ')}` : ''}.`);
+    const m = c.measure !== undefined && c.aggregate !== undefined && pack().measures(currentBrief()).find((x) => x.id === c.measure);
+    if (m && changesMeasure(m.sql, c.aggregate as Aggregate)) throw new Error(`${k}: the measure "${m.id}" already says how its rows combine, so it can't be given as a ${c.aggregate}. For that, name the column instead of the measure: ${JSON.stringify({ field: Object.entries(fieldTypes()).find(([n, f]) => f.type === 'number' && m.sql.includes(quoteIdent(n)))?.[0] ?? 'a number column', aggregate: c.aggregate })}.`);
   }
 }
 
@@ -1056,6 +1079,54 @@ async function checkFilterValues(col: string, values: string[]): Promise<{ found
   return { found, missing: values.filter((v) => !have.has(v)) };
 }
 
+/** One filter as a model or the page writes it: the column by any of its names, and every value as text. */
+interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
+
+const FILTER_KEYS = ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label'] as const;
+const filterArgs = () => ({
+  keep: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'only these values, written exactly as in the data' }),
+  drop: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'every value except these, written exactly as in the data' }),
+  min: s.amount({ maxLength: 40, description: 'range start, included: a number or an ISO date. "Over 100" leaves 100 out, so write 100.01' }),
+  max: s.amount({ maxLength: 40, description: 'range end, included: a number or an ISO date. "Under 100" leaves 100 out, so write 99.99' }),
+  contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
+  missing: s.oneOf(['drop', 'only'] as const),
+  label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "Main sites"; no numbers' }),
+});
+
+/** The Filter those arguments mean, checked against the data. `missing`: the values it named that the data doesn't have. */
+async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
+  const target = filterTarget(column);
+  const col = filterColumn(target, currentBrief());
+  const type = fieldTypes()[col]?.type;
+  const asValue = (v?: string) => (v === undefined || v === '' ? undefined : type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v);
+  const named = keep?.length ? keep : drop?.length ? drop : null;
+  const check = named ? await checkFilterValues(col, named.map(String)) : null;
+  const filter: Filter = {
+    ...target,
+    ...(keep?.length ? { keep: check!.found } : {}),
+    ...(drop?.length ? { drop: check!.found } : {}),
+    ...(asValue(min) !== undefined ? { min: asValue(min) } : {}),
+    ...(asValue(max) !== undefined ? { max: asValue(max) } : {}),
+    ...(contains?.trim() ? { contains: contains.trim() } : {}),
+    ...(missing ? { missing } : {}),
+    ...(label?.trim() ? { label: label.trim() } : {}),
+  };
+  checkFilter(filter, { brief: currentBrief(), fields: fieldTypes() });
+  return { filter, col, missing: check?.missing ?? [] };
+}
+
+/** The rows a question names. A value the data doesn't have would answer another question, so it is refused, not left out. */
+async function questionFilters(list: FilterArgs[]): Promise<Filter[]> {
+  const out: Filter[] = [];
+  for (const args of list) {
+    const { filter, col, missing } = await readFilter(args);
+    if (missing.length) throw new Error(`"${col}" has no ${missing.map((v) => `"${v}"`).join(', ')}. Write values exactly as they are in the data.`);
+    if (out.some((f) => filterKey(f) === filterKey(filter))) throw new Error(`Give one filter for "${col}", not two.`);
+    out.push(filter);
+  }
+  return out;
+}
+
 const filterScopes = () => ['dashboard', ...chartTiles()];
 
 /** The Filters on a scope now. */
@@ -1069,7 +1140,7 @@ async function writeFilters(on: string, list: Filter[]) {
 }
 
 const filters = {
-  'filter.set': defineTool<{ on: string; column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }, ToolContext>({
+  'filter.set': defineTool<{ on: string } & FilterArgs, ToolContext>({
     id: 'filter.set', group: 'filter', effect: 'view', model: true,
     keywords: ['filter', 'exclude', 'remove', 'without', 'only', 'just', 'keep', 'drop', 'leave out', 'filter out', 'narrow', 'between', 'after', 'before', 'since', 'from', 'range', 'subset', 'slice'],
     summary: 'Filter which rows the whole dashboard (on: "dashboard") or one chart shows: keep only some values of a column, drop some, a min/max range, or text that contains some words. One filter per column: setting a column again replaces its filter, so include values already there to add more.',
@@ -1080,36 +1151,14 @@ const filters = {
     args: () => s.object({
       on: s.oneOf(filterScopes()),
       column: s.string({ maxLength: 80, description: 'a column name or a Brief role' }),
-      keep: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'only these values, written exactly as in the data' }),
-      drop: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'every value except these, written exactly as in the data' }),
-      min: s.string({ maxLength: 40, description: 'range start, included: a number or an ISO date' }),
-      max: s.string({ maxLength: 40, description: 'range end, included: a number or an ISO date' }),
-      contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
-      missing: s.oneOf(['drop', 'only'] as const),
-      label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "Main sites"; no numbers' }),
-    }, ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']) as never,
-    run: async ({ on, column, keep, drop, min, max, contains, missing, label }) => {
-      const target = filterTarget(column);
-      const col = filterColumn(target, currentBrief());
-      const type = fieldTypes()[col]?.type;
-      const asValue = (v?: string) => (v === undefined || v === '' ? undefined : type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v);
-      const named = keep?.length ? keep : drop?.length ? drop : null;
-      const check = named ? await checkFilterValues(col, named.map(String)) : null;
-      const f: Filter = {
-        ...target,
-        ...(keep?.length ? { keep: check!.found } : {}),
-        ...(drop?.length ? { drop: check!.found } : {}),
-        ...(asValue(min) !== undefined ? { min: asValue(min) } : {}),
-        ...(asValue(max) !== undefined ? { max: asValue(max) } : {}),
-        ...(contains?.trim() ? { contains: contains.trim() } : {}),
-        ...(missing ? { missing } : {}),
-        ...(label?.trim() ? { label: label.trim() } : {}),
-      };
-      checkFilter(f, { brief: currentBrief(), fields: fieldTypes() });
+      ...filterArgs(),
+    }, FILTER_KEYS) as never,
+    run: async ({ on, ...args }) => {
+      const { filter: f, col, missing } = await readFilter(args);
       await writeFilters(on, setFilter(filtersOn(on), f));
       return {
         on, filter: describeFilter(f, col, 'exact'),
-        ...(check?.missing.length ? { leftOut: `Not in the data, so left out: ${check.missing.join(', ')}` } : {}),
+        ...(missing.length ? { leftOut: `Not in the data, so left out: ${missing.join(', ')}` } : {}),
       };
     },
   }),

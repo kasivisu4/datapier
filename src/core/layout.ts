@@ -10,10 +10,10 @@ export type TileSource =
   /** A chart the Domain pack builds from the Brief. Follows the Brief. */
   | { kind: 'brief'; chartId: string }
   /** A chart made from a Chart spec (by chart.create, or by hand). Reads the Brief's view through roles, fields and measures. */
-  | { kind: 'chart' }
+  | { kind: 'chart'; /** Set when it is a pinned answer: the question, and how its number is worked out (core/questionSpec.ts). */ asked?: { question: string; explanation: string } }
   /** SQL you wrote and pinned. Outside the Brief. */
   | { kind: 'sql'; sql: string }
-  /** SQL a model wrote for a question. Reads the Brief's view. */
+  /** SQL a model wrote for a question that a spec can't say. Reads the Brief's view. */
   | { kind: 'answer'; sql: string; question: string; uses: string[] }
   | BlockSource;
 
