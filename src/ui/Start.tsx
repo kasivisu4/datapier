@@ -6,6 +6,7 @@ import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
 import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, openLive, useApp, type DatasetChoice } from '../app/store';
 import { cx } from './primitives';
 import { PACKS } from '../domain';
+import { FromWorkspace } from './Product';
 import { chooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
 import { field, link as linkStyle, linkMuted, primary } from './startStyle';
 import { useConnection } from '../app/connection';
@@ -86,7 +87,7 @@ function Source({ title, about, aside, onClick, open, active, children }: {
 
 /** Over data that is open: the way back to it. After a reload whose data wasn't kept: how to go on. */
 function Resume() {
-  const open = useApp((s) => (s.profile ? s.fileName : ''));
+  const open = useApp((s) => (s.profile ? s.product?.title ?? s.fileName : ''));
   const waiting = useAutosave((s) => s.waiting);
   const connected = useConnection((s) => s.status === 'ok');
   const [forgetting, setForgetting] = useState(false);
@@ -115,7 +116,7 @@ function Resume() {
   );
 }
 
-/** Explore before any data is open: where to read it from. Data shared by a workspace will be listed under "Your data". */
+/** Explore before any data is open: where to read it from. What the workspace offers is under it. */
 export function Start() {
   const error = useApp((s) => s.error);
   const clickHouseFailed = useConnection((s) => s.failed);
@@ -185,6 +186,7 @@ export function Start() {
       )}
       {choice && <DatasetPicker key={choice.repo} choice={choice} />}
       {error && error !== clickHouseFailed && <p role="alert" className="mt-4 border-l-2 border-bad pl-3 text-[13px] text-bad">{error}</p>}
+      {ch === 'closed' && <FromWorkspace />}
       {ch === 'closed' && (
         <p className="mt-6 text-[12px] text-muted">
           No data at hand? {PACKS.flatMap((p) => p.samples.map((x) => (

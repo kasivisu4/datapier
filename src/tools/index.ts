@@ -11,6 +11,8 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
+import { addConnection, closeProduct, deleteDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
 import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
@@ -1320,7 +1322,79 @@ const people = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people };
+// ---------- product: Data Products, their drafts and versions. Only a person does these ----------
+
+const lines = () => useProducts.getState().lines;
+const draftIds = () => lines().filter((l) => l.draft).map((l) => l.id), publishedIds = () => lines().filter((l) => l.versions.some((v) => v.state === 'published')).map((l) => l.id);
+const person = { group: 'product', model: false } as const;
+
+const product = {
+  'product.promote': defineTool<{ title: string; columns: string[]; parts: string[]; product?: string }, ToolContext>({
+    id: 'product.promote', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['promote', 'data product', 'publish', 'make a draft'],
+    summary: 'Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.',
+    args: (c) => { const offer = c.state.built ? offerNow() : { columns: [], parts: [] }; return s.object({ title: s.string({ minLength: 1, maxLength: 200 }), columns: s.array(s.oneOf(offer.columns.map((x) => x.name))), parts: s.array(s.oneOf(offer.parts.filter((p) => !p.stays).map((p) => p.id))), product: s.oneOf(publishedIds()) }, ['product']); },
+    run: ({ product: next, ...chosen }) => promoteNow(chosen, next),
+  }),
+  'product.openDraft': defineTool<{ product: string }, ToolContext>({
+    id: 'product.openDraft', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['open draft'],
+    summary: 'Open a draft in Build, on the data it was made with. Your own work comes back when you close it.',
+    args: () => s.object({ product: s.oneOf(draftIds()) }),
+    run: ({ product: id }) => openDraft(id),
+  }),
+  'product.open': defineTool<{ product: string; version?: number }, ToolContext>({
+    id: 'product.open', ...person, effect: 'data', needs: 'version.read',
+    keywords: ['open data product', 'read'],
+    summary: 'Open what is published. Your own work comes back when you close it.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), version: s.int({ min: 1 }) }, ['version']),
+    run: ({ product: id, version }) => openPublished(id, version),
+  }),
+  'product.close': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.close', ...person, effect: 'data',
+    keywords: ['close', 'back to my work'],
+    summary: 'Close the Data Product that is open, and go back to your own work.',
+    args: () => s.object({}) as never,
+    run: () => closeProduct(),
+  }),
+  'product.saveDraft': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.saveDraft', ...person, effect: 'meaning',
+    keywords: ['save draft'],
+    summary: 'Save what you changed in the open draft. A check of something you changed has to be made again.',
+    args: () => s.object({}) as never,
+    run: () => saveDraft(),
+  }),
+  'product.submit': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.submit', ...person, effect: 'meaning',
+    keywords: ['submit for review', 'ask for review'],
+    summary: 'Say that the open draft is ready for an Engineer to check.',
+    args: () => s.object({}) as never,
+    run: () => submitDraft(),
+  }),
+  'product.deleteDraft': defineTool<{ product: string }, ToolContext>({
+    id: 'product.deleteDraft', ...person, effect: 'meaning',
+    keywords: ['delete draft'],
+    summary: 'Delete a draft and its uploaded data for good.',
+    args: () => s.object({ product: s.oneOf(draftIds()) }),
+    run: ({ product: id }) => deleteDraft(id),
+  }),
+  'product.addConnection': defineTool<{ name: string; url: string }, ToolContext>({
+    id: 'product.addConnection', ...person, effect: 'meaning', needs: 'connection.list',
+    keywords: ['list a server', 'connection'],
+    summary: 'List a ClickHouse server for everyone in the workspace: its name and address, never how to sign in.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }), url: s.string({ minLength: 1, maxLength: 300 }) }),
+    run: ({ name, url }) => addConnection(name, serverUrl(url, location.protocol)),
+  }),
+  'product.removeConnection': defineTool<{ connection: string }, ToolContext>({
+    id: 'product.removeConnection', ...person, effect: 'meaning', needs: 'connection.list',
+    keywords: ['remove a server'],
+    summary: 'Take a server off the list. People who saved how to sign in to it keep that.',
+    args: () => s.object({ connection: s.oneOf(useProducts.getState().connections.map((c) => c.id)) }),
+    run: ({ connection }) => removeConnection(connection),
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

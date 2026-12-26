@@ -4,7 +4,7 @@ How v1 is built. The scope is in [v1-scope.md](./v1-scope.md) and the terms are 
 
 ## Shape
 
-DataPier v1 is a web app. You start it with `pnpm dev`, or open the hosted copy. All the data work happens in that browser tab. The only other connections are to the model you choose and, if you make or open a share link, to the sharing service.
+DataPier v1 is a web app. You start it with `pnpm dev`, or open the hosted copy. All the data work happens in that browser tab. The only other connections are to the model you choose and to the service that keeps accounts, workspaces and share links.
 
 ```
 browser tab
@@ -792,12 +792,22 @@ agent ── stdin/stdout, MCP ──▶ datapier-mcp.mjs ◀── localhost, o
 - **Opening a file.** `data.open`, also only for agents, takes a link and goes through the same code as the start page. With nothing open it loads at once. Otherwise it asks in every Question mode, Auto too, because Undo covers the Brief and the Layout but not the file. It isn't in `src/tools`, as those all work on the file that is open. Paths on the computer aren't taken: the server would have to read files for an agent that may not be allowed to itself.
 - **Who may connect.** The server listens on this computer only, and refuses any website but DataPier's own address and local ones (`Origin` and `Host` are both checked). The tab connects only while its switch is on, and a reload turns it off. Other programs on the same computer are trusted, as they are with a local model server.
 
+## Data Products
+
+A Data Product starts as a Draft made from someone's dashboard, in `app/products.ts`. What is stored and who may do what is in [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md).
+
+- **Choosing.** `spec/promote.ts` lists the columns, charts, words and questions, and works out which columns each needs from the queries the compiler writes for it. A column the definitions or the dashboard's filters read can't be left out. Columns that look like they say who someone is (`core/personal.ts`: by name, then by values) start unticked. The metadata is then read back as a reader will read it, from the chosen columns alone, and a chart that would say something else is left out.
+- **What leaves the browser.** `writeSnapshot` writes only the chosen columns to the file, so no other can be in it. It is written before the last step, which shows its real size, and the same bytes are uploaded. Rows of a Live dataset are copied through a table of their own, so the open dashboard doesn't change.
+- **Where it came from** is stored twice over: that it was a file, a link or ClickHouse, and when, for everyone; the address, the query and notes for the Engineers in `origins`, which readers can't open. An address loses everything after `?` and before `@`. Nothing runs the query.
+- **Opening one** replaces what is on screen with its snapshot, checked against its SHA-256, and marks the state with `product`. While that is set, nothing is saved as the person's own work, which comes back when it is closed. A draft is saved only with **Save changes**, and only over the revision that was opened.
+- **Listed Connections** hold a name and an address. Signing in stays in each person's browser.
+
 ## Share links
 
 A share link opens a dashboard with its data, for anyone who has the link and signs in, with any account. The person who made it can find and delete it later.
 
 - **What is stored.** A copy of the loaded data (all rows and columns, as gzipped CSV) and a small document: the Domain pack, the Brief's choices, the Layout, and the column types. Prompts, answers not pinned, reasons and model settings stay behind. A link is a snapshot; later changes need a new one.
-- **Only a person can share.** `createShare` in `app/cloud.ts` is the only code that uploads data. It is deliberately not a Tool, so no model can call it. The dialog says how many rows and columns will be uploaded before the button does it.
+- **Only a person can share.** `createShare` in `app/cloud.ts` is the only code that uploads data for a link. It is deliberately not a Tool, so no model can call it. The dialog says how many rows and columns will be uploaded before the button does it.
 - **Who can do what** is decided in the database, not the app: see `supabase/migrations`. Owners see and delete only their own links, 10 at most. A guest can open a link by its exact id and can't list any. A file can be read only while its link exists, so deleting a link cuts off the data. A file can be 10 MB, compressed, and uploads stop once 900 MB are stored in all, because the free plan holds 1 GB. Whoever owns the Supabase project can see every upload, and the dialog says so.
 - **A link is not trusted.** Anyone can write one. `core/share.ts` drafts the Brief again from the data and takes over only choices that the data and the pack offer, and the Layout must match a strict schema. Text can't reach SQL where the chart language has fixed words. Pinned SQL goes through `guardedQuery` like any other.
 - **Why CSV.** The threaded DuckDB build can't load its Parquet extension. Types are written down beside the CSV, and every value is quoted except missing ones, so empty text and missing stay apart (`core/share.data.test.mjs`).

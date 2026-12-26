@@ -13,6 +13,9 @@ Versions are `major.minor.patch`. Until 1.0:
 
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
 - **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
+- **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
+- **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.
+- **From your workspace**, on the start page: what is published, and ClickHouse servers an Engineer listed. Only a server's name and address are kept.
 - **Text on a chart.** Put a few words on the plot from the **Mark** tab, and drag them where they fit. The arrow keys move them too. A model or agent can add them with `chart.annotate` (`kind: "text"`). They can't hold numbers, like every note.
 
 ### Changed

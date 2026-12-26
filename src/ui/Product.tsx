@@ -1,0 +1,201 @@
+// Data Products on screen: the list in the menu, what a workspace offers on the start page, and the bar over an open draft.
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { hasChanges, loadProducts, useProducts } from '../app/products';
+import { iMay, useAccount, useWorkspace } from '../app/person';
+import { useApp } from '../app/store';
+import { useConnection } from '../app/connection';
+import type { ProductLine } from '../core/stores';
+import { run } from '../tools';
+import { Icon } from './icons';
+import { Button, cx } from './primitives';
+import { field, linkMuted, link as linkStyle } from './startStyle';
+import { Problem, useAct } from './Welcome';
+
+/** @guide products 10 Work on a draft
+ * Drafts are in the menu on the left, under Data Products. A draft opens in [[Build]], on the data it was made with, while your own work waits.
+ *
+ * - Its definitions and checks are in [[Build]], and its charts and words in [[Explore]]. Change them as you would your own, then [[Save changes]]. Its data and columns stay the ones you chose.
+ * - [[Submit for review]] tells the Engineers it is ready.
+ * - [[Delete draft]] removes it and its uploaded data. An Analyst deletes their own, and an Owner any.
+ * - [[Close]] goes back to your own work.
+ *
+ * If someone else saved it while you worked, your save is refused, so that neither change is lost unseen.
+ */
+
+/** Asked again when the person comes back to the tab, for what others published meanwhile. */
+export function useProductLines() {
+  const workspace = useWorkspace((s) => s.current?.id), role = useWorkspace((s) => s.current?.role);
+  useEffect(() => {
+    if (!workspace) return;
+    const look = () => { if (document.visibilityState === 'visible') void loadProducts(); };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [workspace, role]);
+}
+
+interface Entry { key: string; id: string; title: string; says: string; draft: boolean }
+/** One line for what can be read, and one for a draft. */
+const entriesOf = (lines: ProductLine[]): Entry[] => lines.flatMap((l) => {
+  const live = l.versions.find((v) => v.state === 'published');
+  return [
+    ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}`, draft: false }] : []),
+    ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : 'Draft', draft: true }] : []),
+  ];
+});
+const openEntry = (e: Entry) => (e.draft ? run('product.openDraft', { product: e.id }) : run('product.open', { product: e.id }));
+
+/** Asks before a change to an open draft is lost. */
+function useLeave() {
+  const [to, setTo] = useState<Entry | null>(null);
+  const { busy, error, act } = useAct();
+  const go = (e: Entry) => { setTo(null); void act(() => openEntry(e)); };
+  return { busy, error, to, cancel: () => setTo(null), go, open: (e: Entry) => (hasChanges() ? setTo(e) : go(e)) };
+}
+
+/** In the menu. */
+export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void }) {
+  useProductLines();
+  const { lines, problem, loaded } = useProducts(), product = useApp((s) => s.product), loading = useApp((s) => s.phase === 'loading');
+  const entries = entriesOf(lines), leave = useLeave();
+  if (!wide) return <span className="flex h-9 items-center justify-center text-muted" title={`Data Products: ${entries.length || 'none yet'}. Open the menu to see them`}><Icon name="products" /></span>;
+  return (
+    <>
+      <p id="products-title" className="px-2.5 text-[12px] text-ink-2">Data Products</p>
+      {problem ? <p role="alert" className="mt-1.5 px-2.5 text-[12px] text-muted">They can't be listed. {problem} <button className="cursor-pointer underline" onClick={() => void loadProducts()}>Try again</button></p>
+        : !entries.length && <p className="mt-1.5 px-2.5 text-[12px] text-muted">{loaded ? 'None yet' : 'Loading…'}</p>}
+      <ul aria-labelledby="products-title" className="mt-1 max-h-64 overflow-y-auto">
+        {entries.map((e) => {
+          const here = product?.at.productId === e.id && (product.kind === 'draft') === e.draft;
+          return (
+            <li key={e.key}>
+              <button disabled={loading || leave.busy} aria-current={here || undefined} title={e.draft ? `Open the draft of ${e.title}` : `Open ${e.title}`} onClick={() => { if (here) return; onGo(); leave.open(e); }}
+                className={cx('flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-[13px] disabled:cursor-default disabled:opacity-50', here ? 'bg-panel font-medium text-ink' : 'text-ink-2 hover:bg-wash hover:text-ink')}>
+                <span className="min-w-0 flex-1 truncate">{e.title}</span><span className="shrink-0 text-[12px] font-normal text-muted">{e.says}</span>
+              </button>
+              {leave.to?.key === e.key && <div role="alert" className="px-2.5 pb-2 text-[12px] text-ink-2">Your changes to this draft aren't saved.<div className="mt-1 flex gap-1.5"><Button size="sm" variant="danger" onClick={() => leave.go(e)}>Discard them</Button><Button size="sm" variant="ghost" onClick={leave.cancel}>Stay</Button></div></div>}
+            </li>
+          );
+        })}
+      </ul>
+      {leave.error && <p role="alert" className="px-2.5 pt-1 text-[12px] text-bad">{leave.error}</p>}
+    </>
+  );
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** Over an open draft: whose it is, whether it is saved, and what can be done with it. */
+export function ProductBar() {
+  const product = useApp((s) => s.product);
+  return product?.kind === 'draft' ? <DraftBar key={product.at.productId} /> : null;
+}
+
+function DraftBar() {
+  const product = useApp((s) => s.product)!, history = useApp((s) => s.history), reviewed = useApp((s) => s.reviewed), me = useAccount((s) => s.user?.id);
+  const [asking, setAsking] = useState<'delete' | 'close' | null>(null), [said, setSaid] = useState('');
+  const { busy, error, act } = useAct();
+  const changed = useMemo(() => hasChanges({ product, history, reviewed }), [product, history, reviewed]);
+  // Closing the tab would lose them: an open draft isn't kept in this browser.
+  useEffect(() => {
+    if (!changed) return;
+    const stop = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', stop);
+    return () => window.removeEventListener('beforeunload', stop);
+  }, [changed]);
+  if (product.kind !== 'draft') return null;
+  const at = product.at, own = at.author.userId === me, may = (what: 'draft.save' | 'draft.submit' | 'draft.delete') => iMay(what, { own });
+  const doing = (what: () => Promise<{ ok: boolean; error?: string }>, done: string) => { setSaid(''); void act(what).then((ok) => ok && setSaid(done)); };
+  const save = () => run('product.saveDraft', {}).then((r) => {
+    const out = r.ok ? (r.result as { leftOut: unknown[] }).leftOut.length : 0;
+    if (r.ok) setSaid(out ? `Saved, without ${out === 1 ? 'one chart or note' : `${out} charts or notes`} that can't be in a Data Product.` : 'Saved.');
+    return r;
+  });
+  return (
+    <section aria-label="Draft" className="border-b border-line bg-accent-soft px-6 py-2 text-[13px] max-sm:px-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Draft of version {at.version}</b> by {own ? 'you' : at.author.name}
+          <span role="status" className="text-muted"> · {busy ? 'Working…' : changed ? 'Changes not saved' : said || (at.submitted ? 'Waiting for an Engineer to check it' : `Saved ${when(at.updatedAt)}`)}</span></p>
+        {asking === 'delete' ? (
+          <span role="alert" className="flex flex-wrap items-center gap-2">Delete this draft and its uploaded data? This can't be undone.
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => void act(() => run('product.deleteDraft', { product: at.productId }))}>Delete draft</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>Keep it</Button></span>
+        ) : asking === 'close' ? (
+          <span role="alert" className="flex flex-wrap items-center gap-2">Your changes aren't saved.
+            <Button size="sm" variant="danger" onClick={() => void run('product.close', {})}>Discard them</Button><Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Stay</Button></span>
+        ) : (
+          <span className="flex flex-wrap items-center gap-2">
+            {changed && may('draft.save') && <Button size="sm" variant="primary" disabled={busy} onClick={() => void act(save)}>Save changes</Button>}
+            {!at.submitted && !changed && may('draft.submit') && <Button size="sm" variant="primary" disabled={busy} onClick={() => doing(() => run('product.submit', {}), '')}>Submit for review</Button>}
+            {may('draft.delete') && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking('delete')}>Delete draft</Button>}
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => (changed ? setAsking('close') : void run('product.close', {}))}>Close</Button>
+          </span>
+        )}
+      </div>
+      {error && <Problem>{error}</Problem>}
+    </section>
+  );
+}
+
+// ---------- The start page ----------
+
+/** What the workspace offers: published Data Products, and servers an engineer listed. */
+export function FromWorkspace() {
+  const { lines, connections, problem } = useProducts(), team = useWorkspace((s) => s.current?.name), lists = iMay('connection.list');
+  const [adding, setAdding] = useState(false), [removing, setRemoving] = useState('');
+  const { busy, error, act } = useAct();
+  const entries = entriesOf(lines).filter((e) => !e.draft);
+  const connect = (url: string) => {
+    const { address } = useConnection.getState();
+    // The person's own sign-in is kept for the same server. For another one, they are asked.
+    useConnection.setState({ step: 'connect', failed: '', offered: address?.url === url ? null : url });
+  };
+  if (!problem && !entries.length && !connections.length && !lists) return null;
+  const row = 'flex min-h-11 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-wash';
+  return (
+    <section aria-labelledby="from-workspace" className="mt-8">
+      <div className="mb-3 flex items-baseline justify-between gap-4"><h2 id="from-workspace" className="text-[16px] font-semibold">From your workspace</h2><p className="truncate text-[12px] text-muted">{team}</p></div>
+      {problem && <Problem>{problem}</Problem>}
+      {!!(entries.length || connections.length) && (
+        <ul className="card divide-y divide-line overflow-hidden">
+          {entries.map((e) => <li key={e.key}><button className={row} disabled={busy} onClick={() => void act(() => openEntry(e))}><span className="min-w-0 flex-1 truncate font-medium">{e.title}</span><span className="text-[12px] text-muted">Data Product · {e.says}</span></button></li>)}
+          {connections.map((c) => (
+            <li key={c.id} className="flex items-center">
+              {removing === c.id ? (
+                <span role="alert" className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-2 text-[13px]">Take {c.name} off the list for everyone?
+                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void act(() => run('product.removeConnection', { connection: c.id })).then(() => setRemoving(''))}>Remove</Button><Button size="sm" variant="ghost" onClick={() => setRemoving('')}>Keep</Button></span>
+              ) : <>
+                <button className={row} onClick={() => connect(c.url)}><span className="min-w-0 flex-1"><span className="block truncate font-medium">{c.name}</span><span className="block truncate font-mono text-[12px] text-muted">{new URL(c.url).host}</span></span><span className="shrink-0 text-[12px] text-muted">ClickHouse · your own sign-in</span></button>
+                {lists && <Button size="sm" variant="ghost" className="mr-2" aria-label={`Remove ${c.name}`} onClick={() => setRemoving(c.id)}>Remove</Button>}
+              </>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <Problem>{error}</Problem>}
+      {lists && (adding ? <ListServer onDone={() => setAdding(false)} /> : <button type="button" className={cx(linkStyle, 'mt-1')} onClick={() => setAdding(true)}>List a ClickHouse server…</button>)}
+    </section>
+  );
+}
+
+/** @guide data 45 From your workspace
+ * Under your own data, the start page lists what the people in your workspace share: published Data Products, and ClickHouse servers.
+ *
+ * An Engineer lists a server with [[List a ClickHouse server…]]: a name and its address. DataPier stores nothing else, so each person signs in to it with their own user and password.
+ */
+function ListServer({ onDone }: { onDone: () => void }) {
+  const own = useConnection((s) => s.address?.url ?? '');
+  const [name, setName] = useState(''), [url, setUrl] = useState(own);
+  const { busy, error, act } = useAct();
+  const add = async (e: FormEvent) => { e.preventDefault(); if (await act(() => run('product.addConnection', { name: name.trim(), url: url.trim() }))) onDone(); };
+  return (
+    <form onSubmit={(e) => void add(e)} className="card mt-3 p-4">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1.6fr]">
+        <label className="text-[13px] font-medium">Name<input autoFocus value={name} maxLength={100} placeholder="Orders" onChange={(e) => setName(e.target.value)} className={cx(field, 'mt-1.5 font-normal')} /></label>
+        <label className="text-[13px] font-medium">Address<input value={url} maxLength={300} spellCheck={false} placeholder="https://clickhouse.example.com:8443" onChange={(e) => setUrl(e.target.value)} className={cx(field, 'mt-1.5 font-mono font-normal')} /></label>
+      </div>
+      <p className="mt-2 text-[12px] text-muted">Everyone in the workspace sees the name and the address. Each signs in with their own user and password, which DataPier doesn't store for them here.</p>
+      {error && <Problem>{error}</Problem>}
+      <div className="mt-3 flex gap-3"><Button type="submit" variant="primary" disabled={busy || !name.trim() || !url.trim()}>{busy ? 'Listing it…' : 'List it'}</Button><button type="button" className={linkMuted} onClick={onDone}>Cancel</button></div>
+    </form>
+  );
+}

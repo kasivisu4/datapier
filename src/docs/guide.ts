@@ -11,7 +11,7 @@
 /** The pages, in the order of the sidebar. What is on them is in the code. */
 export const PAGES: { group: string; pages: { id: string; title: string }[] }[] = [
   { group: 'Start', pages: [{ id: 'start', title: 'Your first dashboard' }, { id: 'data', title: 'Open your data' }, { id: 'workspace', title: 'Your workspace' }] },
-  { group: 'Build a dashboard', pages: [{ id: 'charts', title: 'Change a chart' }, { id: 'arrange', title: 'Arrange charts' }, { id: 'filters', title: 'Filter and zoom' }, { id: 'sql', title: 'Use SQL' }, { id: 'share', title: 'Share it' }] },
+  { group: 'Build a dashboard', pages: [{ id: 'charts', title: 'Change a chart' }, { id: 'arrange', title: 'Arrange charts' }, { id: 'filters', title: 'Filter and zoom' }, { id: 'sql', title: 'Use SQL' }, { id: 'share', title: 'Share it' }, { id: 'products', title: 'Data Products' }] },
   { group: 'Trust the numbers', pages: [{ id: 'brief', title: 'What the numbers mean' }, { id: 'checks', title: 'Checks' }, { id: 'privacy', title: 'Where your data goes' }] },
   { group: 'Work with AI', pages: [{ id: 'prompts', title: 'Ask in words' }, { id: 'models', title: 'Connect a model' }, { id: 'agents', title: 'Connect Claude' }, { id: 'agent-access', title: 'What agents may do' }] },
 ];

@@ -416,13 +416,13 @@ const PIECE = 16 * 1024 ** 2;
  * Collects Arrow messages after `schema` and inserts them into `raw` on `con`, a piece of about 16 MB at a time,
  * each a whole Arrow stream. Stops when the rows pass what a tab can hold, saying `tooMuch`.
  */
-function arrowInto(con: duckdb.AsyncDuckDBConnection, schema: Uint8Array, { name, tooMuch, onProgress }: { name: string; tooMuch: string; onProgress?: (text: string) => void }) {
+function arrowInto(con: duckdb.AsyncDuckDBConnection, schema: Uint8Array, { name, tooMuch, onProgress, table = RAW_TABLE }: { name: string; table?: string; tooMuch: string; onProgress?: (text: string) => void }) {
   let held: Uint8Array[] = [], size = 0, moved = 0, shown = 0;
   const flush = async () => {
     if (!held.length) return;
     const piece = arrowPiece(schema, held);
     [held, size] = [[], 0];
-    await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: RAW_TABLE, create: false }));
+    await con.useUnsafe((main, conId) => main.insertArrowFromIPCStream(conId, piece, { name: table, create: false }));
   };
   return {
     get moved() { return moved; },
@@ -532,9 +532,9 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
  * from the stream's schema, stored the way a file's are. If it fails, the table stays as it was.
  * Returns the columns that were quarters written as text, now dates.
  */
-export async function loadArrowStream(name: string, stream: ReadableStream<Uint8Array>, onProgress?: (text: string) => void): Promise<string[]> {
+export async function loadArrowStream(name: string, stream: ReadableStream<Uint8Array>, onProgress?: (text: string) => void, table = RAW_TABLE): Promise<string[]> {
   const { db } = await getDB();
-  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the rows into ${RAW_TABLE} as they arrive`, request: { from: name } });
+  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the rows into ${table} as they arrive`, request: { from: name } });
   const con = await db.connect();
   const reader = stream.getReader();
   const split = new ArrowMessages();
@@ -547,8 +547,8 @@ export async function loadArrowStream(name: string, stream: ReadableStream<Uint8
           columns = await columnsOfArrow(con, m.bytes);
           await con.query('BEGIN');
           begun = true;
-          await con.query(`CREATE OR REPLACE TABLE ${RAW_TABLE} (${columns})`);
-          into = arrowInto(con, m.bytes, { name, onProgress, tooMuch: `These rows hold more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. Copy fewer rows.` });
+          await con.query(`CREATE OR REPLACE TABLE ${table} (${columns})`);
+          into = arrowInto(con, m.bytes, { name, table, onProgress, tooMuch: `These rows hold more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. Copy fewer rows.` });
         } else if (m.kind === 'dictionary') {
           throw new Error('The rows came with dictionaries, which DataPier doesn\'t read.');
         } else if (m.kind === 'batch') {
@@ -570,7 +570,7 @@ export async function loadArrowStream(name: string, stream: ReadableStream<Uint8
   } finally {
     await con.close().catch(() => {});
   }
-  return readQuarters();
+  return table === RAW_TABLE ? readQuarters() : [];
 }
 
 /** The columns an Arrow schema describes, as the types DataPier stores, read by loading the schema alone. */
@@ -599,16 +599,42 @@ export async function exportCsv(sql: string, source: string): Promise<Uint8Array
   }
 }
 
-/** The loaded data as gzipped CSV, and its columns. Only sharing calls this. */
+const gzipped = (csv: Uint8Array) => new Response(new Blob([csv as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+
+/**
+ * Only these columns as gzipped CSV, for a Data Product: no other is written, so none can be uploaded. `copy`: rows on
+ * their way from ClickHouse, for a Live dataset. They go through a table of their own, and what is open stays open.
+ */
+export async function writeSnapshot(only: readonly string[], copy?: { name: string; stream: ReadableStream<Uint8Array>; onProgress?: (text: string) => void }): Promise<{ data: Blob; columns: SharedColumn[]; rows: number }> {
+  const { db, con } = await getDB(), table = copy ? 'snapshot_rows' : RAW_TABLE, file = `snapshot_${Date.now()}.csv`;
+  if (copy) await loadArrowStream(copy.name, copy.stream, copy.onProgress, table);
+  const done = logStart({ kind: 'sql', source: 'Promote', title: `Copy ${only.length} columns in this browser`, request: { columns: only } });
+  try {
+    const all = (await con.query(`DESCRIBE ${table}`)).toArray().map((c) => ({ name: String(c.column_name), type: String(c.column_type) }));
+    const columns = sharedColumns(all.filter((c) => only.includes(c.name)));
+    if (columns.length !== only.length) throw new Error('The data has changed since you chose its columns. Start again.');
+    await con.query(writeCsvSql(table, columns, file));
+    const [{ n }] = (await con.query(`SELECT count(*)::INTEGER AS n FROM ${table}`)).toArray();
+    const data = await gzipped(await db.copyFileToBuffer(file));
+    done({ response: { rows: Number(n), bytes: data.size } });
+    return { data, columns, rows: Number(n) };
+  } catch (e) {
+    done({ status: 'error', error: errorText(e) });
+    throw e;
+  } finally {
+    await db.dropFile(file).catch(() => {});
+    if (copy) await con.query(`DROP TABLE IF EXISTS ${table}`).catch(() => {});
+  }
+}
+
+/** The loaded data as gzipped CSV, and its columns. Only sharing and saving in this browser call this. */
 export async function exportData(purpose = 'Copy the data for sharing'): Promise<{ data: Blob; columns: SharedColumn[] }> {
   const { db } = await getDB();
   const columns = sharedColumns((await query(`DESCRIBE ${RAW_TABLE}`, 'Read the columns to copy')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
   const name = `share_${Date.now()}.csv`;
   try {
     await exec(writeCsvSql(RAW_TABLE, columns, name), purpose);
-    const csv = await db.copyFileToBuffer(name);
-    const data = await new Response(new Blob([csv as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-    return { data, columns };
+    return { data: await gzipped(await db.copyFileToBuffer(name)), columns };
   } finally {
     await db.dropFile(name).catch(() => {});
   }

@@ -1,0 +1,242 @@
+// From Explore to a draft: choose what goes in, see exactly what leaves this browser and who can read it, then upload.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { prepare, offerNow, useProducts, type Prepared } from '../app/products';
+import { useWorkspace } from '../app/person';
+import { useApp } from '../app/store';
+import { firstChoice, missingFor, type Chosen, type Offer, type OfferedColumn, type OfferedPart } from '../spec/promote';
+import { run } from '../tools';
+import { bytes, int } from './format';
+import { Problem, useAct } from './Welcome';
+import { Button, cx } from './primitives';
+import { field, linkMuted } from './startStyle';
+
+/** @guide products 0 From a dashboard to a draft
+ * A **Data Product** is a dashboard your workspace can rely on: checked by an Engineer, published with a version number, and read by everyone in the workspace. It starts as a draft you make from your own dashboard.
+ *
+ * 1. In [[Explore]], click [[Promote]].
+ * 2. Name it, and tick the columns, charts, text and questions that go in. Everything else stays in your browser.
+ * 3. Read what is uploaded and who can open it, then click [[Upload and make the draft]].
+ *
+ * Columns that may say who someone is, such as an email address, start unticked. Including one asks you to confirm it, and the workspace's log records how many you included. These are guesses from names and values, so look through the others too.
+ *
+ * Notes only for you start unticked too. Tick one to send it to the Engineers with the draft: it never shows on the dashboard.
+ *
+ * A chart or question that needs a column you leave out is left out as well, and says which column. A column the definitions or the dashboard's filters are worked out from can't be left out.
+ */
+
+/** @guide products 5 What is kept with it
+ * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them, and DataPier never runs them.
+ *
+ * Rows from a live ClickHouse connection are copied, so the draft keeps the same numbers whatever happens on the server.
+ */
+
+const KINDS: { kind: OfferedPart['kind']; label: string }[] = [{ kind: 'chart', label: 'Charts' }, { kind: 'words', label: 'Headings and text' }, { kind: 'question', label: 'Questions' }, { kind: 'note', label: 'Your notes, for the Engineer only' }];
+const list = (names: string[]) => names.map((n) => `“${n}”`).join(', ');
+
+export function PromoteDialog() {
+  const open = useApp((s) => s.promoteOpen && s.built && s.phase === 'ready');
+  return open ? <Promote onClose={() => useApp.setState({ promoteOpen: false })} /> : null;
+}
+
+function Promote({ onClose }: { onClose: () => void }) {
+  const [offer] = useState(offerNow);
+  const [chosen, setChosen] = useState<Chosen>(() => { const s = useApp.getState(); return { title: s.history.present.layout.header?.title || s.fileName.replace(/\.[^.]+$/, ''), ...firstChoice(offer) }; });
+  const [next, setNext] = useState('');
+  const [ready, setReady] = useState<Prepared | null>(null), [made, setMade] = useState<{ id: string; version: number } | null>(null), [progress, setProgress] = useState('');
+  const { busy, error, act } = useAct();
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => { box.current?.showModal(); }, []);
+  // Each step starts at its top, and is said to someone who can't see it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const step = made ? 'done' : ready ? 'check' : 'choose';
+  useEffect(() => { heading.current?.focus(); }, [step]);
+
+  const parts = chosen.parts.filter((id) => { const p = offer.parts.find((x) => x.id === id)!; return !missingFor(p, chosen.columns).length; });
+  const undecided = offer.columns.filter((c) => c.locked && !chosen.columns.includes(c.name));
+  const now: Chosen = { ...chosen, parts };
+  const look = () => act(async () => { try { setReady(await prepare(now, setProgress)); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; } finally { setProgress(''); } });
+  const upload = () => act(async () => {
+    const r = await run('product.promote', { title: now.title.trim(), columns: [...now.columns], parts: [...now.parts], ...(next ? { product: next } : {}) });
+    if (r.ok) { const { productId, version } = r.result as { productId: string; version: number }; setMade({ id: productId, version }); }
+    return r;
+  });
+  const title = made ? `“${now.title.trim()}” is a draft` : ready ? 'Check what leaves this browser' : 'Promote to a Data Product';
+  return (
+    <dialog ref={box} aria-label={title} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} onClick={(e) => { if (e.target === box.current && step === 'done') onClose(); }}
+      className="m-auto flex max-h-[min(860px,calc(100dvh-32px))] w-[calc(100vw-32px)] max-w-[880px] flex-col rounded-xl border border-line bg-panel p-0 text-ink shadow-xl backdrop:bg-black/30">
+      <header className="flex shrink-0 items-baseline gap-3 border-b border-line px-6 py-4 max-sm:px-4">
+        <h2 ref={heading} tabIndex={-1} className="min-w-0 flex-1 text-[16px] font-semibold outline-none">{title}</h2>
+        {step !== 'done' && <span className="shrink-0 text-[12px] text-muted">Step {ready ? 2 : 1} of 2</span>}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4">
+        {made ? <Made version={made.version} /> : ready ? <Check ready={ready} offer={offer} chosen={now} /> : <Choose offer={offer} chosen={chosen} onChange={setChosen} next={next} onNext={setNext} />}
+      </div>
+      <footer className="shrink-0 border-t border-line px-6 py-3 max-sm:px-4">
+        {error && <Problem>{error}</Problem>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {step === 'choose' && <>
+            <p className="mr-auto text-[12px] text-muted" role="status">{busy ? progress || 'Copying the columns in this browser…' : undecided.length ? `Decide about ${list(undecided.map((c) => c.name))} first` : 'Nothing is uploaded yet'}</p>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+            <Button variant="primary" disabled={busy || !chosen.title.trim() || !chosen.columns.length || !!undecided.length} onClick={() => void look()}>Continue</Button>
+          </>}
+          {step === 'check' && <>
+            <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => setReady(null)}>Back</Button>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void upload()}>{busy ? 'Uploading…' : 'Upload and make the draft'}</Button>
+          </>}
+          {made && <>
+            <Button variant="ghost" onClick={onClose}>Stay in Explore</Button>
+            <Button variant="primary" onClick={() => { onClose(); void run('product.openDraft', { product: made.id }); }}>Open the draft in Build</Button>
+          </>}
+        </div>
+      </footer>
+    </dialog>
+  );
+}
+
+// ---------- Step 1 ----------
+
+function Choose({ offer, chosen, onChange, next, onNext }: { offer: Offer; chosen: Chosen; onChange: (c: Chosen) => void; next: string; onNext: (id: string) => void }) {
+  const published = useProducts((s) => s.lines).filter((l) => l.versions.length && !l.draft);
+  const setColumns = (columns: string[]) => onChange({ ...chosen, columns });
+  const setPart = (id: string, on: boolean) => onChange({ ...chosen, parts: on ? [...chosen.parts, id] : chosen.parts.filter((p) => p !== id) });
+  return (
+    <>
+      <div className="flex flex-wrap gap-4">
+        <label className="min-w-60 flex-1 text-[13px] font-medium">Name
+          <input value={chosen.title} maxLength={200} onChange={(e) => onChange({ ...chosen, title: e.target.value })} className={cx(field, 'mt-1.5 font-normal')} />
+        </label>
+        {!!published.length && (
+          <label className="min-w-60 flex-1 text-[13px] font-medium">Make it
+            <select value={next} onChange={(e) => onNext(e.target.value)} className={cx(field, 'mt-1.5 cursor-pointer font-normal')}>
+              <option value="">A new Data Product</option>
+              {published.map((l) => <option key={l.id} value={l.id}>The next version of {l.title}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+        <Columns columns={offer.columns} ticked={chosen.columns} onChange={setColumns} />
+        <div className="min-w-0 space-y-5">
+          {KINDS.map(({ kind, label }) => {
+            const of = offer.parts.filter((p) => p.kind === kind);
+            if (!of.length) return null;
+            const inside = of.filter((p) => chosen.parts.includes(p.id) && !missingFor(p, chosen.columns).length).length;
+            return (
+              <fieldset key={kind} className="min-w-0">
+                <legend className="text-[13px] font-semibold">{label} <span className="font-normal text-muted">{inside} of {of.length}</span></legend>
+                <ul className="mt-1.5">{of.map((p) => {
+                  const missing = missingFor(p, chosen.columns);
+                  return <Tick key={p.id} label={p.title} on={chosen.parts.includes(p.id) && !missing.length} off={!!p.stays || !!missing.length} why={p.stays ?? (missing.length ? `Needs ${list(missing)}` : undefined)} onChange={(on) => setPart(p.id, on)} />;
+                })}</ul>
+              </fieldset>
+            );
+          })}
+          <p className="text-[12px] leading-[1.5] text-muted">The conversation always stays in this browser, and so do notes you don't tick.</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+const MANY = 14;
+function Columns({ columns, ticked, onChange }: { columns: OfferedColumn[]; ticked: readonly string[]; onChange: (c: string[]) => void }) {
+  const [find, setFind] = useState(''), [asking, setAsking] = useState('');
+  const personal = columns.filter((c) => c.personal), others = columns.filter((c) => !c.personal);
+  const shown = others.filter((c) => c.name.toLowerCase().includes(find.trim().toLowerCase()));
+  const set = (name: string, on: boolean) => onChange(on ? [...ticked, name] : ticked.filter((c) => c !== name));
+  const every = shown.filter((c) => !c.locked), all = every.every((c) => ticked.includes(c.name));
+  return (
+    <fieldset className="relative min-w-0">
+      <legend className="text-[13px] font-semibold">Columns <span className="font-normal text-muted">{ticked.length} of {columns.length}</span></legend>
+      {!!personal.length && (
+        <div className="mt-2 rounded-lg border border-line bg-warn-soft px-3 py-2.5">
+          <p className="text-[12px] font-medium text-ink">These may say who someone is</p>
+          <ul className="mt-1">{personal.map((c) => (
+            <Tick key={c.name} label={c.name} mono on={ticked.includes(c.name)} why={[`May be ${c.personal}`, c.locked].filter(Boolean).join('. ')} onChange={(on) => (on ? setAsking(c.name) : set(c.name, false))}>
+              {asking === c.name && (
+                <div role="alert" className="mb-1 ml-6 text-[12px] text-ink">
+                  <p>Everyone who can open this will be able to read every value of “{c.name}”. Your choice is recorded.</p>
+                  <div className="mt-2.5 flex gap-2"><Button size="sm" variant="danger" onClick={() => { set(c.name, true); setAsking(''); }}>Include it</Button><Button size="sm" variant="ghost" onClick={() => setAsking('')}>Leave it out</Button></div>
+                </div>
+              )}
+            </Tick>
+          ))}</ul>
+        </div>
+      )}
+      {every.length > 1 && <button type="button" className={cx(linkMuted, 'absolute right-0 top-0')} onClick={() => { const names = every.map((c) => c.name); onChange(all ? ticked.filter((c) => !names.includes(c)) : [...new Set([...ticked, ...names])]); }}>{all ? 'Untick all' : 'Tick all'}</button>}
+      {others.length > MANY && <input type="search" aria-label="Find a column" placeholder="Find a column" value={find} onChange={(e) => setFind(e.target.value)} className={cx(field, 'mt-2')} />}
+      <ul className={cx('mt-1.5', others.length > MANY && 'max-h-96 overflow-y-auto')}>{shown.map((c) => <Tick key={c.name} label={c.name} mono on={ticked.includes(c.name)} off={!!c.locked} why={c.locked} onChange={(on) => set(c.name, on)} />)}</ul>
+    </fieldset>
+  );
+}
+
+function Tick({ label, on, off, why, mono, onChange, children }: { label: string; on: boolean; /** It can't be changed, and `why` says so. */ off?: boolean; why?: string; mono?: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
+  return (
+    <li>
+      <label className={cx('flex items-start gap-2.5 rounded-md py-1.5 text-[13px]', off ? 'cursor-default' : 'cursor-pointer')}>
+        <input type="checkbox" checked={on} disabled={off} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-button)]" />
+        <span className="min-w-0 flex-1"><span className={cx('block break-words', mono && 'font-mono text-[12px] leading-5', off && !on && 'text-muted')}>{label}</span>{why && <span className="block text-[12px] text-muted">{why}</span>}</span>
+      </label>
+      {children}
+    </li>
+  );
+}
+
+// ---------- Step 2 ----------
+
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="grid gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[132px_1fr]"><dt className="text-[13px] font-medium">{label}</dt><dd className="min-w-0 text-[13px] leading-[1.55] text-ink-2">{children}</dd></div>
+);
+const some = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen: Chosen }) {
+  const team = useWorkspace((s) => s.current?.name);
+  const { metadata: m, rows, file, origin, leftOut } = ready, [{ columns, pulled }] = m.datasets;
+  const charts = m.layout.tiles.filter((t) => t.datasetId).length, words = m.layout.tiles.length - charts;
+  const away = useMemo(() => offer.columns.filter((c) => !chosen.columns.includes(c.name)).map((c) => c.name), [offer, chosen]);
+  const unticked = offer.parts.filter((p) => !p.stays && p.kind !== 'note' && !chosen.parts.includes(p.id) && !leftOut.some((l) => l.id === p.id)).map((p) => p.title);
+  const titled = (id: string) => offer.parts.find((p) => p.id === id)?.title ?? id;
+  const personal = columns.filter((c) => c.personal).map((c) => c.name);
+  return (
+    <dl className="divide-y divide-line">
+      <Row label="Uploaded">
+        <p className="font-medium text-ink">{int(rows)} rows of {some(columns.length, 'column')} · {bytes(file.length)} compressed</p>
+        <p className="mt-1 break-words font-mono text-[12px]">{columns.map((c) => c.name).join(', ')}</p>
+        {pulled?.totalRows && <p className="mt-1 text-warn">These are the first {int(rows)} of {int(pulled.totalRows)} rows.</p>}
+        {!!personal.length && <p className="mt-1 text-warn">{list(personal)} may say who someone is.</p>}
+        <p className="mt-1">{[some(charts, 'chart'), words ? some(words, 'heading or text', 'headings and texts') : '', m.questions.length ? some(m.questions.length, 'question') : ''].filter(Boolean).join(', ')}, and what the numbers mean</p>
+      </Row>
+      <Row label="Who can read it">
+        <p><b className="font-medium text-ink">Now:</b> you, and the Engineers and Owners of {team}. Viewers can't open a draft.</p>
+        <p className="mt-1"><b className="font-medium text-ink">Once an Engineer publishes it:</b> everyone in {team}, all {int(rows)} rows.</p>
+        <p className="mt-1">It is stored with Supabase, an online database service. The owner of this site can reach it there.</p>
+      </Row>
+      <Row label="Stays here">
+        {away.length || unticked.length || leftOut.length ? <>
+          {!!away.length && <p>{some(away.length, 'column')}: <span className="break-words font-mono text-[12px]">{away.join(', ')}</span></p>}
+          {!!unticked.length && <p className="mt-1">{list(unticked)}</p>}
+          {leftOut.map((l) => <p key={l.id} className="mt-1">“{titled(l.id)}”. {l.why}</p>)}
+        </> : null}
+        <p className={away.length || unticked.length || leftOut.length ? 'mt-1' : undefined}>{offer.parts.some((p) => p.kind === 'note' && !chosen.parts.includes(p.id)) ? 'Your notes, the' : 'The'} conversation, and SQL you wrote.</p>
+      </Row>
+      {(origin.address || origin.query || origin.notes) && (
+        <Row label="For Engineers only">
+          {origin.address && <p>Where the data came from: <span className="break-all font-mono text-[12px]">{origin.address}</span></p>}
+          {origin.query && <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-wash px-2.5 py-2 font-mono text-[12px]">{origin.query}</pre>}
+          {(origin.address || origin.query) && <p className="mt-1">It is kept for reference and never run. Passwords and keys aren't kept.</p>}
+          {origin.notes && <p className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap">Your notes: {origin.notes}</p>}
+        </Row>
+      )}
+    </dl>
+  );
+}
+
+function Made({ version }: { version: number }) {
+  return (
+    <div className="space-y-2 text-[13px] leading-[1.55] text-ink-2">
+      <p>It will be version {version} once an Engineer checks and publishes it. Until then only you, the Engineers and the Owners can open it.</p>
+      <p>Your own dashboard is as you left it. What you change there doesn't reach the draft: open the draft to change it, submit it for review, or delete it with its data.</p>
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-// Accounts and share links, on Supabase. The only module that sends a dataset anywhere, and only from
+// Accounts and share links, on Supabase. It sends a dataset only from
 // `createShare`, which only the Share dialog calls: sharing is not a Tool, so no model can do it.
 // Who may read and write what is decided by the database's own rules: supabase/migrations.
 import type { SupabaseClient, User } from '@supabase/supabase-js';

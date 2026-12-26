@@ -2,7 +2,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export async function checkPeople({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE }) {
+/** What a person does on screen, and what they see. */
+export function hands({ page, out, url, cloud }, { until, clickOn, button, IN_PAGE }) {
   const says = (t) => page.eval(`document.body.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(t)})`);
   const see = async (t, ms = 10_000) => { await until(`"${t}" on screen`, () => says(t), ms); console.log(`ok  sees "${t}"`); };
   const must = (what, ok) => { if (!ok) throw new Error(`Not true: ${what}`); console.log(`ok  ${what}`); };
@@ -17,6 +18,12 @@ export async function checkPeople({ page, out, url, cloud }, { until, clickOn, b
   /** Another computer: nothing this browser kept is there. */
   const otherComputer = async () => { await page.send('Page.navigate', { url: 'about:blank' }); await page.send('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' }); };
   const signIn = async (who) => { cloud.state.next = who; await page.send('Page.navigate', { url }); await see('Continue with GitHub'); await page.eval(IN_PAGE); await click('Continue with GitHub'); };
+  return { says, see, must, shot, click, labelled, type, fresh, pick, account, otherComputer, signIn };
+}
+
+export async function checkPeople(app, driver) {
+  const { page, cloud } = app, { until, clickOn, loadSample, IN_PAGE } = driver;
+  const { says, see, must, shot, click, labelled, type, fresh, account, otherComputer, signIn } = hands(app, driver);
   const title = `document.querySelector('[data-tile]') && [...document.querySelectorAll('section[data-tile] h3')].map((h) => h.textContent).join('|')`;
   const workOf = async (who) => { const { id } = (await cloud.rpc(who, 'list_workspaces'))[0]; return cloud.rpc(who, 'get_work', { workspace: id }); };
 

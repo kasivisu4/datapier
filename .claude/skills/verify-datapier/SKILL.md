@@ -40,6 +40,7 @@ node .claude/skills/verify-datapier/drive.mjs datasets
 node .claude/skills/verify-datapier/drive.mjs loading
 node .claude/skills/verify-datapier/drive.mjs palettes
 node .claude/skills/verify-datapier/drive.mjs people
+node .claude/skills/verify-datapier/drive.mjs products
 node .claude/skills/verify-datapier/drive.mjs share
 node .claude/skills/verify-datapier/drive.mjs agents
 node .claude/skills/verify-datapier/drive.mjs docs
@@ -57,6 +58,7 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `files` loads Parquet, JSON, CSV and links in both engines, and checks what is refused. Use it after changing how data is loaded.
 - `datasets` opens Hugging Face datasets from their page: the examples, the part picker, the row cap, refusals and an agent opening a part. It needs the internet. Use it after changing `src/core/hfDataset.ts`, the start page or `loadParquetLinks`.
 - `people` signs in, saves to the account, comes back on another computer, invites someone and changes their role. The stand-in runs the real `supabase/migrations`. Use it after changing `app/workspace.ts`, `app/autosave.ts`, `app/cloud*.ts`, `ui/Welcome.tsx`, `ui/Workspace.tsx` or a migration.
+- `products` promotes the sample, reads the uploaded file for columns that were left out, and opens, changes, submits and deletes the draft. Use it after changing `spec/promote.ts`, `app/products.ts`, `ui/Promote.tsx`, `ui/Product.tsx` or a migration.
 - `share` makes a link, opens it as someone else, compares the charts and deletes it, against `fake-cloud.mjs`.
 - `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts` or `core/catalog.ts`.
 - `docs` opens every page of the docs site at two widths, and checks its pictures, search and links to the app. With `--pictures` it first takes the pictures again, into `docs/site/public/`: look at each before committing it. Use it after changing `docs/site/`, `src/docs/` or a part of the app the pictures show.

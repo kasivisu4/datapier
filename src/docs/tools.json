@@ -3421,6 +3421,206 @@
           }
         }
       }
+    },
+    {
+      "id": "product.promote",
+      "group": "product",
+      "summary": "Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "columns",
+          "parts"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          },
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.openDraft",
+      "group": "product",
+      "summary": "Open a draft in Build, on the data it was made with. Your own work comes back when you close it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.open",
+      "group": "product",
+      "summary": "Open what is published. Your own work comes back when you close it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.close",
+      "group": "product",
+      "summary": "Close the Data Product that is open, and go back to your own work.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.saveDraft",
+      "group": "product",
+      "summary": "Save what you changed in the open draft. A check of something you changed has to be made again.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.submit",
+      "group": "product",
+      "summary": "Say that the open draft is ready for an Engineer to check.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.deleteDraft",
+      "group": "product",
+      "summary": "Delete a draft and its uploaded data for good.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.addConnection",
+      "group": "product",
+      "summary": "List a ClickHouse server for everyone in the workspace: its name and address, never how to sign in.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "url"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    {
+      "id": "product.removeConnection",
+      "group": "product",
+      "summary": "Take a server off the list. People who saved how to sign in to it keep that.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connection"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
     }
   ]
 }

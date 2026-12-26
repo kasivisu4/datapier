@@ -22,6 +22,8 @@ import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
 import { SettingsPage } from './SettingsPage';
 import { ConnectionDialog } from './Connection';
+import { PromoteDialog } from './Promote';
+import { ProductBar } from './Product';
 import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
@@ -90,7 +92,7 @@ function Inside() {
   }, []);
 
   // A share link: opened on load, and when one is pasted into a tab that already has the app.
-  const openedShare = useApp((s) => s.openedShare);
+  const openedShare = useApp((s) => s.openedShare), guest = useApp((s) => !!s.openedShare || s.product?.kind === 'draft');
   const opening = useRef<string | null>(null);
   useEffect(() => {
     const open = () => {
@@ -148,6 +150,7 @@ function Inside() {
                 {!focus && definitions && workspace === 'explore' && <DefinitionsAside onClose={() => setDefinitions(false)} />}
                 <main className={cx('relative flex min-h-0 min-w-0 flex-1 flex-col', reading && 'bg-reading')}>
                   {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
+                  {!focus && <ErrorBoundary label="Data Product"><ProductBar /></ErrorBoundary>}
                   {openedShare && !focus && (
                     <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
                       <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
@@ -155,7 +158,7 @@ function Inside() {
                   )}
                   {built && !focus && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
                   {reading ? <ErrorBoundary label="Brief"><Brief /></ErrorBoundary> : (
-                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 pt-1 max-sm:px-4', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
+                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 max-sm:px-4', guest && !focus ? 'pt-4' : 'pt-1', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
                       {workspace === 'build' && <BuildTabs />}
                       <ErrorBoundary key={panel} label="This panel">
                         {panel === 'summary' && <ReviewPanel />}
@@ -181,6 +184,7 @@ function Inside() {
       <Settings />
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
+      <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
     </div>
   );
 }

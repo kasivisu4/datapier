@@ -14,7 +14,7 @@ import { packById } from '../domain';
 import { madeWith } from '../spec/versions';
 import { useAccount, useWorkspace } from './person';
 import { settledAnswers, settledChat } from './settled';
-import { computeImpacts, note, onLoaded, resume, tiles, useApp, type SavedState, type State } from './store';
+import { closeData, computeImpacts, isGuest, note, onLoaded, resume, tiles, useApp, type SavedState, type State } from './store';
 import { asked, stores } from './workspace';
 
 /** @guide start 48 Come back later
@@ -77,11 +77,11 @@ const read = <T>(key: string) => transact<T>('readonly', (s) => s.get(place + ke
 
 const stateToSave = (s: State): SavedState => ({
   history: s.history, packId: s.packId, mode: s.mode, skipped: s.skipped, chat: settledChat(s.chat), answers: settledAnswers(s.answers),
-  sqlText: s.sqlText, workspace: s.workspace, buildPanel: s.buildPanel,
+  sqlText: s.sqlText, workspace: s.workspace, buildPanel: s.buildPanel, pulled: s.pulled,
 });
 const PARTS = ['history', 'packId', 'mode', 'skipped', 'chat', 'answers', 'sqlText', 'workspace', 'buildPanel', 'profile'] as const;
 
-const canSave = (s: State) => s.phase === 'ready' && s.built && !!s.profile && !s.openedShare;
+const canSave = (s: State) => s.phase === 'ready' && s.built && !!s.profile && !isGuest(s);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writing = false, again = false;
@@ -131,10 +131,12 @@ const ACCOUNT_WAIT = 8000;
 let sending: ReturnType<typeof setTimeout> | undefined;
 let sent = '', synced = '';
 
+/** Where the data came from, without the address and the query. */
+export const pulledOf = ({ pulled: p }: Pick<State, 'pulled'>) => (p ? { pulled: { from: p.from, at: p.at, ...(p.totalRows ? { totalRows: p.totalRows } : {}) } } : {});
 function metadataOf(s: State): ProductMetadata {
   const shown = tiles(), ids = new Set(shown.map((t) => t.id));
   return toMetadata({
-    made: madeWith(packById(s.packId)), dataset: { id: 'main', name: s.fileName.slice(0, 200), columns: s.profile!.columns }, doc: s.history.present,
+    made: madeWith(packById(s.packId)), dataset: { id: 'main', name: s.fileName.slice(0, 200), columns: s.profile!.columns, ...pulledOf(s) }, doc: s.history.present,
     tiles: [...shown, ...s.history.present.layout.tiles.filter((t) => !ids.has(t.id))],
   }).metadata;
 }
@@ -224,6 +226,12 @@ const accountWork = (): Promise<AccountWork | null> => Promise.race([
   new Promise<null>((done) => setTimeout(() => done(null), ACCOUNT_LATE)),
 ]);
 
+/** Close a Data Product, or what was shared, and open the person's own work again. */
+export async function backToMyWork() {
+  closeData();
+  if (started) await comeBack();
+}
+
 async function comeBack() {
   let work: SavedWork | undefined;
   try {
@@ -286,7 +294,7 @@ function wait(work: SavedWork) {
     onLoaded(null);
     useAutosave.setState({ waiting: null });
     if (!sameColumns(profile.columns, work.profile.columns) || !!profile.live !== !!work.profile.live) return false;
-    await resume(useApp.getState().fileName, profile, work.state, work.profile.fingerprint);
+    await resume(useApp.getState().fileName, profile, { ...work.state, pulled: useApp.getState().pulled }, work.profile.fingerprint);
     note('Picked up where you left off.');
     return true;
   });
@@ -300,7 +308,7 @@ function waitForAccount(m: ProductMetadata, here?: SavedWork) {
     onLoaded(null);
     useAutosave.setState({ waiting: null });
     if (!sameColumns(sharedColumns(profile.columns), columns)) return false;
-    await resume(useApp.getState().fileName, profile, stateFrom(m, profile), profile.fingerprint);
+    await resume(useApp.getState().fileName, profile, { ...stateFrom(m, profile), pulled: useApp.getState().pulled }, profile.fingerprint);
     note('Picked up where you left off on another computer.');
     void computeImpacts();
     return true;

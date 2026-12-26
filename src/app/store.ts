@@ -23,12 +23,15 @@ import { fieldsUsedBy } from '../domain/shared';
 import { resolveLink } from '../core/dataLink';
 import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } from '../core/hfDataset';
 import { download } from './download';
-import { startCopy } from './connection';
+import { startCopy, useConnection } from './connection';
 import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
 import { addFilteredView, applyView, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
-import { briefFrom, readShare, withNewScales } from '../core/share';
+import { briefFrom, readShare, withNewScales, type SharedColumn } from '../core/share';
+import { layoutOfMetadata, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
+import type { DraftVersion, PublishedVersion } from '../core/stores';
+import { madeBy as compilerFor } from '../spec/versions';
 import { logEvent } from './log';
 import { myRole, seesBuild } from './person';
 import type { Forecast } from '../core/forecast';
@@ -170,9 +173,22 @@ export interface State extends Place {
   shareOpen: boolean;
   /** The title of the link this dashboard was opened from, if it was. */
   openedShare: string | null;
+  /** The Data Product that is open, if one is. */
+  product: OpenProduct | null;
+  /** Its questions, which come with their specs. */
+  reviewed: MetaQuestion[];
+  /** Where the open data came from and when. Left out of work saved before this was recorded. */
+  pulled: (Pulled & Origin) | null;
+  promoteOpen: boolean;
   /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
   liveSql: string;
 }
+
+/** A draft, or a published version, open in place of the person's own data. */
+export type OpenProduct = { title: string } & ({ kind: 'draft'; at: DraftVersion } | { kind: 'published'; at: PublishedVersion });
+
+/** Open, but not the person's own work: nothing done to it is kept as theirs. */
+export const isGuest = (s: Pick<State, 'openedShare' | 'product'>) => !!s.openedShare || !!s.product;
 
 const NOTHING_SELECTED: Pick<State, 'selectedTile' | 'selectedPart' | 'inspecting'> = { selectedTile: null, selectedPart: null, inspecting: false };
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -221,6 +237,10 @@ const initialState = (): State => ({
   historyOpen: false,
   shareOpen: false,
   openedShare: null,
+  product: null,
+  reviewed: [],
+  pulled: null,
+  promoteOpen: false,
   liveSql: '',
 });
 
@@ -278,17 +298,20 @@ export async function connectModel(next?: Partial<LlmSettings>) {
 
 // ---------- Load, profile, draft ----------
 
-export async function loadDataset(file: File | { name: string; url: string }, packId?: string) {
-  await loadWith(file.name, `Reading ${file.name} in your browser…`, () => loadFile(file), undefined, packId);
+type From = Pick<Pulled, 'from'> & Origin;
+export async function loadDataset(file: File | { name: string; url: string }, packId?: string, from: From = { from: 'file' }) {
+  await loadWith(file.name, `Reading ${file.name} in your browser…`, from, () => loadFile(file), undefined, packId);
 }
+/** A link as it may be kept: what follows a ? or # can be a key, and what is before an @ a password. */
+export const plainAddress = (link: string) => link.trim().replace(/[?#].*$/, '').replace(/\/\/[^/]*@/, '//').slice(0, 2000);
 
 /**
  * Load rows into the engine with `read`, then profile them and keep the Brief or draft a new one. `totalRows`: how
  * many rows the data has where it came from, when `read` takes only the first ones, or a function that says so once
  * `read` is done.
  */
-async function loadWith(fileName: string, progress: string, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string) {
-  const prev = get().profile, prevName = get().fileName;
+async function loadWith(fileName: string, progress: string, from: From, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string) {
+  const { profile: prev, fileName: prevName, product } = get();
   set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
     useLoaded();
@@ -298,8 +321,8 @@ async function loadWith(fileName: string, progress: string, read: () => Promise<
     const counted = await runProfile(fileName, quarters);
     const total = typeof totalRows === 'function' ? totalRows() : totalRows;
     const profile = total && total > counted.rows ? { ...counted, totalRows: total } : counted;
-    const sameShape = prev && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName, openedShare: null, choosing: false });
+    const sameShape = prev && !product && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
+    set({ profile, fileName, openedShare: null, product: null, reviewed: [], choosing: false, pulled: { ...from, at: new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) } });
     if (await restoreInto?.(profile)) return;
 
     if (sameShape && brief().order.length) {
@@ -329,13 +352,13 @@ let restoreInto: ((profile: DatasetProfile) => Promise<boolean>) | null = null;
 export const onLoaded = (fn: typeof restoreInto) => { restoreInto = fn; };
 
 /** What saved work holds besides the data. */
-export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' | 'chat' | 'answers' | 'sqlText' | 'workspace' | 'buildPanel'>;
+export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' | 'chat' | 'answers' | 'sqlText' | 'workspace' | 'buildPanel'> & Partial<Pick<State, 'pulled'>>;
 
 /** Put saved work back over the data that is loaded now, and work out everything that is read from the data again. */
 export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
   drafts++;
   const p = packById(saved.packId);
-  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
   await applyView(p.viewName, p.compileSelect(brief()));
@@ -378,7 +401,7 @@ export async function loadLink(text: string, opts: { part?: string; pick?: boole
   } catch (e) {
     return failed(e);
   }
-  await loadDataset(file);
+  await loadDataset(file, undefined, { from: 'link', address: plainAddress(text) });
 }
 
 /** Open one part of a Hugging Face dataset: its first `limit` rows. */
@@ -386,7 +409,7 @@ export async function openDatasetPart(choice: DatasetChoice, limit = DEFAULT_ROW
   const part = choice.parts.find((p) => p.id === choice.part) ?? choice.parts[0];
   const name = `${choice.repo} (${part.id})`;
   const cap = Math.max(1, Math.floor(limit));
-  await loadWith(name, `Reading ${name} from Hugging Face…`, () => loadParquetLinks(name, part.urls, cap, (progress) => set({ progress })), part.rows || undefined);
+  await loadWith(name, `Reading ${name} from Hugging Face…`, { from: 'link', address: `https://huggingface.co/datasets/${choice.repo}` }, () => loadParquetLinks(name, part.urls, cap, (progress) => set({ progress })), part.rows || undefined);
 }
 
 /**
@@ -396,7 +419,7 @@ export async function openDatasetPart(choice: DatasetChoice, limit = DEFAULT_ROW
 export async function copyFromClickHouse(sql: string, limit = DEFAULT_COPY_ROWS) {
   const cap = Math.max(1, Math.floor(limit));
   let total: number | undefined;
-  await loadWith(copyName(sql.trim()), 'Asking ClickHouse for the rows…', async () => {
+  await loadWith(copyName(sql.trim()), 'Asking ClickHouse for the rows…', { from: 'clickhouse', address: useConnection.getState().address?.url, query: queryBody(sql) }, async () => {
     const copy = await startCopy(sql, cap);
     const quarters = await loadArrowStream(copy.name, copy.stream, (progress) => set({ progress: progress.replace(/^Reading/, 'Copying') }));
     const [{ n }] = await query(`SELECT count(*)::INTEGER AS n FROM ${RAW_TABLE}`, 'Count the copied rows');
@@ -411,7 +434,7 @@ export async function copyFromClickHouse(sql: string, limit = DEFAULT_COPY_ROWS)
  */
 export async function openLive(sql: string) {
   const body = queryBody(sql);
-  await loadWith(copyName(body), 'Asking ClickHouse about the query…', async () => {
+  await loadWith(copyName(body), 'Asking ClickHouse about the query…', { from: 'clickhouse', address: useConnection.getState().address?.url, query: body }, async () => {
     useLive(await liveBody(body));
     set({ liveSql: body });
     return [];
@@ -420,33 +443,34 @@ export async function openLive(sql: string) {
 
 export const cancelDatasetChoice = () => set({ datasetChoice: null });
 
-/** Open a dashboard someone shared. `fetchIt` gets the link's contents, none of which is trusted (see core/share). */
-export async function openShared(fetchIt: () => Promise<{ title: string; fileName: string; doc: unknown; data: Blob }>) {
+/**
+ * Open a dashboard that comes with its data, in place of what is open. `fetchIt` gets both, and nothing in it is trusted.
+ * What was open before stays when that fails.
+ */
+async function openCopy(what: string, progress: string, fetchIt: () => Promise<{ data: Blob; columns: SharedColumn[]; packId: string; show: (p: DomainPack, profile: DatasetProfile) => Doc; fileName: string; totalRows?: number; state: Partial<State>; go: WorkspaceId; said?: (profile: DatasetProfile) => string }>) {
   const prev = get().profile;
   let replaced = false;
-  set({ phase: 'loading', error: null, progress: 'Opening the shared dashboard…' });
+  set({ phase: 'loading', error: null, progress });
   try {
-    const { title, fileName, doc, data } = await fetchIt();
-    const share = readShare(doc, PACKS.map((p) => p.id));
-    const p = packById(share.pack);
+    const { data, columns, packId, show, fileName, totalRows, state, go, said } = await fetchIt();
+    const p = packById(packId);
     set({ progress: 'Reading the data in your browser…' });
     replaced = true;
     drafts++; // A draft still being written is about the file that was open before.
     useLoaded();
     set({ liveSql: '' });
-    await loadShared(data, share.columns);
-    const profile = await runProfile(fileName);
-    const shared = briefFrom(share, p, profile), layout = withNewScales(share.layout, p.charts(shared), shared, profile);
+    await loadShared(data, columns);
+    const profile = { ...await runProfile(fileName), ...(totalRows ? { totalRows } : {}) }, doc = show(p, profile);
     set({
-      ...goTo(get(), 'explore'), choosing: false, profile, fileName, packId: p.id, openedShare: title,
-      history: { present: { brief: shared, layout }, past: [] },
-      built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED,
-      sqlText: p.sqlExamples(shared)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
+      ...goTo(get(), go), // First: it gives back all it was given.
+      openedShare: null, product: null, reviewed: [], pulled: null, ...state, choosing: false, profile, fileName, packId: p.id, history: { present: doc, past: [] },
+      built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selection: null, ...NOTHING_SELECTED,
+      sqlText: p.sqlExamples(doc.brief)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
-    await applyView(p.viewName, p.compileSelect(shared));
+    await applyView(p.viewName, p.compileSelect(doc.brief));
     await syncViews();
     const built = build();
-    note(`Opened "${title}", shared with you: ${profile.rows.toLocaleString()} rows. What you change here stays on your screen.`);
+    if (said) note(said(profile));
     await Promise.all([built, syncTileData(true)]);
     await computeImpacts();
   } catch (e) {
@@ -454,11 +478,39 @@ export async function openShared(fetchIt: () => Promise<{ title: string; fileNam
     if (prev && !replaced) {
       // What was open before is untouched: go back to it and say why.
       set({ phase: 'ready', historyOpen: true });
-      note(`The link couldn't be opened. ${error}`);
+      note(`${what} couldn't be opened. ${error}`);
     } else {
-      set({ phase: 'empty', profile: null, fileName: '', openedShare: null, error });
+      set({ phase: 'empty', profile: null, fileName: '', openedShare: null, product: null, reviewed: [], error });
     }
   }
+}
+
+/** Open a dashboard someone shared (see core/share). */
+export const openShared = (fetchIt: () => Promise<{ title: string; fileName: string; doc: unknown; data: Blob }>) => openCopy('The link', 'Opening the shared dashboard…', async () => {
+  const { title, fileName, doc, data } = await fetchIt(), share = readShare(doc, PACKS.map((p) => p.id));
+  return {
+    data, columns: share.columns, packId: share.pack, fileName, go: 'explore', state: { openedShare: title, pulled: { from: 'share', at: new Date().toISOString() } },
+    show: (p, profile) => { const b = briefFrom(share, p, profile); return { brief: b, layout: withNewScales(share.layout, p.charts(b), b, profile) }; },
+    said: (profile) => `Opened "${title}", shared with you: ${profile.rows.toLocaleString()} rows. What you change here stays on your screen.`,
+  };
+});
+
+/** Open a draft in Build or a published version in Brief, on its own snapshot. The stores checked the file (core/stores.ts). */
+export const openProduct = (title: string, fetchIt: () => Promise<{ product: OpenProduct; data: Uint8Array }>) => openCopy(`"${title}"`, `Opening ${title}…`, async () => {
+  const { product, data } = await fetchIt(), { metadata: m, origin } = product.at, [{ name, columns, pulled }] = m.datasets;
+  compilerFor(m.made, PACKS); // Never the nearest pack or compiler: other SQL could give other numbers.
+  return {
+    data: new Blob([data as Uint8Array<ArrayBuffer>]), columns, packId: m.made.pack.id, fileName: name, totalRows: pulled?.totalRows, go: product.kind === 'draft' ? 'build' : 'brief',
+    state: { product, reviewed: m.questions, pulled: pulled ? { ...pulled, ...origin } : null },
+    show: (p, profile) => ({ brief: briefFrom(m, p, profile), layout: layoutOfMetadata(m) }),
+  };
+});
+
+/** Nothing open, as at the start. */
+export function closeData() {
+  drafts++;
+  useLoaded();
+  set((s) => ({ ...goTo(s, 'explore'), phase: 'empty', error: null, profile: null, fileName: '', openedShare: null, product: null, reviewed: [], pulled: null, liveSql: '', built: false, history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] }, answers: {}, chat: [], checks: [], ...NOTHING_SELECTED }));
 }
 
 /** Counts the drafts started, so what a background step finds out about an earlier one is dropped. */
