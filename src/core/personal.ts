@@ -1,0 +1,36 @@
+// Columns that may say who someone is. They start unticked when a dashboard is promoted, and a person decides. These are
+// guesses from a column's name and its values, so the screen shows every column, and not only these. Pure.
+import type { ColumnProfile } from './types';
+
+const PEOPLE = 'customer|client|member|user|patient|employee|person|people|contact|student|applicant|passenger|guest|subscriber|owner|account_?holder|co_?applicant';
+/** By name: what it is of, and why it may say who someone is. Names are compared in words: "firstName" is "first_name". */
+const BY_NAME: readonly [RegExp, string][] = [
+  [/(^|_)e_?mails?(_|$)/, 'an email address'],
+  [/(^|_)(phone|mobile|cell|telephone|fax)(_?(no|num|number))?(_|$)/, 'a phone number'],
+  [/(^|_)(ssn|social_security|passport|national_id|tax_?id|tin|nino|aadhaar|pan_(no|number)|driv(er|ing)s?_licen[cs]e|licen[cs]e_(no|num|number))(_|$)/, 'an official ID'],
+  [/(^|_)(iban|card_?(no|num|number)|account_?(no|num|number)|routing_?(no|num|number))(_|$)/, 'a bank or card number'],
+  [/(^|_)(first|last|full|middle|given|family|maiden|nick|display|legal)_?name(_|$)|(^|_)surname(_|$)|^name$/, "a person's name"],
+  [new RegExp(`^(?:.*_)?(${PEOPLE})s?_?names?$`), "a person's name"],
+  [new RegExp(`^(?:.*_)?(${PEOPLE})s?_?(id|no|num|number|key|uuid|guid)$`), 'an ID of a person'],
+  [/^(user_?name|login|handle|twitter|linkedin|instagram)$/, 'an account name'],
+  [/(^|_)(birth_?(date|day)|date_of_birth|dob|born)(_|$)/, 'a date of birth'],
+  [/(^|_)(street|address(_?(line)?_?\d)?|addr(ess)?_?\d|postal_address|home_address)$/, 'an address'],
+  [/(^|_)(ip|ip_?addr(ess)?|mac_?address|device_?id|cookie_?id|imei)(_|$)/, 'an address of a device'],
+  [/(^|_)(gps|lat_?(long|lng)|geo_?location)(_|$)/, 'an exact place'],
+];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE = /^\+\d[\d\s().-]{7,}\d$|^\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}$/;
+const SSN = /^\d{3}-\d{2}-\d{4}$/;
+
+const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/[^A-Za-z\d]+/g, '_').replace(/^_|_$/g, '').toLowerCase();
+
+/** What it may hold about a person ("an email address"), or null when nothing suggests it. */
+export function mayIdentify(c: Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top'>): string | null {
+  const name = words(c.name), named = BY_NAME.find(([re]) => re.test(name));
+  if (named) return named[1];
+  const seen = [c.min, c.max, ...(c.top ?? []).map((t) => t.value)].filter((v): v is string => !!v).map((v) => v.trim());
+  if (seen.some((v) => EMAIL.test(v))) return 'an email address';
+  if (seen.some((v) => SSN.test(v))) return 'an official ID';
+  if (seen.some((v) => PHONE.test(v))) return 'a phone number';
+  return null;
+}

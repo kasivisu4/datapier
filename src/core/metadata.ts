@@ -11,8 +11,18 @@ import type { SavedGrouping } from './types';
 /** What made the numbers (spec/versions.ts). A pack is part of it: packs write the SQL behind definitions and measures. */
 export interface MadeWith { format: number; compiler: number; pack: { id: string; version: number } }
 
+/** Where data can come from. The address and the query are for engineers, and are kept apart (`Origin`, core/stores.ts). */
+export const PULLED_FROM = ['file', 'link', 'clickhouse', 'share', 'product'] as const;
+export interface Pulled { from: (typeof PULLED_FROM)[number]; /** When its rows were read. */ at: string; /** How many rows there were, when only the first ones were taken. */ totalRows?: number }
+
+/** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and nothing runs the query. */
+export interface Origin { address?: string; query?: string; notes?: string }
+
+/** `personal`: it may say who someone is, and the person who promoted it chose to include it. */
+export interface MetaColumn extends SharedColumn { personal?: true }
+
 /** One table of the snapshot. Its columns by name and type, as they are uploaded. */
-export interface MetaDataset { id: string; name: string; columns: SharedColumn[] }
+export interface MetaDataset { id: string; name: string; columns: MetaColumn[]; pulled?: Pulled }
 
 /** A chart, which says what data it reads, or words, which read none. */
 export type MetaTile = Omit<Tile, 'source' | 'dismissed'> & (
@@ -37,6 +47,8 @@ export class MetadataError extends Error {}
 export const MAX_DATASETS = 1;
 const MAX_CHARS = 2_000_000;
 
+const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
+const time: Schema<string> = { json: { type: 'string', pattern: TIME.source }, parse: (v, path = '') => (typeof v === 'string' && TIME.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a time.` }) };
 const version = s.int({ min: 1, max: 1_000_000 });
 const looks = { id: text(), patch, takeaway };
 const KINDS: Record<string, Schema<unknown>> = {
@@ -65,7 +77,10 @@ const question = s.object({
 const metadata = s.object({
   v: s.int(),
   made: s.object({ format: version, compiler: version, pack: s.object({ id: text(), version }) }),
-  datasets: s.array(s.object({ id: text(), name: text(), columns: s.array(s.object({ name: text(1000), type: columnType }), { maxItems: 5000 }) }), { maxItems: MAX_DATASETS }),
+  datasets: s.array(s.object({
+    id: text(), name: text(), columns: s.array(s.object({ name: text(1000), type: columnType, personal: only(true) }, ['personal']), { maxItems: 5000 }),
+    pulled: s.object({ from: s.oneOf(PULLED_FROM), at: time, totalRows: s.int({ min: 1 }) }, ['totalRows']),
+  }, ['pulled']), { maxItems: MAX_DATASETS }),
   brief: choices,
   groupings,
   layout: layoutOf(tile),
@@ -74,6 +89,16 @@ const metadata = s.object({
 
 /** The same schema as JSON, for the database to check by (supabase/migrations). */
 export const METADATA_SCHEMA = metadata.json;
+
+const originOf = s.object({ address: text(2000), query: s.string({ maxLength: 100_000 }), notes: s.string({ maxLength: 20_000 }) }, ['address', 'query', 'notes']);
+/** What may be written after an address: a key in a link, or a name and a password. */
+const SECRETS = /[?#]|\/\/[^/]*@/;
+export function readOrigin(json: unknown): Origin {
+  const r = originOf.parse(json);
+  if (!r.ok) throw new MetadataError(`Where the data came from can't be stored: ${r.error}`);
+  if (SECRETS.test(r.value.address ?? '')) throw new MetadataError("Where the data came from can't be stored: the address may hold a password or a key.");
+  return r.value;
+}
 
 /** Metadata as it may be stored. Throws, naming the field, on anything the schema doesn't list. */
 export function readMetadata(json: unknown): ProductMetadata {
@@ -113,7 +138,10 @@ export function toMetadata({ made, dataset, doc, tiles, questions = [] }: { made
   });
   const plain = {
     v: 1, made,
-    datasets: [{ id: dataset.id, name: dataset.name, columns: sharedColumns(dataset.columns) }],
+    datasets: [{
+      id: dataset.id, name: dataset.name, ...(dataset.pulled ? { pulled: dataset.pulled } : {}),
+      columns: sharedColumns(dataset.columns).map((c, i) => ({ ...c, ...(dataset.columns[i].personal ? { personal: true } : {}) })),
+    }],
     brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
     layout: { ...doc.layout, tiles: kept },

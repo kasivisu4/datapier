@@ -44,7 +44,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
   const drop = async (workspaceId: string, files: string[]) => { if (files.length) await bucket().then((b) => b.remove(files.map((f) => `${workspaceId}/${f}`))).catch(() => {}); };
   const tidy = (workspaceId: string) => void rpc<string[]>('loose_files', { workspace: workspaceId }).then((files) => drop(workspaceId, files)).catch(() => {});
   const known = <T extends ProductContent>(v: T): T => ({ ...v, metadata: readMetadata(v.metadata) });
-  const content = ({ metadata, snapshots }: ProductContent) => ({ metadata, files: snapshots });
+  const content = ({ metadata, snapshots, origin }: ProductContent) => ({ metadata, files: snapshots, ...(origin ? { origin } : {}) });
 
   const metadata: MetadataStore = {
     createWorkspace: (ask, name) => act('create_workspace', ask, { name }),
@@ -63,6 +63,10 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     saveWork: (ask, workspace, work) => act('save_work', ask, { workspace, metadata: work }),
     async getWork(workspace) { const w = await rpc<SavedWork | null>('get_work', { workspace }); return w && { ...w, metadata: readMetadata(w.metadata) }; },
     deleteWork: (ask, workspace) => act('delete_work', ask, { workspace }),
+
+    listConnections: (workspace) => rpc('list_connections', { workspace }),
+    addConnection: (ask, workspace, { name, url }) => act('add_connection', ask, { workspace, name, url }),
+    removeConnection: (ask, workspace, connection) => act('remove_connection', ask, { workspace, connection }),
 
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {

@@ -4,7 +4,7 @@ import { ACTOR_KINDS, ROLES, type ActorKind, type Role } from './roles';
 import { s, type Schema } from './schema';
 
 /** What was acted on. */
-export const TARGET_KINDS = ['workspace', 'member', 'invite', 'product', 'version'] as const;
+export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'product', 'version'] as const;
 export interface AuditTarget { kind: (typeof TARGET_KINDS)[number]; id: string; /** The number of the version. */ version?: number }
 
 export interface AuditEvent {
@@ -32,7 +32,7 @@ const count = s.int({ min: 0 });
 const yes = s.bool();
 const role = s.oneOf(ROLES);
 /** What a draft holds, counted. */
-const held = { revision: count, charts: count, questions: count, columns: count, bytes: count, snapshots: s.array(hash, { maxItems: 20 }) };
+const held = { revision: count, charts: count, questions: count, columns: count, /** Columns that may say who someone is, which a person chose to include. */ personal: count, bytes: count, snapshots: s.array(hash, { maxItems: 20 }) };
 
 /** What a check can be of. */
 export const REVIEW_KINDS = ['definition', 'question', 'text'] as const;
@@ -47,6 +47,8 @@ const DETAILS = {
   'member.remove': s.object({ role, left: yes }),
   'work.save': s.object({ charts: count, questions: count, columns: count }),
   'work.delete': s.object({}),
+  'connection.add': s.object({}),
+  'connection.remove': s.object({}),
   'draft.create': s.object(held),
   'draft.save': s.object({ ...held, checksDropped: count }),
   'draft.submit': s.object({ revision: count }),

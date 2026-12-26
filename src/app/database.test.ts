@@ -7,7 +7,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'works', 'products', 'versions', 'version_files', 'reviews', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'audit_events'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],

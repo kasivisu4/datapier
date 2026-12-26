@@ -306,6 +306,54 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: where the data came from`, () => {
+    const from = { address: 'https://db.example.com', query: 'SELECT region FROM orders', notes: 'Ask Ana about March' };
+    it('is read by who may read a draft of it, before and after it is published, and by nobody else', async () => {
+      const t = await team(make), at = await t.draft({ ...await t.content(), origin: from });
+      for (const who of [t.analyst, t.engineer, t.owner]) expect((await who.metadata.getDraft(at.productId)).origin).toEqual(from);
+      await t.publish(at);
+      for (const who of [t.analyst, t.engineer]) expect((await who.metadata.getPublished(at.productId)).origin).toEqual(from);
+      for (const who of [t.viewer, t.other]) expect(await who.metadata.getPublished(at.productId)).not.toHaveProperty('origin');
+      expect(JSON.stringify(await t.events())).not.toMatch(/example|SELECT/);
+    });
+    it('stays when a save says nothing of it, and changes with one that does', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft({ ...given, origin: from });
+      const next = await t.analyst.metadata.saveDraft(ask(), at, given);
+      expect((await t.analyst.metadata.getDraft(at.productId)).origin).toEqual(from);
+      await t.analyst.metadata.saveDraft(ask(), next, { ...given, origin: { query: 'SELECT 2' } });
+      expect((await t.analyst.metadata.getDraft(at.productId)).origin).toEqual({ query: 'SELECT 2' });
+    });
+    it('is refused with a password or a key in its address, and then nothing is saved', async () => {
+      const t = await team(make), given = await t.content();
+      for (const address of ['https://me:secret@db.example.com', 'https://files.example.com/a.csv?key=1', 'https://files.example.com/a.csv#x']) await fails(t.draft({ ...given, origin: { address } }), 'invalid');
+      await fails(t.draft({ ...given, origin: { rows: [1] } as never }), 'invalid');
+      expect(await t.analyst.metadata.listProducts(t.ws)).toEqual([]);
+    });
+  });
+
+  describe(`${name}: connections`, () => {
+    const server = { name: 'Orders', url: 'https://db.example.com:8443' };
+    it('are listed by an engineer, for everyone in the workspace', async () => {
+      const t = await team(make);
+      await fails(t.analyst.metadata.addConnection(ask(), t.ws, server), 'refused');
+      await fails(t.engineer.metadata.addConnection(ask('agent'), t.ws, server), 'refused');
+      const { id } = await t.engineer.metadata.addConnection(ask(), t.ws, server);
+      expect(await t.viewer.metadata.listConnections(t.ws)).toEqual([{ id, ...server }]);
+      await fails(t.outsider.metadata.listConnections(t.ws), 'missing');
+      await fails(t.engineer.metadata.addConnection(ask(), t.ws, server), 'conflict');
+      await fails(t.analyst.metadata.removeConnection(ask(), t.ws, id), 'refused');
+      await t.engineer.metadata.removeConnection(ask(), t.ws, id);
+      expect(await t.viewer.metadata.listConnections(t.ws)).toEqual([]);
+      expect((await t.events()).slice(-2).map((e) => [e.action, e.target, e.details])).toEqual([['connection.add', { kind: 'connection', id }, {}], ['connection.remove', { kind: 'connection', id }, {}]]);
+    });
+    it('hold only where the server is', async () => {
+      const t = await team(make);
+      for (const url of ['db.example.com', 'https://me:secret@db.example.com', 'https://db.example.com/?password=x', 'https://db.example.com/path', 'ftp://db.example.com', '']) await fails(t.engineer.metadata.addConnection(ask(), t.ws, { name: 'x', url }), 'invalid');
+      await fails(t.engineer.metadata.addConnection(ask(), t.ws, { ...server, name: ' ' }), 'invalid');
+      expect(await t.engineer.metadata.listConnections(t.ws)).toEqual([]);
+    });
+  });
+
   describe(`${name}: versions`, () => {
     it('need every question checked, and say who verified them', async () => {
       const t = await team(make), at = await t.draft();
@@ -412,6 +460,11 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(t.owner.metadata.invite({ requestId: 'not an id' }, t.ws, { email: t.mail('new'), role: 'viewer' }), 'invalid');
       expect(await t.owner.metadata.listInvites(t.ws)).toEqual([]);
       expect(await t.events()).toEqual(before);
+    });
+    it('says how many columns that may say who someone is were included', async () => {
+      const t = await team(make);
+      await t.draft(await t.content(doc((m) => { m.datasets[0].columns.push({ name: 'email', type: 'VARCHAR', personal: true }); })));
+      expect((await t.events()).at(-1)!.details).toMatchObject({ columns: 2, personal: 1 });
     });
     it('holds nothing of what was saved, and can\'t be changed through what it gives back', async () => {
       const t = await team(make), at = await t.draft();

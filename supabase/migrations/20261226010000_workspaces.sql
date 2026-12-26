@@ -50,6 +50,16 @@ create table public.works (
   foreign key (workspace_id, user_id) references public.members (workspace_id, user_id) on delete cascade
 );
 
+-- Servers an engineer lists: only where they are. The app asks each person to sign in to them.
+create table public.connections (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces (id),
+  name text not null check (name = btrim(name) and char_length(name) between 1 and 100),
+  url text not null check (char_length(url) <= 300 and url ~ '^https?://[^[:space:]/?#@]+$'),
+  created_at timestamptz not null default clock_timestamp(),
+  unique (workspace_id, url)
+);
+
 create table public.products (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id),
@@ -93,6 +103,18 @@ create table public.version_files (
 );
 create index version_files_sha_idx on public.version_files (workspace_id, sha256);
 
+-- Where exactly a version's data came from. Apart, because only those who may read drafts see it.
+create table public.origins (
+  product_id uuid not null,
+  version int not null,
+  address text check (char_length(address) <= 2000 and address !~ '[?#]|//[^/]*@'),
+  query text check (char_length(query) <= 100000),
+  -- What the person who made the draft wrote for the engineers.
+  notes text check (char_length(notes) <= 20000),
+  primary key (product_id, version),
+  foreign key (product_id, version) references public.versions (product_id, version) on delete cascade
+);
+
 create table public.reviews (
   product_id uuid not null,
   version int not null,
@@ -114,7 +136,7 @@ create table public.audit_events (
   actor_id uuid,
   role_at_time text check (role_at_time in ('viewer', 'analyst', 'engineer', 'owner')),
   action text not null check (action ~ '^[a-z]+\.[a-z]+$'),
-  target_kind text not null check (target_kind in ('workspace', 'member', 'invite', 'product', 'version')),
+  target_kind text not null check (target_kind in ('workspace', 'member', 'invite', 'connection', 'product', 'version')),
   target_id uuid not null,
   target_version int,
   -- IDs, counts, hashes and fixed words. An ID has no spaces, so a sentence or a value from the data can't pass for one.
@@ -158,6 +180,7 @@ begin
   return case tg_op when 'DELETE' then old else new end;
 end $$;
 create trigger version_files_stay before insert or update or delete on public.version_files for each row execute function private.parts_stay();
+create trigger origins_stay before insert or update or delete on public.origins for each row execute function private.parts_stay();
 create trigger reviews_stay before insert or update or delete on public.reviews for each row execute function private.parts_stay();
 
 -- ---------- Roles ----------
@@ -224,6 +247,8 @@ alter table public.workspaces enable row level security;
 alter table public.members enable row level security;
 alter table public.invites enable row level security;
 alter table public.works enable row level security;
+alter table public.connections enable row level security;
+alter table public.origins enable row level security;
 alter table public.products enable row level security;
 alter table public.versions enable row level security;
 alter table public.version_files enable row level security;
@@ -231,8 +256,8 @@ alter table public.reviews enable row level security;
 alter table public.audit_events enable row level security;
 alter table private.may enable row level security;
 
-revoke all on public.workspaces, public.members, public.invites, public.works, public.products, public.versions, public.version_files, public.reviews, public.audit_events from public, anon, authenticated;
-grant select on public.workspaces, public.members, public.invites, public.works, public.products, public.versions, public.version_files, public.reviews, public.audit_events to authenticated;
+revoke all on public.workspaces, public.members, public.invites, public.works, public.connections, public.products, public.versions, public.version_files, public.origins, public.reviews, public.audit_events from public, anon, authenticated;
+grant select on public.workspaces, public.members, public.invites, public.works, public.connections, public.products, public.versions, public.version_files, public.origins, public.reviews, public.audit_events to authenticated;
 
 create policy "Members see their workspace" on public.workspaces for select to authenticated using (private.role_in(id) is not null);
 create policy "People see their own membership, and Owners everyone's" on public.members for select to authenticated
@@ -243,6 +268,9 @@ create policy "Members see a product through a version they may open" on public.
   using (private.role_in(workspace_id) is not null and exists (select 1 from public.versions v where v.product_id = products.id));
 create policy "Versions are read by role, and drafts by few" on public.versions for select to authenticated using (private.may_open(product_id, version));
 create policy "Files are named to those who may open the version" on public.version_files for select to authenticated using (private.may_open(product_id, version));
+create policy "Members see the servers listed for them" on public.connections for select to authenticated using (private.role_in(workspace_id) is not null);
+create policy "Where data came from is read by who may read a draft of it" on public.origins for select to authenticated
+  using (exists (select 1 from public.versions v where v.product_id = origins.product_id and v.version = origins.version and private.may(private.role_in(v.workspace_id), 'draft.read', v.author_id = private.me())));
 create policy "Checks are read with their version" on public.reviews for select to authenticated using (private.may_open(product_id, version));
 create policy "Owners read the audit log" on public.audit_events for select to authenticated using (private.may(private.role_in(workspace_id), 'audit.read'));
 
@@ -329,6 +357,7 @@ as $$
     'charts', (select count(*) from jsonb_array_elements(m #> '{layout,tiles}') t where t ? 'datasetId'),
     'questions', jsonb_array_length(m -> 'questions'),
     'columns', (select coalesce(sum(jsonb_array_length(d -> 'columns')), 0) from jsonb_array_elements(m -> 'datasets') d),
+    'personal', (select count(*) from jsonb_array_elements(m -> 'datasets') d, jsonb_array_elements(d -> 'columns') c where c ? 'personal'),
     'bytes', (select coalesce(sum((f ->> 'bytes')::bigint), 0) from jsonb_array_elements(files) f),
     'snapshots', (select coalesce(jsonb_agg(f -> 'sha256'), '[]') from jsonb_array_elements(files) f))
 $$;
@@ -368,6 +397,16 @@ as $$
   insert into public.version_files (product_id, version, workspace_id, dataset_id, sha256, bytes)
     select product, v, ws, f ->> 'datasetId', f ->> 'sha256', (f ->> 'bytes')::bigint from jsonb_array_elements(files) f;
 $$;
+
+create function private.store_origin(product uuid, v int, origin jsonb) returns void language plpgsql security definer set search_path = ''
+as $$
+begin
+  if jsonb_typeof(origin) is distinct from 'object' or origin - 'address' - 'query' - 'notes' <> '{}' or exists (select 1 from jsonb_each(origin) e where jsonb_typeof(e.value) <> 'string') then perform private.fail('invalid', 'Where the data came from can''t be stored.'); end if;
+  delete from public.origins o where o.product_id = product and o.version = v;
+  insert into public.origins (product_id, version, address, query, notes) values (product, v, origin ->> 'address', origin ->> 'query', origin ->> 'notes');
+exception when check_violation then
+  perform private.fail('invalid', 'Where the data came from can''t be stored: the address may hold a password or a key, or it is too long.');
+end $$;
 
 -- Whether a draft or a version that still has its data names this file.
 create function private.is_named(ws uuid, sha text) returns boolean language sql stable security definer set search_path = ''
@@ -460,6 +499,7 @@ begin
   update public.workspaces set deleted_at = now(), deleted_by = private.me() where id = workspace;
   delete from public.products where workspace_id = workspace;
   delete from public.invites where workspace_id = workspace;
+  delete from public.connections where workspace_id = workspace;
   delete from public.members where workspace_id = workspace;
   return jsonb_build_object('loose', loose);
 end $$;
@@ -580,7 +620,7 @@ begin
   perform private.check_metadata(save_work.metadata);
   insert into public.works (workspace_id, user_id, metadata, saved_at) values (workspace, private.me(), save_work.metadata, at)
     on conflict (workspace_id, user_id) do update set metadata = excluded.metadata, saved_at = excluded.saved_at;
-  perform private.record(workspace, request_id, acted_by, role, 'work.save', 'member', private.me(), null, private.counts(save_work.metadata, '[]') - 'bytes' - 'snapshots');
+  perform private.record(workspace, request_id, acted_by, role, 'work.save', 'member', private.me(), null, private.counts(save_work.metadata, '[]') - 'bytes' - 'snapshots' - 'personal');
   return jsonb_build_object('savedAt', at);
 end $$;
 
@@ -598,6 +638,38 @@ begin
   perform private.allow(role, 'work.save', acted_by);
   delete from public.works w where w.workspace_id = workspace and w.user_id = private.me();
   if found then perform private.record(workspace, request_id, acted_by, role, 'work.delete', 'member', private.me(), null, '{}'); end if;
+end $$;
+
+create function public.list_connections(workspace uuid) returns jsonb language plpgsql stable set search_path = ''
+as $$
+begin
+  if private.role_in(workspace) is null then perform private.not_here('This workspace'); end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'url', c.url) order by c.created_at, c.id), '[]') from public.connections c where c.workspace_id = workspace);
+end $$;
+
+create function public.add_connection(request_id text, acted_by text, workspace uuid, name text, url text) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare role text := private.enter(workspace); id uuid;
+begin
+  perform private.allow(role, 'connection.list', acted_by);
+  if coalesce(char_length(btrim(add_connection.name)), 0) not between 1 and 100 then perform private.fail('invalid', 'Give the connection a name of up to 100 characters.'); end if;
+  if exists (select 1 from public.connections c where c.workspace_id = workspace and c.url = add_connection.url) then perform private.fail('conflict', 'This server is listed already.'); end if;
+  if (select count(*) from public.connections c where c.workspace_id = workspace) >= 50 then perform private.fail('conflict', 'A workspace lists up to 50 connections. Remove one first.'); end if;
+  insert into public.connections (workspace_id, name, url) values (workspace, btrim(add_connection.name), add_connection.url) returning connections.id into id;
+  perform private.record(workspace, request_id, acted_by, role, 'connection.add', 'connection', id, null, '{}');
+  return jsonb_build_object('id', id);
+exception when check_violation or not_null_violation then
+  perform private.fail('invalid', 'Give only the address of the server, such as https://clickhouse.example.com:8443.');
+end $$;
+
+create function public.remove_connection(request_id text, acted_by text, workspace uuid, connection uuid) returns void language plpgsql security definer set search_path = ''
+as $$
+declare role text := private.enter(workspace);
+begin
+  perform private.allow(role, 'connection.list', acted_by);
+  delete from public.connections c where c.id = connection and c.workspace_id = workspace;
+  if not found then perform private.not_here('This connection'); end if;
+  perform private.record(workspace, request_id, acted_by, role, 'connection.remove', 'connection', connection, null, '{}');
 end $$;
 
 create function public.list_products(workspace uuid) returns jsonb language plpgsql stable security definer set search_path = ''
@@ -619,7 +691,7 @@ begin
     where p.workspace_id = workspace and (l.versions is not null or d.version is not null));
 end $$;
 
-create function public.create_draft(request_id text, acted_by text, workspace uuid, metadata jsonb, files jsonb, product uuid default null) returns jsonb language plpgsql security definer set search_path = ''
+create function public.create_draft(request_id text, acted_by text, workspace uuid, metadata jsonb, files jsonb, product uuid default null, origin jsonb default null) returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare role text := private.enter(workspace); kept jsonb; v int; id uuid := product; mine boolean;
 begin
@@ -636,6 +708,7 @@ begin
   select coalesce(max(x.version), 0) + 1 into v from public.versions x where x.product_id = id;
   insert into public.versions (product_id, version, workspace_id, author_id, author_name, editors, metadata) values (id, v, workspace, private.me(), private.my_name(workspace), array[private.me()], create_draft.metadata);
   perform private.store_files(workspace, id, v, kept);
+  if origin is not null then perform private.store_origin(id, v, origin); end if;
   perform private.record(workspace, request_id, acted_by, role, 'draft.create', 'version', id, v, jsonb_build_object('revision', 1) || private.counts(metadata, kept));
   return jsonb_build_object('productId', id, 'version', v, 'revision', 1);
 end $$;
@@ -648,7 +721,7 @@ begin
   select * into v from public.versions x where x.product_id = product and x.state = 'draft';
   if not found then perform private.not_here('This draft'); end if;
   return jsonb_build_object('productId', v.product_id, 'version', v.version, 'revision', v.revision, 'submitted', v.submitted, 'updatedAt', v.updated_at,
-    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'metadata', v.metadata, 'snapshots', public.version_files_json(v.product_id, v.version), 'reviews', public.reviews_json(v.product_id, v.version));
+    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'metadata', v.metadata, 'snapshots', public.version_files_json(v.product_id, v.version), 'reviews', public.reviews_json(v.product_id, v.version)) || public.origin_json(v.product_id, v.version);
 end $$;
 
 create function public.version_files_json(product uuid, v int) returns jsonb language sql stable set search_path = ''
@@ -656,7 +729,11 @@ as $$ select coalesce(jsonb_agg(jsonb_build_object('datasetId', dataset_id, 'sha
 create function public.reviews_json(product uuid, v int) returns jsonb language sql stable set search_path = ''
 as $$ select coalesce(jsonb_agg(jsonb_build_object('kind', kind, 'item', item, 'by', jsonb_build_object('userId', by_id, 'name', by_name), 'at', at) order by at, kind, item), '[]') from public.reviews where product_id = product and version = v $$;
 
-create function public.save_draft(request_id text, acted_by text, product uuid, revision int, metadata jsonb, files jsonb) returns jsonb language plpgsql security definer set search_path = ''
+-- Nothing where there is none, or it isn't yours to see.
+create function public.origin_json(product uuid, v int) returns jsonb language sql stable set search_path = ''
+as $$ select coalesce((select jsonb_build_object('origin', jsonb_strip_nulls(jsonb_build_object('address', o.address, 'query', o.query, 'notes', o.notes))) from public.origins o where o.product_id = product and o.version = v), '{}') $$;
+
+create function public.save_draft(request_id text, acted_by text, product uuid, revision int, metadata jsonb, files jsonb, origin jsonb default null) returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare got record; d public.versions; role text; before jsonb; kept jsonb; dropped int;
 begin
@@ -669,6 +746,7 @@ begin
   get diagnostics dropped = row_count;
   update public.versions v set metadata = save_draft.metadata, revision = d.revision + 1, updated_at = now(), editors = case when private.me() = any (v.editors) then v.editors else v.editors || private.me() end where v.product_id = product and v.version = d.version;
   perform private.store_files(d.workspace_id, product, d.version, kept);
+  if origin is not null then perform private.store_origin(product, d.version, origin); end if;
   perform private.record(d.workspace_id, request_id, acted_by, role, 'draft.save', 'version', product, d.version, jsonb_build_object('revision', d.revision + 1, 'checksDropped', dropped) || private.counts(metadata, kept));
   return jsonb_build_object('productId', product, 'revision', d.revision + 1, 'workspaceId', d.workspace_id, 'loose', private.now_loose(d.workspace_id, before));
 end $$;
@@ -731,7 +809,7 @@ begin
   select * into v from public.versions x where x.product_id = product and x.state = 'published' and (wanted is null or x.version = wanted) order by x.version desc limit 1;
   if not found then perform private.not_here(case when wanted is null then 'This Data Product' else 'This version' end); end if;
   return jsonb_build_object('productId', v.product_id, 'workspaceId', v.workspace_id, 'version', v.version, 'metadata', v.metadata, 'snapshots', public.version_files_json(v.product_id, v.version), 'reviews', public.reviews_json(v.product_id, v.version),
-    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'publishedAt', v.published_at, 'ownWork', v.own_work);
+    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'publishedAt', v.published_at, 'ownWork', v.own_work) || public.origin_json(v.product_id, v.version);
 end $$;
 
 create function private.version_at(product uuid, wanted int, what text, acted_by text, out v public.versions, out role text) language plpgsql security definer set search_path = ''
@@ -870,11 +948,11 @@ grant execute on function private.me(), private.role_in(uuid), private.may(text,
 
 revoke all on function
   public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
-  public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
+  public.list_products(uuid), public.list_connections(uuid), public.add_connection(text, text, uuid, text, text), public.remove_connection(text, text, uuid, uuid), public.origin_json(uuid, int), public.create_draft(text, text, uuid, jsonb, jsonb, uuid, jsonb), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   from public, anon;
 grant execute on function
   public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
-  public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
+  public.list_products(uuid), public.list_connections(uuid), public.add_connection(text, text, uuid, text, text), public.remove_connection(text, text, uuid, uuid), public.origin_json(uuid, int), public.create_draft(text, text, uuid, jsonb, jsonb, uuid, jsonb), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   to authenticated;

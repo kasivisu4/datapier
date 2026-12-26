@@ -3,7 +3,7 @@
 // nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
-import type { ProductMetadata } from './metadata';
+import type { Origin, ProductMetadata } from './metadata';
 import type { ActorKind, Role } from './roles';
 
 /**
@@ -37,7 +37,15 @@ export interface Review extends ReviewItem { by: Person; at: string }
 /** What someone is working on in Explore, without its data. Only they see it. */
 export interface SavedWork { metadata: ProductMetadata; savedAt: string }
 
-export interface ProductContent { metadata: ProductMetadata; snapshots: SnapshotRef[] }
+export interface ProductContent {
+  metadata: ProductMetadata;
+  snapshots: SnapshotRef[];
+  /** Given back only to those who may read drafts. Left out when a draft is saved, it stays as it was. */
+  origin?: Origin;
+}
+
+/** A server an engineer lists for everyone in the workspace: its address, never how to sign in to it. */
+export interface ListedConnection { id: string; name: string; url: string }
 
 /** Which draft, and how it was when you last saw it. */
 export interface DraftAt { productId: string; revision: number }
@@ -104,6 +112,10 @@ export interface MetadataStore {
   getWork(workspaceId: string): Promise<SavedWork | null>;
   deleteWork(ask: Ask, workspaceId: string): Promise<void>;
 
+  listConnections(workspaceId: string): Promise<ListedConnection[]>;
+  addConnection(ask: Ask, workspaceId: string, connection: Omit<ListedConnection, 'id'>): Promise<{ id: string }>;
+  removeConnection(ask: Ask, workspaceId: string, connectionId: string): Promise<void>;
+
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
@@ -147,6 +159,10 @@ export function emailOf(text: string): string | null {
   const mail = text.trim().toLowerCase();
   return mail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : null;
 }
+
+export const MAX_CONNECTIONS = 50;
+/** Only where the server is: no path, name, password or key. */
+export const isServerAddress = (url: string) => url.length <= 300 && /^https?:\/\/[^\s/?#@]+$/.test(url);
 
 export async function sha256(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
