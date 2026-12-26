@@ -56,6 +56,7 @@ export async function checkEditor({ page, out }, drive) {
 
   await start('Average Confirmed by Country');
   await openTab(page, 'Data');
+  await until('the editor to show this chart', () => page.eval(`document.querySelector('aside[data-for]')?.innerText.includes('Average Confirmed by Country')`));
   const measured = async () => ((await page.eval(`document.querySelector('aside[data-for] select[aria-label="X axis"]').selectedOptions[0].textContent`)) .includes('Confirmed') ? 'X axis' : 'Y axis');
   await pick(await measured(), 'Deaths');
   await see('Average Deaths by Country');
