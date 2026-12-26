@@ -64,6 +64,12 @@ export async function checkDemo(app, driver) {
   await see('Continue with GitHub', 20_000);
   must('signing in leaves the demo', !(await says('Nothing here is kept')) && await page.eval(`sessionStorage.getItem('datapier.demo') === null`));
 
+  // Supabase drops our own mark from the way back when only the plain address is allowed.
+  cloud.state.plainReturn = true;
+  await page.eval(IN_PAGE);
+  await click('Continue with GitHub');
+  await see('Name your workspace', 20_000);
+
   const bad = page.errors.filter((e) => !/favicon/.test(e));
   if (bad.length) throw new Error(`Console errors: ${bad.join(' | ').slice(0, 600)}`);
 }

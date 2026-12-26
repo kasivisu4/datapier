@@ -16,7 +16,7 @@ export async function fakeCloud() {
   const requests = [];
   const people = new Map();
   /** `next`: who the sign-in window signs in. `down`: nothing answers. */
-  const state = { full: false, next: 'owner', down: false };
+  const state = { full: false, next: 'owner', down: false, plainReturn: false };
 
   /** An account by its short name, made the first time. */
   async function account(name) {
@@ -67,6 +67,7 @@ export async function fakeCloud() {
     if (path === '/auth/v1/settings') return send(200, { external: providers });
     if (path === '/auth/v1/authorize') {
       const back = new URL(url.searchParams.get('redirect_to'));
+      if (state.plainReturn) back.search = '';
       back.searchParams.set('code', state.next);
       return send(302, undefined, { location: back.href });
     }

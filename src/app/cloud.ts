@@ -92,8 +92,12 @@ export async function signIn(provider: ProviderId) {
   }
 }
 
-/** Is this page the sign-in window coming back? */
-export const isSignInReturn = () => new URLSearchParams(location.search).get('signin') === 'return';
+/** Is this page the sign-in window coming back? Supabase drops our own mark when a project allows only the plain address.
+ * A code is only any use in the browser that asked for it, so a link with someone else's signs nobody in. */
+export const isSignInReturn = () => {
+  const q = new URLSearchParams(location.search);
+  return q.get('signin') === 'return' || q.has('code') || q.has('error_description');
+};
 
 /** Finish signing in, in the sign-in window. */
 export async function finishSignIn() {
