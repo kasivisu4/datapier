@@ -7,6 +7,9 @@ import { useApp } from '../app/store';
 import { useConnection } from '../app/connection';
 import type { ProductLine } from '../core/stores';
 import { run } from '../tools';
+import { day, useTrust } from './Trust';
+import { productLink } from '../core/share';
+import { appUrl } from '../engine/duckdb';
 import { Icon } from './icons';
 import { Button, cx } from './primitives';
 import { field, linkMuted, link as linkStyle } from './startStyle';
@@ -84,7 +87,6 @@ export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void })
   );
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Over an open draft: whose it is, whether it is saved, and what can be done with it. */
@@ -109,14 +111,17 @@ function PreviewBar() {
 function PublishedBar() {
   const product = useApp((s) => s.product)!, line = useProducts((s) => s.lines.find((l) => l.id === product.at.productId));
   useWorkspace(roleIn);
-  const { busy, error, act } = useAct();
+  const { busy, error, act } = useAct(), trust = useTrust(), reading = useApp((s) => s.workspace === 'brief'), [copied, setCopied] = useState(false);
   if (product.kind !== 'published') return null;
-  const { at } = product, live = line?.versions.find((v) => v.state === 'published')?.version;
+  const copy = () => void navigator.clipboard.writeText(productLink(appUrl(''), product.at.productId)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  const changed = trust.kind !== 'verified', { at } = product, live = line?.versions.find((v) => v.state === 'published')?.version;
   return (
     <section aria-label="Published version" className={BAR}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Version {at.version}</b> · verified by {at.publishedBy.name} on {day(at.publishedAt)}{live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}</p>
+        <p className="min-w-0 flex-1 text-ink-2">{changed ? <><b className="font-medium text-ink">Changed on your screen</b> · Nobody else sees this</> : <><b className="font-medium text-ink">Version {at.version}</b>{reading ? ' · What you change stays on your screen' : <> · verified by {at.publishedBy.name} on {day(at.publishedAt)}</>}</>}{live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}</p>
         <span className="flex flex-wrap items-center gap-2">
+          {changed && <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.open', { product: at.productId, version: at.version }))}>Show it as published</Button>}
+          <Button size="sm" variant="ghost" title="It opens for the people who may read this" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>
           {iMay('draft.create') && (line?.draft
             ? <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: at.productId }))}>Open the draft of v{line.draft.version}</Button>
             : <Button size="sm" disabled={busy} title="Readers see no change until it is published" onClick={() => void act(() => run('product.nextVersion', {}))}>{busy ? 'Starting it…' : 'Edit in a new version'}</Button>)}

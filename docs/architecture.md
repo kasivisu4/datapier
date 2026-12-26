@@ -802,6 +802,8 @@ A Data Product starts as a Draft made from someone's dashboard, in `app/products
 - **Opening one** replaces what is on screen with its snapshot, checked against its SHA-256, and marks the state with `product`. While that is set, nothing is saved as the person's own work, which comes back when it is closed. A draft is saved only with **Save changes**, and only over the revision that was opened.
 - **Checking and publishing** happen in Build (`ui/Checking.tsx`). A check is a record beside the draft, not a change to it, and goes when what it was of changes. Every question must be checked, which the database holds to as well. Definitions and words that aren't are counted before publishing, and readers see such definitions as assumed.
 - **Preview** opens the stored draft with the role `viewer` for every screen (`asViewer` in `app/person.ts`). What is tried in it is dropped when it ends.
+- **Trust** is one of three lines, worked out in `core/trust.ts` and shown by `ui/Trust.tsx`. A dashboard is verified while its charts, words and definitions are the published ones; filters and zooms don't count. An answer is verified only when it answers a checked question from its stored spec. In doubt it is a draft.
+- **A published version is read** from a file whose SHA-256 is checked first. No SQL from a model runs on it: `answer.show` takes only a spec there. `#product=<id>` in the address opens the newest version, for people who may read it.
 - **The next version** is a new draft with the same file, or one made by `renew` in `spec/promote.ts`: the last version's metadata over new data with the same columns, with nothing confirmed.
 - **Listed Connections** hold a name and an address. Signing in stays in each person's browser.
 

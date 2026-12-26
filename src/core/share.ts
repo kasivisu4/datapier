@@ -246,6 +246,13 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The id lives after the #, which browsers never send to the web host. */
 export const shareLink = (appUrl: string, id: string) => `${appUrl}#share=${id}`;
 
+/** Where a Data Product is read. The address opens nothing by itself: who may read it is decided when it is asked for. */
+export const productLink = (appUrl: string, id: string) => `${appUrl}#product=${id}`;
+export function productIdIn(hash: string): string | null {
+  const id = hash.startsWith('#product=') ? hash.slice('#product='.length) : '';
+  return ID.test(id) ? id.toLowerCase() : null;
+}
+
 /** The share a page address asks for: its id, null when it asks for none, or 'bad' when the id is cut short. */
 export function shareIdIn(hash: string): string | null {
   if (!hash.startsWith('#share=')) return null;

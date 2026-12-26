@@ -3511,6 +3511,27 @@
       }
     },
     {
+      "id": "product.ask",
+      "group": "product",
+      "summary": "Answer a question kept with the open Data Product. It needs no model.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "product.close",
       "group": "product",
       "summary": "Close the Data Product that is open, and go back to your own work.",

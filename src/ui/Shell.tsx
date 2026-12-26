@@ -29,8 +29,8 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   const [open, setOpen] = useState(railStart);
   const place = useApp((s) => s.workspace);
   const settings = useApp((s) => s.settings);
-  const workspace = settings ? null : picking ? 'explore' : place;
   const empty = useApp((s) => s.phase === 'empty');
+  const workspace = settings ? null : picking && !(empty && place === 'brief') ? 'explore' : place;
   const loading = useApp((s) => s.phase === 'loading');
   const theme = useTheme((s) => s.theme);
   const saved = useAutosave((s) => s.status), own = useApp((s) => !isGuest(s));
@@ -51,11 +51,11 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
         <nav aria-label="Workspaces" className="space-y-0.5">
           {WORKSPACES.filter((w) => w.id !== 'build' || seesBuild(role)).map((w) => (
             <button
-              key={w.id} disabled={loading || (empty && w.id !== 'explore')} title={empty && w.id !== 'explore' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
+              key={w.id} disabled={loading || (empty && w.id === 'build')} title={empty && w.id === 'build' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
               onClick={() => {
                 onClose();
                 if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
-                if (!empty) void run('layout.openWorkspace', { workspace: w.id });
+                if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
               }}
               className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
             >

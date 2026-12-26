@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { MetadataError, toMetadata, type LeftOut, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
 import { quoteIdent } from '../core/pack';
+import { productIdIn, productLink } from '../core/share';
 import type { DraftVersion, ListedConnection, ProductContent, ProductLine, ReviewItem } from '../core/stores';
 import { writeSnapshot } from '../engine/duckdb';
 import { notesSent, offerOf, promote, renew, PromoteError, type Chosen, type Dashboard } from '../spec/promote';
@@ -11,8 +12,11 @@ import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { iMay, useWorkspace } from './person';
-import { openProduct, openWorkspace, pack, tiles, useApp, type OpenProduct, type State } from './store';
+import { addChat, newId, openAnswers, openProduct, openWorkspace, pack, showAnswer, tiles, useApp, type Answer, type OpenProduct, type State } from './store';
 import { asked, stores } from './workspace';
+import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
+import type { Doc } from '../core/edit';
+import type { Brief } from '../core/types';
 
 export const useProducts = create<{ lines: ProductLine[]; connections: ListedConnection[]; /** Null until they are known. */ problem: string | null; loaded: boolean }>(() => ({ lines: [], connections: [], problem: null, loaded: false }));
 
@@ -101,7 +105,7 @@ async function openIt(title: string, get: () => Promise<OpenProduct>) {
   await saveNow(); // What is open now is the person's own work.
   await openProduct(title, async () => {
     const product = await get();
-    return { product, data: await stores().snapshots.open(workspace, product.at.snapshots[0].sha256) };
+    return { product, data: await stores().snapshots.open(product.kind === 'published' ? product.at.workspaceId : workspace, product.at.snapshots[0].sha256) };
   });
   const s = useApp.getState();
   // It could not be opened: the person's own work comes back, and the reason stays.
@@ -113,6 +117,14 @@ const nameOf = (id: string) => useProducts.getState().lines.find((l) => l.id ===
 
 export const openDraft = (id: string) => openIt(nameOf(id), async () => { const at = await stores().metadata.getDraft(id); return { kind: 'draft', at, title: titleIn(at.metadata) }; });
 export const openPublished = (id: string, version?: number) => openIt(nameOf(id), async () => { const at = await stores().metadata.getPublished(id, version); return { kind: 'published', at, title: titleIn(at.metadata) }; });
+// While the newest version is open the address is its own, so a reload comes back to it. An older one has none.
+useApp.subscribe?.((s, was) => {
+  if (s.product === was.product || typeof location === 'undefined') return;
+  const at = s.product?.kind === 'published' ? s.product.at : null;
+  const newer = at && useProducts.getState().lines.find((l) => l.id === at.productId)?.versions.some((v) => v.state === 'published' && v.version > at.version);
+  if (at && !newer) history.replaceState(null, '', productLink('', at.productId));
+  else if (productIdIn(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+});
 
 export const draftNow = () => { const { product } = useApp.getState(); if (product?.kind !== 'draft') throw new Error('Open a draft first.'); return product.at; };
 
@@ -203,6 +215,49 @@ export async function publishDraft() {
   await loadProducts();
   await openPublished(at.productId, version);
   return { version };
+}
+
+// ---------- Reading a version ----------
+
+const definitionsOf = (b: Brief) => JSON.stringify([b.order.map((id) => [id, b.fields[id].value]), b.groupings ?? []]);
+/** What a reader can't change and still see what was published. Filters and zooms only narrow it, and say so themselves. */
+const dashboardOf = ({ layout: { filters: _f, rail: _r, controls: _c, presets: _p, ...rest } }: Doc) =>
+  JSON.stringify({ ...rest, tiles: rest.tiles.map((t) => ({ ...t, patch: { ...t.patch, drill: undefined } })) });
+let published: { of: unknown; definitions: string; dashboard: string } | null = null;
+useApp.subscribe?.((s, was) => {
+  if (s.product !== was.product) published = s.product?.kind === 'published' ? { of: s.product.at, definitions: definitionsOf(s.history.present.brief), dashboard: dashboardOf(s.history.present) } : null;
+});
+const versionIn = (s: Pick<State, 'product'>) => (s.product?.kind === 'published' && published?.of === s.product.at ? s.product.at : null);
+
+let judged: { at: unknown; doc: Doc; trust: Trust } | null = null;
+/** How far to trust the dashboard on screen. */
+export function trustNow(s: Pick<State, 'product' | 'history'> = useApp.getState()): Trust {
+  const at = versionIn(s), doc = s.history.present;
+  if (judged?.at === at && judged.doc === doc) return judged.trust;
+  const trust = dashboardTrust(at, !!at && published!.definitions === definitionsOf(doc.brief) && published!.dashboard === dashboardOf(doc));
+  judged = { at, doc, trust };
+  return trust;
+}
+export const trustOf = (a: Answer, s: Pick<State, 'product'> = useApp.getState()): Trust => {
+  const at = versionIn(s);
+  return answerTrust(at, { keptAs: a.keptAs, spec: !!a.spec && !a.forecast, definitions: !!at && !!a.brief && definitionsOf(a.brief) === published!.definitions });
+};
+/** A definition an Engineer checked, in the version or draft that is open. */
+export const isChecked = (product: OpenProduct | null, field: string) => !!product?.at.reviews.some((r) => r.kind === 'definition' && r.item === field);
+
+const plain = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** The kept question someone typed word for word. */
+export const keptQuestion = (text: string) => useApp.getState().reviewed.find((q) => plain(q.question) === plain(text));
+export async function showKept(id: string) {
+  const q = useApp.getState().reviewed.find((x) => x.id === id);
+  if (!q) throw new Error("This question isn't in what is open.");
+  await showAnswer(q.question, q.title, q.explanation, { spec: q.chart }, { keptAs: id });
+}
+export async function askKept(id: string) {
+  const q = useApp.getState().reviewed.find((x) => x.id === id);
+  addChat({ kind: 'user', id: newId(), text: q?.question ?? '' });
+  openAnswers(true);
+  await showKept(id);
 }
 
 let previewed: { doc: unknown; chat: unknown } | null = null;

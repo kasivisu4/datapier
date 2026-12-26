@@ -1,3 +1,4 @@
+import { isChecked } from '../app/products';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -250,7 +251,8 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const tileById = new Map(tiles.map((t) => [t.id, t]));
   const visible = tiles.filter((t) => !settings(t).hidden);
   const hidden = tiles.filter((t) => settings(t).hidden);
-  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed');
+  const product = useApp((s) => s.product);
+  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed' && !isChecked(product, f.id));
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 

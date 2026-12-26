@@ -11,6 +11,7 @@ import { COMPUTED } from './Blocks';
 import { dashboardFilter } from './Charts';
 import { cx, useDismiss } from './primitives';
 import { SqlBlock } from './SqlBlock';
+import { TrustLine, useTrust, VerifiedBy } from './Trust';
 import { int } from './format';
 
 /** @guide start 34 Read the dashboard
@@ -25,11 +26,12 @@ const nameOfFile = (file: string) => { const s = file.replace(/\.[a-z0-9]{1,8}$/
 /** What the page is called and what to remember, in the words someone gave it. Without any, the data's own name. */
 export function ReadingTitle({ takeaway }: { /** As it reads now (ui/takeaways.ts). */ takeaway?: ShownTakeaway }) {
   const header = useApp((s) => s.history.present.layout.header);
-  const fileName = useApp((s) => s.fileName);
+  const fileName = useApp((s) => s.fileName), trust = useTrust();
   return (
     <header className="max-w-[900px]">
       <h1 data-title className="text-balance font-semibold tracking-[-0.025em]">{header?.title || nameOfFile(fileName)}</h1>
       {takeaway && <p data-lead className="mt-2 text-pretty text-ink-2">{takeaway.text}{takeaway.suggested && <SuggestedMark computed={takeaway.computed} />}</p>}
+      <VerifiedBy trust={trust} />
     </header>
   );
 }
@@ -62,20 +64,20 @@ export function ReadingFoot({ assumed, failed, selection }: { assumed: { label: 
   const profile = useApp((s) => s.profile);
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
-  const through = dataThrough(brief, profile);
+  const through = dataThrough(brief, profile), trust = useTrust(), line = <TrustLine trust={trust} through={through} up />;
   const build = useWorkspace((s) => seesBuild(roleIn(s))), failedWords = `${failed} ${failed === 1 ? 'check' : 'checks'} failed`;
   const link = 'cursor-pointer underline decoration-edge underline-offset-2 hover:text-ink';
   return (
     <footer data-reading-foot className="mt-auto flex min-h-9 items-center border-t border-line py-2">
       <div ref={box} className="relative min-w-0 text-[12px] text-muted" role="status">
         {selection ? (
-          <p className="truncate text-ink-2"><span className="font-medium text-warn">Draft — not verified</span> · <b className="font-medium tabular-nums text-ink">{int(selection.rows)}</b> of {int(selection.all)} rows · {selection.words} · <button aria-label="Clear the selection" className={link} onClick={() => dashboardFilter.reset()}>Clear</button></p>
+          <p className="text-ink-2">{line} · <b className="font-medium tabular-nums text-ink">{int(selection.rows)}</b> of {int(selection.all)} rows · {selection.words} · <button aria-label="Clear the selection" className={link} onClick={() => dashboardFilter.reset()}>Clear</button></p>
         ) : (
           <p>
-            <span className="font-medium text-warn">Draft — not verified</span>
+            {line}
             {assumed.length > 0 && <> · <button aria-expanded={open} className={link} onClick={() => setOpen(!open)}>{assumed.length} assumed {assumed.length === 1 ? 'definition' : 'definitions'}</button></>}
             {failed > 0 && <> · {build ? <button className={cx(link, 'text-bad')} onClick={() => void run('layout.openPanel', { panel: 'summary' })}>{failedWords}</button> : <span className="text-bad">{failedWords}</span>}</>}
-            {through && <> · Data through {through}</>}
+            {through && trust.kind !== 'verified' && <> · Data through {through}</>}
           </p>
         )}
         {open && <ul className="menu absolute bottom-8 left-0 max-h-72 w-80 space-y-1.5 overflow-y-auto p-3 text-[12px] text-ink-2">{assumed.map((f) => <li key={f.label}>{f.label}: <span className="text-ink">{f.value}</span></li>)}</ul>}

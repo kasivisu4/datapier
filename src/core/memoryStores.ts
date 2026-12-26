@@ -6,7 +6,7 @@ import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
 import { checked, emailOf, isServerAddress, MAX_CONNECTIONS, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type ListedConnection, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SavedWork, type SnapshotStore, type Stores, type VersionLine } from './stores';
 
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[] }
-interface HeldVersion extends PublishedVersion { state: VersionLine['state'] }
+interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state'] }
 interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
 interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
@@ -310,7 +310,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         const v = version === undefined ? newest(p) : p.versions.find((x) => x.version === version);
         if (!v || !mayOpen(w, p, v)) throw missing(version === undefined ? 'This Data Product' : 'This version');
         const { state: _, origin, ...shown } = v;
-        return structuredClone({ ...shown, ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
+        return structuredClone({ ...shown, workspaceId: w.id, ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
       },
       async withdraw(ask, productId, version) {
         onVersion(ask, productId, version, 'version.withdraw', 'version.withdraw', (_w, v) => {

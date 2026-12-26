@@ -63,8 +63,9 @@ export interface Answer {
   filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
   uses?: { id: string; label: string; value: string; status: string }[];
-  /** The question of the open Data Product it answers, by id, and the definitions it was worked out with. */
+  /** The question of the open Data Product it answers, by id. */
   keptAs?: string;
+  /** While a Data Product is open: the definitions it was worked out with. */
   brief?: BriefDoc;
   /** Set when a model runner predicted it. Its numbers can't be fetched again with SQL, so it can't be pinned. */
   forecast?: Forecast;
@@ -1050,6 +1051,7 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
   }));
   const update = (patch: Partial<Answer>) => set((s) => ({ answers: { ...s.answers, [id]: { ...s.answers[id], ...patch } } }));
 
+  if (get().product) return update({ status: 'error', error: 'On a Data Product, ask in the box: this kind of answer is written as SQL.' });
   if (get().llmStatus !== 'ok') {
     update({ status: 'error', error: 'Questions need a model. Connect LM Studio or Ollama in Model settings. Everything else works without one.' });
     return;
@@ -1105,7 +1107,7 @@ export async function showAnswer(question: string, title: string, explanation: s
   if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
-  const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered, ...(how.keptAs ? { keptAs: how.keptAs, brief: brief() } : {}) } as Answer;
+  const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered, ...(how.keptAs ? { keptAs: how.keptAs } : {}), ...(get().product ? { brief: brief() } : {}) } as Answer;
   set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: how.quiet ? s.chat : [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
   return { answer: id, rows: run.rows.length, columns: run.columns, ...(scope.filtered ? { filtered: scope.filtered } : {}) };
 }

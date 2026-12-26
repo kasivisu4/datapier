@@ -11,7 +11,7 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, check, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { addConnection, askKept, check, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -43,7 +43,7 @@ import type { RuleCall, RuleTile } from '../core/promptRules';
 import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
   compileContext,
 } from '../app/store';
@@ -130,6 +130,7 @@ const answer = {
     }, ['spec', 'sql', 'chart'])) as never,
     run: async ({ question, spec, sql, title, chart = 'table', explanation }) => {
       if (!spec === !sql) throw new Error('Give one of spec and sql: spec when a Chart spec can say it, else sql.');
+      if (!spec && useApp.getState().product) throw new Error('A Data Product is open: its readers get only what its definitions work out. Give spec, not sql, or say that it can\'t be answered here.');
       if (spec) {
         checkRefs(spec);
         // A count under a title that says share reads as a wrong answer.
@@ -1352,6 +1353,13 @@ const product = {
     args: () => s.object({ product: s.oneOf(publishedIds()), version: s.int({ min: 1 }) }, ['version']),
     run: ({ product: id, version }) => openPublished(id, version),
   }),
+  'product.ask': defineTool<{ question: string }, ToolContext>({
+    id: 'product.ask', ...person, effect: 'read',
+    keywords: ['reviewed question'],
+    summary: 'Answer a question kept with the open Data Product. It needs no model.',
+    args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
+    run: ({ question }) => askKept(question),
+  }),
   'product.close': defineTool<Record<string, never>, ToolContext>({
     id: 'product.close', ...person, effect: 'data',
     keywords: ['close', 'back to my work'],
@@ -1506,7 +1514,8 @@ export async function runById(id: string, args: unknown, by: Caller): Promise<To
 
 // In Auto, DataPier applies its own readability fixes after each build, as one undo step.
 onBuilt('auto-readability-fixes', async () => {
-  if (useApp.getState().mode !== 'auto') return;
+  // Not to what others will read, or have published.
+  if (useApp.getState().mode !== 'auto' || isGuest(useApp.getState())) return;
   const r = await runById('tile.applySuggestions', {}, 'rule');
   const applied = r.ok ? (r.result as { applied: string }[]) : [];
   if (!applied.length) return;

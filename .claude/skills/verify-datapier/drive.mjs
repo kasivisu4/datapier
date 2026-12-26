@@ -13,6 +13,7 @@ import { fakeCloud } from './fake-cloud.mjs';
 import { checkPeople } from './people.mjs';
 import { checkProducts } from './products.mjs';
 import { checkPublishing } from './publish.mjs';
+import { checkReading } from './read.mjs';
 import { fakeWeb } from './fake-web.mjs';
 import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
@@ -701,6 +702,18 @@ const commands = {
     await withApp(async ({ page, out, url, cloud }) => {
       try {
         await checkPublishing({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** What a Viewer gets of a published version. The checks are in read.mjs. */
+  async read() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkReading({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

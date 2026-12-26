@@ -64,7 +64,7 @@ export async function checkPublishing(app, driver) {
   await see('You made this draft yourself');
   await shot('4-publish');
   await inDialog('Verify & Publish');
-  await see('verified by Owner on', 25_000);
+  await until('who verified it', () => page.eval(`document.querySelector('[data-verified-by]')?.innerText.includes('Verified by Owner')`), 25_000);
   await shot('5-published');
   const v1 = await cloud.rpc('vera', 'get_published', { product });
   must('a Viewer can read version 1, by name', v1.version === 1 && v1.publishedBy.name === 'Owner' && v1.ownWork === true);

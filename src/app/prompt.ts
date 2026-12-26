@@ -13,6 +13,7 @@ import { needsApproval, type Effect, type ToolResult } from '../core/tool';
 import { KPI_DETAILS } from '../core/kpis';
 import { SETTINGS } from '../core/workspaces';
 import { PALETTES } from './theme';
+import { keptQuestion, showKept } from './products';
 import {
   addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, loadLink, newId, note, recordEdits, resetHistory, startWork, updateChat, useApp,
   type ChatItem, type ProposalItem,
@@ -54,6 +55,9 @@ export async function prompt(text: string, target?: string) {
   if (/^(please\s+)?(clear|remove|reset|drop)\s+(all\s+)?(the\s+)?filters?\.?$/i.test((m.bare || text).trim())) {
     return runRuleCalls([{ tool: 'filter.clear', args: { on: m.ids.length === 1 ? m.ids[0] : 'all' } }], [m.ids.length === 1 ? 'clear this chart\'s filters' : 'clear every filter']);
   }
+  // A question kept with a Data Product, word for word, has its answer already worked out.
+  const kept = keptQuestion(text);
+  if (kept) return void await showKept(kept.id).catch((e: Error) => note(`That question can't be answered: ${e.message}`));
   // Fixed rules read the prompt without its mentions; several charts at once go to the model.
   const r = m.ids.length > 1 ? null : matchRules(m.bare || text, ruleTiles(), aim);
   if (r?.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`);
@@ -241,6 +245,7 @@ const runPrompt = (text: string, target?: string, mentions: string[] = []) => in
   const turns = earlierTurns();
   const { llm, llmStatus, mode } = useApp.getState();
   if (llmStatus !== 'ok') {
+    if (useApp.getState().product) return note('Your own questions need a model. Connect one in Settings, under Model. The questions kept with this dashboard need none: they are under the box.');
     return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.');
   }
   const id = newId();

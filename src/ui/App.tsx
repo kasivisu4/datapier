@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectModel, goBack, letGo, openShared, useApp } from '../app/store';
+import { connectModel, goBack, letGo, openShared, openWorkspace, useApp } from '../app/store';
 import { fetchShare } from '../app/cloud';
 import { startAutosave } from '../app/autosave';
-import { shareIdIn } from '../core/share';
+import { openPublished, useProducts } from '../app/products';
+import { productIdIn, shareIdIn } from '../core/share';
 import { run } from '../tools';
 import { useLog } from '../app/log';
 import { useWorkspace } from '../app/person';
@@ -22,6 +23,7 @@ import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
 import { SettingsPage } from './SettingsPage';
 import { ConnectionDialog } from './Connection';
+import { BriefHome } from './BriefHome';
 import { PromoteDialog } from './Promote';
 import { ProductBar } from './Product';
 import { ShareDialog } from './ShareDialog';
@@ -96,18 +98,28 @@ function Inside() {
   const opening = useRef<string | null>(null);
   useEffect(() => {
     const open = () => {
+      const product = productIdIn(location.hash);
+      if (product && opening.current !== product) {
+        opening.current = product;
+        return void openPublished(product).catch((e: Error) => useApp.setState((s) => (s.phase === 'empty' ? { error: e.message } : {}))).finally(() => { opening.current = null; });
+      }
       const id = shareIdIn(location.hash);
       // Once at a time: effects run twice in development, and two loads would fight over one table.
       if (!id || opening.current === id) return;
       opening.current = id;
       void openShared(() => fetchShare(id)).finally(() => { opening.current = null; });
     };
-    open();
     // Work saved in this browser comes back, unless a link was opened to see something else.
-    void startAutosave(!shareIdIn(location.hash));
+    const link = shareIdIn(location.hash) ?? productIdIn(location.hash);
+    void startAutosave(!link);
+    open();
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);
   }, []);
+
+  // A Viewer with nothing of their own open starts where there is something to read.
+  const reads = useWorkspace((s) => s.current?.role === 'viewer'), published = useProducts((s) => s.lines.some((l) => l.versions.some((v) => v.state === 'published')));
+  useEffect(() => { if (reads && published && useApp.getState().phase === 'empty') openWorkspace('brief'); }, [reads, published]);
 
   // Esc goes back one step: let go of a chart and close its options, leave the settings or Focus mode, then fold Brief's answers.
   useEffect(() => {
@@ -130,8 +142,8 @@ function Inside() {
             {!hidden && (picking || loading || settings) && (
               <div className="flex h-11 shrink-0 items-center gap-2 px-4 sm:hidden">
                 <MenuButton onMenu={() => setMenu(true)} />
-                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : 'Explore'}</span>
-                {picking && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
+                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : 'Explore'}</span>
+                {picking && !reading && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
               </div>
             )}
             {hidden && (
@@ -142,7 +154,7 @@ function Inside() {
             {settings && !loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Settings"><SettingsPage at={settings} /></ErrorBoundary></main>
             ) : picking ? (
-              <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Your data"><Start /></ErrorBoundary></main>
+              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : <ErrorBoundary label="Your data"><Start /></ErrorBoundary>}</main>
             ) : loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
             ) : (

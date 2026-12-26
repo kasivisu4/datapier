@@ -125,7 +125,7 @@ function Question({ id, checks }: { id: string; checks: boolean }) {
 // ---------- The last look ----------
 
 export function PublishDialog({ onClose }: { onClose: () => void }) {
-  const draft = useDraft()!, team = useWorkspace((s) => s.current?.name), failed = useApp((s) => s.checks.filter((c) => c.status === 'failed').length), rows = useApp((s) => s.profile?.rows);
+  const draft = useDraft()!, team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, rows = useApp((s) => s.profile?.rows);
   const { busy, error, act } = useAct();
   const box = useRef<HTMLDialogElement>(null);
   useEffect(() => { box.current?.showModal(); }, []);
@@ -145,7 +145,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
         {line('question', of('question') === 1 ? 'question' : 'questions', `Check ${waiting.map((q) => `“${q.question}”`).join(', ')} first.`)}
         {line('definition', 'definitions and column matches', 'Readers will see the others as assumed.')}
         {line('text', 'headings, texts and takeaways', 'Read the others: they may be about older data.')}
-        {failed > 0 && <li className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">!</span><span>{failed} failed {failed === 1 ? 'check' : 'checks'} of the data<span className="block text-[12px] text-muted">Readers will see this too.</span></span></li>}
+        {failed > 0 && <li className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">!</span><span>{failed} failed {failed === 1 ? 'check' : 'checks'} of the data{failing.map((c) => <span key={c.id} className="block text-[12px] text-ink-2">{c.label}{c.detail && `: ${c.detail}`}</span>)}<span className="block text-[12px] text-muted">Readers will see this too.</span></span></li>}
       </ul>
       <p className="mt-3 border-t border-line pt-3 text-[13px] leading-[1.55] text-ink-2">Everyone in {team} will be able to read all {int(rows)} rows of it, under your name. A published version never changes: a mistake is corrected in the next one.</p>
       {mine(draft.author.userId) && <p className="mt-2 text-[13px] text-warn">You made this draft yourself, and readers will be told so. Someone else may see what you missed.</p>}

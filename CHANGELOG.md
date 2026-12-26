@@ -15,6 +15,8 @@ Versions are `major.minor.patch`. Until 1.0:
 - **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
 - **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
 - **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.
+- **Read in Brief.** Brief lists what the workspace has published. A dashboard opens with the name and picture of who verified it, and the questions kept with it answer without a model. A link to it opens for the people who may read it.
+- **How far to trust a number**, in one line under the dashboard and every answer: who verified it, that nobody reviewed the answer, or that it is a draft. Click it for what is behind it.
 - **Verify & Publish.** An Engineer checks a draft in Build: its definitions, the words on it, and each question with its SQL and result. **Preview** shows it as a Viewer will see it. Published under the Engineer's name, a version never changes.
 - **Questions kept for readers.** Ask one in Brief while a draft is open, and keep its answer. Every one has to be checked before publishing.
 - **The next version**, on the same data or on new data with the same charts, questions and definitions. Readers see no change until it is published.

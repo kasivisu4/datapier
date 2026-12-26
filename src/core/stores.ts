@@ -65,6 +65,7 @@ export interface DraftVersion extends ProductContent {
 
 export interface PublishedVersion extends ProductContent {
   productId: string;
+  workspaceId: string;
   version: number;
   author: Person;
   publishedBy: Person;
