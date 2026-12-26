@@ -400,7 +400,7 @@ For brainstorming and sharing a screen on a call:
 
 - [x] **(new)** **Focus mode** in Explore and Brief: one click hides the rail, top bar and notifications, leaving the live charts and the floating prompt box. Trust lines and "Draft" labels stay, so nobody on the call mistakes a draft. Esc leaves it
 - [x] **(new)** **Notes** on the Explore canvas: small markdown cards beside the charts, for meeting notes and action items. They are the text block in its scratch state, saved in the browser with the rest of Explore; "Use on dashboard" turns one into published text
-- [ ] **(new)** From phase 2, Promote can carry notes along as context for the engineer. They start unticked, and a scratch note never appears on the published dashboard
+- [x] **(new)** From phase 2, Promote can carry notes along as context for the engineer. They start unticked, and a scratch note never appears on the published dashboard
 
 **Done when:** on the sample loans, a question in Brief gives an answer, chart, SQL and a "Draft — not verified" footer, the dashboard opens and closes without losing filters, and a reload in Explore loses nothing, notes included. Every new action works from its button and through its Tool.
 
@@ -422,8 +422,8 @@ Approved after using phase 1. It replaces three things phase 1 built: Brief as a
 - [x] Brief in larger type, with **Present**
 - [x] The answers beside or below the dashboard, with a line to drag, folded until the first question
 - [x] Every part of a chart can be selected
-- [ ] Text written on a chart: left for a later phase. **Deferred to Phase 2**
-- [ ] What Brief should show before any data is open: to discuss. **Deferred to Phase 2**
+- [x] Text written on a chart: **built in Phase 2**
+- [x] What Brief should show before any data is open: **built in Phase 2**, a list of what is published
 
 #### Final Phase 1.5 item list (frozen)
 
@@ -488,37 +488,37 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 
 - [x] Decision record: publishing, snapshots, roles and what leaves the browser, with new wording for the first pillar ([ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md))
 - [x] **(new)** Questions stored as specs, like charts, and a version for the compiler (decision 13)
-- [ ] `MetadataStore` and `SnapshotStore` in `src/core`, with Supabase and in-memory versions, and a schema that lists every field allowed in (decision 12)
-- [ ] Supabase tables with row-level security: workspaces, members, products, versions, reviews, audit events. Every rule looks up the members table
-- [ ] **(new)** Audit log: one event in the same transaction as each action, with no way to change or delete one (decision 14)
-- [ ] The four roles: Viewer, Analyst, Engineer, Owner
-- [ ] **(new)** Signing in from the first screen, in every mode, and creating a workspace the first time (decision 15)
-- [ ] **(new)** Autosave of the work's metadata to the person's account. Its data stays in the browser
-- [ ] SHA-256 of each snapshot
-- [ ] Versions never change once published. Editing one starts a draft of the next
-- [ ] **(new)** A version holds a list, `datasets[]`, and every chart and reviewed question names its `datasetId`. The MVP allows one main dataset, plus its lookup tables from phase 3b
-- [ ] **(new)** The source badge in Explore reads the chart's `datasetId`, and names the product and version when the data came from the workspace
-- [ ] **(new)** "Preview as executive" in Build: Brief and the full dashboard on the exact snapshot to be published, with a viewer's permissions and the "Draft — not verified" footer
-- [ ] "Promote to Data Product" in Explore, for Analysts and above; the draft is saved to the workspace and appears in Build
-- [ ] **(new)** "From your workspace" in the source picker: published Data Products, and connections an engineer lists in Build. Only the address is stored, never a password
-- [ ] **(new)** Promote records the source, the query and when the data was pulled
-- [ ] **(new)** Choose columns, charts, questions and notes in Promote. Left-out columns never leave the browser
-- [ ] Reviewed questions: the engineer keeps an answer, checks its spec and the SQL compiled from it, and publishes it
-- [ ] "Verify & Publish", recording who and when. Only a person can do it, never an agent
-- [ ] Readers open the published version by signing in, and can't open drafts
-- [ ] The three footers, with details on click
-- [ ] **(new)** The dashboard header shows who verified it, with their avatar and the version
-- [ ] **(new)** A new version asks the engineer to check every written takeaway and text block again
-- [ ] **(new)** Before "Promote" uploads anything, show what is uploaded and who can read it
-- [ ] **(new)** Publish new data under the same definitions, as a new version
-- [ ] **(new)** Invite someone, set their role, remove them
-- [ ] **(new)** Withdraw a version, and purge its data (Owner)
-- [ ] **(new)** Delete a draft and its uploaded data: your own as an Analyst, any as an Owner
-- [ ] **(new)** "Publish to public", for Owners, recorded in the audit log (decision 15)
+- [x] `MetadataStore` and `SnapshotStore` in `src/core`, with Supabase and in-memory versions, and a schema that lists every field allowed in (decision 12)
+- [x] Supabase tables with row-level security: workspaces, members, products, versions, reviews, audit events. Every rule looks up the members table
+- [x] **(new)** Audit log: one event in the same transaction as each action, with no way to change or delete one (decision 14)
+- [x] The four roles: Viewer, Analyst, Engineer, Owner
+- [x] **(new)** Signing in from the first screen, in every mode, and creating a workspace the first time (decision 15)
+- [x] **(new)** Autosave of the work's metadata to the person's account. Its data stays in the browser
+- [x] SHA-256 of each snapshot
+- [x] Versions never change once published. Editing one starts a draft of the next
+- [x] **(new)** A version holds a list, `datasets[]`, and every chart and reviewed question names its `datasetId`. The MVP allows one main dataset, plus its lookup tables from phase 3b
+- [x] **(new)** The source badge in Explore reads the chart's `datasetId`, and names the product and version when the data came from the workspace
+- [x] **(new)** "Preview as executive" in Build: Brief and the full dashboard on the exact snapshot to be published, with a viewer's permissions and the "Draft — not verified" footer
+- [x] "Promote to Data Product" in Explore, for Analysts and above; the draft is saved to the workspace and appears in Build
+- [x] **(new)** "From your workspace" in the source picker: published Data Products, and connections an engineer lists in Build. Only the address is stored, never a password
+- [x] **(new)** Promote records the source, the query and when the data was pulled
+- [x] **(new)** Choose columns, charts, questions and notes in Promote. Left-out columns never leave the browser
+- [x] Reviewed questions: the engineer keeps an answer, checks its spec and the SQL compiled from it, and publishes it
+- [x] "Verify & Publish", recording who and when. Only a person can do it, never an agent
+- [x] Readers open the published version by signing in, and can't open drafts
+- [x] The three footers, with details on click
+- [x] **(new)** The dashboard header shows who verified it, with their avatar and the version
+- [x] **(new)** A new version asks the engineer to check every written takeaway and text block again
+- [x] **(new)** Before "Promote" uploads anything, show what is uploaded and who can read it
+- [x] **(new)** Publish new data under the same definitions, as a new version
+- [x] **(new)** Invite someone, set their role, remove them
+- [x] **(new)** Withdraw a version, and purge its data (Owner)
+- [x] **(new)** Delete a draft and its uploaded data: your own as an Analyst, any as an Owner
+- [x] **(new)** "Publish to public", for Owners, recorded in the audit log (decision 15)
 - [x] **(new)** Text boxes and notes written on a chart (deferred from phase 1.5)
-- [ ] **(new)** What Brief shows before any data is open (deferred from phase 1.5)
-- [ ] Viewers don't see Build
-- [ ] **(new)** Typed questions on a published version, with the reader's own connected model. Without one, Brief says so and offers the reviewed questions (decision 2)
+- [x] **(new)** What Brief shows before any data is open (deferred from phase 1.5)
+- [x] Viewers don't see Build
+- [x] **(new)** Typed questions on a published version, with the reader's own connected model. Without one, Brief says so and offers the reviewed questions (decision 2)
 
 **Done when:** an analyst promotes a draft, an engineer previews it and publishes it as v1, the reader sees the same numbers as the preview, and an executive with no model of their own reads it and runs a reviewed question, with no model call. With a model connected, a typed question gets an answer that says it was not reviewed. A v2 draft changes nothing for the reader until it is published. Tests show that a viewer can't read a draft, an analyst can't publish, a removed member is refused at once, and no rows or query results reach the stored metadata.
 

@@ -78,6 +78,7 @@ export async function fakeCloud() {
     if (path === '/auth/v1/logout') return send(204);
 
     if (path === '/rest/v1/rpc/open_share') {
+      if (!user) return send(401, { message: 'permission denied for function open_share' });
       const s = shares.get(json().share);
       return send(200, s ? [{ title: s.title, file_name: s.file_name, doc: s.doc, path: `${s.owner}/${s.id}.csv.gz`, created_at: s.created_at }] : []);
     }
@@ -102,7 +103,7 @@ export async function fakeCloud() {
     if (bucket === 'shares') {
       if (req.method === 'GET') {
         const shared = [...shares.values()].some((s) => name === `${s.owner}/${s.id}.csv.gz`);
-        return shared && files.has(name) ? send(200, files.get(name), { 'content-type': 'application/gzip' }) : send(400, { message: 'Object not found' });
+        return user && shared && files.has(name) ? send(200, files.get(name), { 'content-type': 'application/gzip' }) : send(400, { message: 'Object not found' });
       }
       if (!user || (state.full && req.method === 'POST')) return send(403, { message: 'new row violates row-level security policy' });
       if (req.method === 'POST') { const file = await uploaded(); if (!file) return; files.set(name, Buffer.from(await file.arrayBuffer())); return send(200, { Id: randomUUID(), Key: `shares/${name}` }); }

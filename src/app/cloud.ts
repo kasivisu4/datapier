@@ -161,7 +161,7 @@ export async function deleteShare(id: string) {
 
 export const linkTo = (id: string) => shareLink(appUrl(''), id);
 
-/** What a link opens. Needs no account. */
+/** What a link opens, for anyone signed in. */
 export async function fetchShare(id: string): Promise<{ title: string; fileName: string; doc: unknown; data: Blob }> {
   if (!canShare) throw new ShareError('Sharing is turned off in this copy of DataPier.');
   if (id === 'bad') throw new ShareError('This link is incomplete. Copy all of it and try again.');

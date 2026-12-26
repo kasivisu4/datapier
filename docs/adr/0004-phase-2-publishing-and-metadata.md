@@ -88,3 +88,13 @@ Each has a default that follows the locked decisions as written, so work can sta
 5. **Does each autosave write an audit event?** Default: yes, because every write is recorded. Saves are grouped, so it is one event per save and not one per click. An Owner can then see that someone saved work, though not what it holds.
 6. **What happens to the audit log when an Owner deletes the workspace?** Default: it is kept, closed, for a set time, and then deleted with the rest. The time is not chosen.
 7. **How does a copy without Supabase run?** Today an empty address turns sharing off and the rest works. Default: a hosted copy needs a project, and local development and tests use the in-memory stores with a test account.
+
+## What the security review changed (25 December 2026)
+
+The access rules were read and tried as someone who goes around the app (`src/app/database.test.ts`). Three things changed:
+
+- **Public products can't be listed.** The tables showed every public version to anyone signed in. Now they show only your own workspaces, and a public product is read by its ID with `get_published`.
+- **Opening a share link needs an account in the database**, not only in the app: guests can call no function and read no file.
+- **No Tool that takes SQL runs for a model or an agent on a published version**, not only `answer.show`.
+
+Known and left: anyone who signs in can make workspaces and fill the shared storage up to its limit, which stops new uploads for everyone but loses nothing.

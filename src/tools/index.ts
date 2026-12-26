@@ -1528,10 +1528,14 @@ export const toolIndex = () => (index ??= buildIndex(RUN_TOOLS()));
 export const run = <K extends ToolId>(id: K, args: ArgsOf<K>, by: Caller = 'user'): Promise<ToolResult> => runById(id, args, by);
 
 /** For callers that only know the id at runtime, such as the model's run. Unknown ids are refused. */
+/** Tools that take SQL as written. On what others published, a model says what to look up, and DataPier writes the SQL (ADR 0004). */
+const FREE_SQL = new Set(['data.query', 'sql.setText', 'sql.run', 'sql.pin']);
+const readsPublished = () => useApp.getState().product?.kind === 'published' || useWorkspace.getState().asViewer;
+
 export async function runById(id: string, args: unknown, by: Caller): Promise<ToolResult> {
   const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
   const allowed = !tool?.needs || iMay(tool.needs, { by: by === 'user' ? 'person' : 'agent' });
-  const result: ToolResult = allowed ? await invoke(tool, args, by, ctx()) : { ok: false, refused: true, error: "Your role in this workspace doesn't allow that. Ask an Owner." };
+  const result: ToolResult = by !== 'user' && FREE_SQL.has(id) && readsPublished() ? { ok: false, refused: true, error: 'A published Data Product is open, so no SQL is taken here. Use answer.show with spec.' } : allowed ? await invoke(tool, args, by, ctx()) : { ok: false, refused: true, error: "Your role in this workspace doesn't allow that. Ask an Owner." };
   logEvent({
     kind: 'tool', source: by === 'user' ? 'You' : by === 'model' ? 'Model' : 'Rule', title: id,
     status: result.ok ? 'ok' : result.refused ? 'blocked' : 'error',

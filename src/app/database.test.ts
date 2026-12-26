@@ -48,10 +48,10 @@ describe('What the database lets anyone touch', () => {
     const secret = await local.db.query<{ n: string }>(`select c.relname as n from pg_class c where relnamespace = 'private'::regnamespace and relkind = 'r' and (has_table_privilege('authenticated', c.oid, 'select') or not relrowsecurity)`);
     expect(secret.rows).toEqual([]);
   });
-  it('a guest may only open a share link, and the inner functions can\'t be called', async () => {
+  it('a guest may call nothing, and the inner functions can\'t be called', async () => {
     const { rows } = await local.db.query<{ s: string; n: string; anon: boolean; person: boolean }>(`select pronamespace::regnamespace::text as s, proname as n, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as person from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace)`);
-    expect(rows.filter((r) => r.anon).map((r) => r.n).sort()).toEqual(['is_shared', 'open_share']);
-    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_open', 'may_open_file', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
+    expect(rows.filter((r) => r.anon).map((r) => r.n).sort()).toEqual([]);
+    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
   });
   it('every function that runs with more rights has a fixed search path', async () => {
     const { rows } = await local.db.query(`select proname from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace) and prosecdef and not coalesce(proconfig @> array['search_path=""'], false)`);
@@ -146,14 +146,32 @@ describe('Going around the app', () => {
     expect((await call(t.outsider, 'get_published', { product: t.product })).data.version).toBe(1);
     expect((await call(t.guest, 'get_published', { product: t.product })).error!.code).toBe('PT404');
     expect((await act(t.guest, 'create_workspace', { name: 'Mine' })).error!.code).toBe('PT403');
-    // What is public is the version, not the people or the record.
-    for (const table of ['workspaces', 'members', 'products', 'audit_events']) expect((await sql(t.outsider, `select * from public.${table}`)).rows, table).toEqual([]);
+    const read = (await call(t.outsider, 'get_published', { product: t.product })).data;
+    expect(read.reviews).toHaveLength(1);
+    expect(read.snapshots).toHaveLength(1);
+    // What is public is that version, to someone who has its link. Nobody can list what is public, in any workspace.
+    for (const table of TABLES) expect((await sql(t.outsider, `select * from public.${table}`)).rows, table).toEqual([]);
   });
   it('an account makes 10 workspaces at most, and can\'t be deleted while it is in one', async () => {
     const t = await team();
     for (let i = 0; i < 9; i++) expect((await act(t.owner, 'create_workspace', { name: `W${i}` })).error).toBeNull();
     expect((await act(t.owner, 'create_workspace', { name: 'One more' })).error!.message).toMatch(/10 workspaces/);
     await expect(local.db.query('delete from auth.users where id = $1', [t.owner.userId])).rejects.toThrow(/foreign key/);
+  });
+});
+
+describe('Share links', () => {
+  it('open for someone signed in who has the link, and for no guest', async () => {
+    const t = await team(), id = crypto.randomUUID(), path = `${t.analyst.userId}/${id}.csv.gz`, get = 'storage.object.get_authenticated';
+    expect((await upload(t.analyst, path, 'shares')).code).toBe('');
+    expect((await sql(t.analyst, `insert into public.shares (id, title, file_name, doc) values ($1, 'Loans', 'loans.csv', '{"v": 1}')`, [id])).code).toBe('');
+    const open = (who: SignedIn | null) => sql(who, 'select path from public.open_share($1)', [id]), file = (who: SignedIn | null, op = get) => sql(who, `select name from storage.objects where bucket_id = 'shares' and name = $1`, [path], op);
+    expect((await open(t.outsider)).rows).toEqual([{ path }]);
+    expect((await file(t.outsider)).rows).toHaveLength(1);
+    expect((await file(t.outsider, 'storage.object.list')).rows).toEqual([]);
+    expect((await sql(t.outsider, 'select * from public.shares')).rows).toEqual([]);
+    expect((await open(t.guest)).rows).toEqual([]); expect((await file(t.guest)).rows).toEqual([]);
+    expect((await open(null)).code).toBe('42501'); expect((await file(null)).rows).toEqual([]);
   });
 });
 

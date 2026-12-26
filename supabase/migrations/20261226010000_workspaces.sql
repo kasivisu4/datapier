@@ -243,6 +243,11 @@ as $$
     from public.versions x join public.products p on p.id = x.product_id where x.product_id = product and x.version = v), false)
 $$;
 
+-- The tables show only what is in your own workspaces. Someone else's public product is read by its id, with
+-- get_published, so that nobody can list what is public.
+create function private.may_list(product uuid, v int) returns boolean language sql stable security definer set search_path = ''
+as $$ select private.may_open(product, v) and private.role_in((select p.workspace_id from public.products p where p.id = product)) is not null $$;
+
 alter table public.workspaces enable row level security;
 alter table public.members enable row level security;
 alter table public.invites enable row level security;
@@ -266,12 +271,12 @@ create policy "Owners see who is invited" on public.invites for select to authen
 create policy "People see their own work" on public.works for select to authenticated using (user_id = private.me() and private.role_in(workspace_id) is not null);
 create policy "Members see a product through a version they may open" on public.products for select to authenticated
   using (private.role_in(workspace_id) is not null and exists (select 1 from public.versions v where v.product_id = products.id));
-create policy "Versions are read by role, and drafts by few" on public.versions for select to authenticated using (private.may_open(product_id, version));
-create policy "Files are named to those who may open the version" on public.version_files for select to authenticated using (private.may_open(product_id, version));
+create policy "Versions are read by role, and drafts by few" on public.versions for select to authenticated using (private.may_list(product_id, version));
+create policy "Files are named to those who may open the version" on public.version_files for select to authenticated using (private.may_list(product_id, version));
 create policy "Members see the servers listed for them" on public.connections for select to authenticated using (private.role_in(workspace_id) is not null);
 create policy "Where data came from is read by who may read a draft of it" on public.origins for select to authenticated
   using (exists (select 1 from public.versions v where v.product_id = origins.product_id and v.version = origins.version and private.may(private.role_in(v.workspace_id), 'draft.read', v.author_id = private.me())));
-create policy "Checks are read with their version" on public.reviews for select to authenticated using (private.may_open(product_id, version));
+create policy "Checks are read with their version" on public.reviews for select to authenticated using (private.may_list(product_id, version));
 create policy "Owners read the audit log" on public.audit_events for select to authenticated using (private.may(private.role_in(workspace_id), 'audit.read'));
 
 -- ---------- Checking what is stored ----------
@@ -801,15 +806,16 @@ begin
   return jsonb_build_object('version', d.version);
 end $$;
 
--- Reads as the person asking, so row-level security decides.
-create function public.get_published(product uuid, wanted int default null) returns jsonb language plpgsql stable set search_path = ''
+-- It runs with more rights, for what is public in other workspaces, so it asks may_open itself, and who may see the origin.
+create function public.get_published(product uuid, wanted int default null) returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
-declare v public.versions;
+declare v public.versions; ours boolean;
 begin
-  select * into v from public.versions x where x.product_id = product and x.state = 'published' and (wanted is null or x.version = wanted) order by x.version desc limit 1;
+  select * into v from public.versions x where x.product_id = product and x.state = 'published' and (wanted is null or x.version = wanted) and private.may_open(x.product_id, x.version) order by x.version desc limit 1;
   if not found then perform private.not_here(case when wanted is null then 'This Data Product' else 'This version' end); end if;
+  ours := private.may(private.role_in(v.workspace_id), 'draft.read', v.author_id = private.me());
   return jsonb_build_object('productId', v.product_id, 'workspaceId', v.workspace_id, 'version', v.version, 'metadata', v.metadata, 'snapshots', public.version_files_json(v.product_id, v.version), 'reviews', public.reviews_json(v.product_id, v.version),
-    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'publishedAt', v.published_at, 'ownWork', v.own_work) || public.origin_json(v.product_id, v.version);
+    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'publishedAt', v.published_at, 'ownWork', v.own_work) || case when ours then public.origin_json(v.product_id, v.version) else '{}' end;
 end $$;
 
 create function private.version_at(product uuid, wanted int, what text, acted_by text, out v public.versions, out role text) language plpgsql security definer set search_path = ''
@@ -944,7 +950,7 @@ revoke all on all functions in schema private from public, anon, authenticated;
 grant execute on function private.shares_of_mine(), private.share_files_of_mine(), private.share_space_left() to authenticated;
 grant execute on function private.is_shared(text) to anon, authenticated;
 -- What the rules above and the functions that read as the person asking need.
-grant execute on function private.me(), private.role_in(uuid), private.may(text, text, boolean, text), private.at_least(text, text), private.may_open(uuid, int), private.may_open_file(text), private.may_delete_file(text), private.may_upload(text),
+grant execute on function private.me(), private.role_in(uuid), private.may(text, text, boolean, text), private.at_least(text, text), private.may_open(uuid, int), private.may_list(uuid, int), private.may_open_file(text), private.may_delete_file(text), private.may_upload(text),
   private.fail(text, text), private.not_allowed(), private.not_here(text) to authenticated;
 
 revoke all on function

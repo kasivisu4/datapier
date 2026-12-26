@@ -64,6 +64,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Opening a share link needs an account in the database too, not only on screen.
 - A share link could be made from an open Data Product through Settings. It is refused now: a Data Product has a link of its own.
 - The note that newer months look lower because their loans are new shows only while they are lower. Before, it stayed under a flat line, such as 100% in every month with only charged-off loans.
 - Making a chart taller or shorter no longer upsets it or the one beside it. A color legend stays inside its card, clear of the axis title. A title on two lines no longer sets one plot lower than its neighbour's. The chart beside the one being resized keeps its size, names down the side of a chart no longer touch when it is short, and the hint under a histogram is not cut off mid-word.
