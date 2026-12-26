@@ -539,7 +539,7 @@ The flow and its confirmations:
 - [x] Maker, "Submit for review": an optional short release note ("What changed in v2"), and a confirmation of what is uploaded, before it is
 - [x] Checker, "Approve & Publish" or "Request changes": an Engineer approves, or sends the draft back to the maker with a short note
 - [x] A last confirmation in plain English right before publishing, such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs"
-- [ ] "Publish to public": the Owner types the Data Product's name first
+- [x] "Publish to public": the Owner types the Data Product's name first
 - [x] A sign-off record that never changes: maker, checker, timestamp, `self_verified`, release note, snapshot hash and compiled SQL hash. Checking your own work stays allowed
 
 Not in phase 2: a strict four-eyes setting and exported compliance packets. Both are in [phase 3](#phase-3-review).

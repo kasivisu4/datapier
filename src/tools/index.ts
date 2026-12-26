@@ -1466,12 +1466,12 @@ const product = {
     args: () => s.object({ product: s.string(), version: s.int({ min: 1 }) }),
     run: ({ product, version }) => purge(product, version),
   }),
-  'product.setPublic': defineTool<{ product: string; public: boolean }, ToolContext>({
+  'product.setPublic': defineTool<{ product: string; public: boolean; name?: string }, ToolContext>({
     id: 'product.setPublic', ...person, effect: 'meaning', needs: 'product.public',
     keywords: ['publish to public', 'make private'],
-    summary: 'Let anyone who signs in read the newest version of a Data Product, or only the workspace.',
-    args: () => s.object({ product: s.string(), public: s.bool() }),
-    run: ({ product, public: open }) => setPublic(product, open),
+    summary: 'Let anyone who signs in read the newest version of a Data Product, or only the workspace. Its name confirms that it becomes public.',
+    args: () => s.object({ product: s.string(), public: s.bool(), name: s.string({ maxLength: 200 }) }, ['name']),
+    run: ({ product, public: open, name }) => setPublic(product, open, name),
   }),
   'product.addConnection': defineTool<{ name: string; url: string }, ToolContext>({
     id: 'product.addConnection', ...person, effect: 'meaning', needs: 'connection.list',

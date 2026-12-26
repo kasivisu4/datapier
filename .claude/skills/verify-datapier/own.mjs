@@ -46,6 +46,8 @@ export async function checkOwning(app, driver) {
   await inProducts('Publish to public…');
   await see('every row of');
   await shot('1-public');
+  must('it asks for the name first', await page.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Publish to public').disabled`));
+  await type('Name of the Data Product', 'Loan book');
   await inProducts('Publish to public');
   await see('It is public.');
   must('now they can', (await version('olga')) === 2);

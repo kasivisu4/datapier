@@ -4,6 +4,9 @@ import { useAccount, useWorkspace } from '../app/person';
 import { startWorkspaces, stores } from '../app/workspace';
 import { useApp } from '../app/store';
 import type { Role } from '../core/roles';
+import { loadProducts, useProducts } from '../app/products';
+import { review } from '../core/stores.contract';
+import type { ProductMetadata } from '../core/metadata';
 import { runById, TOOLS, toolsFor } from './index';
 
 // The page the app would be on.
@@ -72,5 +75,38 @@ describe('Build', () => {
       expect(await runById('layout.openWorkspace', { workspace: 'build' }, 'user')).toMatchObject({ ok: true });
       expect(useApp.getState().workspace).toBe('build');
     }
+  });
+});
+
+describe('Publish to public', () => {
+  const metadata: ProductMetadata = {
+    v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, brief: [], questions: [],
+    datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
+    layout: { header: { title: 'Orders' }, tiles: [{ id: 'c1', source: { kind: 'chart' }, patch: { mark: 'bar', x: { field: 'region' }, y: { measure: 'rows' } }, datasetId: 'main' }] },
+  };
+  let asked = 0;
+  const ask = () => ({ requestId: `public-${++asked}` });
+  const published = async () => {
+    const ws = useWorkspace.getState().current!.id, content = { metadata, snapshots: [{ datasetId: 'main', ...await stores().snapshots.save(ws, new TextEncoder().encode('region\nnorth')) }] };
+    const at = await stores().metadata.createDraft(ask(), ws, content);
+    await stores().metadata.submitForReview(ask(), at, review(content));
+    await stores().metadata.publish(ask(), at);
+    await loadProducts();
+    return useProducts.getState().lines.find((l) => l.id === at.productId)!;
+  };
+  const isPublic = (id: string) => useProducts.getState().lines.find((l) => l.id === id)?.public;
+
+  it('asks for the name of the Data Product, and not to make it private again', async () => {
+    const { id, title } = await published();
+    for (const name of [undefined, '', 'Something else', title.toUpperCase()]) expect(await runById('product.setPublic', { product: id, public: true, ...(name === undefined ? {} : { name }) }, 'user'), name).toMatchObject({ ok: false });
+    expect(isPublic(id)).toBe(false);
+    expect(await runById('product.setPublic', { product: id, public: true, name: title }, 'user')).toMatchObject({ ok: true });
+    expect(isPublic(id)).toBe(true);
+    expect(await runById('product.setPublic', { product: id, public: false }, 'user')).toMatchObject({ ok: true });
+    expect(isPublic(id)).toBe(false);
+  });
+  it.each(['product.submit', 'product.requestChanges', 'product.publish', 'product.setPublic'])('is for people, like every step before it (%s)', async (id) => {
+    expect(toolsFor('model').map((t) => t.id)).not.toContain(id);
+    expect(await runById(id, id === 'product.requestChanges' ? { note: 'x' } : id === 'product.setPublic' ? { product: 'x', public: true, name: 'x' } : {}, 'model')).toMatchObject({ ok: false });
   });
 });

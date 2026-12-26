@@ -3841,7 +3841,7 @@
     {
       "id": "product.setPublic",
       "group": "product",
-      "summary": "Let anyone who signs in read the newest version of a Data Product, or only the workspace.",
+      "summary": "Let anyone who signs in read the newest version of a Data Product, or only the workspace. Its name confirms that it becomes public.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3858,6 +3858,10 @@
           },
           "public": {
             "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
           }
         }
       }

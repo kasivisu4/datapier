@@ -245,7 +245,11 @@ export const closeProduct = () => backToMyWork();
 /** Readers get the version before. One that is open stays on screen until it is closed, here as for them. */
 export async function withdraw(product: string, version: number) { await stores().metadata.withdraw(asked(), product, version); await loadProducts(); }
 export async function purge(product: string, version: number) { const r = await stores().metadata.purge(asked(), product, version); await loadProducts(); return r; }
-export async function setPublic(product: string, isPublic: boolean) { await stores().metadata.setPublic(asked(), product, isPublic); await loadProducts(); }
+/** Its name confirms that it becomes public. Later versions then are as they are published. */
+export async function setPublic(product: string, isPublic: boolean, name = '') {
+  if (isPublic && name.trim() !== useProducts.getState().lines.find((l) => l.id === product)?.title.trim()) throw new Error("That isn't the Data Product's name.");
+  await stores().metadata.setPublic(asked(), product, isPublic); await loadProducts();
+}
 
 // ---------- Checking a draft, and publishing it ----------
 

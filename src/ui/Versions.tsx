@@ -19,7 +19,7 @@ import { Problem, useAct } from './Welcome';
  *
  * - [[Withdraw]] takes a version away from readers. They get the one before, if there is one. It can't be brought back: publish it again as a new version.
  * - [[Delete data]] deletes a version's uploaded data, and the SQL kept with its review, for good. That it was published, when and by whom stays on record.
- * - [[Publish to public]] lets anyone who signs in to DataPier read the newest version, if they have its link. It is off until an Owner turns it on, and [[Make private]] turns it off.
+ * - [[Publish to public]] lets anyone who signs in to DataPier read the newest version, if they have its link. It is off until an Owner turns it on, and types the Data Product's name to confirm. Later versions are then public as they are published. [[Make private]] turns it off.
  * - [[Sign-off]] shows who submitted and who approved a version, its release note, and the fingerprints of its data and SQL. It stays when the data is deleted.
  *
  * Someone who has a version open keeps what is on their screen until they reload.
@@ -58,7 +58,7 @@ function Product({ line }: { line: ProductLine }) {
           ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void change(() => run('product.setPublic', { product: line.id, public: false }), 'Only this workspace can read it now.')}>Make private</Button>
           : !!live.length && asking?.what !== 'public' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask({ what: 'public' })}>Publish to public…</Button>}</span>
       </div>
-      {asking?.what === 'public' && <GoPublic line={line} busy={busy} onYes={() => void change(() => run('product.setPublic', { product: line.id, public: true }), 'It is public. Send people its link, under Copy link when it is open.')} no={no} />}
+      {asking?.what === 'public' && <GoPublic line={line} busy={busy} onYes={(name) => void change(() => run('product.setPublic', { product: line.id, public: true, name }), 'It is public. Send people its link, under Copy link when it is open.')} no={no} />}
       <ul aria-label={`Versions of ${line.title}`}>
         {line.draft && (
           <Row name="Draft" says={`Of version ${line.draft.version}, by ${line.draft.author.name}${line.draft.submitted ? '. In review' : line.draft.returned ? '. Changes asked for' : ''}`}>
@@ -104,7 +104,8 @@ function Signed({ product, version, state }: { product: string; version: number;
 }
 
 /** Says what will be seen, from the version itself, before it is public. */
-function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean; onYes: () => void; no: React.ReactNode }) {
+function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean; onYes: (name: string) => void; no: React.ReactNode }) {
+  const [typed, setTyped] = useState('');
   const [seen, setSeen] = useState<{ version: number; columns: string[]; personal: string[]; charts: number; questions: number } | null>(null), [problem, setProblem] = useState('');
   useEffect(() => {
     stores().metadata.getPublished(line.id).then((p) => {
@@ -114,15 +115,16 @@ function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean;
   }, [line.id]);
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
   return (
-    <div role="alert" className="my-2 rounded-lg border border-line p-3">
+    <form role="alert" className="my-2 rounded-lg border border-line p-3" onSubmit={(e) => { e.preventDefault(); onYes(typed); }}>
       <p className="font-medium">Let anyone read {line.title}?</p>
       {problem ? <Problem>{problem}</Problem> : !seen ? <p className="mt-1 text-muted">Looking up what they will see…</p> : <>
         <p className="mt-1 text-ink-2">Anyone who signs in to DataPier and has the link will see version {seen.version}, its {n(seen.charts, 'chart')} and {n(seen.questions, 'question')}, the names of who checked it, and every row of {n(seen.columns.length, 'column')}: {seen.columns.join(', ')}. Later versions are public as you publish them.</p>
         {!!seen.personal.length && <p className="mt-1 text-warn">{seen.personal.join(', ')} may say who someone is.</p>}
         <p className="mt-1 text-ink-2">You can make it private again, but not take back what was read.</p>
+        <label className="mt-2 block font-medium">Type its name, {line.title}, to confirm<input autoFocus autoComplete="off" aria-label="Name of the Data Product" value={typed} onChange={(e) => setTyped(e.target.value)} className={cx(field, 'mt-1.5 font-normal')} /></label>
       </>}
-      <div className="mt-2 flex gap-2"><Button size="sm" variant="danger" disabled={busy || !seen} onClick={onYes}>Publish to public</Button>{no}</div>
-    </div>
+      <div className="mt-2 flex gap-2"><Button size="sm" type="submit" variant="danger" disabled={busy || !seen || typed.trim() !== line.title.trim()}>Publish to public</Button>{no}</div>
+    </form>
   );
 }
 
