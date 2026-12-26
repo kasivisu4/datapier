@@ -487,7 +487,7 @@ Phase 2 also takes what was [deferred from phase 1.5](#deferred-from-phase-15-to
 For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md).
 
 - [x] Decision record: publishing, snapshots, roles and what leaves the browser, with new wording for the first pillar ([ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md))
-- [ ] **(new)** Questions stored as specs, like charts, and a version for the compiler (decision 13)
+- [x] **(new)** Questions stored as specs, like charts, and a version for the compiler (decision 13)
 - [ ] `MetadataStore` and `SnapshotStore` in `src/core`, with Supabase and in-memory versions, and a schema that lists every field allowed in (decision 12)
 - [ ] Supabase tables with row-level security: workspaces, members, products, versions, reviews, audit events. Every rule looks up the members table
 - [ ] **(new)** Audit log: one event in the same transaction as each action, with no way to change or delete one (decision 14)
@@ -515,7 +515,7 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 - [ ] **(new)** Withdraw a version, and purge its data (Owner)
 - [ ] **(new)** Delete a draft and its uploaded data: your own as an Analyst, any as an Owner
 - [ ] **(new)** "Publish to public", for Owners, recorded in the audit log (decision 15)
-- [ ] **(new)** Text boxes and notes written on a chart (deferred from phase 1.5)
+- [x] **(new)** Text boxes and notes written on a chart (deferred from phase 1.5)
 - [ ] **(new)** What Brief shows before any data is open (deferred from phase 1.5)
 - [ ] Viewers don't see Build
 - [ ] **(new)** Typed questions on a published version, with the reader's own connected model. Without one, Brief says so and offers the reviewed questions (decision 2)
