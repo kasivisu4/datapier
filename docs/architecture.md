@@ -14,7 +14,7 @@ browser tab
 ├─ engine/ (DuckDB-Wasm)      loads files, profiles, runs SQL in a Web Worker
 ├─ spec/                      catalog charts → Mosaic spec → linked charts (vgplot)
 ├─ llm/                       OpenAI-compatible client ──► LM Studio / Ollama / cloud
-└─ app/cloud.ts               accounts and share links ──► Supabase, only when used
+└─ app/cloud.ts               accounts, share links ──► Supabase
 ```
 
 ## The screen
@@ -612,15 +612,17 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
 3. The task set, with your examples, run against your local model.
 4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec (**built**: `core/questionSpec.ts`, and `compileQuestion` in `spec/compile.ts`).
    **Versions** (**built**, `spec/versions.ts`): the spec format, the compiler and each Domain pack have a number. A published Version names the three that made it, and `madeBy` gives back exactly those or refuses; it never takes the nearest. `spec/golden/` holds the SQL each writes and the rows it gives. Changing SQL that compiled before means a new number, the old code kept beside the new, and a new golden file.
-   **Metadata of a Data Product** (**built**, not used by the app yet: `core/metadata.ts`): the schema of what is stored, made of the same parts as a share link's, but with no place for SQL, rows, results or a column's statistics. An unknown field is refused, not dropped. `datasets[]` is a list, of one for now, and every chart and question names its `datasetId`. `toMetadata` says what it left out, and why.
-   **Roles** (**built**, not used by the app yet: `core/roles.ts`): one table, `MAY`, says the least role for each act, the least when the draft is your own, and what an agent never does. `leavesNoOwner` protects the last Owner.
-   **Audit events** (**built**, not used by the app yet: `core/audit.ts`): each action has a list of the details it may record, and `auditEvent` throws on any other. They are IDs, counts, hashes and fixed words, so there is no field for a sentence, a row or SQL.
-   **Stores** (**built**, not used by the app yet): `core/stores.ts` has the two interfaces, `MetadataStore` and `SnapshotStore`, written as actions. A store is made for the person signed in, so no call can say it is someone else. `core/memoryStores.ts` keeps both in memory: an action works on a copy of its workspace, which replaces the old one only once its Audit event is written. `core/stores.contract.ts` holds the tests every version of the stores must pass; both do. What the ADR leaves open, and they settle: `app/cloudStores.ts` is the Supabase version.
+   **Metadata of a Data Product** (**built**, `core/metadata.ts`): the schema of what is stored, made of the same parts as a share link's, but with no place for SQL, rows, results or a column's statistics. An unknown field is refused, not dropped. `datasets[]` is a list, of one for now, and every chart and question names its `datasetId`. `toMetadata` says what it left out, and why.
+   **Roles** (**built**, `core/roles.ts`): one table, `MAY`, says the least role for each act, the least when the draft is your own, and what an agent never does. `leavesNoOwner` protects the last Owner.
+   **Audit events** (**built**, `core/audit.ts`): each action has a list of the details it may record, and `auditEvent` throws on any other. They are IDs, counts, hashes and fixed words, so there is no field for a sentence, a row or SQL.
+   **Stores** (**built**): `core/stores.ts` has the two interfaces, `MetadataStore` and `SnapshotStore`, written as actions. A store is made for the person signed in, so no call can say it is someone else. `core/memoryStores.ts` keeps both in memory: an action works on a copy of its workspace, which replaces the old one only once its Audit event is written. `core/stores.contract.ts` holds the tests every version of the stores must pass; both do. What the ADR leaves open, and they settle: `app/cloudStores.ts` is the Supabase version.
    - What you may not see is `missing`, the same as what isn't there. `refused` is only for what you can see.
    - A draft has a `revision`, and every action on it names the one you saw. A product has one draft at a time, and a version's number is never used twice.
    - A check by an engineer goes when what it was of changes: new data drops all of them, other words only their own. A draft can't be published while a question is unchecked. Whether unchecked definitions and words block too is for the review screen to settle.
    - A withdrawn or purged version is a line in the history, from Engineer up, that nobody can open.
    - A file goes when no draft or version names it any more.
+   - **In the app** (**built**): `app/person.ts` holds who is signed in, their workspace and role; `app/workspace.ts` finds and changes them; `ui/Welcome.tsx` stands before the app until both are known. Someone who was in before gets in at once, and offline, from what the browser remembers: it only decides what is shown, since the database checks each action. A Tool names the action it needs (`needs`), and `runById` refuses it to a role that may not. Without a Supabase project, as in `pnpm dev`, one test account and the in-memory stores take their place.
+   - **Saved work** (**built**): `app/autosave.ts` keeps the work in the browser, apart for each person and workspace, and sends its metadata to the account 8 seconds after the last change. The newer of the two wins, over the same columns; charts written as SQL, notes and questions are only in the browser.
    - People join by an invitation to their email address. It works only for the account with that address, confirmed, and their name comes from that account. Nothing is emailed: the Owner tells them.
    - On Supabase, writing goes only through one database function for each action, and reading follows row-level security. The functions lock the workspace, so its events have no gaps and two saves can't both win.
    - The database checks metadata by the same schema as the app: `METADATA_SCHEMA`, written into a migration. Changing the schema needs a new migration, and a test says so.
@@ -792,7 +794,7 @@ agent ── stdin/stdout, MCP ──▶ datapier-mcp.mjs ◀── localhost, o
 
 ## Share links
 
-A share link opens a dashboard with its data, with no account needed. Making one needs an account, so that the person can find and delete it later.
+A share link opens a dashboard with its data, for anyone who has the link and signs in, with any account. The person who made it can find and delete it later.
 
 - **What is stored.** A copy of the loaded data (all rows and columns, as gzipped CSV) and a small document: the Domain pack, the Brief's choices, the Layout, and the column types. Prompts, answers not pinned, reasons and model settings stay behind. A link is a snapshot; later changes need a new one.
 - **Only a person can share.** `createShare` in `app/cloud.ts` is the only code that uploads data. It is deliberately not a Tool, so no model can call it. The dialog says how many rows and columns will be uploaded before the button does it.
@@ -802,7 +804,7 @@ A share link opens a dashboard with its data, with no account needed. Making one
 - **Signing in** happens in a window of its own, because leaving the page would lose the loaded data. The dialog offers the providers that are switched on in the Supabase project.
 - **The id is after the `#`** in the address, which browsers don't send to the web host.
 
-Supabase's client is loaded on first use. Someone who never signs in or opens a link never contacts it.
+Supabase's client is loaded on first use, after the sign-in screen is up.
 
 ## Running a local model
 

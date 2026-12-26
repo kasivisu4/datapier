@@ -30,6 +30,7 @@ import { discover, listModels, loadSettings, saveSettings, type LlmSettings } fr
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales } from '../core/share';
 import { logEvent } from './log';
+import { myRole, seesBuild } from './person';
 import type { Forecast } from '../core/forecast';
 
 export type ChartKind = AnswerPlan['chart'];
@@ -334,7 +335,7 @@ export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' |
 export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
   drafts++;
   const p = packById(saved.packId);
-  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), profile, fileName, packId: p.id, openedShare: null, choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
   await applyView(p.viewName, p.compileSelect(brief()));
@@ -524,7 +525,7 @@ async function draftWithModel(chosen: DomainPack, profile: DatasetProfile, rules
 let weighings = 0;
 
 /** For each question, run the headline number under every option. A Tool: no model. */
-async function computeImpacts() {
+export async function computeImpacts() {
   const mine = ++weighings;
   const b = brief();
   const p = pack();
@@ -1162,8 +1163,9 @@ async function syncTileData(all = false) {
 // ---------- Layout ----------
 
 // Where the person is. Navigation, so none of it is in the undo history.
-export const openPanel = (panel: PanelId) => set((s) => showPanel(s, panel));
-export const openWorkspace = (workspace: WorkspaceId) => set((s) => goTo(s, workspace));
+const notForViewers = () => { if (!seesBuild(myRole())) throw new Error('Build is for the people who make and check drafts. A Viewer reads what is published.'); };
+export const openPanel = (panel: PanelId) => { if (panel !== 'dashboard') notForViewers(); set((s) => showPanel(s, panel)); };
+export const openWorkspace = (workspace: WorkspaceId) => { if (workspace === 'build') notForViewers(); set((s) => goTo(s, workspace)); };
 export const openAnswers = (open: boolean) => set((s) => showAnswers(s, open));
 export const openSettings = (section: SettingsId) => set((s) => showSettings(s, section));
 /** Focus mode is for charts and conversation; turned on in Build, it goes to the dashboard. */

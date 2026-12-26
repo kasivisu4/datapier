@@ -3,10 +3,11 @@
 // Supabase: the storage service and the Data API are stood in for by `client` below.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { StoresClient } from '../cloudStores';
 
-const MIGRATIONS = join(process.cwd(), 'supabase/migrations');
+const MIGRATIONS = fileURLToPath(new URL('../../../supabase/migrations', import.meta.url));
 
 const SUPABASE = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

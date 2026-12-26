@@ -1,7 +1,9 @@
 import type { DatasetProfile } from './types';
 
 /** @guide privacy 0
- * Your file is read in the browser tab and stays there. Something leaves only when you do one of these:
+ * Your file is read in the browser tab and stays there. While you work, your account keeps what the dashboard is made of: the names and types of the columns, the charts, the filters, the definitions and the words on it. A filter or a sentence can name a value; rows, results and statistics are never in it.
+ *
+ * Data leaves only when you do one of these:
  *
  * | You | What is sent | To |
  * | --- | --- | --- |

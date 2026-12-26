@@ -943,7 +943,7 @@
     {
       "id": "layout.openSettings",
       "group": "layout",
-      "summary": "Open the settings page at one section: model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
+      "summary": "Open the settings page at one section: workspace (your account, and who else is here); model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -957,6 +957,7 @@
           "section": {
             "type": "string",
             "enum": [
+              "workspace",
               "model",
               "data",
               "clickhouse",
@@ -3257,6 +3258,166 @@
               "distinct",
               "editorial"
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "people.invite",
+      "group": "people",
+      "summary": "Let someone join the workspace by signing in with this email address. Nothing is sent to them.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "analyst",
+              "engineer",
+              "owner"
+            ],
+            "description": "viewer: Reads what is published and asks questions. Never sees a draft. analyst: Makes drafts from their own data. engineer: Checks any draft, and publishes. owner: Also manages people, and what stays published"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.cancelInvite",
+      "group": "people",
+      "summary": "Take back an invitation nobody used yet.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.setRole",
+      "group": "people",
+      "summary": "Change someone's role. There is always an Owner.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "person",
+          "role"
+        ],
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "analyst",
+              "engineer",
+              "owner"
+            ],
+            "description": "viewer: Reads what is published and asks questions. Never sees a draft. analyst: Makes drafts from their own data. engineer: Checks any draft, and publishes. owner: Also manages people, and what stays published"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.remove",
+      "group": "people",
+      "summary": "Remove someone from the workspace. They can open nothing in it from their next request on.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "person"
+        ],
+        "properties": {
+          "person": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.join",
+      "group": "people",
+      "summary": "Join the workspace of an invitation to you, and open it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.leave",
+      "group": "people",
+      "summary": "Leave the workspace. The last Owner can't.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "people.createWorkspace",
+      "group": "people",
+      "summary": "Make a workspace, with you as its Owner, and open it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
           }
         }
       }

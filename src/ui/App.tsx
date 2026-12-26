@@ -5,6 +5,8 @@ import { startAutosave } from '../app/autosave';
 import { shareIdIn } from '../core/share';
 import { run } from '../tools';
 import { useLog } from '../app/log';
+import { useWorkspace } from '../app/person';
+import { startWorkspaces } from '../app/workspace';
 import { reconnectRunner } from '../app/runner';
 import { resumeTraining } from '../app/training';
 import { cx } from './primitives';
@@ -28,6 +30,7 @@ import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
+import { Welcome } from './Welcome';
 
 /** @guide home 0 Your data, with the working shown
  * DataPier turns a file into a dashboard in your browser. You can see what every number means, and change anything by hand, in words, or with Claude.
@@ -53,7 +56,14 @@ import { SetupCard, TrainingStrip } from './Setup';
  * In Brief, [[Present]] does the same in larger type. Click a chart, or press → and ←, to light up one at a time.
  */
 
+/** Everyone signs in first, in every workspace. */
 export function App() {
+  const ready = useWorkspace((s) => s.status === 'ready');
+  useEffect(startWorkspaces, []);
+  return ready ? <Inside /> : <Welcome />;
+}
+
+function Inside() {
   const phase = useApp((s) => s.phase);
   const choosing = useApp((s) => s.choosing);
   const workspace = useApp((s) => s.workspace);

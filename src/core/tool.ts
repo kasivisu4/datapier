@@ -1,5 +1,6 @@
 // The Tool contract. Every action in the app is a Tool, and the UI and the model
 // call the same ones through `invoke`. Pure: the concrete Tools live in src/tools/.
+import type { Act } from './roles';
 import type { Schema } from './schema';
 
 /** What a Tool may change. `read` changes nothing; `view` changes presentation; `meaning` changes the Brief; `data` opens another file. */
@@ -27,6 +28,8 @@ export interface Tool<A, C> {
   effect: Effect;
   /** false: only a person may call it, and it never appears in the model's catalog. */
   model: boolean;
+  /** What someone's role in the Workspace has to allow. Left out: anyone may. The database checks too. */
+  needs?: Act;
   /** Built from the current state, so enums list only real columns, fields and tiles. */
   args(ctx: C): Schema<A>;
   /** Throw to report a problem; the message reaches the caller as the error. */

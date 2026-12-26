@@ -1,32 +1,47 @@
-// Keeps the work in this browser (IndexedDB), so a reload loses nothing. One piece of work: the last one open.
+// Keeps the work in this browser (IndexedDB), so a reload loses nothing: for each workspace, the last one open.
 // Never saved: passwords, and the links files came from, since a link can let anyone in.
+// Its metadata also goes to the person's account, for another computer: only what core/metadata.ts lists, so the data,
+// results, statistics, SQL and the conversation stay here.
 import { create } from 'zustand';
 import type { DatasetProfile } from '../core/types';
 import { exportData, loadShared } from '../engine/duckdb';
-import type { SharedColumn } from '../core/share';
+import { isNote, type Tile } from '../core/layout';
+import { layoutOfMetadata, toMetadata, type ProductMetadata } from '../core/metadata';
+import { staysHere } from '../core/questionSpec';
+import { briefFrom, sharedColumns, type SharedColumn } from '../core/share';
+import type { SavedWork as AccountWork } from '../core/stores';
+import { packById } from '../domain';
+import { madeWith } from '../spec/versions';
+import { useAccount, useWorkspace } from './person';
 import { settledAnswers, settledChat } from './settled';
-import { note, onLoaded, resume, useApp, type SavedState, type State } from './store';
+import { computeImpacts, note, onLoaded, resume, tiles, useApp, type SavedState, type State } from './store';
+import { asked, stores } from './workspace';
 
 /** @guide start 48 Come back later
  * Your work is saved in this browser as you go: the data, the definitions, the dashboard with its notes, and your questions. Reload, or close the tab, and it is there when you come back.
  *
- * - Only the last data you worked on is kept, and only on this computer.
+ * Your account keeps the dashboard too, without the data. On another computer, open the same file and it comes back.
+ *
+ * - Only the last data you worked on is kept, for each workspace you are in.
+ * - Questions, notes only for you, and SQL stay on this computer.
  * - Very large data isn't copied. DataPier keeps the rest, and asks for the file again.
  * - A live ClickHouse query is never run without you: connect, and the dashboard comes back. Passwords are never saved with your work.
- * - [[Clear saved work]], in [[Settings]] under [[Data]], removes it all.
+ * - [[Clear saved work]], in [[Settings]] under [[Data]], removes it from the browser and your account.
  */
 
 type Status = 'off' | 'saving' | 'saved' | 'partly' | 'failed' | 'cleared';
-interface SavedWork { v: 1; at: number; fileName: string; profile: DatasetProfile; liveSql: string; state: SavedState }
+interface SavedWork { v: 1; at: number; fileName: string; profile: DatasetProfile; liveSql: string; state: SavedState; /** When the account last got it. */ synced?: string }
 interface SavedData { fingerprint: string; data: Blob; columns: SharedColumn[] }
 
 export const useAutosave = create<{
   status: Status;
   /** Why something isn't saved, in words. */
   why: string;
-  /** Saved work whose data has to be opened again by the person. */
-  waiting: { fileName: string; liveSql: string } | null;
-}>(() => ({ status: 'off', why: '', waiting: null }));
+  /** Why the account doesn't have it, in words. */
+  account: string;
+  /** Saved work whose data has to be opened again by the person. `here`: other work, older, whose data is in this browser. */
+  waiting: { fileName: string; liveSql: string; here?: string } | null;
+}>(() => ({ status: 'off', why: '', account: '', waiting: null }));
 
 /** Data past either size isn't copied: writing it would stall the tab, and the browser may refuse to keep it. */
 const MAX_CELLS = 15_000_000;
@@ -53,7 +68,10 @@ async function transact<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) =
     t.onerror = t.onabort = () => reject(t.error);
   });
 }
-const read = <T>(key: string) => transact<T>('readonly', (s) => s.get(key));
+/** Whose work it is, and in which workspace: two people at one computer never see each other's. */
+const placeNow = () => { const u = useAccount.getState().user, w = useWorkspace.getState().current; return u && w ? `${u.id}/${w.id}/` : null; };
+let place = '';
+const read = <T>(key: string) => transact<T>('readonly', (s) => s.get(place + key));
 
 // ---------- What is saved ----------
 
@@ -80,8 +98,8 @@ async function save() {
   const stopped = () => paused === profile;
   writing = true;
   try {
-    const work: SavedWork = { v: 1, at: Date.now(), fileName: s.fileName, profile, liveSql: s.liveSql, state: stateToSave(s) };
-    await transact('readwrite', (st) => { st.put(work, 'doc'); });
+    const work: SavedWork = { v: 1, at: Date.now(), fileName: s.fileName, profile, liveSql: s.liveSql, state: stateToSave(s), ...(synced ? { synced } : {}) };
+    await transact('readwrite', (st) => { st.put(work, `${place}doc`); });
     let status: Status = 'saved', why = '';
     if (profile.live) why = 'The rows stay in ClickHouse. Connect again after a reload to go on.';
     else if (await read<string>('dataOf') !== profile.fingerprint) {
@@ -91,10 +109,10 @@ async function save() {
         // Other data may have been opened while this was copied.
         if (useApp.getState().profile !== profile || stopped()) return;
         if (copy.data.size > MAX_BYTES) { status = 'partly'; why = TOO_LARGE; }
-        else await transact('readwrite', (st) => { st.put({ fingerprint: profile.fingerprint, ...copy } satisfies SavedData, 'data'); st.put(profile.fingerprint, 'dataOf'); });
+        else await transact('readwrite', (st) => { st.put({ fingerprint: profile.fingerprint, ...copy } satisfies SavedData, `${place}data`); st.put(profile.fingerprint, `${place}dataOf`); });
       }
     }
-    if (!stopped()) useAutosave.setState({ status, why });
+    if (!stopped()) { useAutosave.setState({ status, why }); sendSoon(); }
   } catch (e) {
     if (!stopped()) useAutosave.setState({ status: 'failed', why: `This browser wouldn't keep it: ${e instanceof Error ? e.message : String(e)}` });
   } finally {
@@ -104,14 +122,60 @@ async function save() {
   }
 }
 
-const wipe = () => transact('readwrite', (s) => { s.clear(); });
+const wipe = () => transact('readwrite', (s) => { for (const k of ['doc', 'data', 'dataOf']) s.delete(place + k); });
 
-/** Remove everything kept in this browser. What is open stays open, and isn't saved again. */
+// ---------- The account ----------
+
+/** Each save is one line in the workspace's audit log, so changes made one after another go together. */
+const ACCOUNT_WAIT = 8000;
+let sending: ReturnType<typeof setTimeout> | undefined;
+let sent = '', synced = '';
+
+function metadataOf(s: State): ProductMetadata {
+  const shown = tiles(), ids = new Set(shown.map((t) => t.id));
+  return toMetadata({
+    made: madeWith(packById(s.packId)), dataset: { id: 'main', name: s.fileName.slice(0, 200), columns: s.profile!.columns }, doc: s.history.present,
+    tiles: [...shown, ...s.history.present.layout.tiles.filter((t) => !ids.has(t.id))],
+  }).metadata;
+}
+const sendSoon = () => { clearTimeout(sending); sending = setTimeout(() => void send(), ACCOUNT_WAIT); };
+
+async function send() {
+  clearTimeout(sending);
+  sending = undefined;
+  const s = useApp.getState(), workspace = useWorkspace.getState().current?.id;
+  if (!canSave(s) || !workspace || s.profile === paused) return;
+  const profile = s.profile;
+  try {
+    const metadata = metadataOf(s), text = JSON.stringify(metadata);
+    if (text === sent) return;
+    const { savedAt } = await stores().metadata.saveWork(asked(), workspace, metadata);
+    sent = text;
+    synced = savedAt;
+    useAutosave.setState({ account: '' });
+    if (paused === profile) return void await stores().metadata.deleteWork(asked(), workspace);
+    // Known here too, so that what this browser has isn't taken for older than the account's.
+    const doc = await read<SavedWork>('doc');
+    if (doc) await transact('readwrite', (st) => { st.put({ ...doc, synced }, `${place}doc`); });
+  } catch (e) {
+    useAutosave.setState({ account: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** Saves what is waiting, before the page goes away. */
+export async function saveNow() { if (timer) await save(); if (sending) await send(); }
+
+/** Remove this work from the browser and the account. What is open stays open, and isn't saved again. */
 export async function clearSaved() {
   paused = useApp.getState().profile;
   clearTimeout(timer);
+  clearTimeout(sending);
+  sending = undefined;
   try {
     await wipe();
+    sent = synced = '';
+    const workspace = useWorkspace.getState().current?.id;
+    if (workspace) await stores().metadata.deleteWork(asked(), workspace);
     useAutosave.setState({ status: 'cleared', why: '', waiting: null });
   } catch (e) {
     useAutosave.setState({ status: 'failed', why: `The saved work couldn't be removed: ${e instanceof Error ? e.message : String(e)}` });
@@ -120,37 +184,99 @@ export async function clearSaved() {
 
 // ---------- Coming back ----------
 
-const sameColumns = (a: DatasetProfile, b: DatasetProfile) =>
-  a.columns.length === b.columns.length && a.columns.every((c) => b.columns.some((x) => x.name === c.name && x.type === c.type));
+const sameColumns = (a: SharedColumn[], b: SharedColumn[]) => a.length === b.length && a.every((c) => b.some((x) => x.name === c.name && x.type === c.type));
+
+/** Charts and notes only this browser has: they are written as SQL, or are only for the person. */
+const onlyHere = (t: Tile) => isNote(t) || !!staysHere(t);
+
+/** Saved metadata as a dashboard over this data. `mine`: what this browser has, whose own charts, notes and questions stay. */
+function stateFrom(m: ProductMetadata, profile: DatasetProfile, mine?: SavedState): SavedState {
+  const pack = packById(m.made.pack.id), layout = layoutOfMetadata(m), ids = new Set(layout.tiles.map((t) => t.id)), brief = briefFrom(m, pack, profile);
+  const kept = mine?.history.present.layout.tiles.filter((t) => onlyHere(t) && !ids.has(t.id)) ?? [];
+  return {
+    mode: 'hybrid', skipped: [], chat: [], answers: {}, sqlText: pack.sqlExamples(brief)[0]?.sql ?? '', workspace: 'explore', buildPanel: 'summary', ...mine, packId: pack.id,
+    history: { present: { brief, layout: { ...layout, tiles: [...layout.tiles, ...kept] } }, past: [] },
+  };
+}
 
 let started = false;
-/** Start saving, and with `bringBack` open what was saved last time. */
+/** Start saving, and with `bringBack` open what was saved last time. Call it once someone is in a workspace. */
 export async function startAutosave(bringBack: boolean) {
-  if (started || typeof indexedDB === 'undefined') return;
+  const at = placeNow();
+  if (started || !at || typeof indexedDB === 'undefined') return;
   started = true;
+  place = at;
   useApp.subscribe((s, was) => {
     if (!canSave(s) || s.profile === paused || (canSave(was) && PARTS.every((k) => s[k] === was[k]))) return;
     if (useAutosave.getState().status !== 'saving') useAutosave.setState({ status: 'saving' });
     clearTimeout(timer);
     timer = setTimeout(() => void save(), 400);
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) void save(); });
-  if (!bringBack) return;
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void saveNow(); });
+  window.addEventListener('online', () => { if (useAutosave.getState().account) void send(); });
+  if (bringBack) await comeBack();
+}
+
+/** How long the account may take before the work in this browser opens without it. */
+const ACCOUNT_LATE = 4000;
+const accountWork = (): Promise<AccountWork | null> => Promise.race([
+  stores().metadata.getWork(useWorkspace.getState().current!.id).catch(() => null),
+  new Promise<null>((done) => setTimeout(() => done(null), ACCOUNT_LATE)),
+]);
+
+async function comeBack() {
   let work: SavedWork | undefined;
   try {
-    work = await read<SavedWork>('doc');
-    if (work?.v !== 1 || useApp.getState().phase !== 'empty') return;
-    const kept = await read<SavedData>('data');
+    await adoptOld();
+    const [found, theirs] = await Promise.all([read<SavedWork>('doc'), accountWork()]);
+    work = found?.v === 1 ? found : undefined;
     if (useApp.getState().phase !== 'empty') return;
-    if (work.liveSql || kept?.fingerprint !== work.profile.fingerprint) return wait(work);
-    useApp.setState({ phase: 'loading', progress: 'Opening your saved work…' });
-    await loadShared(kept.data, kept.columns);
-    // A type CSV can't carry comes back as text, as it does in a share link.
-    const types = new Map(kept.columns.map((c) => [c.name, c.type]));
-    await resume(work.fileName, { ...work.profile, columns: work.profile.columns.map((c) => ({ ...c, type: types.get(c.name) ?? c.type })) }, work.state, work.profile.fingerprint);
+    synced = work?.synced ?? '';
+    // Saved to the account since this browser last did: on another computer.
+    const newer = theirs && theirs.savedAt !== work?.synced ? theirs : null;
+    if (!work) return newer ? waitForAccount(newer.metadata) : undefined;
+    if (newer && !sameColumns(newer.metadata.datasets[0].columns, sharedColumns(work.profile.columns))) return waitForAccount(newer.metadata, work);
+    await openHere(work, newer);
   } catch (e) {
-    useApp.setState({ phase: 'empty', profile: null, fileName: '', error: work ? `Your saved work couldn't be opened: ${e instanceof Error ? e.message : String(e)}` : null });
+    failed(work, e);
   }
+}
+const failed = (work: SavedWork | undefined, e: unknown) => useApp.setState({ phase: 'empty', profile: null, fileName: '', error: work ? `Your saved work couldn't be opened: ${e instanceof Error ? e.message : String(e)}` : null });
+
+/** Work saved before there were accounts goes to the first person who signs in here. */
+async function adoptOld() {
+  const old = await transact<SavedWork>('readonly', (s) => s.get('doc'));
+  if (!old || (await read('doc'))) return;
+  const data = await transact<SavedData>('readonly', (s) => s.get('data'));
+  await transact('readwrite', (s) => {
+    s.put(old, `${place}doc`);
+    if (data) { s.put(data, `${place}data`); s.put(data.fingerprint, `${place}dataOf`); }
+    for (const k of ['doc', 'data', 'dataOf']) s.delete(k);
+  });
+}
+
+/** Opens the work kept in this browser, with the newer dashboard from the account when there is one. */
+async function openHere(work: SavedWork, newer: AccountWork | null = null) {
+  const kept = await read<SavedData>('data');
+  if (useApp.getState().phase !== 'empty') return;
+  if (work.liveSql || kept?.fingerprint !== work.profile.fingerprint) return wait(work);
+  useApp.setState({ phase: 'loading', progress: 'Opening your saved work…' });
+  await loadShared(kept.data, kept.columns);
+  // A type CSV can't carry comes back as text, as it does in a share link.
+  const types = new Map(kept.columns.map((c) => [c.name, c.type]));
+  const profile = { ...work.profile, columns: work.profile.columns.map((c) => ({ ...c, type: types.get(c.name) ?? c.type })) };
+  await resume(work.fileName, profile, newer ? stateFrom(newer.metadata, profile, work.state) : work.state, work.profile.fingerprint);
+  if (!newer) return;
+  synced = newer.savedAt;
+  note('Brought in the changes you made on another computer.');
+  await computeImpacts();
+}
+/** From the start page: the older work, instead of the one the account has. */
+export async function openWorkHere() {
+  onLoaded(null);
+  useAutosave.setState({ waiting: null });
+  const work = await read<SavedWork>('doc').catch(() => undefined);
+  if (work) await openHere(work).catch((e) => failed(work, e));
 }
 
 /** The data isn't here, so the rest waits until the person opens it again. Other data opened first replaces it. */
@@ -159,9 +285,24 @@ function wait(work: SavedWork) {
   onLoaded(async (profile) => {
     onLoaded(null);
     useAutosave.setState({ waiting: null });
-    if (!sameColumns(profile, work.profile) || !!profile.live !== !!work.profile.live) return false;
+    if (!sameColumns(profile.columns, work.profile.columns) || !!profile.live !== !!work.profile.live) return false;
     await resume(useApp.getState().fileName, profile, work.state, work.profile.fingerprint);
     note('Picked up where you left off.');
+    return true;
+  });
+}
+
+/** The same for work from another computer, whose data this browser never had. */
+function waitForAccount(m: ProductMetadata, here?: SavedWork) {
+  const [{ name, columns }] = m.datasets;
+  useAutosave.setState({ waiting: { fileName: name, liveSql: '', ...(here ? { here: here.fileName } : {}) } });
+  onLoaded(async (profile) => {
+    onLoaded(null);
+    useAutosave.setState({ waiting: null });
+    if (!sameColumns(sharedColumns(profile.columns), columns)) return false;
+    await resume(useApp.getState().fileName, profile, stateFrom(m, profile), profile.fingerprint);
+    note('Picked up where you left off on another computer.');
+    void computeImpacts();
     return true;
   });
 }

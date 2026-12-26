@@ -11,6 +11,7 @@ export const GROUPS: Record<string, { title: string; about: string }> = {
   filter: { title: 'Filters', about: 'Narrow the rows behind one chart or the whole dashboard.' },
   tile: { title: 'Tiles', about: 'Hide, move, reset and tidy what is on the dashboard.' },
   layout: { title: 'Layout', about: 'Arrange the dashboard, name it, and choose what is on screen.' },
+  people: { title: 'People', about: 'Who is in the workspace, and what they may do. Nobody but you can use these.' },
   theme: { title: 'Colors', about: 'The colors of every chart at once, for the person looking.' },
   brief: { title: 'Brief', about: 'What the numbers mean: which column plays which role, and how measures are defined.' },
   sql: { title: 'SQL', about: 'Write and run queries in the SQL explorer.' },

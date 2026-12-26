@@ -36,9 +36,9 @@ Then turn on **Let AI agents use this tab** in DataPier's menu. Agents see no va
 
 ## Share a dashboard
 
-Click **Share**, sign in, and **Upload and create link**. This uploads a copy of your data: anyone with the link can open the dashboard and read every row, without an account, until you delete the link. Nothing is uploaded otherwise.
+Click **Share**, then **Upload and create link**. This uploads a copy of your data: anyone with the link can sign in with any account and read every row, until you delete the link. Nothing is uploaded otherwise.
 
-Links are stored in a Supabase project. To use your own, see [supabase/README.md](supabase/README.md).
+Accounts, workspaces and links are kept in a Supabase project. To use your own, see [supabase/README.md](supabase/README.md). `pnpm dev` uses none unless you set one: nobody signs in, and what a workspace keeps is gone on reload.
 
 ## Other commands
 

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { SQL_STAYS, type QuestionSpec } from '../core/questionSpec';
 import { formatSql } from '../core/sqlFormat';
 import { specYaml } from '../spec/specYaml';
+import { seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { cx } from './primitives';
 
@@ -52,6 +53,7 @@ export function AnswerSource({ spec, sql, className }: { spec?: QuestionSpec; sq
 
 export function SqlBlock({ sql, className }: { sql: string; className?: string }) {
   const text = useMemo(() => formatSql(sql), [sql]);
+  const build = useWorkspace((s) => seesBuild(s.current?.role));
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard.writeText(text);
@@ -68,7 +70,7 @@ export function SqlBlock({ sql, className }: { sql: string; className?: string }
         <span className="font-medium uppercase tracking-wide">SQL</span>
         <span className="flex-1" />
         <button className="cursor-pointer hover:text-ink" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="cursor-pointer hover:text-ink" onClick={() => void open()} title="Open this query in the SQL explorer to change and run it">Open in SQL</button>
+        {build && <button className="cursor-pointer hover:text-ink" onClick={() => void open()} title="Open this query in the SQL explorer to change and run it">Open in SQL</button>}
       </div>
       <pre className="max-h-48 overflow-auto px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-2">
         {text.split('\n').map((line, i) => <div key={i}>{highlight(line)}</div>)}

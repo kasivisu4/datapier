@@ -10,6 +10,9 @@ import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
+import { iMay, useWorkspace } from '../app/person';
+import { asked, createWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
+import { ROLE_INFO, ROLES, type Role } from '../core/roles';
 import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
@@ -1259,7 +1262,65 @@ const theme = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme };
+// ---------- people: who is in the Workspace. Only a person does these ----------
+
+const roleArg = () => s.oneOf(ROLES, ROLES.map((r) => `${r}: ${ROLE_INFO[r].about}`).join('. '));
+/** Runs an action on the Workspace that is open. */
+const here = () => { const { current } = useWorkspace.getState(); if (!current) throw new Error('Open a workspace first.'); return { id: current.id, metadata: stores().metadata }; };
+
+const people = {
+  'people.invite': defineTool<{ email: string; role: Role }, ToolContext>({
+    id: 'people.invite', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['invite', 'add someone', 'member'],
+    summary: 'Let someone join the workspace by signing in with this email address. Nothing is sent to them.',
+    args: () => s.object({ email: s.string({ minLength: 3, maxLength: 254 }), role: roleArg() }),
+    run: ({ email, role }) => { const { id, metadata } = here(); return metadata.invite(asked(), id, { email, role }); },
+  }),
+  'people.cancelInvite': defineTool<{ invite: string }, ToolContext>({
+    id: 'people.cancelInvite', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['cancel invitation'],
+    summary: 'Take back an invitation nobody used yet.',
+    args: () => s.object({ invite: s.string() }),
+    run: ({ invite }) => { const { id, metadata } = here(); return metadata.cancelInvite(asked(), id, invite); },
+  }),
+  'people.setRole': defineTool<{ person: string; role: Role }, ToolContext>({
+    id: 'people.setRole', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['role', 'make owner'],
+    summary: "Change someone's role. There is always an Owner.",
+    args: () => s.object({ person: s.string(), role: roleArg() }),
+    run: ({ person, role }) => { const { id, metadata } = here(); return metadata.setRole(asked(), id, person, role); },
+  }),
+  'people.remove': defineTool<{ person: string }, ToolContext>({
+    id: 'people.remove', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['remove someone', 'take away access'],
+    summary: 'Remove someone from the workspace. They can open nothing in it from their next request on.',
+    args: () => s.object({ person: s.string() }),
+    run: ({ person }) => { const { id, metadata } = here(); return metadata.removeMember(asked(), id, person); },
+  }),
+  'people.join': defineTool<{ invite: string }, ToolContext>({
+    id: 'people.join', group: 'people', effect: 'meaning', model: false,
+    keywords: ['join', 'accept invitation'],
+    summary: 'Join the workspace of an invitation to you, and open it.',
+    args: () => s.object({ invite: s.string() }),
+    run: ({ invite }) => joinWorkspace(invite),
+  }),
+  'people.leave': defineTool<Record<string, never>, ToolContext>({
+    id: 'people.leave', group: 'people', effect: 'meaning', model: false,
+    keywords: ['leave the workspace'],
+    summary: 'Leave the workspace. The last Owner can\'t.',
+    args: () => s.object({}) as never,
+    run: () => leaveWorkspace(),
+  }),
+  'people.createWorkspace': defineTool<{ name: string }, ToolContext>({
+    id: 'people.createWorkspace', group: 'people', effect: 'meaning', model: false,
+    keywords: ['new workspace', 'new team'],
+    summary: 'Make a workspace, with you as its Owner, and open it.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
+    run: ({ name }) => createWorkspace(name),
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -1308,7 +1369,8 @@ export const run = <K extends ToolId>(id: K, args: ArgsOf<K>, by: Caller = 'user
 /** For callers that only know the id at runtime, such as the model's run. Unknown ids are refused. */
 export async function runById(id: string, args: unknown, by: Caller): Promise<ToolResult> {
   const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
-  const result = await invoke(tool, args, by, ctx());
+  const allowed = !tool?.needs || iMay(tool.needs, { by: by === 'user' ? 'person' : 'agent' });
+  const result: ToolResult = allowed ? await invoke(tool, args, by, ctx()) : { ok: false, refused: true, error: "Your role in this workspace doesn't allow that. Ask an Owner." };
   logEvent({
     kind: 'tool', source: by === 'user' ? 'You' : by === 'model' ? 'Model' : 'Rule', title: id,
     status: result.ok ? 'ok' : result.refused ? 'blocked' : 'error',

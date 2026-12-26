@@ -5,6 +5,14 @@
 export const ROLES = ['viewer', 'analyst', 'engineer', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** As people read them, where one is chosen or shown. */
+export const ROLE_INFO: Record<Role, { label: string; about: string }> = {
+  viewer: { label: 'Viewer', about: 'Reads what is published and asks questions. Never sees a draft' },
+  analyst: { label: 'Analyst', about: 'Makes drafts from their own data' },
+  engineer: { label: 'Engineer', about: 'Checks any draft, and publishes' },
+  owner: { label: 'Owner', about: 'Also manages people, and what stays published' },
+};
+
 /** Who acts. What an app says of itself: a server can only tell which person was signed in. */
 export const ACTOR_KINDS = ['person', 'agent', 'system'] as const;
 export type ActorKind = (typeof ACTOR_KINDS)[number];

@@ -11,10 +11,13 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
+- **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
 - **Text on a chart.** Put a few words on the plot from the **Mark** tab, and drag them where they fit. The arrow keys move them too. A model or agent can add them with `chart.annotate` (`kind: "text"`). They can't hold numbers, like every note.
 
 ### Changed
 
+- Opening a share link needs signing in, with any account. Links made before still open.
 - **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.
 - A chart spec can show a count or a sum as a **share of the total**: `share: "total"` on the value. "What share of defaulted loans is grade E?" uses it.
 - A model's spec that would give a wrong number under a right title is refused, with what to write instead: an average of a measure that is a total, a title that says share over a plain count, and a share by a column that is filtered to some of its values.

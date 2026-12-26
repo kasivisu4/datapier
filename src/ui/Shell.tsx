@@ -5,6 +5,7 @@ import { copyFromClickHouse, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
+import { seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
@@ -13,6 +14,7 @@ import { Mark, Wordmark } from './People';
 import { useFlags } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
+import { AccountLine } from './Workspace';
 
 const RAIL_KEY = 'datapier.rail', SETTINGS_KEY = 'datapier.settings';
 /** Open where there is room for it, until the person folds or opens it. */
@@ -31,6 +33,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   const loading = useApp((s) => s.phase === 'loading');
   const theme = useTheme((s) => s.theme);
   const saved = useAutosave((s) => s.status);
+  const role = useWorkspace((s) => s.current?.role);
   const wide = open || over;
   const fold = () => { localStorage.setItem(RAIL_KEY, open ? 'folded' : 'open'); setOpen(!open); };
   const next = THEMES[(THEMES.findIndex((t) => t.id === theme) + 1) % THEMES.length];
@@ -45,7 +48,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
         {/* zinc-500 and zinc-400. Tailwind's dark: follows the computer's theme, not the one chosen here; light-dark() does. */}
         {wide && <p className="mb-3.5 mt-[3px] shrink-0 whitespace-nowrap border-b border-line/80 pb-3.5 pl-2.5 text-[10px] font-medium uppercase leading-[12px] tracking-[0.085em] text-[color:light-dark(var(--color-zinc-500),var(--color-zinc-400))]">Data to decisions</p>}
         <nav aria-label="Workspaces" className="space-y-0.5">
-          {WORKSPACES.map((w) => (
+          {WORKSPACES.filter((w) => w.id !== 'build' || seesBuild(role)).map((w) => (
             <button
               key={w.id} disabled={loading || (empty && w.id !== 'explore')} title={empty && w.id !== 'explore' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
               onClick={() => {
@@ -73,6 +76,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
             <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
           </button>
           {wide && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
+          <AccountLine wide={wide} onGo={onClose} />
           {!wide && <button className={cx(ITEM, QUIET)} onClick={fold} aria-label="Open the menu" title="Open the menu"><Icon name="fold" /></button>}
         </div>
       </aside>

@@ -22,6 +22,7 @@ export const BUILD_PANELS: { id: Exclude<PanelId, 'dashboard' | 'privacy'>; labe
 
 /** The sections of the settings page, in order. A new setting goes in one of these, or in a section added here. */
 export const SETTINGS = [
+  { id: 'workspace', label: 'Workspace', about: 'Your account, and who else is here' },
   { id: 'model', label: 'Model', about: 'Which model answers, and how much it may change without asking' },
   { id: 'data', label: 'Data', about: 'The data pack, opening other data, and the work saved in this browser' },
   { id: 'clickhouse', label: 'ClickHouse', about: 'The connection to your own server' },

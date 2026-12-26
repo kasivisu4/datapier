@@ -22,11 +22,20 @@ function refusal({ code, message }: { code?: string; message: string }): Error {
   return new StoreError(problem, code!.startsWith('PT') ? message : problem === 'missing' ? "This isn't here, or you can't open it." : "You can't do that. Sign in again, or ask an Owner.");
 }
 
-export function cloudStores(client: () => Promise<StoresClient>): Stores {
+/** `asking` is told of each request by name, never what is in it, and gives what to call when it is done. */
+export function cloudStores(client: () => Promise<StoresClient>, asking: (what: string) => (error?: string) => void = () => () => {}): Stores {
   async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    const { data, error } = await (await client()).rpc(name, args);
-    if (error) throw refusal(error);
-    return data as T;
+    const done = asking(name.replaceAll('_', ' ').replace(/^./, (x) => x.toUpperCase()));
+    try {
+      const { data, error } = await (await client()).rpc(name, args);
+      if (error) throw refusal(error);
+      done();
+      return data as T;
+    } catch (e) {
+      const known = e instanceof TypeError ? unreachable() : e as Error;
+      done(known.message);
+      throw known;
+    }
   }
   const act = <T = void>(name: string, { requestId, by = 'person' }: Ask, args: Record<string, unknown>) => rpc<T>(name, { request_id: requestId, acted_by: by, ...args });
   const bucket = async () => (await client()).storage.from(BUCKET);
