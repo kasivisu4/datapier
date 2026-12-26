@@ -64,6 +64,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Promote no longer says your data goes to Supabase in a copy of DataPier that isn't connected to one. There, the draft stays in the tab.
 - Opening a share link needs an account in the database too, not only on screen.
 - A share link could be made from an open Data Product through Settings. It is refused now: a Data Product has a link of its own.
 - The note that newer months look lower because their loans are new shows only while they are lower. Before, it stayed under a flat line, such as 100% in every month with only charged-off loans.

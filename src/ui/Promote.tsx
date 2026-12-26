@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { prepare, offerNow, useProducts, type Prepared } from '../app/products';
 import { useWorkspace } from '../app/person';
+import { LOCAL } from '../app/workspace';
 import { useApp } from '../app/store';
 import { firstChoice, missingFor, type Chosen, type Offer, type OfferedColumn, type OfferedPart } from '../spec/promote';
 import { run } from '../tools';
@@ -15,7 +16,7 @@ import { field, linkMuted } from './startStyle';
  *
  * 1. In [[Explore]], click [[Promote]].
  * 2. Name it, and tick the columns, charts, text and questions that go in. Everything else stays in your browser.
- * 3. Read what is uploaded and who can open it, then click [[Upload and make the draft]].
+ * 3. Read what is uploaded and who can open it, then click [[Upload and make the draft]]. In a copy of DataPier that isn't connected to Supabase, nothing is uploaded: the button says [[Make the draft]], and the draft is gone when you reload.
  *
  * Columns that may say who someone is, such as an email address, start unticked. Including one asks you to confirm it, and the workspace's log records how many you included. These are guesses from names and values, so look through the others too.
  *
@@ -70,7 +71,7 @@ function Promote({ onClose }: { onClose: () => void }) {
     return r;
   });
   const called = keeps ? ready?.metadata.layout.header?.title ?? '' : now.title.trim();
-  const title = made ? `“${called}” is a draft` : ready ? 'Check what leaves this browser' : 'Promote to a Data Product';
+  const title = made ? `“${called}” is a draft` : ready ? (LOCAL ? 'Check what goes in the draft' : 'Check what leaves this browser') : 'Promote to a Data Product';
   return (
     <dialog ref={box} aria-label={title} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} onClick={(e) => { if (e.target === box.current && step === 'done') onClose(); }}
       className="m-auto flex max-h-[min(860px,calc(100dvh-32px))] w-[calc(100vw-32px)] max-w-[880px] flex-col rounded-xl border border-line bg-panel p-0 text-ink shadow-xl backdrop:bg-black/30">
@@ -85,14 +86,14 @@ function Promote({ onClose }: { onClose: () => void }) {
         {error && <Problem>{error}</Problem>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {step === 'choose' && <>
-            <p className="mr-auto text-[12px] text-muted" role="status">{busy ? progress || 'Copying the columns in this browser…' : undecided.length ? `Decide about ${list(undecided.map((c) => c.name))} first` : 'Nothing is uploaded yet'}</p>
+            <p className="mr-auto text-[12px] text-muted" role="status">{busy ? progress || 'Copying the columns in this browser…' : undecided.length ? `Decide about ${list(undecided.map((c) => c.name))} first` : LOCAL ? 'Nothing leaves this browser' : 'Nothing is uploaded yet'}</p>
             <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
             <Button variant="primary" disabled={busy || (!keeps && (!chosen.title.trim() || !chosen.columns.length)) || !!undecided.length} onClick={() => void look()}>Continue</Button>
           </>}
           {step === 'check' && <>
             <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => setReady(null)}>Back</Button>
             <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={() => void upload()}>{busy ? 'Uploading…' : 'Upload and make the draft'}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void upload()}>{LOCAL ? (busy ? 'Making it…' : 'Make the draft') : busy ? 'Uploading…' : 'Upload and make the draft'}</Button>
           </>}
           {made && <>
             <Button variant="ghost" onClick={onClose}>Stay in Explore</Button>
@@ -218,7 +219,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
   const personal = columns.filter((c) => c.personal).map((c) => c.name);
   return (
     <dl className="divide-y divide-line">
-      <Row label="Uploaded">
+      <Row label={LOCAL ? 'In the draft' : 'Uploaded'}>
         <p className="font-medium text-ink">{int(rows)} rows of {some(columns.length, 'column')} · {bytes(file.length)} compressed</p>
         <p className="mt-1 break-words font-mono text-[12px]">{columns.map((c) => c.name).join(', ')}</p>
         {pulled?.totalRows && <p className="mt-1 text-warn">These are the first {int(rows)} of {int(pulled.totalRows)} rows.</p>}
@@ -226,11 +227,13 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
         <p className="mt-1">{[some(charts, 'chart'), words ? some(words, 'heading or text', 'headings and texts') : '', m.questions.length ? some(m.questions.length, 'question') : ''].filter(Boolean).join(', ')}, and what the numbers mean</p>
       </Row>
       <Row label="Who can read it">
+        {LOCAL ? <p>Only you. This copy of DataPier isn't connected to Supabase, so nothing is uploaded: the draft stays in this tab, and is gone when you reload.</p> : <>
         <p><b className="font-medium text-ink">Now:</b> you, and the Engineers and Owners of {team}. Viewers can't open a draft.</p>
         <p className="mt-1"><b className="font-medium text-ink">Once an Engineer publishes it:</b> everyone in {team}, all {int(rows)} rows.</p>
         <p className="mt-1">It is stored with Supabase, an online database service. The owner of this site can reach it there.</p>
+        </>}
       </Row>
-      <Row label="Stays here">
+      <Row label={LOCAL ? 'Left out' : 'Stays here'}>
         {away.length || unticked.length || leftOut.length ? <>
           {!!away.length && <p>{some(away.length, 'column')}: <span className="break-words font-mono text-[12px]">{away.join(', ')}</span></p>}
           {!!unticked.length && <p className="mt-1">{list(unticked)}</p>}
