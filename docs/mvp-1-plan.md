@@ -292,6 +292,8 @@ The mock opens it at 350px. You earlier turned down an always-open side chat bec
 
 The doc doesn't say. **Locked on 25 December:** yes, since small teams have no second person. The details behind the footer say when the author and the reviewer are the same, and so does the audit log. Requiring two people can come later as a setting of the workspace.
 
+**Added on 25 December:** a light [maker and checker](#added-to-phase-2-maker-and-checker) flow in phase 2, where one person may still be both. Requiring a different reviewer is in phase 3.
+
 ### 10. Pull request 32
 
 [kasivisu4/datapier#32](https://github.com/kasivisu4/datapier/pull/32) is a different redesign of the same screens and conflicts with `main`. **Recommended:** close it once this plan is agreed.
@@ -522,6 +524,28 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 
 **Done when:** an analyst promotes a draft, an engineer previews it and publishes it as v1, the reader sees the same numbers as the preview, and an executive with no model of their own reads it and runs a reviewed question, with no model call. With a model connected, a typed question gets an answer that says it was not reviewed. A v2 draft changes nothing for the reader until it is published. Tests show that a viewer can't read a draft, an analyst can't publish, a removed member is refused at once, and no rows or query results reach the stored metadata.
 
+#### Added to phase 2: maker and checker
+
+**Decided on 25 December 2026, after the checkpoints below were built. Not implemented yet.** The rules are [22 to 28 in ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#maker-and-checker), with [open questions](./adr/0004-phase-2-publishing-and-metadata.md#from-maker-and-checker-rules-22-to-28) where they meet what is built. The four roles don't change. Work is tracked in [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) and [#53](https://github.com/kasivisu4/datapier/issues/53).
+
+A **Review Artifact**, made automatically and frozen with each version:
+
+- [ ] **(new)** Data and PII manifest: columns included and left out, with left-out PII highlighted; row count; where the data came from; the snapshot's SHA-256; and what changed since v(N-1)
+- [ ] **(new)** Every chart spec and reviewed question spec, beside the exact compiled SQL that runs when it is read
+- [ ] **(new)** Pre-flight checks, each pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts, stale takeaways
+
+The flow and its confirmations:
+
+- [ ] **(new)** Maker, "Submit for review": an optional short release note ("What changed in v2"), and a confirmation of what is uploaded, before it is
+- [ ] **(new)** Checker, "Approve & Publish" or "Request changes": an Engineer approves, or sends the draft back to the maker with a short note
+- [ ] **(new)** A last confirmation in plain English right before publishing, such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs"
+- [ ] **(new)** "Publish to public": the Owner types the Data Product's name first
+- [ ] **(new)** A sign-off record that never changes: maker, checker, timestamp, `self_verified`, release note, snapshot hash and compiled SQL hash. Checking your own work stays allowed
+
+Not in phase 2: a strict four-eyes setting and exported compliance packets. Both are in [phase 3](#phase-3-review).
+
+**Done when:** a checker sends a draft back with a note, the maker submits it again with a release note, and it is published with a Review Artifact and a sign-off that nobody can change. When one person does both, `self_verified` is true. A product can't be made public without typing its name.
+
 #### How phase 2 is sliced
 
 Milestone: [Phase 2: Publish and read](https://github.com/kasivisu4/datapier/milestone/6). Phase 2 is built in this order on the branch `claude/mvp-1-phase-2-e3fc67`, and ships to `main` as **one pull request** that closes every issue below. The issues are checkpoints inside it, not pull requests of their own, although their titles say PR: each is finished with its tests before the next one starts, in one commit per feature.
@@ -538,6 +562,7 @@ Milestone: [Phase 2: Publish and read](https://github.com/kasivisu4/datapier/mil
 | PR 7 | Reading a published version in Brief | PR 6 | [#58](https://github.com/kasivisu4/datapier/issues/58) |
 | PR 8 | Owner controls: withdraw, publish to public, purge, audit log | PR 7 | [#59](https://github.com/kasivisu4/datapier/issues/59) |
 | PR 10 | Security review, and the whole flow checked | PR 8 | [#61](https://github.com/kasivisu4/datapier/issues/61) |
+| Added, not built yet | [Maker and checker](#added-to-phase-2-maker-and-checker) | PR 8 | [#53](https://github.com/kasivisu4/datapier/issues/53), [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) |
 
 There is no PR 9. It was a hosted model for typed questions, dropped from phase 2 ([#60](https://github.com/kasivisu4/datapier/issues/60), decision 2).
 
@@ -546,8 +571,13 @@ There is no PR 9. It was a hosted model for typed questions, dropped from phase 
 For: everyone.
 
 - [ ] The nine areas listed under [Current UI areas that partially violate these rules](#current-ui-areas-that-partially-violate-these-rules-tracked-for-phase-25) ([#62](https://github.com/kasivisu4/datapier/issues/62))
+- [ ] **(new)** **HTML or PNG blueprint to a live dashboard** ([#64](https://github.com/kasivisu4/datapier/issues/64)). An uploaded file is a blueprint for layout and looks only, never a source of data
+  - **HTML first,** parsed as untrusted DOM and text. Its JavaScript never runs. **PNG screenshots second,** through a model that can read images
+  - Takes from it the KPI cards, chart types, groupings, titles, filters and layout grid
+  - Binds them to the columns of the data the person has loaded, through DataPier's typed Tools and specs
+  - A metric or column that matches nothing becomes a card that says **"Needs column mapping"**. Columns are never made up
 
-**Done when:** each of the nine is fixed and checked in the app, or the reason for leaving it is written there.
+**Done when:** each of the nine is fixed and checked in the app, or the reason for leaving it is written there. A blueprint gives a dashboard whose every number comes from the loaded data, no script in the file runs, and what didn't match says "Needs column mapping".
 
 ### Phase 3: Review
 
@@ -564,6 +594,8 @@ For: Engineer and Executive (G2, G1).
 - [ ] **(new)** A reply to a sent question becomes a reviewed question, shown to the reader who asked
 - [ ] **(new)** Reviewed questions rerun on each new version; one that fails raises a flag
 - [ ] **(new)** "v3 since your last visit", with what changed
+- [ ] **(new)** Strict four-eyes: a workspace setting, "Require a different reviewer"
+- [ ] **(new)** Compliance packets: a version's Review Artifact and sign-off, exported as PDF or JSON
 
 Then the data layer, in this order:
 

@@ -63,6 +63,23 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 20. **Typed questions go to the reader's own connected model,** through the model layer DataPier has today, with its rules on what a model may see. It writes a question spec, never SQL. With none connected, Brief says so and offers the reviewed questions.
 21. **Phase 2 has no Supabase Edge Functions.** The database's own rules check every request.
 
+### Maker and checker
+
+**Added to phase 2 on 25 December 2026, after the rest was built. Not implemented yet:** nothing in rules 22 to 28 is in the code. "Today" below means the code as built.
+
+The **maker** submits a draft and the **checker** decides on it. They are parts someone plays on one version, not roles: the four roles stay as they are. An Analyst or above can be the maker, and an Engineer or Owner the checker.
+
+22. **Every version has a Review Artifact, made by DataPier and frozen with it.** Nobody writes or edits it. It has three parts:
+    - **Data and PII manifest:** the columns included and left out, with left-out columns that may identify a person highlighted; the row count; where the data came from; the snapshot's SHA-256; and, for an existing product, what changed since v(N-1).
+    - **Specs with their SQL:** every chart spec and reviewed question spec beside the exact compiled SQL that runs when someone reads the version.
+    - **Pre-flight checks:** pass, warn or fail for unconfirmed definitions, columns with many missing values, broken charts and stale takeaways.
+23. **Submit for review** takes an optional short release note ("What changed in v2") and asks the maker to confirm, before anything is uploaded, what leaves the browser and who can read it.
+24. **The checker chooses Approve & Publish or Request changes.** Request changes sends the draft back to the maker with a short note.
+25. **A last confirmation in plain English comes right before publishing,** such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs".
+26. **Publish to public asks the Owner to type the Data Product's name** before it becomes public.
+27. **Each publication leaves a sign-off record that never changes:** `maker`, `checker`, `timestamp`, `self_verified` (true or false), the release note, the snapshot hash and the hash of the compiled SQL. Checking your own work stays allowed in phase 2, for teams too small for a second person.
+28. **Left for phase 3:** a strict four-eyes setting ("Require a different reviewer"), and compliance packets exported as PDF or JSON.
+
 ## Consequences
 
 - **The first pillar has new wording.** The data is uploaded only through Promote or a share link. What does leave earlier is the metadata of saved work.
@@ -88,6 +105,22 @@ Each has a default that follows the locked decisions as written, so work can sta
 5. **Does each autosave write an audit event?** Default: yes, because every write is recorded. Saves are grouped, so it is one event per save and not one per click. An Owner can then see that someone saved work, though not what it holds.
 6. **What happens to the audit log when an Owner deletes the workspace?** Default: it is kept, closed, for a set time, and then deleted with the rest. The time is not chosen.
 7. **How does a copy without Supabase run?** Today an empty address turns sharing off and the rest works. Default: a hosted copy needs a project, and local development and tests use the in-memory stores with a test account.
+
+### From maker and checker (rules 22 to 28)
+
+These are where the new rules meet a rule above, or the code as built. The defaults hold until Kasi decides.
+
+8. **May the Review Artifact hold SQL text?** Rules 1, 13 and 15 keep SQL out of the metadata and the audit log. Default: yes, as evidence, stored apart from both, for people who may read drafts. Nothing ever runs from it: readers still compile the specs. SQL can name values used in filters, as specs already do.
+9. **May the names of left-out columns be uploaded?** Today they never leave the browser, and only the columns that go in are stored. The manifest needs them. Default: the name and whether it may identify a person, never a value or a type, and Promote says so before uploading.
+10. **How are missing values recorded?** Column statistics are refused in the metadata. Default: the artifact stores the column's name and pass, warn or fail, not the percentage. The threshold isn't chosen.
+11. **When is "before anything is uploaded"?** Today Promote uploads the data and asks for confirmation first, and Submit for review comes later and uploads nothing. Default: the confirmation stays in Promote, and Submit repeats what is already uploaded and who can read it.
+12. **Does a failed pre-flight check block publishing?** Today only an unchecked question does, and phase 3 brings errors that block. Default: the same in phase 2, and the last confirmation names each failure.
+13. **Must a draft be submitted before it is published?** Today an Engineer can publish a draft nobody submitted. Default: yes, and someone working alone does both steps.
+14. **Who is the maker when several people edited a draft?** Today a version is marked as the publisher's own work if they edited any of it. Default: the maker is whoever submitted it, and `self_verified` keeps today's wider meaning.
+15. **Where do the free-text notes go?** Audit events hold only fixed words. Default: the release note is in the sign-off record and the change note is with the draft; the audit events say only that they happened.
+16. **Is typing the name once enough?** Once a product is public, each later version is public as soon as an Engineer publishes it. Default: yes, and the last confirmation then says "to the public" instead of naming the workspace.
+17. **What does the button say?** Today it is "Verify & Publish", and readers see "Verified by". Default: the button becomes "Approve & Publish", and "Verified by" stays.
+18. **What does a purge leave?** Default: the sign-off record and the hashes stay, and the SQL text goes with the data.
 
 ## What the security review changed (25 December 2026)
 
