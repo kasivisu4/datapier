@@ -1,0 +1,53 @@
+// Who may do what in a Workspace. This table is the one place it is said: the stores follow it, and the screens read it
+// to show the right buttons. The database checks again, because a browser can't be trusted alone (ADR 0004). Pure.
+
+/** Each can do everything the ones before it can. */
+export const ROLES = ['viewer', 'analyst', 'engineer', 'owner'] as const;
+export type Role = (typeof ROLES)[number];
+
+/** Who acts. What an app says of itself: a server can only tell which person was signed in. */
+export const ACTOR_KINDS = ['person', 'agent', 'system'] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
+interface Rule {
+  /** The least role that may. */
+  least: Role;
+  /** The least role that may when the draft is their own. */
+  own?: Role;
+  /** Never done by an agent. */
+  personOnly?: true;
+}
+
+export const MAY = {
+  'version.read': { least: 'viewer' },
+  'draft.read': { least: 'engineer', own: 'analyst' },
+  'draft.create': { least: 'analyst', personOnly: true },
+  'draft.save': { least: 'engineer', own: 'analyst' },
+  'draft.submit': { least: 'engineer', own: 'analyst', personOnly: true },
+  'draft.delete': { least: 'owner', own: 'analyst', personOnly: true },
+  'review.record': { least: 'engineer', personOnly: true },
+  'connection.list': { least: 'engineer', personOnly: true },
+  'version.publish': { least: 'engineer', personOnly: true },
+  'version.withdraw': { least: 'owner', personOnly: true },
+  'version.purge': { least: 'owner', personOnly: true },
+  'product.public': { least: 'owner', personOnly: true },
+  'error.override': { least: 'owner', personOnly: true },
+  'member.manage': { least: 'owner', personOnly: true },
+  'audit.read': { least: 'owner' },
+  'workspace.delete': { least: 'owner', personOnly: true },
+} as const satisfies Record<string, Rule>;
+export type Act = keyof typeof MAY;
+
+export const isRole = (v: unknown): v is Role => (ROLES as readonly unknown[]).includes(v);
+export const atLeast = (role: Role, least: Role) => ROLES.indexOf(role) >= ROLES.indexOf(least);
+
+/** Whether a member may. No role, as for someone who was removed, may do nothing. */
+export function may(role: Role | null | undefined, act: Act, { own = false, by = 'person' }: { own?: boolean; by?: ActorKind } = {}): boolean {
+  const rule: Rule = MAY[act];
+  if (!role || !isRole(role) || (rule.personOnly && by !== 'person')) return false;
+  return atLeast(role, rule.least) || (own && !!rule.own && atLeast(role, rule.own));
+}
+
+/** Whether giving `userId` this role, or none, would leave nobody in charge. */
+export const leavesNoOwner = (members: { userId: string; role: Role }[], userId: string, role: Role | null) =>
+  role !== 'owner' && !members.some((m) => m.role === 'owner' && m.userId !== userId);

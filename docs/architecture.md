@@ -613,6 +613,7 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
 4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec (**built**: `core/questionSpec.ts`, and `compileQuestion` in `spec/compile.ts`).
    **Versions** (**built**, `spec/versions.ts`): the spec format, the compiler and each Domain pack have a number. A published Version names the three that made it, and `madeBy` gives back exactly those or refuses; it never takes the nearest. `spec/golden/` holds the SQL each writes and the rows it gives. Changing SQL that compiled before means a new number, the old code kept beside the new, and a new golden file.
    **Metadata of a Data Product** (**built**, not used by the app yet: `core/metadata.ts`): the schema of what is stored, made of the same parts as a share link's, but with no place for SQL, rows, results or a column's statistics. An unknown field is refused, not dropped. `datasets[]` is a list, of one for now, and every chart and question names its `datasetId`. `toMetadata` says what it left out, and why.
+   **Roles** (**built**, not used by the app yet: `core/roles.ts`): one table, `MAY`, says the least role for each act, the least when the draft is your own, and what an agent never does. `leavesNoOwner` protects the last Owner.
 5. `split` and `top`+`other` in the compiler, which closes the split-values and axis-range gaps. Filters have their own plan: see Filters below.
 
 ## Filters
