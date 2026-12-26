@@ -65,6 +65,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Build, Brief and the line on trust count the same assumed definitions. Before, each left out some that another counted.
 - Promote no longer says your data goes to Supabase in a copy of DataPier that isn't connected to one. There, the draft stays in the tab.
 - Opening a share link needs an account in the database too, not only on screen.
 - A share link could be made from an open Data Product through Settings. It is refused now: a Data Product has a link of its own.
