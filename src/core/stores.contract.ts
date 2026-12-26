@@ -213,6 +213,35 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: saved work`, () => {
+    it('comes back to the person who saved it, the last one only, and nobody else sees it', async () => {
+      const t = await team(make), m = t.viewer.metadata;
+      expect(await m.getWork(t.ws)).toBeNull();
+      await m.saveWork(ask(), t.ws, doc());
+      const second = doc((d) => { d.layout.header = { title: 'Second' }; }), { savedAt } = await m.saveWork(ask(), t.ws, second);
+      expect(await m.getWork(t.ws)).toEqual({ metadata: second, savedAt });
+      expect(await t.owner.metadata.getWork(t.ws)).toBeNull();
+      expect(await t.owner.metadata.listProducts(t.ws)).toEqual([]);
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'work.save', actor: { id: t.userId('viewer') }, details: { charts: 1, questions: 1, columns: 1 } });
+      await m.deleteWork(ask(), t.ws);
+      await m.deleteWork(ask(), t.ws);
+      expect(await m.getWork(t.ws)).toBeNull();
+      expect((await t.events()).filter((e) => e.action === 'work.delete')).toHaveLength(1);
+    });
+    it('holds only what the schema lists, is refused to an outsider, and goes with the person', async () => {
+      const t = await team(make), m = t.viewer.metadata, rows = { ...doc(), rows: [[1]] };
+      await fails(m.saveWork(ask(), t.ws, rows), 'invalid');
+      await fails(t.outsider.metadata.saveWork(ask(), t.ws, doc()), 'missing');
+      await fails(t.outsider.metadata.getWork(t.ws), 'missing');
+      await m.saveWork(ask(), t.ws, doc());
+      await m.removeMember(ask(), t.ws, t.userId('viewer'));
+      await fails(m.getWork(t.ws), 'missing');
+      const { id } = await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('viewer'), role: 'viewer' });
+      await m.join(ask(), id);
+      expect(await m.getWork(t.ws)).toBeNull();
+    });
+  });
+
   describe(`${name}: drafts`, () => {
     it('a save is refused if someone else changed the draft first, and changes nothing', async () => {
       const t = await team(make), at = await t.draft();

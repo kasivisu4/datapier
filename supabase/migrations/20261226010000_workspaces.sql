@@ -39,6 +39,17 @@ create table public.invites (
 );
 create index invites_email_idx on public.invites (email);
 
+-- What someone is working on in Explore, so that it comes back on another computer: one for each person in a workspace. Its
+-- data stays in their browser. Only they can read it.
+create table public.works (
+  workspace_id uuid not null,
+  user_id uuid not null,
+  metadata jsonb not null,
+  saved_at timestamptz not null default clock_timestamp(),
+  primary key (workspace_id, user_id),
+  foreign key (workspace_id, user_id) references public.members (workspace_id, user_id) on delete cascade
+);
+
 create table public.products (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id),
@@ -154,6 +165,7 @@ create trigger reviews_stay before insert or update or delete on public.reviews 
 -- The table in src/core/roles.ts. A test checks that the two say the same.
 create table private.may (act text primary key, lowest text not null, own text, person_only boolean not null default false);
 insert into private.may (act, lowest, own, person_only) values
+  ('work.save', 'viewer', null, false),
   ('version.read', 'viewer', null, false),
   ('draft.read', 'engineer', 'analyst', false),
   ('draft.create', 'analyst', null, true),
@@ -211,6 +223,7 @@ $$;
 alter table public.workspaces enable row level security;
 alter table public.members enable row level security;
 alter table public.invites enable row level security;
+alter table public.works enable row level security;
 alter table public.products enable row level security;
 alter table public.versions enable row level security;
 alter table public.version_files enable row level security;
@@ -218,13 +231,14 @@ alter table public.reviews enable row level security;
 alter table public.audit_events enable row level security;
 alter table private.may enable row level security;
 
-revoke all on public.workspaces, public.members, public.invites, public.products, public.versions, public.version_files, public.reviews, public.audit_events from public, anon, authenticated;
-grant select on public.workspaces, public.members, public.invites, public.products, public.versions, public.version_files, public.reviews, public.audit_events to authenticated;
+revoke all on public.workspaces, public.members, public.invites, public.works, public.products, public.versions, public.version_files, public.reviews, public.audit_events from public, anon, authenticated;
+grant select on public.workspaces, public.members, public.invites, public.works, public.products, public.versions, public.version_files, public.reviews, public.audit_events to authenticated;
 
 create policy "Members see their workspace" on public.workspaces for select to authenticated using (private.role_in(id) is not null);
 create policy "People see their own membership, and Owners everyone's" on public.members for select to authenticated
   using ((user_id = (select private.me()) and private.role_in(workspace_id) is not null) or private.may(private.role_in(workspace_id), 'member.manage'));
 create policy "Owners see who is invited" on public.invites for select to authenticated using (private.may(private.role_in(workspace_id), 'member.manage'));
+create policy "People see their own work" on public.works for select to authenticated using (user_id = private.me() and private.role_in(workspace_id) is not null);
 create policy "Members see a product through a version they may open" on public.products for select to authenticated
   using (private.role_in(workspace_id) is not null and exists (select 1 from public.versions v where v.product_id = products.id));
 create policy "Versions are read by role, and drafts by few" on public.versions for select to authenticated using (private.may_open(product_id, version));
@@ -320,9 +334,9 @@ as $$
 $$;
 
 -- The files of a draft, each already uploaded, with the size it really has. Refuses metadata the schema doesn't allow.
-create function private.checked_content(ws uuid, m jsonb, files jsonb) returns jsonb language plpgsql stable security definer set search_path = ''
+create function private.check_metadata(m jsonb) returns void language plpgsql stable security definer set search_path = ''
 as $$
-declare said text; s jsonb; out jsonb := '[]'; f record; size bigint;
+declare said text; s jsonb;
 begin
   select schema into s from private.metadata_schemas where v = case when jsonb_typeof(m -> 'v') = 'number' then (m ->> 'v')::numeric end;
   said := case when s is null then 'Its format isn''t known.' when octet_length(m::text) > 4000000 then 'It is too large.' else private.wrong(s, m, 'metadata') end;
@@ -330,9 +344,16 @@ begin
   if said is null and exists (select 1 from (select t ->> 'id' as id, 1 as k from jsonb_array_elements(m #> '{layout,tiles}') t union all select q ->> 'id', 2 from jsonb_array_elements(m -> 'questions') q union all select b ->> 'id', 3 from jsonb_array_elements(m -> 'brief') b) x group by k, id having count(*) > 1) then said := 'Two of its parts have the same id.'; end if;
   if said is null and exists (select 1 from (select t ->> 'datasetId' as d from jsonb_array_elements(m #> '{layout,tiles}') t union all select q ->> 'datasetId' from jsonb_array_elements(m -> 'questions') q) x
     where d is not null and not exists (select 1 from jsonb_array_elements(m -> 'datasets') e where e ->> 'id' = d)) then said := 'It reads a dataset that isn''t in its list.'; end if;
-  if said is null and (jsonb_typeof(files) is distinct from 'array'
-    or (select jsonb_agg(d -> 'id' order by d ->> 'id') from jsonb_array_elements(m -> 'datasets') d) is distinct from (select jsonb_agg(x -> 'datasetId' order by x ->> 'datasetId') from jsonb_array_elements(files) x)) then said := 'Each dataset needs one file.'; end if;
   if said is not null then perform private.fail('invalid', 'This can''t be stored: ' || said); end if;
+end $$;
+
+create function private.checked_content(ws uuid, m jsonb, files jsonb) returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare out jsonb := '[]'; f record; size bigint;
+begin
+  perform private.check_metadata(m);
+  if jsonb_typeof(files) is distinct from 'array'
+    or (select jsonb_agg(d -> 'id' order by d ->> 'id') from jsonb_array_elements(m -> 'datasets') d) is distinct from (select jsonb_agg(x -> 'datasetId' order by x ->> 'datasetId') from jsonb_array_elements(files) x) then perform private.fail('invalid', 'This can''t be stored: each dataset needs one file.'); end if;
   for f in select x ->> 'datasetId' as id, x ->> 'sha256' as sha from jsonb_array_elements(files) x order by 1 loop
     select (o.metadata ->> 'size')::bigint into size from storage.objects o where o.bucket_id = 'snapshots' and o.name = ws::text || '/' || f.sha;
     if not found then perform private.fail('missing', 'The data wasn''t uploaded, or was cleaned up. Upload it again.'); end if;
@@ -549,6 +570,34 @@ begin
   perform private.keep_an_owner(workspace, person, null);
   delete from public.members m where m.workspace_id = workspace and m.user_id = person;
   perform private.record(workspace, request_id, acted_by, role, 'member.remove', 'member', person, null, jsonb_build_object('role', was, 'left', leaving));
+end $$;
+
+create function public.save_work(request_id text, acted_by text, workspace uuid, metadata jsonb) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare role text := private.enter(workspace); at timestamptz := clock_timestamp();
+begin
+  perform private.allow(role, 'work.save', acted_by);
+  perform private.check_metadata(save_work.metadata);
+  insert into public.works (workspace_id, user_id, metadata, saved_at) values (workspace, private.me(), save_work.metadata, at)
+    on conflict (workspace_id, user_id) do update set metadata = excluded.metadata, saved_at = excluded.saved_at;
+  perform private.record(workspace, request_id, acted_by, role, 'work.save', 'member', private.me(), null, private.counts(save_work.metadata, '[]') - 'bytes' - 'snapshots');
+  return jsonb_build_object('savedAt', at);
+end $$;
+
+create function public.get_work(workspace uuid) returns jsonb language plpgsql stable set search_path = ''
+as $$
+begin
+  if private.role_in(workspace) is null then perform private.not_here('This workspace'); end if;
+  return (select jsonb_build_object('metadata', w.metadata, 'savedAt', w.saved_at) from public.works w where w.workspace_id = workspace and w.user_id = private.me());
+end $$;
+
+create function public.delete_work(request_id text, acted_by text, workspace uuid) returns void language plpgsql security definer set search_path = ''
+as $$
+declare role text := private.enter(workspace);
+begin
+  perform private.allow(role, 'work.save', acted_by);
+  delete from public.works w where w.workspace_id = workspace and w.user_id = private.me();
+  if found then perform private.record(workspace, request_id, acted_by, role, 'work.delete', 'member', private.me(), null, '{}'); end if;
 end $$;
 
 create function public.list_products(workspace uuid) returns jsonb language plpgsql stable security definer set search_path = ''
@@ -820,12 +869,12 @@ grant execute on function private.me(), private.role_in(uuid), private.may(text,
   private.fail(text, text), private.not_allowed(), private.not_here(text) to authenticated;
 
 revoke all on function
-  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
+  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   from public, anon;
 grant execute on function
-  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
+  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   to authenticated;

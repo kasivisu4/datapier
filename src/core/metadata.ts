@@ -94,6 +94,9 @@ export function readMetadata(json: unknown): ProductMetadata {
   return doc;
 }
 
+/** The Layout in it, as the dashboard keeps one. */
+export const layoutOfMetadata = ({ layout }: Pick<ProductMetadata, 'layout'>): Layout => ({ ...layout, tiles: layout.tiles.map(({ datasetId: _, ...t }) => t as Tile) });
+
 export interface LeftOut { id: string; why: string }
 
 /**

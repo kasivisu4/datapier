@@ -19,6 +19,8 @@ interface Rule {
 }
 
 export const MAY = {
+  /** Their own work in Explore, which nobody else sees. */
+  'work.save': { least: 'viewer' },
   'version.read': { least: 'viewer' },
   'draft.read': { least: 'engineer', own: 'analyst' },
   'draft.create': { least: 'analyst', personOnly: true },

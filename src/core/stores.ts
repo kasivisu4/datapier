@@ -34,6 +34,9 @@ export type ReviewKind = (typeof REVIEW_KINDS)[number];
 export interface ReviewItem { kind: ReviewKind; item: string }
 export interface Review extends ReviewItem { by: Person; at: string }
 
+/** What someone is working on in Explore, without its data. Only they see it. */
+export interface SavedWork { metadata: ProductMetadata; savedAt: string }
+
 export interface ProductContent { metadata: ProductMetadata; snapshots: SnapshotRef[] }
 
 /** Which draft, and how it was when you last saw it. */
@@ -95,6 +98,11 @@ export interface MetadataStore {
   setRole(ask: Ask, workspaceId: string, userId: string, role: Role): Promise<void>;
   /** Yourself too: anyone may leave, but the last Owner. */
   removeMember(ask: Ask, workspaceId: string, userId: string): Promise<void>;
+
+  /** One for each person in a workspace: the next takes its place. */
+  saveWork(ask: Ask, workspaceId: string, metadata: ProductMetadata): Promise<{ savedAt: string }>;
+  getWork(workspaceId: string): Promise<SavedWork | null>;
+  deleteWork(ask: Ask, workspaceId: string): Promise<void>;
 
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */

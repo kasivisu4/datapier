@@ -199,10 +199,10 @@ export function readShare(json: unknown, packIds: readonly string[]): SharedDoc 
 }
 
 /**
- * The Brief of a share, over the data that came with it: drafted from that data, then given the choices the
+ * The Brief of a share, or of saved metadata, over its data: drafted from that data, then given the choices the
  * share made. A column or option the data doesn't offer is left as drafted.
  */
-export function briefFrom(share: SharedDoc, pack: DomainPack, profile: DatasetProfile): Brief {
+export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'>, pack: DomainPack, profile: DatasetProfile): Brief {
   const columns = new Set(profile.columns.map((c) => c.name));
   const roleIds = new Set(pack.roles.map((r) => r.id));
   // A role's value becomes a column name in SQL, and the Brief takes any: only real columns get past here.

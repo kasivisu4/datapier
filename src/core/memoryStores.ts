@@ -1,14 +1,14 @@
 // Both stores in memory, for tests and for working without a database. Every request looks the person up in the members
 // again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
-import { MetadataError, readMetadata } from './metadata';
+import { MetadataError, readMetadata, type ProductMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
-import { checked, emailOf, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SnapshotStore, type Stores, type VersionLine } from './stores';
+import { checked, emailOf, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SavedWork, type SnapshotStore, type Stores, type VersionLine } from './stores';
 
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[] }
 interface HeldVersion extends PublishedVersion { state: VersionLine['state'] }
 interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
   /** The stores as this person sees them. */
@@ -19,9 +19,9 @@ export interface MemoryCloud {
 
 const missing = (what: string) => new StoreError('missing', `${what} isn't here, or you can't open it.`);
 const notAllowed = () => new StoreError('refused', "Your role in this workspace doesn't allow that. Ask an Owner.");
+const held = (m: ProductMetadata) => ({ charts: m.layout.tiles.filter((t) => t.datasetId !== undefined).length, questions: m.questions.length, columns: m.datasets.reduce((n, d) => n + d.columns.length, 0) });
 const counts = ({ metadata: m, snapshots }: ProductContent) => ({
-  charts: m.layout.tiles.filter((t) => t.datasetId !== undefined).length, questions: m.questions.length,
-  columns: m.datasets.reduce((n, d) => n + d.columns.length, 0), bytes: snapshots.reduce((n, f) => n + f.bytes, 0), snapshots: snapshots.map((f) => f.sha256),
+  ...held(m), bytes: snapshots.reduce((n, f) => n + f.bytes, 0), snapshots: snapshots.map((f) => f.sha256),
 });
 const isLive = (v: HeldVersion) => v.state === 'published';
 const newest = (p: HeldProduct) => p.versions.findLast(isLive);
@@ -67,10 +67,12 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
+    function storable(given: ProductMetadata): ProductMetadata {
+      try { return readMetadata(structuredClone(given)); } catch (e) { throw e instanceof MetadataError ? new StoreError('invalid', e.message) : e; }
+    }
     /** What may be stored, with every dataset's file already saved. */
     function content(w: HeldWorkspace, given: ProductContent): ProductContent {
-      let metadata;
-      try { metadata = readMetadata(structuredClone(given.metadata)); } catch (e) { throw e instanceof MetadataError ? new StoreError('invalid', e.message) : e; }
+      const metadata = storable(given.metadata);
       const want = metadata.datasets.map((d) => d.id).sort(), have = given.snapshots.map((f) => f.datasetId).sort();
       if (JSON.stringify(want) !== JSON.stringify(have)) throw new StoreError('invalid', "This can't be stored: each dataset needs one file.");
       const snapshots = given.snapshots.map(({ datasetId, sha256: hash }) => {
@@ -116,7 +118,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], invites: [], products: [], audit: [], files: new Map() };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], invites: [], works: {}, products: [], audit: [], files: new Map() };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
         return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
@@ -128,7 +130,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'workspace.delete', ask);
         act(ask, w, 'workspace.delete', (next) => {
           const details = { members: next.members.length, products: next.products.length, files: next.files.size };
-          Object.assign(next, { deleted: true, members: [], invites: [], products: [], files: new Map() });
+          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, products: [], files: new Map() });
           return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
         });
       },
@@ -191,8 +193,22 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           if (!m) throw missing('This member');
           keepAnOwner(w, who, null);
           w.members = w.members.filter((x) => x !== m);
+          delete w.works[who];
           return { role: m.role, left };
         }, left);
+      },
+
+      async saveWork(ask, workspaceId, given) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'work.save', ask);
+        const kept = { metadata: storable(given), savedAt: now().toISOString() };
+        return act(ask, w, 'work.save', (next) => { next.works[userId] = kept; return { target: { kind: 'member', id: userId }, details: held(kept.metadata), result: { savedAt: kept.savedAt } }; });
+      },
+      async getWork(workspaceId) { return structuredClone(open(workspaceId).w.works[userId] ?? null); },
+      async deleteWork(ask, workspaceId) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'work.save', ask);
+        if (w.works[userId]) act(ask, w, 'work.delete', (next) => { delete next.works[userId]; return { target: { kind: 'member', id: userId }, details: {}, result: undefined }; });
       },
 
       async listProducts(workspaceId) {

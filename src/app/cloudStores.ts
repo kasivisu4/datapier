@@ -2,7 +2,7 @@
 // and turns its answers into the errors of core/stores.ts. Data is sent only by `snapshots.save`.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readMetadata } from '../core/metadata';
-import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SnapshotStore, type StoreProblem, type Stores } from '../core/stores';
+import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SavedWork, type SnapshotStore, type StoreProblem, type Stores } from '../core/stores';
 
 export type StoresClient = Pick<SupabaseClient, 'rpc' | 'storage'>;
 
@@ -50,6 +50,10 @@ export function cloudStores(client: () => Promise<StoresClient>): Stores {
     join: (ask, invitation) => act('join_workspace', ask, { invitation }),
     setRole: (ask, workspace, person, role) => act('set_role', ask, { workspace, person, new_role: role }),
     removeMember: (ask, workspace, person) => act('remove_member', ask, { workspace, person }),
+
+    saveWork: (ask, workspace, work) => act('save_work', ask, { workspace, metadata: work }),
+    async getWork(workspace) { const w = await rpc<SavedWork | null>('get_work', { workspace }); return w && { ...w, metadata: readMetadata(w.metadata) }; },
+    deleteWork: (ask, workspace) => act('delete_work', ask, { workspace }),
 
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {

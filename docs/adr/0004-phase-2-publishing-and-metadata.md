@@ -35,7 +35,7 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 
 | Role | Adds |
 | --- | --- |
-| Viewer | Read published versions, run reviewed questions, ask their own. Never sees Build or a draft |
+| Viewer | Work on their own data in Explore. Read published versions, run reviewed questions, ask their own. Never sees Build or a draft |
 | Analyst | Promote; edit, submit and delete their own drafts |
 | Engineer | Review any draft, preview as an executive, confirm definitions, review questions, list shared connections (the address, never a password), Verify & Publish |
 | Owner | Manage members and roles, withdraw a version, Publish to public, view the audit log, purge a version's data, override a blocking error, delete any draft, delete the workspace |

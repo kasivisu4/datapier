@@ -45,6 +45,8 @@ const DETAILS = {
   'member.add': s.object({ role, invite: id }),
   'member.role': s.object({ from: role, to: role }),
   'member.remove': s.object({ role, left: yes }),
+  'work.save': s.object({ charts: count, questions: count, columns: count }),
+  'work.delete': s.object({}),
   'draft.create': s.object(held),
   'draft.save': s.object({ ...held, checksDropped: count }),
   'draft.submit': s.object({ revision: count }),

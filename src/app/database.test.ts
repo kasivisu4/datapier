@@ -7,7 +7,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'products', 'versions', 'version_files', 'reviews', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'products', 'versions', 'version_files', 'reviews', 'audit_events'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -80,6 +80,13 @@ describe('Going around the app', () => {
     expect((await sql(t.analyst, 'select version from public.versions')).rows).toEqual([{ version: 1 }]);
     await t.publish();
     expect((await sql(t.viewer, 'select state from public.versions')).rows).toEqual([{ state: 'published' }]);
+  });
+  it('nobody reads what someone else is working on, not even an Owner', async () => {
+    const t = await team();
+    expect((await act(t.viewer, 'save_work', { workspace: t.ws, metadata: doc() })).error).toBeNull();
+    expect((await sql(t.viewer, 'select 1 from public.works')).rows).toHaveLength(1);
+    for (const who of [t.owner, t.engineer, t.outsider]) expect((await sql(who, 'select * from public.works')).rows).toEqual([]);
+    expect((await act(t.viewer, 'save_work', { workspace: t.ws, metadata: { ...doc(), rows: [] } })).error!.code).toBe('PT422');
   });
   it('someone removed reads nothing from their next request on', async () => {
     const t = await team();
