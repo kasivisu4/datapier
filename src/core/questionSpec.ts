@@ -27,11 +27,13 @@ export const questionTile = (id: string, q: QuestionSpec): Tile => ({
 /** How the answer is drawn in the conversation. Groups in a group need two columns of names, which only a table shows. */
 export const answerKind = (c: QuestionChart): 'line' | 'bar' | 'table' | 'number' => (c.color && c.mark !== 'number' ? 'table' : c.mark === 'point' ? 'bar' : c.mark);
 
+export const SQL_STAYS = "Written as SQL, so it can't be part of a Data Product.";
+
 /**
  * Why a Tile can't be part of a Data Product, or null when it can. Its SQL was written by hand or by a model, so
  * nothing says which definitions it follows, and only specs are published.
  */
-export const staysHere = (t: Tile): string | null => (t.source.kind === 'sql' || t.source.kind === 'answer' ? "Written as SQL, so it can't be part of a Data Product." : null);
+export const staysHere = (t: Tile): string | null => (t.source.kind === 'sql' || t.source.kind === 'answer' ? SQL_STAYS : null);
 
 /** Whether a title promises a percentage of something. */
 export const saysShare = (title: string) => /\b(share|percent|percentage|proportion)s?\b|%/i.test(title);

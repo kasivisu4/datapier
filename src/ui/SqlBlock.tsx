@@ -1,6 +1,6 @@
 // SQL shown for reading and reuse: laid out by clause, keywords marked, with Copy and Open in SQL.
 import { useMemo, useState } from 'react';
-import type { QuestionSpec } from '../core/questionSpec';
+import { SQL_STAYS, type QuestionSpec } from '../core/questionSpec';
 import { formatSql } from '../core/sqlFormat';
 import { specYaml } from '../spec/specYaml';
 import { run } from '../tools';
@@ -34,7 +34,7 @@ function highlight(line: string) {
 
 /** What an answer was made from: its spec beside the SQL DataPier wrote from it, or the SQL a model wrote. */
 export function AnswerSource({ spec, sql, className }: { spec?: QuestionSpec; sql: string; className?: string }) {
-  if (!spec) return <SqlBlock sql={sql} className={className} />;
+  if (!spec) return <div className={className}><SqlBlock sql={sql} />{sql && <p data-stays className="mt-1 text-[11px] text-muted">{SQL_STAYS}</p>}</div>;
   const { mark, x, y, color, filter } = spec.chart;
   const text = specYaml(JSON.parse(JSON.stringify({ mark, x, y, color, filter })) as Record<string, unknown>);
   return (
