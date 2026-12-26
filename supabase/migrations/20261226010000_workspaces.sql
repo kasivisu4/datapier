@@ -864,7 +864,8 @@ begin
   perform private.record(ws, request_id, acted_by, role, 'product.public', 'product', product, null, jsonb_build_object('public', is_public));
 end $$;
 
-create function public.audit_log(workspace uuid, after bigint default 0, most int default 200) returns jsonb language plpgsql stable set search_path = ''
+-- Oldest first. With `before`, the last ones there were before that.
+create function public.audit_log(workspace uuid, after bigint default 0, most int default 200, before bigint default null) returns jsonb language plpgsql stable set search_path = ''
 as $$
 declare role text := private.role_in(workspace);
 begin
@@ -872,7 +873,7 @@ begin
   if not private.may(role, 'audit.read') then perform private.not_allowed(); end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('seq', e.seq, 'at', e.at, 'workspaceId', e.workspace_id, 'requestId', e.request_id, 'actor', jsonb_build_object('kind', e.actor_kind, 'id', e.actor_id), 'roleAtTime', e.role_at_time, 'action', e.action,
       'target', jsonb_build_object('kind', e.target_kind, 'id', e.target_id) || case when e.target_version is null then '{}' else jsonb_build_object('version', e.target_version) end, 'details', e.details) order by e.seq), '[]')
-    from (select * from public.audit_events a where a.workspace_id = workspace and a.seq > after order by a.seq limit least(greatest(most, 0), 1000)) e);
+    from (select * from public.audit_events a where a.workspace_id = workspace and a.seq > after and (audit_log.before is null or a.seq < audit_log.before) order by case when audit_log.before is null then a.seq else -a.seq end limit least(greatest(most, 0), 1000)) e);
 end $$;
 
 -- ---------- The data ----------
@@ -949,10 +950,10 @@ grant execute on function private.me(), private.role_in(uuid), private.may(text,
 revoke all on function
   public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.list_connections(uuid), public.add_connection(text, text, uuid, text, text), public.remove_connection(text, text, uuid, uuid), public.origin_json(uuid, int), public.create_draft(text, text, uuid, jsonb, jsonb, uuid, jsonb), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
-  public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
+  public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int, bigint), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   from public, anon;
 grant execute on function
   public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.save_work(text, text, uuid, jsonb), public.get_work(uuid), public.delete_work(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.list_connections(uuid), public.add_connection(text, text, uuid, text, text), public.remove_connection(text, text, uuid, uuid), public.origin_json(uuid, int), public.create_draft(text, text, uuid, jsonb, jsonb, uuid, jsonb), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
-  public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
+  public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int, bigint), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   to authenticated;

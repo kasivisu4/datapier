@@ -51,7 +51,7 @@ function SignIn() {
 }
 
 function Links() {
-  const built = useApp((s) => s.built && s.phase === 'ready');
+  const built = useApp((s) => s.built && s.phase === 'ready' && !s.product), product = useApp((s) => !!s.product);
   const [links, setLinks] = useState<SavedShare[] | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -59,6 +59,7 @@ function Links() {
   useEffect(() => void refresh(), []);
   return (
     <>
+      {product && <p className="mt-2 text-xs text-ink-2">A Data Product has its own link, for the people who may read it: Copy link, over the dashboard.</p>}
       {built && (made ? <Made id={made} /> : <Create onMade={(id) => { setMade(id); void refresh(); }} />)}
       <h3 className="mt-5 text-xs font-semibold">Your links</h3>
       {error && <Problem>{error}</Problem>}

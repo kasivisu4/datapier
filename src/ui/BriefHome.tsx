@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { loadProducts, useProducts } from '../app/products';
 import { iMay, roleIn, useWorkspace } from '../app/person';
+import { useApp } from '../app/store';
 import { run } from '../tools';
 import { Button } from './primitives';
 import { day } from './Trust';
@@ -19,14 +20,14 @@ export function BriefHome() {
   const { lines, loaded, problem } = useProducts(), team = useWorkspace((s) => s.current?.name);
   useWorkspace(roleIn);
   const [opening, setOpening] = useState('');
-  const { busy, error, act } = useAct();
+  const { busy, error, act } = useAct(), unopened = useApp((s) => s.error);
   const ready = lines.flatMap((l) => { const v = l.versions.find((x) => x.state === 'published'); return v ? [{ ...l, v }] : []; });
   return (
     <div className="mx-auto w-full max-w-[640px] px-6 py-12 max-sm:px-4">
       <h1 className="text-[22px] font-semibold tracking-[-0.02em]">{ready.length || !loaded ? 'What do you want to read?' : 'Nothing is published yet'}</h1>
       <p className="mt-1 text-[13px] text-ink-2">{ready.length ? `Published in ${team}, each checked by the person named.` : loaded ? 'Dashboards appear here once an Engineer has checked and published them.' : 'Looking…'}</p>
       {problem && <><Problem>{problem}</Problem><Button className="mt-3" onClick={() => void loadProducts()}>Try again</Button></>}
-      {error && <Problem>{error}</Problem>}
+      {(error || unopened) && <Problem>{error || unopened}</Problem>}
       {!!ready.length && (
         <ul className="card mt-6 divide-y divide-line overflow-hidden">
           {ready.map((l) => (

@@ -14,6 +14,7 @@ import { checkPeople } from './people.mjs';
 import { checkProducts } from './products.mjs';
 import { checkPublishing } from './publish.mjs';
 import { checkReading } from './read.mjs';
+import { checkOwning } from './own.mjs';
 import { fakeWeb } from './fake-web.mjs';
 import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
@@ -655,7 +656,7 @@ const commands = {
         await click('Delete');
         await shot('delete');
         await click('Delete link and data');
-        await see('None yet.');
+        await until('no link in the list', () => page.eval(`document.querySelector('[role=dialog][aria-label="Share"]')?.innerText.includes('None yet.')`));
         must('the file and the link are gone', cloud.files.size === 0 && cloud.shares.size === 0);
         await page.send('Page.navigate', { url: 'about:blank' });
         await page.send('Page.navigate', { url: link });
@@ -714,6 +715,18 @@ const commands = {
     await withApp(async ({ page, out, url, cloud }) => {
       try {
         await checkReading({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** What an Owner decides: versions, public, the audit log, the workspace. The checks are in own.mjs. */
+  async own() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkOwning({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

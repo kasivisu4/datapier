@@ -97,7 +97,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     },
     setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
 
-    auditLog: (workspace, { after = 0, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit }),
+    auditLog: (workspace, { after = 0, before, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit, ...(before === undefined ? {} : { before }) }),
   };
 
   const snapshots: SnapshotStore = {

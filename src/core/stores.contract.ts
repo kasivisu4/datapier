@@ -445,6 +445,8 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       expect(log.map((e) => e.action)).toEqual(['workspace.create', ...['', '', '', ''].flatMap(() => ['member.invite', 'member.add']), 'draft.create', 'review.record', 'version.publish', 'member.role']);
       expect(log[11]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false } });
       expect((await t.owner.metadata.auditLog(t.ws, { after: 11, limit: 1 })).map((e) => e.seq)).toEqual([12]);
+      expect((await t.owner.metadata.auditLog(t.ws, { before: Number.MAX_SAFE_INTEGER, limit: 2 })).map((e) => e.seq)).toEqual([12, 13]);
+      expect((await t.owner.metadata.auditLog(t.ws, { before: 3, limit: 50 })).map((e) => e.seq)).toEqual([1, 2]);
     });
     it('says when an agent saved', async () => {
       const t = await team(make), at = await t.draft();

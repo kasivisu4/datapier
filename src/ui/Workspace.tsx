@@ -10,6 +10,7 @@ import type { Invite, Member } from '../core/stores';
 import { run } from '../tools';
 import { Avatar } from './People';
 import { InviteRow, NewWorkspace, Problem, useAct } from './Welcome';
+import { AuditLog, DeleteWorkspace, ProductsSettings } from './Versions';
 import { Button, cx, useDismiss } from './primitives';
 import { field } from './startStyle';
 
@@ -87,11 +88,14 @@ export function WorkspaceSettings() {
       </div>
       {LOCAL && <p className="text-[12px] text-muted">This copy of DataPier has no accounts. What a workspace keeps is gone when you reload.</p>}
       {may(current.role, 'member.manage') && <People key={current.id} workspace={current.id} me={user.id} />}
-      {!LOCAL && (leaving ? (
+      {may(current.role, 'version.withdraw') && <ProductsSettings />}
+      {may(current.role, 'audit.read') && <AuditLog key={`log-${current.id}`} workspace={current.id} />}
+      {!LOCAL && <div className="flex flex-wrap items-start gap-3">{leaving ? (
         <div className="flex flex-wrap items-center gap-2 text-[13px]">Leave {current.name}? Only an Owner can let you back in.
           <Button size="sm" variant="danger" disabled={busy} onClick={() => void act(() => run('people.leave', {}))}>Leave</Button><Button size="sm" variant="ghost" onClick={() => setLeaving(false)}>Stay</Button>
         </div>
-      ) : <Button size="sm" variant="danger" onClick={() => setLeaving(true)}>Leave this workspace…</Button>)}
+      ) : <Button size="sm" variant="danger" onClick={() => setLeaving(true)}>Leave this workspace…</Button>}
+        {may(current.role, 'workspace.delete') && <DeleteWorkspace />}</div>}
       {error && <Problem>{error}</Problem>}
     </>
   );

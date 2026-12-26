@@ -190,6 +190,13 @@ export async function deleteDraft(id: string) {
 
 export const closeProduct = () => backToMyWork();
 
+// ---------- What stays published. For Owners ----------
+
+/** Readers get the version before. One that is open stays on screen until it is closed, here as for them. */
+export async function withdraw(product: string, version: number) { await stores().metadata.withdraw(asked(), product, version); await loadProducts(); }
+export async function purge(product: string, version: number) { const r = await stores().metadata.purge(asked(), product, version); await loadProducts(); return r; }
+export async function setPublic(product: string, isPublic: boolean) { await stores().metadata.setPublic(asked(), product, isPublic); await loadProducts(); }
+
 // ---------- Checking a draft, and publishing it ----------
 
 export async function check(item: ReviewItem, ok: boolean) {

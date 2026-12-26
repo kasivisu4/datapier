@@ -943,7 +943,7 @@
     {
       "id": "layout.openSettings",
       "group": "layout",
-      "summary": "Open the settings page at one section: workspace (your account, and who else is here); model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
+      "summary": "Open the settings page at one section: workspace (your account, who else is here, and what is published); model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -3423,6 +3423,28 @@
       }
     },
     {
+      "id": "people.deleteWorkspace",
+      "group": "people",
+      "summary": "Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
       "id": "product.promote",
       "group": "product",
       "summary": "Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.",
@@ -3737,6 +3759,80 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      }
+    },
+    {
+      "id": "product.withdraw",
+      "group": "product",
+      "summary": "Take a published version away from readers. They get the one before, if there is one.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "version"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.purge",
+      "group": "product",
+      "summary": "Delete a version's uploaded data for good. The record that it was published stays.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "version"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.setPublic",
+      "group": "product",
+      "summary": "Let anyone who signs in read the newest version of a Data Product, or only the workspace.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "public"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          }
+        }
       }
     },
     {

@@ -139,8 +139,8 @@ export interface MetadataStore {
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
 
-  /** Oldest first. */
-  auditLog(workspaceId: string, page?: { after?: number; limit?: number }): Promise<AuditEvent[]>;
+  /** Oldest first. With `before`, the last ones there were before that. */
+  auditLog(workspaceId: string, page?: { after?: number; before?: number; limit?: number }): Promise<AuditEvent[]>;
 }
 
 /** Files named by the SHA-256 of their exact bytes, in a workspace. A file counts for nothing until a draft names it. */

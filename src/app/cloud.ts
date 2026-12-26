@@ -114,6 +114,7 @@ const pathOf = (owner: string, id: string) => `${owner}/${id}.csv.gz`;
 
 /** Upload a copy of the loaded data and this dashboard. Returns the new link's id. */
 export async function createShare(title: string): Promise<string> {
+  if (useApp.getState().product) throw new Error("A share link can't be made from a Data Product: anyone with it could read data the workspace keeps. Use Copy link, over the dashboard.");
   const { user } = useAccount.getState();
   if (!user) throw new ShareError('Sign in first.');
   const { history, packId, fileName } = useApp.getState();

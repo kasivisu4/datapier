@@ -11,9 +11,9 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, askKept, check, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
 import { serverUrl } from '../core/clickhouse';
-import { asked, createWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
+import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
 import { REVIEW_KINDS } from '../core/audit';
 import type { ReviewKind } from '../core/stores';
@@ -1323,6 +1323,13 @@ const people = {
     args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
     run: ({ name }) => createWorkspace(name),
   }),
+  'people.deleteWorkspace': defineTool<{ name: string }, ToolContext>({
+    id: 'people.deleteWorkspace', group: 'people', effect: 'meaning', model: false, needs: 'workspace.delete',
+    keywords: ['delete the workspace'],
+    summary: 'Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
+    run: ({ name }) => deleteWorkspace(name),
+  }),
 };
 
 // ---------- product: Data Products, their drafts and versions. Only a person does these ----------
@@ -1436,6 +1443,27 @@ const product = {
     summary: 'Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.',
     args: () => s.object({}) as never,
     run: () => publishDraft(),
+  }),
+  'product.withdraw': defineTool<{ product: string; version: number }, ToolContext>({
+    id: 'product.withdraw', ...person, effect: 'meaning', needs: 'version.withdraw',
+    keywords: ['withdraw a version', 'unpublish'],
+    summary: 'Take a published version away from readers. They get the one before, if there is one.',
+    args: () => s.object({ product: s.string(), version: s.int({ min: 1 }) }),
+    run: ({ product, version }) => withdraw(product, version),
+  }),
+  'product.purge': defineTool<{ product: string; version: number }, ToolContext>({
+    id: 'product.purge', ...person, effect: 'meaning', needs: 'version.purge',
+    keywords: ['delete the data of a version'],
+    summary: "Delete a version's uploaded data for good. The record that it was published stays.",
+    args: () => s.object({ product: s.string(), version: s.int({ min: 1 }) }),
+    run: ({ product, version }) => purge(product, version),
+  }),
+  'product.setPublic': defineTool<{ product: string; public: boolean }, ToolContext>({
+    id: 'product.setPublic', ...person, effect: 'meaning', needs: 'product.public',
+    keywords: ['publish to public', 'make private'],
+    summary: 'Let anyone who signs in read the newest version of a Data Product, or only the workspace.',
+    args: () => s.object({ product: s.string(), public: s.bool() }),
+    run: ({ product, public: open }) => setPublic(product, open),
   }),
   'product.addConnection': defineTool<{ name: string; url: string }, ToolContext>({
     id: 'product.addConnection', ...person, effect: 'meaning', needs: 'connection.list',

@@ -15,6 +15,8 @@ Versions are `major.minor.patch`. Until 1.0:
 - **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
 - **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
 - **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.
+- **What stays published.** In Settings, an Owner withdraws a version, deletes its data for good, or lets anyone who signs in read a Data Product. Each step says first what readers will see, or lose.
+- **The audit log**, for Owners: who did what in the workspace, and when. An Owner can also delete the workspace.
 - **Read in Brief.** Brief lists what the workspace has published. A dashboard opens with the name and picture of who verified it, and the questions kept with it answer without a model. A link to it opens for the people who may read it.
 - **How far to trust a number**, in one line under the dashboard and every answer: who verified it, that nobody reviewed the answer, or that it is a draft. Click it for what is behind it.
 - **Verify & Publish.** An Engineer checks a draft in Build: its definitions, the words on it, and each question with its SQL and result. **Preview** shows it as a Viewer will see it. Published under the Engineer's name, a version never changes.
@@ -62,6 +64,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- A share link could be made from an open Data Product through Settings. It is refused now: a Data Product has a link of its own.
 - The note that newer months look lower because their loans are new shows only while they are lower. Before, it stayed under a flat line, such as 100% in every month with only charged-off loans.
 - Making a chart taller or shorter no longer upsets it or the one beside it. A color legend stays inside its card, clear of the axis title. A title on two lines no longer sets one plot lower than its neighbour's. The chart beside the one being resized keeps its size, names down the side of a chart no longer touch when it is short, and the hint under a histogram is not cut off mid-word.
 - Filters picked quickly one after another are all kept. Before, the second click could replace the first. The filters in force are now in the line under Explore's headline numbers, so the filters and charts no longer move down when the first one is set.

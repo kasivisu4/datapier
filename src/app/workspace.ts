@@ -77,6 +77,17 @@ export async function leaveWorkspace() {
   await loadWorkspaces();
 }
 
+/** For everyone in it. `name`: what the person typed, so that it isn't done by mistake. */
+export async function deleteWorkspace(name: string) {
+  const { current } = useWorkspace.getState();
+  if (!current) return;
+  if (name !== current.name) throw new Error("That isn't the workspace's name.");
+  await stores().metadata.deleteWorkspace(asked(), current.id);
+  // Nor may this browser keep the work that was in it.
+  await (await import('./autosave')).clearSaved();
+  await loadWorkspaces();
+}
+
 /** A role changed or taken away by an Owner is found when the person comes back to the tab. */
 const FRESH_MS = 60_000;
 let looked = 0;

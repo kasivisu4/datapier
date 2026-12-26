@@ -338,10 +338,11 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         });
       },
 
-      async auditLog(workspaceId, { after = 0, limit = 200 } = {}) {
+      async auditLog(workspaceId, { after = 0, before, limit = 200 } = {}) {
         const { w, role } = open(workspaceId);
         if (!may(role, 'audit.read')) throw notAllowed();
-        return structuredClone(w.audit.filter((e) => e.seq > after).slice(0, Math.min(limit, 1000)));
+        const held = w.audit.filter((e) => e.seq > after && (before === undefined || e.seq < before)), most = Math.min(limit, 1000);
+        return structuredClone(before === undefined ? held.slice(0, most) : held.slice(Math.max(0, held.length - most)));
       },
     };
 
