@@ -12,7 +12,7 @@ Versions are `major.minor.patch`. Until 1.0:
 ### Added
 
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
-- **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept.
+- **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept, and signing in asks before it is discarded.
 - **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
 - **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
 - **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { saveNow } from '../app/autosave';
 import { signOut } from '../app/cloud';
 import { useAccount, useWorkspace } from '../app/person';
-import { DEMO, leaveDemo } from '../app/demo';
+import { DEMO } from '../app/demo';
+import { askToLeaveDemo } from '../app/demoWork';
 import { loadWorkspaces, LOCAL, stores } from '../app/workspace';
 import { may, ROLE_INFO, ROLES, type Role } from '../core/roles';
 import type { Invite, Member } from '../core/stores';
@@ -61,7 +62,7 @@ export function AccountLine({ wide, onGo }: { wide: boolean; onGo: () => void })
           <div className="mt-1 border-t border-line pt-1">
             <button className={item} onClick={() => { close(); onGo(); void run('layout.openSettings', { section: 'workspace' }); }}>{may(current.role, 'member.manage') ? 'People and roles' : 'About this workspace'}</button>
             {!LOCAL && <button className={item} onClick={() => void leaveAccount()}>Sign out</button>}
-            {DEMO && <button className={item} onClick={leaveDemo}>Leave the demo and sign in</button>}
+            {DEMO && <button className={item} onClick={() => { close(); askToLeaveDemo(); }}>Leave the demo and sign in</button>}
           </div>
         </div>
       )}
@@ -87,7 +88,7 @@ export function WorkspaceSettings() {
         <Avatar person={user} />
         <div className="min-w-0 flex-1"><p className="truncate font-medium">{current.name}</p><p className="text-[12px] text-muted">{user.name} · {ROLE_INFO[current.role].label}. {ROLE_INFO[current.role].about}.</p></div>
         {!LOCAL && <Button size="sm" onClick={() => void leaveAccount()}>Sign out</Button>}
-        {DEMO && <Button size="sm" onClick={leaveDemo}>Sign in</Button>}
+        {DEMO && <Button size="sm" onClick={askToLeaveDemo}>Sign in</Button>}
       </div>
       {LOCAL && <p className="text-[12px] text-muted">{DEMO ? 'This is the demo: nothing is uploaded, and all of it is gone when you reload or sign in.' : 'This copy of DataPier has no accounts. What a workspace keeps is gone when you reload.'}</p>}
       {may(current.role, 'member.manage') && <People key={current.id} workspace={current.id} me={user.id} />}

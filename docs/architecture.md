@@ -807,7 +807,7 @@ A Data Product starts as a Draft made from someone's dashboard, in `app/products
 - **An Owner decides what stays published** in `ui/Versions.tsx`: withdraw, purge, public, the audit log and deleting the workspace. The database checks each one again. The log holds IDs and counts only; `core/auditWords.ts` puts today's names to them. A public product is read by its link, by anyone signed in, and only its newest version. Row-level security shows other workspaces nothing, so public products can't be listed; `get_published` answers for one ID.
 - **No share link from a Data Product**: `createShare` refuses while one is open.
 - **Without a Supabase project** the workspace is in memory with one fixed ID, so a reload finds the work saved in the browser.
-- **The demo** (`app/demo.ts`) is the same, chosen on the sign-in screen for one tab. The choice is read before anything else loads, so the project's address is empty and nothing can ask it. Work goes to memory instead of the browser's storage, which may hold someone's own.
+- **The demo** (`app/demo.ts`) is the same, chosen on the sign-in screen for one tab. The choice is read before anything else loads, so the project's address is empty and nothing can ask it. Work goes to memory instead of the browser's storage, which may hold someone's own. Every way out goes through `askToLeaveDemo`, which asks first if anything was done.
 - **The next version** is a new draft with the same file, or one made by `renew` in `spec/promote.ts`: the last version's metadata over new data with the same columns, with nothing confirmed.
 - **Listed Connections** hold a name and an address. Signing in stays in each person's browser.
 

@@ -5,7 +5,8 @@ import { copyFromClickHouse, isGuest, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
-import { DEMO, leaveDemo } from '../app/demo';
+import { DEMO } from '../app/demo';
+import { askToLeaveDemo } from '../app/demoWork';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
@@ -72,7 +73,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
           <button className={cx(ITEM, QUIET)} onClick={() => setTheme(next.id)} aria-label={`Theme: ${THEMES.find((t) => t.id === theme)!.label}. Change to ${next.label}`} title={`Change to ${next.label}`}>
             <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
           </button>
-          {wide && DEMO && <p className="flex items-center justify-between gap-2 px-2.5 pb-1.5 pt-1 text-[12px] text-muted">Nothing here is kept<button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title="Ends the demo" onClick={leaveDemo}>Sign in</button></p>}
+          {wide && DEMO && <p className="flex items-center justify-between gap-2 px-2.5 pb-1.5 pt-1 text-[12px] text-muted">Nothing here is kept<button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title="Ends the demo" onClick={askToLeaveDemo}>Sign in</button></p>}
           {wide && !DEMO && own && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
           <AccountLine wide={wide} onGo={onClose} />
           {!wide && <button className={cx(ITEM, QUIET)} onClick={fold} aria-label="Open the menu" title="Open the menu"><Icon name="fold" /></button>}

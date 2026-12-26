@@ -42,6 +42,17 @@ export async function checkDemo(app, driver) {
   await ready();
   must('closing it brings the dashboard back', !(await says('Verified by You')));
 
+  // Leaving loses it, so it is asked about: from the menu, and from the settings.
+  await click('Sign in');
+  await see('Leave the demo?');
+  await shot('4-leave');
+  await inDialog('Stay in the demo');
+  must('staying keeps it', await says('Nothing here is kept') && !(await page.eval(`!!document.querySelector('dialog[open]')`)));
+  await page.eval(`import('/src/tools/index.ts').then(({ runById }) => runById('layout.openSettings', { section: 'workspace' }, 'user'))`);
+  await clickOn(page, 'Sign in, in the settings', `document.querySelector('main button:not([aria-label]):is(button)') && [...document.querySelectorAll('main button')].find((b) => b.textContent === 'Sign in')`);
+  await see('Leave the demo?');
+  await inDialog('Stay in the demo');
+
   await page.eval('location.reload()');
   await until('the page to go', () => page.eval(`!document.querySelector('.mosaic-chart svg')`));
   await ready();
@@ -60,6 +71,7 @@ export async function checkDemo(app, driver) {
   await page.eval(IN_PAGE);
   await click('Try the demo');
   await ready();
+  // Nothing was done in this one, so nothing is asked.
   await click('Sign in');
   await see('Continue with GitHub', 20_000);
   must('signing in leaves the demo', !(await says('Nothing here is kept')) && await page.eval(`sessionStorage.getItem('datapier.demo') === null`));
