@@ -176,7 +176,7 @@ export function withMark(spec: ChartSpec, mark: Mark, ctx: EditContext): ChartPa
 export function notesThatFit(spec: ChartSpec): Note[] {
   const notes = spec.notes ?? [];
   if (spec.mark === 'bar' || spec.mark === 'point') return notes;
-  return notes.filter((n) => n.kind === 'line' && (spec.mark === 'line' || (spec.mark === 'histogram' && n.value !== 'overall')));
+  return notes.filter((n) => (n.kind === 'text' && (spec.mark === 'line' || spec.mark === 'histogram')) || n.kind === 'line' && (spec.mark === 'line' || (spec.mark === 'histogram' && n.value !== 'overall')));
 }
 
 /** Group by another column, keeping the order and limit. Dates start by month. */

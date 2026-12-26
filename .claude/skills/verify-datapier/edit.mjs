@@ -56,6 +56,7 @@ export async function checkEditor({ page, out }, drive) {
 
   await start('Average Confirmed by Country');
   await openTab(page, 'Data');
+  await until('the editor to show this chart', () => page.eval(`document.querySelector('aside[data-for]')?.innerText.includes('Average Confirmed by Country')`));
   const measured = async () => ((await page.eval(`document.querySelector('aside[data-for] select[aria-label="X axis"]').selectedOptions[0].textContent`)) .includes('Confirmed') ? 'X axis' : 'Y axis');
   await pick(await measured(), 'Deaths');
   await see('Average Deaths by Country');
@@ -159,6 +160,32 @@ export async function checkEditor({ page, out }, drive) {
   await clickOn(page, 'Add note', button('Add note'));
   await until('the note', () => ev(`${card()}.querySelector('.mosaic-chart svg:not(.sketch)').textContent.includes('Our focus')`), 8000);
   console.log('ok  a line and a note are drawn');
+  // Words on the plot: put there, dragged, moved with the arrows, and never outside the plot.
+  await type('Text on the chart', 'Ports were shut in 2024');
+  await clickOn(page, 'Add text', button('Add text'));
+  await until('a number to be refused', () => ev(`document.querySelector('[role=alert]')?.textContent.includes("can't contain numbers")`), 8000);
+  await type('Text on the chart', 'Most of these are ports');
+  await clickOn(page, 'Add text', button('Add text'));
+  const onPlot = () => ev(`(() => { const b = ${card()}.querySelector('[data-words] button'); if (!b) return null; const r = b.getBoundingClientRect(), p = b.parentElement.getBoundingClientRect(); return { text: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left - p.left, top: r.top - p.top, inside: r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1 }; })()`);
+  await until('the words', async () => (await onPlot())?.text === 'Most of these are ports', 8000);
+  await ev(`${card()}.querySelector('[data-words]').scrollIntoView({ block: 'center' })`);
+  await sleep(400);
+  const put = await onPlot();
+  must('words go on the plot, inside it', put.inside, put);
+  const pointer = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+  const dragBy = async (dx, dy) => { const w = await onPlot(); await pointer('mousePressed', w.x, w.y); for (const k of [0.3, 0.7, 1]) { await pointer('mouseMoved', w.x + dx * k, w.y + dy * k); await sleep(40); } await pointer('mouseReleased', w.x + dx, w.y + dy); await sleep(700); };
+  await dragBy(-60, -40);
+  const moved = await onPlot();
+  must('they go where they are dragged', Math.abs(moved.left - put.left + 60) < 4 && Math.abs(moved.top - put.top + 40) < 4, [put, moved]);
+  must('and nothing on the chart is selected or filtered by that', (await marks(BARS)) === 5 && !(await ev(`${card()}.innerText.includes('Zoom in to')`)));
+  await dragBy(-2000, 2000);
+  must('dragged far away they stop at the edge', (await onPlot()).inside && (await onPlot()).left < 2, await onPlot());
+  await ev(`${card()}.querySelector('[data-words] button').focus()`);
+  const startsAt = (await onPlot()).left;
+  for (let i = 0; i < 3; i++) await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await sleep(1200);
+  must('the arrows move them', (await onPlot()).left > startsAt + 2, await onPlot());
+  await shot('words');
   await type('Line value', '99999999');
   await type('Line name', 'Far');
   await clickOn(page, 'Add line', button('Add line'));

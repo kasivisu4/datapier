@@ -1,0 +1,529 @@
+// What every version of the stores must do, whatever it keeps things in. Each one's own test file calls this.
+import { describe, expect, it } from 'vitest';
+import type { ProductMetadata } from './metadata';
+import type { Role } from './roles';
+import { sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
+
+export interface StoresUnderTest {
+  /** The stores as this person sees them, who has an account from then on. */
+  as(person: Person & { email?: string }): Stores;
+  /** Changes the bytes of a file where they are kept. */
+  damage(workspaceId: string, sha256: string): void | Promise<void>;
+}
+
+/** One ID for each name used in a test: real ones are UUIDs. */
+const ids = new Map<string, string>();
+const uuid = (who: string) => { if (!ids.has(who)) ids.set(who, crypto.randomUUID()); return ids.get(who)!; };
+const person = (who: string): Person => ({ userId: uuid(who), name: `${who} name` });
+const mail = (who: string) => `${who}@example.com`;
+let asked = 0;
+const ask = (by?: Ask['by']): Ask => ({ requestId: `r${++asked}`, ...(by ? { by } : {}) });
+const bytes = (words: string) => new TextEncoder().encode(words);
+
+const question = (id: string, title = 'Rows') => ({ id, datasetId: 'main', question: 'How many?', title, explanation: 'All rows.', chart: { mark: 'number' as const, y: { measure: 'rows' } } });
+const doc = (change: (m: ProductMetadata) => void = () => {}): ProductMetadata => {
+  const m: ProductMetadata = {
+    v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } },
+    datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
+    brief: [{ id: 'category', value: 'region', confirmed: true, by: 'user' }],
+    layout: { header: { title: 'Orders' }, tiles: [
+      { id: 'c1', source: { kind: 'chart' }, patch: { mark: 'bar', x: { field: 'region' }, y: { measure: 'rows' } }, takeaway: { text: 'The north leads.' }, datasetId: 'main' },
+      { id: 't1', source: { kind: 'text', text: 'Some words.', style: 'plain' }, patch: {} },
+    ] },
+    questions: [question('q1')],
+  };
+  change(m);
+  return m;
+};
+
+const fails = async (doing: Promise<unknown>, problem: StoreProblem) => {
+  const error = await doing.then(() => null, (e: unknown) => e);
+  expect(error, `expected it to be ${problem}`).toMatchObject({ problem });
+};
+
+/** One workspace with someone in each role, two analysts, and someone who isn't in it. */
+async function team(make: () => StoresUnderTest | Promise<StoresUnderTest>) {
+  const cloud = await make(), id = crypto.randomUUID().slice(0, 8);
+  const to = (who: string) => cloud.as({ ...person(`${who}-${id}`), email: mail(`${who}-${id}`) });
+  const [owner, engineer, analyst, other, viewer, outsider] = ['owner', 'engineer', 'analyst', 'other', 'viewer', 'outsider'].map(to);
+  const ws = (await owner.metadata.createWorkspace(ask(), 'Sales team')).id;
+  const add = async (who: string, role: Role) => { const { id: invite } = await owner.metadata.invite(ask(), ws, { email: mail(`${who}-${id}`), role }); await to(who).metadata.join(ask(), invite); };
+  await add('engineer', 'engineer'); await add('analyst', 'analyst'); await add('other', 'analyst'); await add('viewer', 'viewer');
+
+  const content = async (metadata = doc(), data = 'region\nnorth', by: Stores = analyst): Promise<ProductContent> => {
+    const file = await by.snapshots.save(ws, bytes(data));
+    return { metadata, snapshots: [{ datasetId: 'main', ...file }] };
+  };
+  const draft = async (given?: ProductContent, by = analyst, productId?: string) => by.metadata.createDraft(ask(), ws, given ?? await content(), productId);
+  const publish = async (at: DraftAt, by = engineer) => { await by.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); return by.metadata.publish(ask(), at); };
+  const events = () => owner.metadata.auditLog(ws);
+  return { cloud, ws, to, mail: (who: string) => mail(`${who}-${id}`), userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
+}
+
+export function storesContract(name: string, make: () => StoresUnderTest | Promise<StoresUnderTest>) {
+  describe(`${name}: who may do what`, () => {
+    it('a viewer reads what is published, and can\'t read or list a draft, or its data', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), file = given.snapshots[0].sha256;
+      await fails(t.viewer.metadata.getDraft(at.productId), 'missing');
+      await fails(t.viewer.snapshots.open(t.ws, file), 'missing');
+      expect(await t.viewer.metadata.listProducts(t.ws)).toEqual([]);
+      await fails(t.viewer.metadata.getPublished(at.productId), 'missing');
+      await t.publish(at);
+      expect((await t.viewer.metadata.getPublished(at.productId)).metadata).toEqual(given.metadata);
+      expect(await t.viewer.snapshots.open(t.ws, file)).toEqual(bytes('region\nnorth'));
+    });
+    it('a viewer can\'t promote or upload', async () => {
+      const t = await team(make);
+      await fails(t.viewer.snapshots.save(t.ws, bytes('x')), 'refused');
+      await fails(t.viewer.metadata.createDraft(ask(), t.ws, await t.content()), 'refused');
+    });
+    it('an analyst can\'t publish or check, even their own draft', async () => {
+      const t = await team(make), at = await t.draft();
+      await fails(t.analyst.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true), 'refused');
+      await fails(t.analyst.metadata.publish(ask(), at), 'refused');
+      expect((await t.analyst.metadata.getDraft(at.productId)).reviews).toEqual([]);
+    });
+    it('an analyst can\'t see, change or delete another\'s draft', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given);
+      expect(await t.other.metadata.listProducts(t.ws)).toEqual([]);
+      await fails(t.other.metadata.getDraft(at.productId), 'missing');
+      await fails(t.other.metadata.saveDraft(ask(), at, given), 'missing');
+      await fails(t.other.metadata.deleteDraft(ask(), at), 'missing');
+      await fails(t.other.snapshots.open(t.ws, given.snapshots[0].sha256), 'missing');
+      await fails(t.draft(given, t.other, at.productId), 'missing');
+    });
+    it('an engineer reads and publishes any draft, and leaves deleting it and the Owner\'s controls alone', async () => {
+      const t = await team(make), at = await t.draft();
+      expect((await t.engineer.metadata.getDraft(at.productId)).author.userId).toBe(t.userId('analyst'));
+      await fails(t.engineer.metadata.deleteDraft(ask(), at), 'refused');
+      await t.publish(at);
+      const m = t.engineer.metadata;
+      await fails(m.withdraw(ask(), at.productId, 1), 'refused');
+      await fails(m.purge(ask(), at.productId, 1), 'refused');
+      await fails(m.setPublic(ask(), at.productId, true), 'refused');
+      await fails(m.invite(ask(), t.ws, { email: t.mail('new'), role: 'viewer' }), 'refused');
+      await fails(m.listInvites(t.ws), 'refused');
+      await fails(m.cancelInvite(ask(), t.ws, uuid('any')), 'refused');
+      await fails(m.setRole(ask(), t.ws, t.userId('viewer'), 'owner'), 'refused');
+      await fails(m.listMembers(t.ws), 'refused');
+      await fails(m.auditLog(t.ws), 'refused');
+      await fails(m.deleteWorkspace(ask(), t.ws), 'refused');
+    });
+    it('an agent can\'t promote, publish or manage people, whoever it works for', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), m = t.owner.metadata, by = () => ask('agent');
+      await fails(m.createDraft(by(), t.ws, given), 'refused');
+      await fails(m.recordReview(by(), at, { kind: 'question', item: 'q1' }, true), 'refused');
+      await fails(m.publish(by(), at), 'refused');
+      await fails(m.invite(by(), t.ws, { email: t.mail('new'), role: 'viewer' }), 'refused');
+      await fails(t.outsider.metadata.join(by(), (await m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'viewer' })).id), 'refused');
+      await fails(m.removeMember(by(), t.ws, t.userId('viewer')), 'refused');
+      await fails(m.removeMember(by(), t.ws, t.userId('owner')), 'refused');
+      await fails(m.deleteWorkspace(by(), t.ws), 'refused');
+      await fails(m.createWorkspace(by(), 'Another'), 'refused');
+    });
+    it('an outsider finds nothing, and isn\'t told what is there', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given);
+      await t.publish(at);
+      const { metadata: m, snapshots } = t.outsider;
+      expect(await m.listWorkspaces()).toEqual([]);
+      const tries = [
+        () => m.listProducts(t.ws),
+        () => m.listMembers(t.ws),
+        () => m.auditLog(t.ws),
+        () => m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'owner' }),
+        () => m.listInvites(t.ws),
+        () => m.getPublished(at.productId),
+        () => m.getDraft(at.productId),
+        () => m.withdraw(ask(), at.productId, 1),
+        () => m.createDraft(ask(), t.ws, given),
+        () => m.deleteWorkspace(ask(), t.ws),
+        () => snapshots.open(t.ws, given.snapshots[0].sha256),
+        () => snapshots.save(t.ws, bytes('x')),
+        () => snapshots.delete(t.ws, given.snapshots[0].sha256),
+      ];
+      for (const doing of tries) await fails(doing(), 'missing');
+    });
+    it('someone removed is refused at once, by stores they already had', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given);
+      await t.publish(at);
+      await t.owner.metadata.removeMember(ask(), t.ws, t.userId('viewer'));
+      await t.owner.metadata.removeMember(ask(), t.ws, t.userId('engineer'));
+      await fails(t.viewer.metadata.getPublished(at.productId), 'missing');
+      await fails(t.viewer.snapshots.open(t.ws, given.snapshots[0].sha256), 'missing');
+      await fails(t.engineer.metadata.listProducts(t.ws), 'missing');
+      await fails(t.engineer.snapshots.save(t.ws, bytes('x')), 'missing');
+    });
+    it('a lower role counts at once', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.owner.metadata.setRole(ask(), t.ws, t.userId('engineer'), 'viewer');
+      await t.owner.metadata.setRole(ask(), t.ws, t.userId('analyst'), 'viewer');
+      await fails(t.engineer.metadata.publish(ask(), at), 'missing');
+      await fails(t.analyst.metadata.getDraft(at.productId), 'missing');
+    });
+  });
+
+  describe(`${name}: people`, () => {
+    it('the last Owner can\'t leave, be removed or get a lower role', async () => {
+      const t = await team(make), me = t.userId('owner'), m = t.owner.metadata;
+      await fails(m.removeMember(ask(), t.ws, me), 'refused');
+      await fails(m.setRole(ask(), t.ws, me, 'engineer'), 'refused');
+      await m.setRole(ask(), t.ws, t.userId('engineer'), 'owner');
+      await m.setRole(ask(), t.ws, me, 'viewer');
+      await fails(t.engineer.metadata.removeMember(ask(), t.ws, t.userId('engineer')), 'refused');
+      expect(await m.listWorkspaces()).toEqual([{ id: t.ws, name: 'Sales team', role: 'viewer' }]);
+    });
+    it('join when they are invited by their address, under their own name', async () => {
+      const t = await team(make), m = t.owner.metadata, out = t.outsider.metadata;
+      const { id } = await m.invite(ask(), t.ws, { email: `  ${t.mail('outsider').toUpperCase()} `, role: 'analyst' });
+      expect(await m.listInvites(t.ws)).toEqual([{ id, email: t.mail('outsider'), role: 'analyst' }]);
+      expect(await out.myInvites()).toEqual([{ id, workspace: 'Sales team', role: 'analyst', from: t.whom('owner').name }]);
+      await fails(out.listProducts(t.ws), 'missing');
+      expect(await out.join(ask(), id)).toEqual({ id: t.ws });
+      expect((await m.listMembers(t.ws)).find((x) => x.userId === t.userId('outsider'))).toEqual({ ...t.whom('outsider'), role: 'analyst' });
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'member.add', actor: { id: t.userId('outsider') }, roleAtTime: null, details: { role: 'analyst', invite: id } });
+      expect([await out.myInvites(), await m.listInvites(t.ws)]).toEqual([[], []]);
+      await fails(out.join(ask(), id), 'missing');
+    });
+    it('can\'t join with an invitation to someone else, one that was cancelled, or without a confirmed address', async () => {
+      const t = await team(make), m = t.owner.metadata, { id } = await m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'owner' });
+      const other = t.to('stranger').metadata, nobody = t.cloud.as(person(`plain-${t.ws}`)).metadata;
+      for (const who of [other, nobody]) { expect(await who.myInvites()).toEqual([]); await fails(who.join(ask(), id), 'missing'); }
+      await m.cancelInvite(ask(), t.ws, id);
+      await fails(t.outsider.metadata.join(ask(), id), 'missing');
+      await fails(m.cancelInvite(ask(), t.ws, id), 'missing');
+      expect((await t.events()).slice(-2).map((e) => [e.action, e.target.kind])).toEqual([['member.invite', 'invite'], ['member.uninvite', 'invite']]);
+    });
+    it('aren\'t asked to a workspace that was deleted', async () => {
+      const t = await team(make), { id } = await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'viewer' });
+      await t.owner.metadata.deleteWorkspace(ask(), t.ws);
+      expect(await t.outsider.metadata.myInvites()).toEqual([]);
+      await fails(t.outsider.metadata.join(ask(), id), 'missing');
+    });
+    it('anyone else may leave, and nobody is invited twice, or with a role or an address that isn\'t one', async () => {
+      const t = await team(make);
+      await t.viewer.metadata.removeMember(ask(), t.ws, t.userId('viewer'));
+      expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain(t.userId('viewer'));
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'member.remove', roleAtTime: 'viewer', details: { left: true } });
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('analyst'), role: 'viewer' }), 'conflict');
+      await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('new'), role: 'viewer' });
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('new'), role: 'owner' }), 'conflict');
+      for (const email of ['', 'nobody', 'a b@example.com', `${'x'.repeat(250)}@example.com`]) await fails(t.owner.metadata.invite(ask(), t.ws, { email, role: 'viewer' }), 'invalid');
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('newer'), role: 'admin' as never }), 'invalid');
+      await fails(t.owner.metadata.setRole(ask(), t.ws, uuid('nobody'), 'viewer'), 'missing');
+    });
+  });
+
+  describe(`${name}: saved work`, () => {
+    it('comes back to the person who saved it, the last one only, and nobody else sees it', async () => {
+      const t = await team(make), m = t.viewer.metadata;
+      expect(await m.getWork(t.ws)).toBeNull();
+      await m.saveWork(ask(), t.ws, doc());
+      const second = doc((d) => { d.layout.header = { title: 'Second' }; }), { savedAt } = await m.saveWork(ask(), t.ws, second);
+      expect(await m.getWork(t.ws)).toEqual({ metadata: second, savedAt });
+      expect(await t.owner.metadata.getWork(t.ws)).toBeNull();
+      expect(await t.owner.metadata.listProducts(t.ws)).toEqual([]);
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'work.save', actor: { id: t.userId('viewer') }, details: { charts: 1, questions: 1, columns: 1 } });
+      await m.deleteWork(ask(), t.ws);
+      await m.deleteWork(ask(), t.ws);
+      expect(await m.getWork(t.ws)).toBeNull();
+      expect((await t.events()).filter((e) => e.action === 'work.delete')).toHaveLength(1);
+    });
+    it('holds only what the schema lists, is refused to an outsider, and goes with the person', async () => {
+      const t = await team(make), m = t.viewer.metadata, rows = { ...doc(), rows: [[1]] };
+      await fails(m.saveWork(ask(), t.ws, rows), 'invalid');
+      await fails(t.outsider.metadata.saveWork(ask(), t.ws, doc()), 'missing');
+      await fails(t.outsider.metadata.getWork(t.ws), 'missing');
+      await m.saveWork(ask(), t.ws, doc());
+      await m.removeMember(ask(), t.ws, t.userId('viewer'));
+      await fails(m.getWork(t.ws), 'missing');
+      const { id } = await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('viewer'), role: 'viewer' });
+      await m.join(ask(), id);
+      expect(await m.getWork(t.ws)).toBeNull();
+    });
+  });
+
+  describe(`${name}: drafts`, () => {
+    it('a save is refused if someone else changed the draft first, and changes nothing', async () => {
+      const t = await team(make), at = await t.draft();
+      const theirs = doc((m) => { m.layout.header = { title: 'Theirs' }; });
+      const now = await t.engineer.metadata.saveDraft(ask(), at, await t.content(theirs));
+      expect(now.revision).toBe(at.revision + 1);
+      const before = await t.events();
+      await fails(t.analyst.metadata.saveDraft(ask(), at, await t.content(doc((m) => { m.layout.header = { title: 'Mine' }; }))), 'conflict');
+      await fails(t.engineer.metadata.publish(ask(), at), 'conflict');
+      await fails(t.analyst.metadata.submitForReview(ask(), at), 'conflict');
+      await fails(t.analyst.metadata.deleteDraft(ask(), at), 'conflict');
+      expect((await t.analyst.metadata.getDraft(at.productId)).metadata).toEqual(theirs);
+      expect(await t.events()).toEqual(before);
+    });
+    it('of two saves at the same moment, one wins', async () => {
+      const t = await team(make), at = await t.draft(), given = await t.content();
+      const done = await Promise.allSettled([t.analyst.metadata.saveDraft(ask(), at, given), t.engineer.metadata.saveDraft(ask(), at, given)]);
+      expect(done.map((d) => d.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((await t.events()).filter((e) => e.action === 'draft.save')).toHaveLength(1);
+    });
+    it('hold only what the schema lists, with every file uploaded', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), m = t.analyst.metadata;
+      const rows = structuredClone(given); (rows.metadata as never as { rows: unknown }).rows = [[1]];
+      await fails(m.createDraft(ask(), t.ws, rows), 'invalid');
+      await fails(m.saveDraft(ask(), at, rows), 'invalid');
+      await fails(m.saveDraft(ask(), at, { ...given, snapshots: [] }), 'invalid');
+      await fails(m.saveDraft(ask(), at, { ...given, snapshots: [{ datasetId: 'main', sha256: await sha256(bytes('never sent')), bytes: 1 }] }), 'missing');
+      await m.saveDraft(ask(), at, { ...given, snapshots: [{ ...given.snapshots[0], bytes: 999_999 }] });
+      expect((await m.getDraft(at.productId)).snapshots[0].bytes).toBe(given.snapshots[0].bytes);
+    });
+    it('are submitted once', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.analyst.metadata.submitForReview(ask(), at);
+      expect((await t.engineer.metadata.listProducts(t.ws))[0].draft).toMatchObject({ submitted: true, version: 1 });
+      await fails(t.analyst.metadata.submitForReview(ask(), at), 'conflict');
+    });
+    it('deleted, are gone with their data, and any draft can be by an Owner', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), file = given.snapshots[0].sha256;
+      await t.owner.metadata.deleteDraft(ask(), at);
+      await fails(t.analyst.metadata.getDraft(at.productId), 'missing');
+      await fails(t.analyst.snapshots.open(t.ws, file), 'missing');
+      expect(await t.owner.metadata.listProducts(t.ws)).toEqual([]);
+      await fails(t.draft(given), 'missing');
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'draft.delete', details: { files: 1 } });
+    });
+    it('lose the checks of what changed, and keep the others', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      const check = (a: DraftAt, kind: 'question' | 'text' | 'definition', item: string, ok = true) => m.recordReview(ask(), a, { kind, item }, ok);
+      const held = async () => (await m.getDraft(at.productId)).reviews.map((r) => r.item).sort();
+      await check(at, 'question', 'q1'); await check(at, 'text', 't1'); await check(at, 'text', 'c1'); await check(at, 'definition', 'category');
+      await fails(check(at, 'question', 'q9'), 'missing');
+      const words = doc((d) => { d.layout.tiles[1].source = { kind: 'text', text: 'Other words.', style: 'plain' }; });
+      let now = await m.saveDraft(ask(), at, await t.content(words));
+      expect(await held()).toEqual(['c1', 'category', 'q1']);
+      // New data: every number may be another one.
+      now = await m.saveDraft(ask(), now, await t.content(words, 'region\nsouth'));
+      expect(await held()).toEqual([]);
+      await check(now, 'question', 'q1'); await check(now, 'question', 'q1');
+      expect(await held()).toEqual(['q1']);
+      await check(now, 'question', 'q1', false);
+      expect(await held()).toEqual([]);
+    });
+  });
+
+  describe(`${name}: where the data came from`, () => {
+    const from = { address: 'https://db.example.com', query: 'SELECT region FROM orders', notes: 'Ask Ana about March' };
+    it('is read by who may read a draft of it, before and after it is published, and by nobody else', async () => {
+      const t = await team(make), at = await t.draft({ ...await t.content(), origin: from });
+      for (const who of [t.analyst, t.engineer, t.owner]) expect((await who.metadata.getDraft(at.productId)).origin).toEqual(from);
+      await t.publish(at);
+      for (const who of [t.analyst, t.engineer]) expect((await who.metadata.getPublished(at.productId)).origin).toEqual(from);
+      for (const who of [t.viewer, t.other]) expect(await who.metadata.getPublished(at.productId)).not.toHaveProperty('origin');
+      expect(JSON.stringify(await t.events())).not.toMatch(/example|SELECT/);
+    });
+    it('stays when a save says nothing of it, and changes with one that does', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft({ ...given, origin: from });
+      const next = await t.analyst.metadata.saveDraft(ask(), at, given);
+      expect((await t.analyst.metadata.getDraft(at.productId)).origin).toEqual(from);
+      await t.analyst.metadata.saveDraft(ask(), next, { ...given, origin: { query: 'SELECT 2' } });
+      expect((await t.analyst.metadata.getDraft(at.productId)).origin).toEqual({ query: 'SELECT 2' });
+    });
+    it('is refused with a password or a key in its address, and then nothing is saved', async () => {
+      const t = await team(make), given = await t.content();
+      for (const address of ['https://me:secret@db.example.com', 'https://files.example.com/a.csv?key=1', 'https://files.example.com/a.csv#x']) await fails(t.draft({ ...given, origin: { address } }), 'invalid');
+      await fails(t.draft({ ...given, origin: { rows: [1] } as never }), 'invalid');
+      expect(await t.analyst.metadata.listProducts(t.ws)).toEqual([]);
+    });
+  });
+
+  describe(`${name}: connections`, () => {
+    const server = { name: 'Orders', url: 'https://db.example.com:8443' };
+    it('are listed by an engineer, for everyone in the workspace', async () => {
+      const t = await team(make);
+      await fails(t.analyst.metadata.addConnection(ask(), t.ws, server), 'refused');
+      await fails(t.engineer.metadata.addConnection(ask('agent'), t.ws, server), 'refused');
+      const { id } = await t.engineer.metadata.addConnection(ask(), t.ws, server);
+      expect(await t.viewer.metadata.listConnections(t.ws)).toEqual([{ id, ...server }]);
+      await fails(t.outsider.metadata.listConnections(t.ws), 'missing');
+      await fails(t.engineer.metadata.addConnection(ask(), t.ws, server), 'conflict');
+      await fails(t.analyst.metadata.removeConnection(ask(), t.ws, id), 'refused');
+      await t.engineer.metadata.removeConnection(ask(), t.ws, id);
+      expect(await t.viewer.metadata.listConnections(t.ws)).toEqual([]);
+      expect((await t.events()).slice(-2).map((e) => [e.action, e.target, e.details])).toEqual([['connection.add', { kind: 'connection', id }, {}], ['connection.remove', { kind: 'connection', id }, {}]]);
+    });
+    it('hold only where the server is', async () => {
+      const t = await team(make);
+      for (const url of ['db.example.com', 'https://me:secret@db.example.com', 'https://db.example.com/?password=x', 'https://db.example.com/path', 'ftp://db.example.com', '']) await fails(t.engineer.metadata.addConnection(ask(), t.ws, { name: 'x', url }), 'invalid');
+      await fails(t.engineer.metadata.addConnection(ask(), t.ws, { ...server, name: ' ' }), 'invalid');
+      expect(await t.engineer.metadata.listConnections(t.ws)).toEqual([]);
+    });
+  });
+
+  describe(`${name}: versions`, () => {
+    it('need every question checked, and say who verified them', async () => {
+      const t = await team(make), at = await t.draft();
+      await fails(t.engineer.metadata.publish(ask(), at), 'invalid');
+      expect(await t.publish(at)).toEqual({ version: 1 });
+      const v = await t.viewer.metadata.getPublished(at.productId);
+      expect(v).toMatchObject({ version: 1, author: t.whom('analyst'), publishedBy: t.whom('engineer'), ownWork: false });
+      await fails(t.engineer.metadata.getDraft(at.productId), 'missing');
+    });
+    it('say when someone verified what they had written, or changed', async () => {
+      const t = await team(make), at = await t.draft();
+      const now = await t.engineer.metadata.saveDraft(ask(), at, await t.content(doc((m) => { m.layout.header = { title: 'Edited' }; })));
+      await t.publish(now);
+      expect((await t.viewer.metadata.getPublished(at.productId)).ownWork).toBe(true);
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'version.publish', details: { ownWork: true } });
+    });
+    it('never change: the next draft is v2, and readers keep v1 until it is published', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.publish(at);
+      const v1 = structuredClone(await t.viewer.metadata.getPublished(at.productId));
+      await fails(t.engineer.metadata.saveDraft(ask(), at, await t.content()), 'missing');
+      await fails(t.engineer.metadata.publish(ask(), at), 'missing');
+      // What a reader does with their copy is their own business.
+      (await t.viewer.metadata.getPublished(at.productId)).metadata.layout.header = { title: 'Hacked' };
+
+      const next = await t.draft(await t.content(doc((m) => { m.layout.header = { title: 'Second' }; }), 'region\nsouth'), t.other, at.productId);
+      expect(next).toMatchObject({ productId: at.productId, version: 2, revision: 1 });
+      expect((await t.engineer.metadata.getDraft(at.productId)).reviews).toEqual([]);
+      await fails(t.draft(undefined, t.analyst, at.productId), 'conflict');
+      expect(await t.viewer.metadata.getPublished(at.productId)).toEqual(v1);
+      await t.publish(next);
+      expect(await t.viewer.metadata.getPublished(at.productId)).toMatchObject({ version: 2, metadata: { layout: { header: { title: 'Second' } } } });
+      expect(await t.viewer.metadata.getPublished(at.productId, 1)).toEqual(v1);
+    });
+    it('withdrawn, give readers the one before, or nothing', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), id = at.productId, m = t.owner.metadata;
+      await t.publish(at); await t.publish(await t.draft(await t.content(doc(), 'region\nsouth'), t.analyst, id));
+      await m.withdraw(ask(), id, 2);
+      expect((await t.viewer.metadata.getPublished(id)).version).toBe(1);
+      await fails(t.viewer.metadata.getPublished(id, 2), 'missing');
+      await fails(m.withdraw(ask(), id, 2), 'conflict');
+      await fails(m.withdraw(ask(), id, 9), 'missing');
+      await m.withdraw(ask(), id, 1);
+      await fails(t.viewer.metadata.getPublished(id), 'missing');
+      await fails(t.viewer.snapshots.open(t.ws, given.snapshots[0].sha256), 'missing');
+      expect(await t.viewer.metadata.listProducts(t.ws)).toEqual([]);
+      expect((await t.engineer.metadata.listProducts(t.ws))[0].versions.map((v) => [v.version, v.state])).toEqual([[2, 'withdrawn'], [1, 'withdrawn']]);
+      // The one that puts it right is v3: a number is never used again.
+      expect((await t.draft(await t.content(), t.engineer, id)).version).toBe(3);
+    });
+    it('purged, keep their record and lose their data, unless another version uses it', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), id = at.productId, m = t.owner.metadata, file = given.snapshots[0].sha256;
+      await t.publish(at); await t.publish(await t.draft(given, t.analyst, id));
+      expect(await m.purge(ask(), id, 1)).toEqual({ files: 0, filesKept: 1 });
+      expect(await t.viewer.snapshots.open(t.ws, file)).toEqual(bytes('region\nnorth'));
+      expect(await m.purge(ask(), id, 2)).toEqual({ files: 1, filesKept: 0 });
+      await fails(t.owner.snapshots.open(t.ws, file), 'missing');
+      await fails(m.getPublished(id, 1), 'missing');
+      await fails(m.purge(ask(), id, 1), 'conflict');
+      expect((await m.listProducts(t.ws))[0].versions.map((v) => v.state)).toEqual(['purged', 'purged']);
+    });
+    it('are private until an Owner makes the product public, and then only the newest is read', async () => {
+      const t = await team(make), first = await t.content(), at = await t.draft(first), id = at.productId, m = t.owner.metadata;
+      await fails(m.setPublic(ask(), id, true), 'invalid');
+      await t.publish(at);
+      const second = await t.content(doc(), 'region\nsouth');
+      await t.publish(await t.draft(second, t.analyst, id));
+      await m.setPublic(ask(), id, true);
+      const out = t.outsider;
+      expect((await out.metadata.getPublished(id)).version).toBe(2);
+      expect(await out.snapshots.open(t.ws, second.snapshots[0].sha256)).toEqual(bytes('region\nsouth'));
+      await fails(out.metadata.getPublished(id, 1), 'missing');
+      await fails(out.snapshots.open(t.ws, first.snapshots[0].sha256), 'missing');
+      await fails(out.metadata.listProducts(t.ws), 'missing');
+      await fails(out.metadata.withdraw(ask(), id, 2), 'missing');
+      await m.setPublic(ask(), id, false);
+      await fails(out.metadata.getPublished(id), 'missing');
+    });
+  });
+
+  describe(`${name}: the audit log`, () => {
+    it('has one event for each action, numbered without a gap, with who, their role then and the request', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.engineer.metadata.recordReview({ requestId: 'review-1' }, at, { kind: 'question', item: 'q1' }, true);
+      await t.engineer.metadata.publish({ requestId: 'publish-1' }, at);
+      await t.owner.metadata.setRole(ask(), t.ws, t.userId('engineer'), 'viewer');
+      const log = await t.events();
+      expect(log.map((e) => e.seq)).toEqual(log.map((_, i) => i + 1));
+      expect(log.map((e) => e.action)).toEqual(['workspace.create', ...['', '', '', ''].flatMap(() => ['member.invite', 'member.add']), 'draft.create', 'review.record', 'version.publish', 'member.role']);
+      expect(log[11]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false } });
+      expect((await t.owner.metadata.auditLog(t.ws, { after: 11, limit: 1 })).map((e) => e.seq)).toEqual([12]);
+      expect((await t.owner.metadata.auditLog(t.ws, { before: Number.MAX_SAFE_INTEGER, limit: 2 })).map((e) => e.seq)).toEqual([12, 13]);
+      expect((await t.owner.metadata.auditLog(t.ws, { before: 3, limit: 50 })).map((e) => e.seq)).toEqual([1, 2]);
+    });
+    it('says when an agent saved', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.analyst.metadata.saveDraft(ask('agent'), at, await t.content());
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'draft.save', actor: { kind: 'agent', id: t.userId('analyst') } });
+    });
+    it('succeeds or fails together with the action', async () => {
+      // An ID that is a sentence is allowed in a draft, but never in the log.
+      const t = await team(make), at = await t.draft(await t.content(doc((m) => { m.questions = [question('Who is Jane Doe')]; })));
+      const before = await t.events();
+      await fails(t.engineer.metadata.recordReview(ask(), at, { kind: 'question', item: 'Who is Jane Doe' }, true), 'invalid');
+      expect((await t.engineer.metadata.getDraft(at.productId)).reviews).toEqual([]);
+      await fails(t.owner.metadata.invite({ requestId: 'not an id' }, t.ws, { email: t.mail('new'), role: 'viewer' }), 'invalid');
+      expect(await t.owner.metadata.listInvites(t.ws)).toEqual([]);
+      expect(await t.events()).toEqual(before);
+    });
+    it('says how many columns that may say who someone is were included', async () => {
+      const t = await team(make);
+      await t.draft(await t.content(doc((m) => { m.datasets[0].columns.push({ name: 'email', type: 'VARCHAR', personal: true }); })));
+      expect((await t.events()).at(-1)!.details).toMatchObject({ columns: 2, personal: 1 });
+    });
+    it('holds nothing of what was saved, and can\'t be changed through what it gives back', async () => {
+      const t = await team(make), at = await t.draft();
+      await t.publish(at);
+      const log = await t.events(), text = JSON.stringify(log);
+      for (const word of ['north', 'region', 'How many', 'Orders', 'orders.csv', 'Sales team', ' name', '@']) expect(text).not.toContain(word);
+      log[0].action = 'workspace.delete';
+      expect((await t.events())[0].action).toBe('workspace.create');
+    });
+    it('ends with the workspace, which nobody can open after', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given);
+      await t.publish(at);
+      await t.owner.metadata.setPublic(ask(), at.productId, true);
+      await t.owner.metadata.deleteWorkspace(ask(), t.ws);
+      expect(await t.owner.metadata.listWorkspaces()).toEqual([]);
+      await fails(t.events(), 'missing');
+      await fails(t.outsider.metadata.getPublished(at.productId), 'missing');
+      await fails(t.outsider.snapshots.open(t.ws, given.snapshots[0].sha256), 'missing');
+    });
+  });
+
+  describe(`${name}: files`, () => {
+    it('are named by the SHA-256 of their bytes, once', async () => {
+      const t = await team(make), a = await t.analyst.snapshots.save(t.ws, bytes('abc'));
+      expect(a).toEqual({ sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', bytes: 3 });
+      expect(await t.engineer.snapshots.save(t.ws, bytes('abc'))).toEqual(a);
+    });
+    it('are not opened when their bytes changed', async () => {
+      const t = await team(make), given = await t.content(), file = given.snapshots[0].sha256;
+      await t.publish(await t.draft(given));
+      await t.cloud.damage(t.ws, file);
+      await fails(t.viewer.snapshots.open(t.ws, file), 'damaged');
+    });
+    it('can be deleted only while nothing names them', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given);
+      await fails(t.owner.snapshots.delete(t.ws, given.snapshots[0].sha256), 'conflict');
+      const loose = await t.analyst.snapshots.save(t.ws, bytes('given up'));
+      await fails(t.viewer.snapshots.delete(t.ws, loose.sha256), 'refused');
+      await t.analyst.snapshots.delete(t.ws, loose.sha256);
+      await fails(t.analyst.metadata.saveDraft(ask(), at, { metadata: doc(), snapshots: [{ datasetId: 'main', ...loose }] }), 'missing');
+    });
+    it('go when a draft no longer names them, and stay when a version does', async () => {
+      const t = await team(make), first = await t.content(), at = await t.draft(first);
+      const now = await t.analyst.metadata.saveDraft(ask(), at, await t.content(doc(), 'region\nsouth'));
+      await fails(t.draft(first), 'missing');
+      await t.publish(now);
+      const next = await t.draft(await t.content(doc(), 'region\nsouth'), t.analyst, at.productId);
+      await t.analyst.metadata.deleteDraft(ask(), next);
+      const v1 = await t.viewer.metadata.getPublished(at.productId);
+      expect(await t.viewer.snapshots.open(t.ws, v1.snapshots[0].sha256)).toEqual(bytes('region\nsouth'));
+    });
+    it('in one workspace say nothing about another', async () => {
+      const t = await team(make), given = await t.content();
+      await t.draft(given);
+      const mine = (await t.outsider.metadata.createWorkspace(ask(), 'Mine')).id;
+      await fails(t.outsider.snapshots.open(mine, given.snapshots[0].sha256), 'missing');
+      await fails(t.outsider.metadata.createDraft(ask(), mine, given), 'missing');
+    });
+  });
+}

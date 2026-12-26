@@ -62,7 +62,7 @@ export function PrivacyPanel({ folded = false }: { folded?: boolean }) {
     <div className="space-y-4">
       <Card title="Where your data goes">
         <ul className="space-y-1.5 text-xs text-ink-2">
-          <li>The file is read by DuckDB inside this tab. It is uploaded only if you make a share link: that stores a copy with Supabase, an online database service. Anyone with the link can open it until you delete the link, and the owner of this site can see it too.</li>
+          <li>The file is read by DuckDB inside this tab. It is uploaded only if you promote it, with the columns you tick and for your workspace, or make a share link, with all of it and for anyone who has the link. Both store a copy with Supabase, an online database service, where the owner of this site can see it too.</li>
           <li>
             Model: <b className="text-ink">{llm.model || 'none'}</b> at <code className="rounded bg-wash px-1">{llm.baseUrl}</code>{' '}
             <Tag tone={trust === 'local' ? 'accent' : 'warn'}>{trust === 'local' ? 'Local' : 'Cloud'}</Tag>

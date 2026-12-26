@@ -1,0 +1,545 @@
+{
+ "view": {
+  "sql": "SELECT *,\n  CAST(date_trunc('month', CAST(\"order_date\" AS DATE)) AS DATE) AS period_month\nFROM raw"
+ },
+ "numbers": {
+  "measure: rows": {
+   "sql": "SELECT count(*) AS v FROM \"data\"",
+   "rows": [
+    [
+     10
+    ]
+   ]
+  },
+  "measure: total": {
+   "sql": "SELECT sum(\"price\") AS v FROM \"data\"",
+   "rows": [
+    [
+     526.5
+    ]
+   ]
+  },
+  "measure: average": {
+   "sql": "SELECT avg(\"price\") AS v FROM \"data\"",
+   "rows": [
+    [
+     58.5
+    ]
+   ]
+  },
+  "headline: rows": {
+   "sql": "SELECT count(*) AS v FROM \"data\"",
+   "rows": [
+    [
+     10
+    ]
+   ]
+  },
+  "headline: total": {
+   "sql": "SELECT sum(\"price\") AS v FROM \"data\"",
+   "rows": [
+    [
+     526.5
+    ]
+   ]
+  },
+  "headline: average": {
+   "sql": "SELECT avg(\"price\") AS v FROM \"data\"",
+   "rows": [
+    [
+     58.5
+    ]
+   ]
+  }
+ },
+ "charts": {
+  "rows_by_month": {
+   "shape": {
+    "type": "line-over-time",
+    "x": "period_month",
+    "y": "sum(\"price\")",
+    "yLabel": "Total price",
+    "period": "month",
+    "named": "Month",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT sum(\"price\") AS v FROM \"data\" WHERE \"period_month\" IS NOT NULL GROUP BY \"period_month\")",
+     "per": "period_month"
+    }
+   },
+   "sql": "SELECT strftime(\"period_month\", '%Y-%m') AS \"period_month\", sum(\"price\") AS \"Total price\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023-11",
+     120.5
+    ],
+    [
+     "2023-12",
+     80
+    ],
+    [
+     "2024-01",
+     14
+    ],
+    [
+     "2024-02",
+     106
+    ],
+    [
+     "2024-03",
+     107
+    ],
+    [
+     "2024-05",
+     99
+    ]
+   ]
+  },
+  "by_category": {
+   "shape": {
+    "type": "ranked-bars",
+    "y": "region",
+    "x": "count(*)",
+    "xLabel": "Rows",
+    "count": true,
+    "named": "Main category",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE \"region\" IS NOT NULL GROUP BY \"region\")",
+     "per": "region"
+    }
+   },
+   "sql": "SELECT \"region\" AS \"region\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "North",
+     3
+    ],
+    [
+     "South",
+     3
+    ],
+    [
+     "East",
+     1
+    ],
+    [
+     "O'Hara \"x\"",
+     1
+    ],
+    [
+     "West",
+     1
+    ],
+    [
+     null,
+     1
+    ]
+   ]
+  },
+  "avg_by_category": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "region",
+    "y": "avg(\"price\")",
+    "yLabel": "Average price",
+    "named": "Main category",
+    "overall": {
+     "sql": "avg(\"price\")",
+     "view": "\"data\""
+    }
+   },
+   "sql": "SELECT \"region\" AS \"region\", avg(\"price\") AS \"Average price\" FROM \"data\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "West",
+     99
+    ],
+    [
+     null,
+     99
+    ],
+    [
+     "North",
+     76.83333333
+    ],
+    [
+     "South",
+     30.66666667
+    ],
+    [
+     "East",
+     6
+    ],
+    [
+     "O'Hara \"x\"",
+     null
+    ]
+   ]
+  },
+  "measure_hist": {
+   "shape": {
+    "type": "histogram",
+    "x": "price",
+    "xLabel": "price"
+   }
+  }
+ },
+ "questions": {
+  "every aggregate": {
+   "sql": "SELECT \"region\" AS \"region\", sum(\"price\") AS \"Total price\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "East",
+     6
+    ],
+    [
+     "North",
+     230.5
+    ],
+    [
+     "O'Hara \"x\"",
+     null
+    ],
+    [
+     "South",
+     92
+    ],
+    [
+     "West",
+     99
+    ],
+    [
+     null,
+     99
+    ]
+   ]
+  },
+  "count": {
+   "sql": "SELECT count(\"price\") AS \"Count of price\" FROM \"data\"",
+   "rows": [
+    [
+     9
+    ]
+   ]
+  },
+  "mean": {
+   "sql": "SELECT avg(\"price\") AS \"Average price\" FROM \"data\"",
+   "rows": [
+    [
+     58.5
+    ]
+   ]
+  },
+  "median": {
+   "sql": "SELECT quantile_cont(\"price\", 0.5) AS \"Median price\" FROM \"data\"",
+   "rows": [
+    [
+     80
+    ]
+   ]
+  },
+  "min": {
+   "sql": "SELECT min(\"price\") AS \"Lowest price\" FROM \"data\"",
+   "rows": [
+    [
+     4
+    ]
+   ]
+  },
+  "max": {
+   "sql": "SELECT max(\"price\") AS \"Highest price\" FROM \"data\"",
+   "rows": [
+    [
+     120.5
+    ]
+   ]
+  },
+  "distinct": {
+   "sql": "SELECT count(DISTINCT \"price\") AS \"Distinct price\" FROM \"data\"",
+   "rows": [
+    [
+     8
+    ]
+   ]
+  },
+  "by year": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('year', \"order_date\")"
+    },
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "period": "year",
+    "named": "Order date",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE date_trunc('year', \"order_date\") IS NOT NULL GROUP BY date_trunc('year', \"order_date\"))",
+     "per": "order_date"
+    }
+   },
+   "sql": "SELECT strftime(date_trunc('year', \"order_date\"), '%Y') AS \"order_date\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023",
+     2
+    ],
+    [
+     "2024",
+     8
+    ]
+   ]
+  },
+  "by quarter": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('quarter', \"order_date\")"
+    },
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "period": "quarter",
+    "named": "Order date",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE date_trunc('quarter', \"order_date\") IS NOT NULL GROUP BY date_trunc('quarter', \"order_date\"))",
+     "per": "order_date"
+    }
+   },
+   "sql": "SELECT strftime(date_trunc('quarter', \"order_date\"), '%Y') || '-Q' || quarter(date_trunc('quarter', \"order_date\")) AS \"order_date\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023-Q4",
+     2
+    ],
+    [
+     "2024-Q1",
+     6
+    ],
+    [
+     "2024-Q2",
+     2
+    ]
+   ]
+  },
+  "by month": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('month', \"order_date\")"
+    },
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "period": "month",
+    "named": "Order date",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE date_trunc('month', \"order_date\") IS NOT NULL GROUP BY date_trunc('month', \"order_date\"))",
+     "per": "order_date"
+    }
+   },
+   "sql": "SELECT strftime(date_trunc('month', \"order_date\"), '%Y-%m') AS \"order_date\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023-11",
+     1
+    ],
+    [
+     "2023-12",
+     1
+    ],
+    [
+     "2024-01",
+     2
+    ],
+    [
+     "2024-02",
+     2
+    ],
+    [
+     "2024-03",
+     2
+    ],
+    [
+     "2024-05",
+     2
+    ]
+   ]
+  },
+  "by week": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('week', \"order_date\")"
+    },
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "period": "week",
+    "named": "Order date",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE date_trunc('week', \"order_date\") IS NOT NULL GROUP BY date_trunc('week', \"order_date\"))",
+     "per": "order_date"
+    }
+   },
+   "sql": "SELECT date_trunc('week', \"order_date\") AS \"order_date\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     1698624000000,
+     1
+    ],
+    [
+     1702252800000,
+     1
+    ],
+    [
+     1704067200000,
+     1
+    ],
+    [
+     1705276800000,
+     1
+    ],
+    [
+     1707091200000,
+     2
+    ],
+    [
+     1708905600000,
+     2
+    ],
+    [
+     1714953600000,
+     2
+    ]
+   ]
+  },
+  "by day": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('day', \"order_date\")"
+    },
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "period": "day",
+    "named": "Order date",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE date_trunc('day', \"order_date\") IS NOT NULL GROUP BY date_trunc('day', \"order_date\"))",
+     "per": "order_date"
+    }
+   },
+   "sql": "SELECT date_trunc('day', \"order_date\") AS \"order_date\", count(*) AS \"Rows\" FROM \"data\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     1698969600000,
+     1
+    ],
+    [
+     1702598400000,
+     1
+    ],
+    [
+     1704412800000,
+     1
+    ],
+    [
+     1705708800000,
+     1
+    ],
+    [
+     1707523200000,
+     1
+    ],
+    [
+     1707609600000,
+     1
+    ],
+    [
+     1709337600000,
+     1
+    ],
+    [
+     1709424000000,
+     1
+    ],
+    [
+     1715212800000,
+     1
+    ],
+    [
+     1715299200000,
+     1
+    ]
+   ]
+  },
+  "a value with quotes": {
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"data\" WHERE (CAST(\"region\" AS VARCHAR) IN ('O''Hara \"x\"'))) SELECT count(*) AS \"Rows\" FROM \"asked\"",
+   "rows": [
+    [
+     1
+    ]
+   ]
+  },
+  "without some, with blanks": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "channel",
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "named": "Channel",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE \"channel\" IS NOT NULL GROUP BY \"channel\")",
+     "per": "channel"
+    }
+   },
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"data\" WHERE ((CAST(\"region\" AS VARCHAR) NOT IN ('North') OR \"region\" IS NULL))) SELECT \"channel\" AS \"channel\", count(*) AS \"Rows\" FROM \"asked\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "web",
+     4
+    ],
+    [
+     "shop",
+     3
+    ]
+   ]
+  },
+  "no blanks": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "channel",
+    "y": "count(*)",
+    "yLabel": "Rows",
+    "named": "Channel",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"data\" WHERE \"channel\" IS NOT NULL GROUP BY \"channel\")",
+     "per": "channel"
+    }
+   },
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"data\" WHERE (\"region\" IS NOT NULL) AND (\"price\" >= 6 AND \"price\" <= 100)) SELECT \"channel\" AS \"channel\", count(*) AS \"Rows\" FROM \"asked\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "web",
+     4
+    ],
+    [
+     "shop",
+     2
+    ]
+   ]
+  },
+  "text that contains": {
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"data\" WHERE (contains(lower(CAST(\"region\" AS VARCHAR)), lower('OR')))) SELECT count(*) AS \"Rows\" FROM \"asked\"",
+   "rows": [
+    [
+     3
+    ]
+   ]
+  }
+ }
+}

@@ -1,5 +1,5 @@
 // Who is speaking: a person has a round avatar, and the assistant has DataPier's own mark, never a face.
-import { useAccount } from '../app/cloud';
+import { useAccount } from '../app/person';
 import { avatarColor, initials } from '../core/people';
 
 /** 28 in chat, 24 in lists, 18 in a trust line. Without an account it is a plain gray "You". */

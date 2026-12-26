@@ -6,10 +6,11 @@ import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
 import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, openLive, useApp, type DatasetChoice } from '../app/store';
 import { cx } from './primitives';
 import { PACKS } from '../domain';
+import { FromWorkspace } from './Product';
 import { chooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
 import { field, link as linkStyle, linkMuted, primary } from './startStyle';
 import { useConnection } from '../app/connection';
-import { clearSaved, useAutosave } from '../app/autosave';
+import { clearSaved, openWorkHere, useAutosave } from '../app/autosave';
 
 /** Public Hugging Face datasets to try a link with: one small, one with several parts, one far larger than a tab holds. */
 const EXAMPLES = [
@@ -79,16 +80,17 @@ function Source({ title, about, aside, onClick, open, active, children }: {
 }
 
 /** @guide home 1 Open a file
- * Drop in a file or paste a link. The charts are there at once: no account, no model, and nothing uploaded. [What you can open](data)
+ * Drop in a file or paste a link. The charts are there at once: no model to set up, and no data uploaded. [What you can open](data)
  *
  * ![A dashboard, seconds after opening a file](/dashboard.webp)
  */
 
 /** Over data that is open: the way back to it. After a reload whose data wasn't kept: how to go on. */
 function Resume() {
-  const open = useApp((s) => (s.profile ? s.fileName : ''));
+  const open = useApp((s) => (s.profile ? s.product?.title ?? s.fileName : ''));
   const waiting = useAutosave((s) => s.waiting);
   const connected = useConnection((s) => s.status === 'ok');
+  const [forgetting, setForgetting] = useState(false);
   if (open) return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-l-2 border-edge pl-3 text-[13px] text-ink-2">
       <span><b className="font-medium text-ink">{open}</b> is still open. Opening other data replaces it.</span>
@@ -99,18 +101,22 @@ function Resume() {
   return (
     <section aria-label="Pick up where you left off" className="mb-4 border-l-2 border-edge pl-3 text-[13px] text-ink-2">
       <p className="font-medium text-ink">Pick up where you left off</p>
-      <p className="mt-0.5">{waiting.liveSql ? 'Your dashboard reads ClickHouse live. Connect again, and it comes back.' : <>Open <b className="font-medium text-ink">{waiting.fileName}</b> again and your dashboard comes back. It was too large to keep in this browser.</>}</p>
+      <p className="mt-0.5">{waiting.liveSql ? 'Your dashboard reads ClickHouse live. Connect again, and it comes back.' : <>Open <b className="font-medium text-ink">{waiting.fileName}</b> again and your dashboard comes back. Its data {waiting.here !== undefined ? 'is on the computer you used last' : 'isn\'t in this browser'}.</>}</p>
       <div className="flex gap-4">
         {waiting.liveSql && (connected
           ? <button type="button" className={linkStyle} onClick={() => void openLive(waiting.liveSql)}>Open it live again</button>
           : <button type="button" className={linkStyle} onClick={() => useConnection.setState({ step: 'connect', failed: '' })}>Connect to ClickHouse</button>)}
-        <button type="button" className={linkMuted} onClick={() => void clearSaved()}>Forget it</button>
+        {waiting.here !== undefined
+          ? <button type="button" className={linkStyle} onClick={() => void openWorkHere()}>Open {waiting.here} instead</button>
+          : forgetting
+            ? <span className="flex flex-wrap gap-x-4">Delete the dashboard from your account too? <button type="button" className={linkStyle} onClick={() => { setForgetting(false); void clearSaved(); }}>Delete it</button><button type="button" className={linkMuted} onClick={() => setForgetting(false)}>Keep it</button></span>
+            : <button type="button" className={linkMuted} onClick={() => setForgetting(true)}>Forget it</button>}
       </div>
     </section>
   );
 }
 
-/** Explore before any data is open: where to read it from. Data shared by a workspace will be listed under "Your data". */
+/** Explore before any data is open: where to read it from. What the workspace offers is under it. */
 export function Start() {
   const error = useApp((s) => s.error);
   const clickHouseFailed = useConnection((s) => s.failed);
@@ -180,6 +186,7 @@ export function Start() {
       )}
       {choice && <DatasetPicker key={choice.repo} choice={choice} />}
       {error && error !== clickHouseFailed && <p role="alert" className="mt-4 border-l-2 border-bad pl-3 text-[13px] text-bad">{error}</p>}
+      {ch === 'closed' && <FromWorkspace />}
       {ch === 'closed' && (
         <p className="mt-6 text-[12px] text-muted">
           No data at hand? {PACKS.flatMap((p) => p.samples.map((x) => (

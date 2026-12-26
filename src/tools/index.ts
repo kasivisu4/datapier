@@ -10,14 +10,22 @@ import type { DomainPack } from '../core/pack';
 import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
+import { iMay, useWorkspace } from '../app/person';
+import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { serverUrl } from '../core/clickhouse';
+import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
+import { ROLE_INFO, ROLES, type Role } from '../core/roles';
+import { REVIEW_KINDS } from '../core/audit';
+import type { ReviewKind } from '../core/stores';
 import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
 import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
-import { blockHeight } from '../spec/buildSpec';
-import { AGGREGATES, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
+import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
+import { blockHeight, DEFAULT_TOP, drawFactsOf, runsSideways } from '../spec/buildSpec';
+import { AGGREGATES, type Aggregate, applyPatch, categoryPatch, cleanPatch, MARKS, MAX_ON_CHART, NOTE_KINDS, ON_CHART, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
@@ -25,17 +33,19 @@ import { quoteIdent } from '../core/pack';
 import { MAX_KEPT, MAX_NAME, presetCondition, type SavedPreset, type SavedPresets } from '../core/filterPresets';
 import { CONTROL_IDS, controlsFor, FILTER_CONTROLS, MAX_CONTROLS, type ControlKind, type FilterControl } from '../core/filterControls';
 import type { SavedGrouping } from '../core/types';
+import { QUESTION_MARKS, saysShare, type QuestionChart } from '../core/questionSpec';
 import { groupingKey, MAX_GROUPINGS, MAX_GROUPS } from '../core/groupings';
 import { chooseOne, KPI_DETAIL_IDS, KPI_DETAILS, type KpiDetail } from '../core/kpis';
 import { andWhere, checkFilter, describeFilter, filterColumn, filterKey, setFilter, type Filter } from '../core/filter';
-import { autoTitle, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
+import { autoTitle, changesMeasure, isPercent, channelName, compile, compileQuery, DRAW_OPTIONS } from '../spec/compile';
 import { logScales, suggest, type Suggestion } from '../core/tileFacts';
 import type { RuleCall, RuleTile } from '../core/promptRules';
 import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDTH, placesOf, pullBottom, put, remove, rowsFor, sameGrid, setColumns, settle, SIDES, toIndex, type Box, type Grid, type Side } from '../spec/arrange';
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
-  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
+  addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
+  compileContext,
 } from '../app/store';
 
 export interface ToolContext {
@@ -97,19 +107,38 @@ const data = {
 // ---------- answer: questions about the data ----------
 
 const answer = {
-  'answer.show': defineTool({
+  'answer.show': defineTool<{ question: string; title: string; explanation: string; spec?: Omit<QuestionChart, 'filter'> & { filter?: FilterArgs[] }; sql?: string; chart?: 'line' | 'bar' | 'table' | 'number' }, ToolContext>({
     id: 'answer.show', group: 'answer', effect: 'read', model: true,
     keywords: ['question', 'how many', 'which', 'what', 'when', 'most', 'highest', 'lowest', 'trend', 'compare', 'answer', 'average', 'total'],
-    summary: 'Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.',
-    args: () => s.object({
+    summary: 'Answer a question about the data and show the result as a chart card the person can pin. Give spec, a Chart spec with the filters the question names, and DataPier writes the SQL. Give sql, one read-only SELECT, only for what a spec can\'t say. Changes nothing.',
+    examples: [
+      { prompt: 'what share of web orders came from the north', args: { question: 'What share of web orders came from the north?', title: 'Share of web orders by region', spec: { filter: [{ column: 'channel', keep: ['web'] }], mark: 'bar', x: { field: 'region' }, y: { measure: 'rows', share: 'total' } }, explanation: 'Web orders in each region, as a percent of all web orders.' } },
+      { prompt: 'how did orders over 100 change by month in the north', args: { question: 'How did orders over 100 change by month in the north?', title: 'Orders over 100 in the north by month', spec: { filter: [{ column: 'price', min: '100.01' }, { column: 'region', keep: ['North'] }], mark: 'line', x: { field: 'order_date', time: 'month' }, y: { measure: 'rows' } }, explanation: 'Orders with a price over 100, counted by month.' } },
+    ],
+    args: (() => s.object({
       question: s.string({ minLength: 1 }),
-      sql: s.string({ minLength: 1, description: `One ${databaseName()} SELECT over the view` }),
       title: s.string({ maxLength: 80 }),
-      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total'),
+      spec: s.object({
+        // First, and never left out: written last, a model forgets the rows its own title names.
+        filter: s.array(s.object({ column: s.string({ maxLength: 80, description: 'a column name or a Brief role' }), ...filterArgs() }, FILTER_KEYS), { maxItems: 8, description: 'The rows the question is about, one entry per column: "for web orders" is a filter. [] when it is about every row. Not the filters the dashboard has already' }),
+        mark: s.oneOf(QUESTION_MARKS, 'bar compares groups: asked which is highest or lowest, leave out top, so that every group is there to compare. line is over time. number is one total'),
+        x: channelSchema(), y: channelSchema(), color: channelSchema(),
+      }, ['x', 'y', 'color']),
+      sql: s.string({ minLength: 1, description: `Instead of spec: one ${databaseName()} SELECT over the view, for what a spec can't say, such as a running total or a ratio that is no measure` }),
+      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'With sql: how to draw it'),
       explanation: s.string({ maxLength: 200, description: 'One plain sentence on how the number is worked out, never what the result is: the query has not run yet' }),
-    }),
-    run: async ({ question, sql, title, chart, explanation }) => {
-      const r = await showAnswer(question, sql, title, chart, explanation);
+    }, ['spec', 'sql', 'chart'])) as never,
+    run: async ({ question, spec, sql, title, chart = 'table', explanation }) => {
+      if (!spec === !sql) throw new Error('Give one of spec and sql: spec when a Chart spec can say it, else sql.');
+      if (!spec && useApp.getState().product) throw new Error('A Data Product is open: its readers get only what its definitions work out. Give spec, not sql, or say that it can\'t be answered here.');
+      if (spec) {
+        checkRefs(spec);
+        // A count under a title that says share reads as a wrong answer.
+        const ctx = compileContext(pack().viewName);
+        if (saysShare(title) && ![spec.x, spec.y, spec.color].some((c) => c && isPercent(c, ctx))) throw new Error('The title says it is a share, but the spec shows a plain value. For a percent of the total, add share: "total" to the count or sum. Otherwise change the title.');
+      }
+      const asks = spec ? { spec: { ...spec, ...(spec.filter?.length ? { filter: await questionFilters(spec.filter) } : { filter: undefined }) } } : { sql: sql!, chart };
+      const r = await showAnswer(question, title, explanation, asks);
       // The rows let the model say the answer in words; the run's privacy filter decides how much it sees.
       return { ...r, shown: 'in the conversation, not on the dashboard', rows: useApp.getState().answers[r.answer]?.rows ?? [] };
     },
@@ -730,7 +759,8 @@ function channelSchema() {
     top: s.int({ min: 0, max: 500, description: 'For a category: the largest N; 0 means all' }),
     label: s.string({ maxLength: 80 }),
     relative: s.oneOf(['average'] as const, 'For a value: show the difference from the average (for sums and counts, the average per category)'),
-  }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative']);
+    share: s.oneOf(['total'] as const, 'For a count or a sum: show it as a percent of the total. "What share of orders came from the north" is every region, with share on the count: a filter for region would make it 100%'),
+  }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative', 'share']);
 }
 
 const end = (which: string) => s.nullable(s.number({ description: `${which}, in the measure's own units; null for automatic` }));
@@ -763,12 +793,14 @@ function lookSchema() {
 }
 
 /** Check a channel names exactly one thing to draw. */
-function checkRefs(spec: ChartPatch) {
+function checkRefs(spec: Pick<ChartPatch, 'x' | 'y' | 'color'>) {
   for (const k of ['x', 'y', 'color'] as const) {
     const c = spec[k] as Record<string, unknown> | null | undefined;
     if (!c) continue;
     const named = ['role', 'field', 'measure'].filter((r) => c[r] !== undefined);
     if (named.length !== 1) throw new Error(`${k} must name exactly one of role, field or measure${named.length ? `; it names ${named.join(' and ')}` : ''}.`);
+    const m = c.measure !== undefined && c.aggregate !== undefined && pack().measures(currentBrief()).find((x) => x.id === c.measure);
+    if (m && changesMeasure(m.sql, c.aggregate as Aggregate)) throw new Error(`${k}: the measure "${m.id}" already says how its rows combine, so it can't be given as a ${c.aggregate}. For that, name the column instead of the measure: ${JSON.stringify({ field: Object.entries(fieldTypes()).find(([n, f]) => f.type === 'number' && m.sql.includes(quoteIdent(n)))?.[0] ?? 'a number column', aggregate: c.aggregate })}.`);
   }
 }
 
@@ -939,9 +971,13 @@ const chart = {
 // ---------- chart.annotate: notes on a chart ----------
 
 /** One note as the model writes it: a flat object (easier for small models than a union), made a Note on run. */
-interface NoteArgs { kind: 'highlight' | 'callout' | 'line'; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; value?: number; overall?: boolean; label?: string }
+interface NoteArgs { x?: number; y?: number; kind: Note['kind']; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; value?: number; overall?: boolean; label?: string }
 
 function toNote(a: NoteArgs): Note {
+  if (a.kind === 'text') {
+    if (!a.text?.trim()) throw new Error('Text on a chart needs text.');
+    return { kind: 'text', text: a.text.trim(), x: a.x ?? ON_CHART.x, y: a.y ?? ON_CHART.y };
+  }
   if (a.kind === 'highlight') return { kind: 'highlight', ...(a.top ? { top: a.top } : {}), ...(a.bottom ? { bottom: a.bottom } : {}), ...(a.categories?.length ? { categories: a.categories } : {}) };
   if (a.kind === 'callout') {
     if (!a.category || !a.text) throw new Error('A callout needs a category and a short text.');
@@ -977,11 +1013,24 @@ async function checkLinesFit(shape: ChartShape, notes: Note[], tile: string, by:
   }
 }
 
+/** The corner of a chart with the least drawn in it, for words no one placed. */
+async function cornerOf(t: Tile): Promise<{ x: number; y: number }> {
+  const shape = tileShape(t), facts = useApp.getState().tileFacts[t.id];
+  if (!shape) return { ...ON_CHART };
+  const { labels, top: topN, sort } = settingsOf(tileSpec(t)), drawn = facts ? drawFactsOf(facts) : {};
+  if (runsSideways(shape, { labels, topN }, drawn)) return emptyCorner(true);
+  if (!needsValues(shape.type, sort === 'value' || (drawn.categories ?? 0) > DEFAULT_TOP ? 'value' : 'label') || (shape.type !== 'line-over-time' && shape.type !== 'bar-by-category')) return emptyCorner(false);
+  const dim = typeof shape.x === 'string' ? quoteIdent(shape.x) : shape.x.sql;
+  // Only a default: a chart whose values can't be read gets its words at the top right.
+  const rows = await query(`SELECT ${dim} AS c, ${shape.y} AS v FROM ${quoteIdent(viewFor(t.id))} WHERE ${dim} IS NOT NULL GROUP BY 1 ORDER BY 1`, `Room for text: ${t.id}`).catch(() => []);
+  return emptyCorner(false, rows.map((r) => (r.v == null ? null : Number(r.v))));
+}
+
 const annotate = {
   'chart.annotate': defineTool<{ tile: string; notes?: NoteArgs[]; clear?: boolean }, ToolContext>({
     id: 'chart.annotate', group: 'chart', effect: 'view', model: true,
     keywords: ['annotate', 'annotation', 'highlight', 'point out', 'mark', 'call out', 'callout', 'label', 'note', 'emphasize', 'target line', 'threshold', 'goal', 'benchmark', 'highest', 'lowest', 'best', 'worst', 'outlier'],
-    summary: 'Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, or a labelled line at a value. Note text may not contain numbers: numbers come from the data.',
+    summary: 'Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, a labelled line at a value, or a few words anywhere on the plot (text). Note text may not contain numbers: numbers come from the data.',
     examples: [
       { prompt: 'point out the highest and the lowest', args: { tile: 'avg_by_region', notes: [{ kind: 'highlight', top: 1, bottom: 1 }] } },
       { prompt: 'mark the north region as our focus and add a target line at 50', args: { tile: 'avg_by_region', notes: [{ kind: 'callout', category: 'North', text: 'Our focus' }, { kind: 'line', value: 50, label: 'Target' }] } },
@@ -994,17 +1043,28 @@ const annotate = {
         bottom: s.int({ min: 1, max: 20, description: 'highlight: the N smallest' }),
         categories: s.array(s.string({ maxLength: 80 }), { maxItems: 10, description: 'highlight: categories by name' }),
         category: s.string({ maxLength: 80, description: 'callout: the category it sits beside' }),
-        text: s.string({ maxLength: 40, description: 'callout: a few words, no numbers' }),
+        text: s.string({ maxLength: MAX_ON_CHART, description: 'callout: a few words, at most 40 characters. text: a short sentence about the whole chart. No numbers in either' }),
+        x: s.int({ min: 0, max: 100, description: 'text: how far across the plot, in percent. Left out with y, where the least is drawn' }),
+        y: s.int({ min: 0, max: 100, description: 'text: how far down the plot, in percent. Left out with x, where the least is drawn' }),
         value: s.number({ description: "line: a number the person gave (a target or threshold), in the measure's own units, even on a chart of differences" }),
         overall: s.bool('line: at the overall (average) value, worked out from the data. Use this for "the average", never a number you worked out'),
         label: s.string({ maxLength: 40, description: 'line: a few words, no numbers' }),
-      }, ['top', 'bottom', 'categories', 'category', 'text', 'value', 'overall', 'label']), { maxItems: 6 }),
+      }, ['top', 'bottom', 'categories', 'category', 'text', 'x', 'y', 'value', 'overall', 'label']), { maxItems: 12 }),
       clear: s.bool('Remove the notes already on the chart first'),
     }, ['notes', 'clear']),
     run: async ({ tile, notes = [], clear }, _c, by) => {
       const t = tiles().find((x) => x.id === tile)!;
       const current = tileSpec(t);
       const added = notes.map(toNote);
+      const kept = clear ? [] : current.notes ?? [];
+      for (const [i, n] of notes.entries()) {
+        const words = added[i];
+        if (words.kind !== 'text' || n.x !== undefined || n.y !== undefined) continue;
+        const others = [...kept, ...added.slice(0, i)].filter((o) => o.kind === 'text');
+        Object.assign(words, besideOthers(await cornerOf(t), others));
+      }
+      // Words lie over a plot. A list, a table and a single number have none.
+      if (added.some((n) => n.kind === 'text') && (!tileShape(t) || current.look?.as === 'list')) throw new Error('Text goes on a chart with a plot, and this one is a list, a table or a number. Give it a takeaway, or put a text block beside it.');
       // Named categories must exist: a note beside nothing would be silently lost.
       const named = added.flatMap((n) => (n.kind === 'callout' ? [n.category] : n.kind === 'highlight' ? n.categories ?? [] : []));
       const shape = tileShape(t);
@@ -1056,6 +1116,54 @@ async function checkFilterValues(col: string, values: string[]): Promise<{ found
   return { found, missing: values.filter((v) => !have.has(v)) };
 }
 
+/** One filter as a model or the page writes it: the column by any of its names, and every value as text. */
+interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
+
+const FILTER_KEYS = ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label'] as const;
+const filterArgs = () => ({
+  keep: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'only these values, written exactly as in the data' }),
+  drop: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'every value except these, written exactly as in the data' }),
+  min: s.amount({ maxLength: 40, description: 'range start, included: a number or an ISO date. "Over 100" leaves 100 out, so write 100.01' }),
+  max: s.amount({ maxLength: 40, description: 'range end, included: a number or an ISO date. "Under 100" leaves 100 out, so write 99.99' }),
+  contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
+  missing: s.oneOf(['drop', 'only'] as const),
+  label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "Main sites"; no numbers' }),
+});
+
+/** The Filter those arguments mean, checked against the data. `missing`: the values it named that the data doesn't have. */
+async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
+  const target = filterTarget(column);
+  const col = filterColumn(target, currentBrief());
+  const type = fieldTypes()[col]?.type;
+  const asValue = (v?: string) => (v === undefined || v === '' ? undefined : type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v);
+  const named = keep?.length ? keep : drop?.length ? drop : null;
+  const check = named ? await checkFilterValues(col, named.map(String)) : null;
+  const filter: Filter = {
+    ...target,
+    ...(keep?.length ? { keep: check!.found } : {}),
+    ...(drop?.length ? { drop: check!.found } : {}),
+    ...(asValue(min) !== undefined ? { min: asValue(min) } : {}),
+    ...(asValue(max) !== undefined ? { max: asValue(max) } : {}),
+    ...(contains?.trim() ? { contains: contains.trim() } : {}),
+    ...(missing ? { missing } : {}),
+    ...(label?.trim() ? { label: label.trim() } : {}),
+  };
+  checkFilter(filter, { brief: currentBrief(), fields: fieldTypes() });
+  return { filter, col, missing: check?.missing ?? [] };
+}
+
+/** The rows a question names. A value the data doesn't have would answer another question, so it is refused, not left out. */
+async function questionFilters(list: FilterArgs[]): Promise<Filter[]> {
+  const out: Filter[] = [];
+  for (const args of list) {
+    const { filter, col, missing } = await readFilter(args);
+    if (missing.length) throw new Error(`"${col}" has no ${missing.map((v) => `"${v}"`).join(', ')}. Write values exactly as they are in the data.`);
+    if (out.some((f) => filterKey(f) === filterKey(filter))) throw new Error(`Give one filter for "${col}", not two.`);
+    out.push(filter);
+  }
+  return out;
+}
+
 const filterScopes = () => ['dashboard', ...chartTiles()];
 
 /** The Filters on a scope now. */
@@ -1069,7 +1177,7 @@ async function writeFilters(on: string, list: Filter[]) {
 }
 
 const filters = {
-  'filter.set': defineTool<{ on: string; column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }, ToolContext>({
+  'filter.set': defineTool<{ on: string } & FilterArgs, ToolContext>({
     id: 'filter.set', group: 'filter', effect: 'view', model: true,
     keywords: ['filter', 'exclude', 'remove', 'without', 'only', 'just', 'keep', 'drop', 'leave out', 'filter out', 'narrow', 'between', 'after', 'before', 'since', 'from', 'range', 'subset', 'slice'],
     summary: 'Filter which rows the whole dashboard (on: "dashboard") or one chart shows: keep only some values of a column, drop some, a min/max range, or text that contains some words. One filter per column: setting a column again replaces its filter, so include values already there to add more.',
@@ -1080,36 +1188,14 @@ const filters = {
     args: () => s.object({
       on: s.oneOf(filterScopes()),
       column: s.string({ maxLength: 80, description: 'a column name or a Brief role' }),
-      keep: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'only these values, written exactly as in the data' }),
-      drop: s.array(s.string({ maxLength: 80 }), { maxItems: 60, description: 'every value except these, written exactly as in the data' }),
-      min: s.string({ maxLength: 40, description: 'range start, included: a number or an ISO date' }),
-      max: s.string({ maxLength: 40, description: 'range end, included: a number or an ISO date' }),
-      contains: s.string({ maxLength: 80, description: 'for a text column: rows whose text holds this, whatever its capitals' }),
-      missing: s.oneOf(['drop', 'only'] as const),
-      label: s.string({ maxLength: 40, description: 'what the person called it, e.g. "Main sites"; no numbers' }),
-    }, ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']) as never,
-    run: async ({ on, column, keep, drop, min, max, contains, missing, label }) => {
-      const target = filterTarget(column);
-      const col = filterColumn(target, currentBrief());
-      const type = fieldTypes()[col]?.type;
-      const asValue = (v?: string) => (v === undefined || v === '' ? undefined : type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v);
-      const named = keep?.length ? keep : drop?.length ? drop : null;
-      const check = named ? await checkFilterValues(col, named.map(String)) : null;
-      const f: Filter = {
-        ...target,
-        ...(keep?.length ? { keep: check!.found } : {}),
-        ...(drop?.length ? { drop: check!.found } : {}),
-        ...(asValue(min) !== undefined ? { min: asValue(min) } : {}),
-        ...(asValue(max) !== undefined ? { max: asValue(max) } : {}),
-        ...(contains?.trim() ? { contains: contains.trim() } : {}),
-        ...(missing ? { missing } : {}),
-        ...(label?.trim() ? { label: label.trim() } : {}),
-      };
-      checkFilter(f, { brief: currentBrief(), fields: fieldTypes() });
+      ...filterArgs(),
+    }, FILTER_KEYS) as never,
+    run: async ({ on, ...args }) => {
+      const { filter: f, col, missing } = await readFilter(args);
       await writeFilters(on, setFilter(filtersOn(on), f));
       return {
         on, filter: describeFilter(f, col, 'exact'),
-        ...(check?.missing.length ? { leftOut: `Not in the data, so left out: ${check.missing.join(', ')}` } : {}),
+        ...(missing.length ? { leftOut: `Not in the data, so left out: ${missing.join(', ')}` } : {}),
       };
     },
   }),
@@ -1181,7 +1267,221 @@ const theme = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme };
+// ---------- people: who is in the Workspace. Only a person does these ----------
+
+const roleArg = () => s.oneOf(ROLES, ROLES.map((r) => `${r}: ${ROLE_INFO[r].about}`).join('. '));
+/** Runs an action on the Workspace that is open. */
+const here = () => { const { current } = useWorkspace.getState(); if (!current) throw new Error('Open a workspace first.'); return { id: current.id, metadata: stores().metadata }; };
+
+const people = {
+  'people.invite': defineTool<{ email: string; role: Role }, ToolContext>({
+    id: 'people.invite', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['invite', 'add someone', 'member'],
+    summary: 'Let someone join the workspace by signing in with this email address. Nothing is sent to them.',
+    args: () => s.object({ email: s.string({ minLength: 3, maxLength: 254 }), role: roleArg() }),
+    run: ({ email, role }) => { const { id, metadata } = here(); return metadata.invite(asked(), id, { email, role }); },
+  }),
+  'people.cancelInvite': defineTool<{ invite: string }, ToolContext>({
+    id: 'people.cancelInvite', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['cancel invitation'],
+    summary: 'Take back an invitation nobody used yet.',
+    args: () => s.object({ invite: s.string() }),
+    run: ({ invite }) => { const { id, metadata } = here(); return metadata.cancelInvite(asked(), id, invite); },
+  }),
+  'people.setRole': defineTool<{ person: string; role: Role }, ToolContext>({
+    id: 'people.setRole', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['role', 'make owner'],
+    summary: "Change someone's role. There is always an Owner.",
+    args: () => s.object({ person: s.string(), role: roleArg() }),
+    run: ({ person, role }) => { const { id, metadata } = here(); return metadata.setRole(asked(), id, person, role); },
+  }),
+  'people.remove': defineTool<{ person: string }, ToolContext>({
+    id: 'people.remove', group: 'people', effect: 'meaning', model: false, needs: 'member.manage',
+    keywords: ['remove someone', 'take away access'],
+    summary: 'Remove someone from the workspace. They can open nothing in it from their next request on.',
+    args: () => s.object({ person: s.string() }),
+    run: ({ person }) => { const { id, metadata } = here(); return metadata.removeMember(asked(), id, person); },
+  }),
+  'people.join': defineTool<{ invite: string }, ToolContext>({
+    id: 'people.join', group: 'people', effect: 'meaning', model: false,
+    keywords: ['join', 'accept invitation'],
+    summary: 'Join the workspace of an invitation to you, and open it.',
+    args: () => s.object({ invite: s.string() }),
+    run: ({ invite }) => joinWorkspace(invite),
+  }),
+  'people.leave': defineTool<Record<string, never>, ToolContext>({
+    id: 'people.leave', group: 'people', effect: 'meaning', model: false,
+    keywords: ['leave the workspace'],
+    summary: 'Leave the workspace. The last Owner can\'t.',
+    args: () => s.object({}) as never,
+    run: () => leaveWorkspace(),
+  }),
+  'people.createWorkspace': defineTool<{ name: string }, ToolContext>({
+    id: 'people.createWorkspace', group: 'people', effect: 'meaning', model: false,
+    keywords: ['new workspace', 'new team'],
+    summary: 'Make a workspace, with you as its Owner, and open it.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
+    run: ({ name }) => createWorkspace(name),
+  }),
+  'people.deleteWorkspace': defineTool<{ name: string }, ToolContext>({
+    id: 'people.deleteWorkspace', group: 'people', effect: 'meaning', model: false, needs: 'workspace.delete',
+    keywords: ['delete the workspace'],
+    summary: 'Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
+    run: ({ name }) => deleteWorkspace(name),
+  }),
+};
+
+// ---------- product: Data Products, their drafts and versions. Only a person does these ----------
+
+const lines = () => useProducts.getState().lines;
+const draftIds = () => lines().filter((l) => l.draft).map((l) => l.id), publishedIds = () => lines().filter((l) => l.versions.some((v) => v.state === 'published')).map((l) => l.id);
+const person = { group: 'product', model: false } as const;
+
+const product = {
+  'product.promote': defineTool<{ title: string; columns: string[]; parts: string[]; product?: string }, ToolContext>({
+    id: 'product.promote', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['promote', 'data product', 'publish', 'make a draft'],
+    summary: 'Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.',
+    args: (c) => { const offer = c.state.built ? offerNow() : { columns: [], parts: [] }; return s.object({ title: s.string({ minLength: 1, maxLength: 200 }), columns: s.array(s.oneOf(offer.columns.map((x) => x.name))), parts: s.array(s.oneOf(offer.parts.filter((p) => !p.stays).map((p) => p.id))), product: s.oneOf(publishedIds()) }, ['product']); },
+    run: ({ product: next, ...chosen }) => promoteNow(chosen, next),
+  }),
+  'product.openDraft': defineTool<{ product: string }, ToolContext>({
+    id: 'product.openDraft', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['open draft'],
+    summary: 'Open a draft in Build, on the data it was made with. Your own work comes back when you close it.',
+    args: () => s.object({ product: s.oneOf(draftIds()) }),
+    run: ({ product: id }) => openDraft(id),
+  }),
+  'product.open': defineTool<{ product: string; version?: number }, ToolContext>({
+    id: 'product.open', ...person, effect: 'data', needs: 'version.read',
+    keywords: ['open data product', 'read'],
+    summary: 'Open what is published. Your own work comes back when you close it.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), version: s.int({ min: 1 }) }, ['version']),
+    run: ({ product: id, version }) => openPublished(id, version),
+  }),
+  'product.ask': defineTool<{ question: string }, ToolContext>({
+    id: 'product.ask', ...person, effect: 'read',
+    keywords: ['reviewed question'],
+    summary: 'Answer a question kept with the open Data Product. It needs no model.',
+    args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
+    run: ({ question }) => askKept(question),
+  }),
+  'product.close': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.close', ...person, effect: 'data',
+    keywords: ['close', 'back to my work'],
+    summary: 'Close the Data Product that is open, and go back to your own work.',
+    args: () => s.object({}) as never,
+    run: () => closeProduct(),
+  }),
+  'product.saveDraft': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.saveDraft', ...person, effect: 'meaning',
+    keywords: ['save draft'],
+    summary: 'Save what you changed in the open draft. A check of something you changed has to be made again.',
+    args: () => s.object({}) as never,
+    run: () => saveDraft(),
+  }),
+  'product.submit': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.submit', ...person, effect: 'meaning',
+    keywords: ['submit for review', 'ask for review'],
+    summary: 'Say that the open draft is ready for an Engineer to check.',
+    args: () => s.object({}) as never,
+    run: () => submitDraft(),
+  }),
+  'product.deleteDraft': defineTool<{ product: string }, ToolContext>({
+    id: 'product.deleteDraft', ...person, effect: 'meaning',
+    keywords: ['delete draft'],
+    summary: 'Delete a draft and its uploaded data for good.',
+    args: () => s.object({ product: s.oneOf(draftIds()) }),
+    run: ({ product: id }) => deleteDraft(id),
+  }),
+  'product.newData': defineTool<{ product: string }, ToolContext>({
+    id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['refresh', 'new data', 'next month'],
+    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.',
+    args: () => s.object({ product: s.oneOf(publishedIds()) }),
+    run: ({ product: sameAs }) => promoteNow({ sameAs }),
+  }),
+  'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.nextVersion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['edit published', 'new version'],
+    summary: 'Start a draft of the next version from the published one that is open. Readers see no change until it is published.',
+    args: () => s.object({}) as never,
+    run: () => nextVersion(),
+  }),
+  'product.keepQuestion': defineTool<{ answer: string }, ToolContext>({
+    id: 'product.keepQuestion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['keep question', 'reviewed question'],
+    summary: 'Keep an answer in the open draft, as a question readers can ask without a model.',
+    args: (c) => s.object({ answer: s.oneOf(Object.keys(c.state.answers)) }),
+    run: ({ answer: id }) => keepQuestion(id),
+  }),
+  'product.dropQuestion': defineTool<{ question: string }, ToolContext>({
+    id: 'product.dropQuestion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['remove question'],
+    summary: 'Take a question out of the open draft.',
+    args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
+    run: ({ question }) => dropQuestion(question),
+  }),
+  'product.check': defineTool<{ kind: ReviewKind; item: string; ok: boolean }, ToolContext>({
+    id: 'product.check', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['check', 'review', 'confirm'],
+    summary: 'Record that you checked a definition, a question or some words of the open draft, or take that back. The check goes when what it was of changes.',
+    args: () => s.object({ kind: s.oneOf(REVIEW_KINDS), item: s.string({ maxLength: 200 }), ok: s.bool() }),
+    run: ({ ok, ...item }) => check(item, ok),
+  }),
+  'product.preview': defineTool<{ on: boolean }, ToolContext>({
+    id: 'product.preview', ...person, effect: 'view',
+    keywords: ['preview as executive', 'see as a viewer'],
+    summary: 'See the open draft as a Viewer will once it is published, on the same data, or stop.',
+    args: () => s.object({ on: s.bool() }),
+    run: ({ on }) => preview(on),
+  }),
+  'product.publish': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
+    keywords: ['verify and publish'],
+    summary: 'Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.',
+    args: () => s.object({}) as never,
+    run: () => publishDraft(),
+  }),
+  'product.withdraw': defineTool<{ product: string; version: number }, ToolContext>({
+    id: 'product.withdraw', ...person, effect: 'meaning', needs: 'version.withdraw',
+    keywords: ['withdraw a version', 'unpublish'],
+    summary: 'Take a published version away from readers. They get the one before, if there is one.',
+    args: () => s.object({ product: s.string(), version: s.int({ min: 1 }) }),
+    run: ({ product, version }) => withdraw(product, version),
+  }),
+  'product.purge': defineTool<{ product: string; version: number }, ToolContext>({
+    id: 'product.purge', ...person, effect: 'meaning', needs: 'version.purge',
+    keywords: ['delete the data of a version'],
+    summary: "Delete a version's uploaded data for good. The record that it was published stays.",
+    args: () => s.object({ product: s.string(), version: s.int({ min: 1 }) }),
+    run: ({ product, version }) => purge(product, version),
+  }),
+  'product.setPublic': defineTool<{ product: string; public: boolean }, ToolContext>({
+    id: 'product.setPublic', ...person, effect: 'meaning', needs: 'product.public',
+    keywords: ['publish to public', 'make private'],
+    summary: 'Let anyone who signs in read the newest version of a Data Product, or only the workspace.',
+    args: () => s.object({ product: s.string(), public: s.bool() }),
+    run: ({ product, public: open }) => setPublic(product, open),
+  }),
+  'product.addConnection': defineTool<{ name: string; url: string }, ToolContext>({
+    id: 'product.addConnection', ...person, effect: 'meaning', needs: 'connection.list',
+    keywords: ['list a server', 'connection'],
+    summary: 'List a ClickHouse server for everyone in the workspace: its name and address, never how to sign in.',
+    args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }), url: s.string({ minLength: 1, maxLength: 300 }) }),
+    run: ({ name, url }) => addConnection(name, serverUrl(url, location.protocol)),
+  }),
+  'product.removeConnection': defineTool<{ connection: string }, ToolContext>({
+    id: 'product.removeConnection', ...person, effect: 'meaning', needs: 'connection.list',
+    keywords: ['remove a server'],
+    summary: 'Take a server off the list. People who saved how to sign in to it keep that.',
+    args: () => s.object({ connection: s.oneOf(useProducts.getState().connections.map((c) => c.id)) }),
+    run: ({ connection }) => removeConnection(connection),
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -1228,9 +1528,14 @@ export const toolIndex = () => (index ??= buildIndex(RUN_TOOLS()));
 export const run = <K extends ToolId>(id: K, args: ArgsOf<K>, by: Caller = 'user'): Promise<ToolResult> => runById(id, args, by);
 
 /** For callers that only know the id at runtime, such as the model's run. Unknown ids are refused. */
+/** Tools that take SQL as written. On what others published, a model says what to look up, and DataPier writes the SQL (ADR 0004). */
+const FREE_SQL = new Set(['data.query', 'sql.setText', 'sql.run', 'sql.pin']);
+const readsPublished = () => useApp.getState().product?.kind === 'published' || useWorkspace.getState().asViewer;
+
 export async function runById(id: string, args: unknown, by: Caller): Promise<ToolResult> {
   const tool = (TOOLS as Record<string, Tool<unknown, ToolContext>>)[id];
-  const result = await invoke(tool, args, by, ctx());
+  const allowed = !tool?.needs || iMay(tool.needs, { by: by === 'user' ? 'person' : 'agent' });
+  const result: ToolResult = by !== 'user' && FREE_SQL.has(id) && readsPublished() ? { ok: false, refused: true, error: 'A published Data Product is open, so no SQL is taken here. Use answer.show with spec.' } : allowed ? await invoke(tool, args, by, ctx()) : { ok: false, refused: true, error: "Your role in this workspace doesn't allow that. Ask an Owner." };
   logEvent({
     kind: 'tool', source: by === 'user' ? 'You' : by === 'model' ? 'Model' : 'Rule', title: id,
     status: result.ok ? 'ok' : result.refused ? 'blocked' : 'error',
@@ -1241,7 +1546,8 @@ export async function runById(id: string, args: unknown, by: Caller): Promise<To
 
 // In Auto, DataPier applies its own readability fixes after each build, as one undo step.
 onBuilt('auto-readability-fixes', async () => {
-  if (useApp.getState().mode !== 'auto') return;
+  // Not to what others will read, or have published.
+  if (useApp.getState().mode !== 'auto' || isGuest(useApp.getState())) return;
   const r = await runById('tile.applySuggestions', {}, 'rule');
   const applied = r.ok ? (r.result as { applied: string }[]) : [];
   if (!applied.length) return;

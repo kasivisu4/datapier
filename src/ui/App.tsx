@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectModel, goBack, letGo, openShared, useApp } from '../app/store';
+import { connectModel, goBack, letGo, loadDataset, openShared, openWorkspace, useApp } from '../app/store';
 import { fetchShare } from '../app/cloud';
 import { startAutosave } from '../app/autosave';
-import { shareIdIn } from '../core/share';
+import { DEMO } from '../app/demo';
+import { PACKS } from '../domain';
+import { openPublished, useProducts } from '../app/products';
+import { productIdIn, shareIdIn } from '../core/share';
 import { run } from '../tools';
 import { useLog } from '../app/log';
+import { useWorkspace } from '../app/person';
+import { startWorkspaces } from '../app/workspace';
 import { reconnectRunner } from '../app/runner';
 import { resumeTraining } from '../app/training';
 import { cx } from './primitives';
@@ -20,6 +25,9 @@ import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
 import { SettingsPage } from './SettingsPage';
 import { ConnectionDialog } from './Connection';
+import { BriefHome } from './BriefHome';
+import { PromoteDialog } from './Promote';
+import { ProductBar } from './Product';
 import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
@@ -28,6 +36,7 @@ import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
+import { Welcome } from './Welcome';
 
 /** @guide home 0 Your data, with the working shown
  * DataPier turns a file into a dashboard in your browser. You can see what every number means, and change anything by hand, in words, or with Claude.
@@ -53,7 +62,14 @@ import { SetupCard, TrainingStrip } from './Setup';
  * In Brief, [[Present]] does the same in larger type. Click a chart, or press → and ←, to light up one at a time.
  */
 
+/** Everyone signs in first, in every workspace, or tries the demo. */
 export function App() {
+  const ready = useWorkspace((s) => s.status === 'ready');
+  useEffect(startWorkspaces, []);
+  return ready ? <Inside /> : <Welcome />;
+}
+
+function Inside() {
   const phase = useApp((s) => s.phase);
   const choosing = useApp((s) => s.choosing);
   const workspace = useApp((s) => s.workspace);
@@ -80,22 +96,34 @@ export function App() {
   }, []);
 
   // A share link: opened on load, and when one is pasted into a tab that already has the app.
-  const openedShare = useApp((s) => s.openedShare);
+  const openedShare = useApp((s) => s.openedShare), guest = useApp((s) => !!s.openedShare || s.product?.kind === 'draft');
   const opening = useRef<string | null>(null);
   useEffect(() => {
     const open = () => {
+      const product = productIdIn(location.hash);
+      if (product && opening.current !== product) {
+        opening.current = product;
+        return void openPublished(product).catch((e: Error) => useApp.setState((s) => (s.phase === 'empty' ? { error: e.message } : {}))).finally(() => { opening.current = null; });
+      }
       const id = shareIdIn(location.hash);
       // Once at a time: effects run twice in development, and two loads would fight over one table.
       if (!id || opening.current === id) return;
       opening.current = id;
       void openShared(() => fetchShare(id)).finally(() => { opening.current = null; });
     };
-    open();
     // Work saved in this browser comes back, unless a link was opened to see something else.
-    void startAutosave(!shareIdIn(location.hash));
+    const link = shareIdIn(location.hash) ?? productIdIn(location.hash);
+    void startAutosave(!link);
+    const [pack] = PACKS.filter((p) => p.samples.length);
+    if (DEMO && useApp.getState().phase === 'empty') void loadDataset({ name: pack.samples[0].fileName, url: pack.samples[0].url }, pack.id);
+    open();
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);
   }, []);
+
+  // A Viewer with nothing of their own open starts where there is something to read.
+  const reads = useWorkspace((s) => s.current?.role === 'viewer'), published = useProducts((s) => s.lines.some((l) => l.versions.some((v) => v.state === 'published')));
+  useEffect(() => { if (reads && published && useApp.getState().phase === 'empty') openWorkspace('brief'); }, [reads, published]);
 
   // Esc goes back one step: let go of a chart and close its options, leave the settings or Focus mode, then fold Brief's answers.
   useEffect(() => {
@@ -118,8 +146,8 @@ export function App() {
             {!hidden && (picking || loading || settings) && (
               <div className="flex h-11 shrink-0 items-center gap-2 px-4 sm:hidden">
                 <MenuButton onMenu={() => setMenu(true)} />
-                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : 'Explore'}</span>
-                {picking && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
+                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : 'Explore'}</span>
+                {picking && !reading && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
               </div>
             )}
             {hidden && (
@@ -130,7 +158,7 @@ export function App() {
             {settings && !loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Settings"><SettingsPage at={settings} /></ErrorBoundary></main>
             ) : picking ? (
-              <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Your data"><Start /></ErrorBoundary></main>
+              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : <ErrorBoundary label="Your data"><Start /></ErrorBoundary>}</main>
             ) : loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
             ) : (
@@ -138,6 +166,7 @@ export function App() {
                 {!focus && definitions && workspace === 'explore' && <DefinitionsAside onClose={() => setDefinitions(false)} />}
                 <main className={cx('relative flex min-h-0 min-w-0 flex-1 flex-col', reading && 'bg-reading')}>
                   {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
+                  {!focus && <ErrorBoundary label="Data Product"><ProductBar /></ErrorBoundary>}
                   {openedShare && !focus && (
                     <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
                       <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
@@ -145,7 +174,7 @@ export function App() {
                   )}
                   {built && !focus && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
                   {reading ? <ErrorBoundary label="Brief"><Brief /></ErrorBoundary> : (
-                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 pt-1 max-sm:px-4', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
+                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 max-sm:px-4', guest && !focus ? 'pt-4' : 'pt-1', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
                       {workspace === 'build' && <BuildTabs />}
                       <ErrorBoundary key={panel} label="This panel">
                         {panel === 'summary' && <ReviewPanel />}
@@ -171,6 +200,7 @@ export function App() {
       <Settings />
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
+      <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
     </div>
   );
 }

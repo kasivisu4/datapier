@@ -8,6 +8,7 @@ import { optionLabel } from '../core/brief';
 import { leftOutSql, quoteIdent } from '../core/pack';
 import type { BriefField } from '../core/types';
 import { query } from '../engine/duckdb';
+import { CheckIt, DraftChecks, useChecks, useDraft } from './Checking';
 import { Button, cx } from './primitives';
 import { int } from './format';
 
@@ -39,13 +40,14 @@ export function ReviewPanel() {
   const brief = useApp((s) => s.history.present.brief);
   const tiles = useTiles();
   const flags = useFlags();
+  const checking = useChecks(), draft = useDraft(), seen = new Set(draft?.reviews.filter((r) => r.kind === 'definition').map((r) => r.item));
   if (!profile) return null;
   const charts = tiles.filter((t) => !isBlock(t)).length;
   const failed = flags.filter((f) => f.failed).length;
   const passed = checks.filter((c) => c.status === 'passed');
   const fields = brief.order.map((id) => brief.fields[id]);
   const definitions = fields.filter((f) => f.kind !== 'role');
-  const columns = fields.filter((f) => f.kind === 'role' && f.status === 'assumed').length;
+  const columns = fields.filter((f) => f.kind === 'role' && (checking ? f.value !== null && !seen.has(f.id) : f.status === 'assumed')).length;
 
   return (
     <div className="space-y-4">
@@ -68,7 +70,7 @@ export function ReviewPanel() {
         <Section title="2. Definitions">
           <div className="[&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">{definitions.map((f) => <DefinitionRow key={f.id} field={f} />)}</div>
           <p className={cx('text-[12px] text-muted', definitions.length > 0 && 'border-t border-line pt-3')}>
-            {columns ? `${columns} column ${columns === 1 ? 'match is' : 'matches are'} assumed. ` : 'Every column match is confirmed. '}
+            {columns ? `${columns} column ${columns === 1 ? 'match is' : 'matches are'} ${checking ? 'not checked yet' : 'assumed'}. ` : `Every column match is ${checking ? 'checked' : 'confirmed'}. `}
             <button className="cursor-pointer text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => void run('layout.openPanel', { panel: 'profile' })}>Open Schema</button>
           </p>
         </Section>
@@ -96,6 +98,7 @@ export function ReviewPanel() {
           </details>
         )}
       </Section>
+      <DraftChecks />
     </div>
   );
 }
@@ -154,6 +157,7 @@ function RowsKept() {
 
 /** A definition or a column match: what it is, the choice, where the choice came from, and Confirm while it is only assumed. */
 export function DefinitionRow({ field: f }: { field: BriefField }) {
+  const checks = useChecks();
   const from = f.source === 'model' ? 'Model' : f.source === 'rule' ? 'Rule' : 'You';
   return (
     <div className="flex items-start gap-3 border-t border-line py-2.5">
@@ -169,7 +173,7 @@ export function DefinitionRow({ field: f }: { field: BriefField }) {
         </select>
         {f.note && <p className="mt-1 text-[12px] text-warn">{f.note}</p>}
       </div>
-      {f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
+      {checks ? <CheckIt kind="definition" item={f.id} label={f.label} /> : f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
         : <span className={cx('flex h-7 items-center text-[12px]', f.status === 'confirmed' ? 'text-good' : 'text-muted')}>{f.status === 'confirmed' ? '✓ Confirmed' : 'Not set'}</span>}
     </div>
   );

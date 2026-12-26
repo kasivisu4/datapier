@@ -57,6 +57,18 @@ function number(opts: { description?: string } = {}): Schema<number> {
   };
 }
 
+/**
+ * A number or text, read as text: the end of a range is 20000 or 2024-01-31. Held to text only, a model that means a
+ * number writes a broken one.
+ */
+function amount(opts: { maxLength?: number; description?: string } = {}): Schema<string> {
+  const { description, ...rest } = opts, text = string(rest);
+  return {
+    json: { anyOf: [{ type: 'number' }, text.json], ...(description ? { description } : {}) },
+    parse: (v, path = '') => (typeof v === 'number' && Number.isFinite(v) ? { ok: true, value: String(v) } : text.parse(v, path)),
+  };
+}
+
 function array<T>(item: Schema<T>, opts: { maxItems?: number; description?: string } = {}): Schema<T[]> {
   return {
     json: { type: 'array', items: item.json, ...(opts.maxItems ? { maxItems: opts.maxItems } : {}), ...(opts.description ? { description: opts.description } : {}) },
@@ -126,4 +138,4 @@ function object<P extends Shape, O extends keyof P>(props: P, optional: readonly
   };
 }
 
-export const s = { string, int, number, bool, array, oneOf, object, nullable };
+export const s = { string, int, number, amount, bool, array, oneOf, object, nullable };

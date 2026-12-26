@@ -1,13 +1,16 @@
 import type { DatasetProfile } from './types';
 
 /** @guide privacy 0
- * Your file is read in the browser tab and stays there. Something leaves only when you do one of these:
+ * Your file is read in the browser tab and stays there. While you work, your account keeps what the dashboard is made of: the names and types of the columns, the charts, the filters, the definitions and the words on it. A filter or a sentence can name a value; rows, results and statistics are never in it.
+ *
+ * Data leaves only when you do one of these:
  *
  * | You | What is sent | To |
  * | --- | --- | --- |
  * | Use a model on your own computer or network | Names, types and values | That computer |
  * | Use a cloud model | Column names and types. Values only if you allow it | The company behind the model |
  * | Connect [an agent](agents) | Column names, types and counts. Values only if you allow it | The company behind the agent |
+ * | [Promote a dashboard](products) | The columns you tick, all rows | The database of your workspace |
  * | [Share a link](share) | A copy of the whole file | The database that holds the links |
  *
  * Your own words are always sent as you typed them, with any values in them.

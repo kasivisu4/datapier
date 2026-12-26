@@ -4,9 +4,8 @@ A link that opens a copy of the dashboard, with its data, for anyone.
 
 ## Sub-features
 
-- Sign in, in a window of its own, without losing the loaded data.
 - A warning with the number of rows and columns, then upload and create.
-- A guest opens the link with no account and sees the same charts, including a chart drawn as a list, which they can tick to select.
+- Someone else opens the link, signs in, and sees the same charts, including a chart drawn as a list, which they can tick to select.
 - List, copy and delete your links. A deleted link stops working.
 
 ## How to get to it (user POV)
@@ -21,6 +20,6 @@ A link that opens a copy of the dashboard, with its data, for anyone.
 
 ## Gotchas
 
-- The sharing service is `fake-cloud.mjs`, in memory. It proves the app's side only. The access rules live in `supabase/migrations`: check those in the real project, in a block that raises its results as an error so that nothing is kept.
+- The sharing service is `fake-cloud.mjs`, in memory. For share links it proves the app's side only. Their access rules live in `supabase/migrations`: check those in the real project, in a block that raises its results as an error so that nothing is kept.
 - The stand-in doesn't prove real GitHub or Google sign-in. That needs a person.
 - A share link checks every chart setting against a fixed list (`src/core/share.ts`). A new `look` setting that isn't on it makes the link fail for the guest only: making the link still works. If you add a chart setting, run this journey.

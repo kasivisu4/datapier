@@ -10,6 +10,13 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loansTruth } from '../../../scripts/loans-truth.mjs';
 import { fakeCloud } from './fake-cloud.mjs';
+import { checkPeople } from './people.mjs';
+import { checkProducts } from './products.mjs';
+import { checkPublishing } from './publish.mjs';
+import { checkReading } from './read.mjs';
+import { checkOwning } from './own.mjs';
+import { checkStory, readerModel } from './story.mjs';
+import { checkDemo } from './demo.mjs';
 import { fakeWeb } from './fake-web.mjs';
 import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
@@ -84,13 +91,13 @@ async function until(what, fn, ms = 30_000) {
   }
 }
 
-async function launch() {
+async function launch({ signedOut = false } = {}) {
   if (!existsSync(CSV)) throw new Error('public/sample/loans.csv is missing. Run: pnpm sample');
   if (!existsSync(join(REPO, 'public/duckdb/duckdb-base.wasm'))) throw new Error('public/duckdb is missing. Run: node scripts/setup-duckdb.mjs');
   const port = await freePort();
   // The published site can't use threads, so its engine is the single-threaded one.
   const url = `http://localhost:${port}/${rest.includes('--single-thread') ? '?single-thread' : ''}`;
-  // Sharing goes to a stand-in on this machine: a run never reaches, or fills, the real project.
+  // Accounts, workspaces and sharing go to a stand-in on this machine: a run never reaches, or fills, the real project.
   const cloud = await fakeCloud();
   closers.push(cloud.close);
   const server = spawn(process.execPath, [join(REPO, 'node_modules/vite/bin/vite.js'), '--port', String(port), '--strictPort'], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_SUPABASE_URL: cloud.url, VITE_SUPABASE_KEY: 'test' } });
@@ -117,8 +124,18 @@ async function launch() {
   // `--model` lets it use the one running on this computer, to see what a real model does.
   if (!process.argv.includes('--model')) await page.send('Network.setBlockedURLs', { urls: MODELS });
   await page.send('Emulation.setDeviceMetricsOverride', { width: Number(opt('width') ?? 1280), height: Number(opt('height') ?? 1000), deviceScaleFactor: 1, mobile: false });
+  // Someone who signed in earlier, in a workspace of their own. The people command signs in on screen instead.
+  if (!signedOut) {
+    await cloud.act('owner', 'create_workspace', { name: 'Test team' });
+    // The account's copy of the work goes with the browser's.
+    page.beforeVisit(() => cloud.db.query('delete from public.works'));
+    await page.send('Page.navigate', { url: `${url}favicon.svg` });
+    await until('the site', () => page.eval(`location.href.endsWith('favicon.svg')`));
+    await page.eval(await cloud.signedIn('owner'));
+  }
   await page.send('Page.navigate', { url });
-  await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Use sample lending data')`));
+  if (signedOut) await until('the sign-in screen', () => page.eval(`document.body.innerText.includes('Continue with')`));
+  else await until('the start page', () => page.eval(`!!document.querySelector('button') && document.body.innerText.includes('Use sample lending data')`));
   return { page, url, cloud };
 }
 
@@ -149,16 +166,18 @@ async function connect(wsUrl) {
   };
   // The app keeps its work in the browser. Every visit starts without it, so each check begins at the start page; a
   // reload (location.reload) keeps it. Left first, because the open page saves once more as it goes.
+  let onVisit = async () => {};
   const visit = async (params) => {
     const { origin, protocol } = new URL(params.url);
     if (!protocol.startsWith('http')) return send('Page.navigate', params);
     await send('Page.navigate', { url: 'about:blank' });
     await sleep(150);
     await send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb' });
+    await onVisit();
     return send('Page.navigate', params);
   };
   return {
-    send: (method, params, sessionId) => (method === 'Page.navigate' ? visit(params) : send(method, params, sessionId)), errors, seen, watchHosts: () => watch(),
+    send: (method, params, sessionId) => (method === 'Page.navigate' ? visit(params) : send(method, params, sessionId)), errors, seen, watchHosts: () => watch(), beforeVisit: (fn) => { onVisit = fn; },
     async eval(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -488,11 +507,11 @@ async function check(page, title, want, truth) {
   return { chart: title, options: want, ok: !bad.length, problems: bad, menu, marks: seen.marks.length, text: seen.text };
 }
 
-async function withApp(fn) {
+async function withApp(fn, how) {
   const out = resolve(opt('out') ?? join(tmpdir(), 'verify-datapier', new Date().toISOString().replace(/[:.]/g, '-')));
   mkdirSync(out, { recursive: true });
   try {
-    const app = await launch();
+    const app = await launch(how);
     return await fn({ ...app, out, truth: loansTruth(readFileSync(CSV, 'utf8')) });
   } finally {
     await stopAll();
@@ -573,7 +592,7 @@ const commands = {
       const settled = async () => { let last; return until('the dashboard to settle', async () => { const now = await dashboard(); const same = now === last && now.includes(','); last = now; await sleep(700); return same && now; }, 60_000); };
       try {
         await loadSample(page);
-        must('nothing was sent before sharing', cloud.requests.length === 0);
+        must('no file was sent before sharing', !cloud.requests.some((r) => r.path.startsWith('/storage/')));
         await choose(page, 'Default rate by grade', { Chart: 'Dots' });
         // The top 10 states, drawn as a list: a list must survive the link too (#19).
         await choose(page, 'Amount lent by state', { Show: 'Top 10', Chart: 'List' });
@@ -583,16 +602,7 @@ const commands = {
         const before = await settled();
 
         await click('Share');
-        await see("Sign-in isn't switched on yet");
-        await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        cloud.providers.github = true;
-        await click('Share');
-        await see('Continue with GitHub');
-        must('Google is not offered while it is off', !(await says('Continue with Google')));
-        await shot('signin');
-        await click('Continue with GitHub');
         await see('This uploads a copy of your data.');
-        must('the loaded data is still there after signing in', await says('Default rate by grade'));
         await shot('create');
         must('still nothing uploaded', cloud.files.size === 0);
 
@@ -610,17 +620,22 @@ const commands = {
         const made = await page.eval(`document.querySelector('[aria-label="Link"]').value`);
         const link = `${url}${new URL(made).hash}`;
 
-        // A guest: no account, nothing stored, a fresh page.
+        // Someone else, on a computer of their own. They sign in first, like everyone.
+        cloud.state.next = 'guest';
         await page.eval(`localStorage.clear()`);
         await page.send('Page.navigate', { url: 'about:blank' });
         cloud.requests.length = 0;
         await page.send('Page.navigate', { url: link });
+        await see('A dashboard was shared with you');
+        await page.eval(IN_PAGE);
+        await click('Continue with GitHub');
+        await see('Name your workspace');
+        await click('Create workspace');
         await until('the shared dashboard', () => page.eval(`document.body.innerText.includes('was shared with you')`), 60_000);
         await page.eval(IN_PAGE);
         const after = await settled();
         await shot('guest');
         must('the link is fetched once', cloud.requests.filter((r) => r.path.endsWith('open_share')).length === 1);
-        must('the guest sends no account', cloud.requests.every((r) => !r.user));
         if (before !== after) throw new Error(`The shared dashboard differs.\nbefore ${before.slice(0, 600)}\nafter  ${after.slice(0, 600)}`);
         console.log('ok  the guest sees the same charts, marks and sizes');
         must('the guest sees the list, with its 10 states', (await page.eval(`${listRows}.length`)) === 10);
@@ -631,20 +646,19 @@ const commands = {
         await shot('guest-ticked');
 
         // The owner comes back and deletes it.
+        await page.eval(`localStorage.clear()`);
+        await page.eval(await cloud.signedIn('owner'));
         await page.send('Page.navigate', { url: 'about:blank' });
         await page.send('Page.navigate', { url });
         await until('the start page', () => page.eval(`document.body.innerText.includes('Use sample lending data')`));
         await page.eval(IN_PAGE);
         await clickOn(page, 'Settings', `document.querySelector('button[title^="Settings. "]')`); await clickOn(page, 'Sharing', `document.querySelector('nav[aria-label="Settings"] button[aria-label="Sharing"]')`);
-        await click('Sign in');
-        await see('Continue with GitHub');
-        await click('Continue with GitHub');
-        await see('Your links');
+        await click('Your links');
         await see('loans.csv');
         await click('Delete');
         await shot('delete');
         await click('Delete link and data');
-        await see('None yet.');
+        await until('no link in the list', () => page.eval(`document.querySelector('[role=dialog][aria-label="Share"]')?.innerText.includes('None yet.')`));
         must('the file and the link are gone', cloud.files.size === 0 && cloud.shares.size === 0);
         await page.send('Page.navigate', { url: 'about:blank' });
         await page.send('Page.navigate', { url: link });
@@ -659,6 +673,92 @@ const commands = {
         await shot('FAIL');
         console.log(`FAIL  ${e.message}\n      requests: ${cloud.requests.map((r) => `${r.method} ${r.path} ${r.status}`).join('; ').slice(0, 900)}\nEvidence: ${out}`);
         process.exitCode = 1;
+      }
+    });
+  },
+  /** Accounts: a first sign-in, saved work, another computer, inviting people and their roles. The checks are in people.mjs. */
+  async people() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkPeople({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    }, { signedOut: true });
+  },
+  /** The app without an account, on a site that has them, with `--dark` in the dark theme. The checks are in demo.mjs. */
+  async demo() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkDemo({ page, out, url, cloud, dark: process.argv.includes('--dark') }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    }, { signedOut: true });
+  },
+  /** Data Products: from a dashboard to a draft, and on. The checks are in products.mjs. */
+  async products() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkProducts({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** Checking a draft, publishing it, and the next version. The checks are in publish.mjs. */
+  async publish() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkPublishing({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** What a Viewer gets of a published version. The checks are in read.mjs. */
+  async read() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkReading({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** What an Owner decides: versions, public, the audit log, the workspace. The checks are in own.mjs. */
+  async own() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkOwning({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** From an Analyst's draft to an executive's screen, with `--dark` in the dark theme. The checks are in story.mjs. */
+  async story() {
+    const model = await readerModel();
+    closers.push(model.close);
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkStory({ page, out, url, cloud, model, dark: process.argv.includes('--dark') }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
       }
     });
   },

@@ -108,6 +108,7 @@ function checks(brief: Brief): CheckSpec[] {
 
 export const genericPack: DomainPack = {
   id: 'generic',
+  version: 1,
   label: 'Any data',
   viewName: VIEW,
   // Always usable, but any specific pack that fits wins.

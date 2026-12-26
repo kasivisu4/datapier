@@ -205,6 +205,8 @@ export interface Grouping {
 
 export interface DomainPack {
   id: string;
+  /** Raised when a change alters the SQL it writes: its view, definitions or measures (spec/versions.ts). */
+  version: number;
   label: string;
   /** Name of the view compiled from the Brief, e.g. what one row is. */
   viewName: string;

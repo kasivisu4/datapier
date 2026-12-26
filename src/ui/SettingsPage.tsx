@@ -1,9 +1,10 @@
 // Everything that isn't used every minute, on a page of its own: the model, the data, privacy, how it looks, agents.
 // Its sections are SETTINGS in core/workspaces.ts; the menu on the left lists them and leads to each.
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { goBack, useApp } from '../app/store';
-import { canShare, signOut, useAccount } from '../app/cloud';
+import { canShare } from '../app/cloud';
 import { clearSaved, useAutosave } from '../app/autosave';
+import { DEMO } from '../app/demo';
 import { connectAgents, disconnectAgents, useAgents } from '../app/agents';
 import { useLog } from '../app/log';
 import { PALETTES, setTheme, THEMES, usePalette, useTheme, type Theme } from '../app/theme';
@@ -18,6 +19,7 @@ import { ClickHouseButton } from './Connection';
 import { PrivacyPanel } from './Panels';
 import { Predictions } from './Predictions';
 import { Button, cx, Segmented, Tag } from './primitives';
+import { WorkspaceSettings } from './Workspace';
 
 export const SAVED_WORDS = { saving: 'Saving…', saved: 'Saved in this browser', partly: 'Saved without the data', failed: 'Not saved', cleared: 'Not saved' } as const;
 
@@ -40,13 +42,14 @@ export function SettingsPage({ at }: { at: SettingsId }) {
   useEffect(() => { page.current?.querySelector(at === SETTINGS[0].id ? 'header' : `[data-settings="${at}"]`)?.scrollIntoView({ block: at === SETTINGS[0].id ? 'end' : 'start' }); }, [at]);
   const ready = useApp((s) => s.phase === 'ready');
   const sections: Record<SettingsId, ReactNode> = {
+    workspace: <WorkspaceSettings />,
     model: <><ModelRow />{ready && <ModeRow />}</>,
     data: <>{ready && <PackRow />}<Row label="Open data"><Button size="sm" onClick={() => useApp.setState({ choosing: true, settings: null })}>Open other data…</Button></Row><SavedRow /></>,
     clickhouse: <Row label="Connection" hint="Copy a query's rows into this tab, or keep them on the server."><div className="flex w-72 max-w-full"><ClickHouseButton onOpen={() => {}} /></div></Row>,
     privacy: <PrivacyPanel folded />,
     appearance: <><Row label="Theme"><Segmented<Theme> label="Theme" value={useTheme((s) => s.theme)} onChange={setTheme} options={THEMES} /></Row><PaletteRow /></>,
     agents: <><AgentsRow /><Predictions /></>,
-    sharing: canShare ? <AccountRow /> : <p className="text-[13px] text-muted">Sharing isn't set up on this site.</p>,
+    sharing: canShare ? <LinksRow /> : <p className="text-[13px] text-muted">{DEMO ? 'Links need an account. Sign in to make one.' : "Sharing isn't set up on this site."}</p>,
     logs: <LogsRow />,
   };
   return (
@@ -110,13 +113,16 @@ function PackRow() {
 
 /** What this browser keeps so that a reload loses nothing, and the way to remove it. */
 function SavedRow() {
-  const { status, why } = useAutosave();
-  if (status === 'off') return null;
+  const { status, why, account } = useAutosave();
+  const [sure, setSure] = useState(false);
+  if (status === 'off' || DEMO) return null;
   const kept = status === 'saved' || status === 'partly' || status === 'saving';
   return (
-    <Row label="Saved work" hint={why || (kept ? 'Your data, definitions, charts and questions stay in this browser, so a reload loses nothing. Passwords are never saved.' : 'Nothing is kept in this browser. Saving starts again with the next data you open.')}>
+    <Row label="Saved work" hint={[why || (kept ? 'Your data, definitions, charts and questions stay in this browser, so a reload loses nothing. Passwords are never saved.' : 'Nothing is kept. Saving starts again with the next data you open.'), kept && (account ? `Your account doesn't have the last changes: ${account}` : 'Your account keeps the dashboard without its data.')].filter(Boolean).join(' ')}>
       <span>{SAVED_WORDS[status]}</span>
-      {kept && <Button size="sm" onClick={() => void clearSaved()}>Clear saved work</Button>}
+      {kept && (sure
+        ? <><span>Delete it from this browser and your account?</span><Button size="sm" variant="danger" onClick={() => { setSure(false); void clearSaved(); }}>Delete</Button><Button size="sm" variant="ghost" onClick={() => setSure(false)}>Keep</Button></>
+        : <Button size="sm" onClick={() => setSure(true)}>Clear saved work…</Button>)}
     </Row>
   );
 }
@@ -156,14 +162,8 @@ function AgentsRow() {
   );
 }
 
-function AccountRow() {
-  const user = useAccount((s) => s.user);
-  return (
-    <Row label="Account" hint={user ? `Signed in as ${user.name}.` : 'You only need an account to make links, not to open them.'}>
-      <Button size="sm" onClick={() => useApp.setState({ shareOpen: true })}>{user ? 'Your links' : 'Sign in'}</Button>
-      {user && <Button size="sm" variant="ghost" onClick={() => void signOut()}>Sign out</Button>}
-    </Row>
-  );
+function LinksRow() {
+  return <Row label="Share links" hint="Each is a copy of a dashboard and its data, for anyone with the link who signs in."><Button size="sm" onClick={() => useApp.setState({ shareOpen: true })}>Your links</Button></Row>;
 }
 
 function LogsRow() {

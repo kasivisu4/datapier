@@ -1,16 +1,18 @@
-// Accounts and share links, on Supabase. The only module that sends a dataset anywhere, and only from
+// Accounts and share links, on Supabase. It sends a dataset only from
 // `createShare`, which only the Share dialog calls: sharing is not a Tool, so no model can do it.
 // Who may read and write what is decided by the database's own rules: supabase/migrations.
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { create } from 'zustand';
+import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { MAX_LINKS, MAX_MB, ShareError, shareLink, toShare } from '../core/share';
 import { appUrl, exportData } from '../engine/duckdb';
+import { DEMO } from './demo';
 import { logStart } from './log';
+import { useAccount } from './person';
 import { useApp } from './store';
 
 // Both values are public: they say which project to ask, and grant only what its rules allow.
-// To use your own project, set them in .env.local; an empty VITE_SUPABASE_URL turns sharing off.
-const PROJECT_URL: string = import.meta.env.VITE_SUPABASE_URL ?? 'https://aiglcqkmoomyqojplfns.supabase.co';
+// To use your own project, set them in .env.local. Development uses none unless you do: nobody signs in, and what a
+// workspace keeps is in memory (app/workspace.ts). An empty VITE_SUPABASE_URL does the same for a build, and so does the demo.
+const PROJECT_URL: string = DEMO ? '' : import.meta.env.VITE_SUPABASE_URL ?? (import.meta.env.DEV ? '' : 'https://aiglcqkmoomyqojplfns.supabase.co');
 const PUBLISHABLE_KEY: string = import.meta.env.VITE_SUPABASE_KEY ?? 'sb_publishable_x45HSF1wm-2m_MnGgeUTjA_5GU2nkSj';
 export const canShare = !!PROJECT_URL && !!PUBLISHABLE_KEY;
 
@@ -22,29 +24,32 @@ export type ProviderId = (typeof PROVIDERS)[number]['id'];
 
 export interface SavedShare { id: string; title: string; fileName: string; createdAt: string }
 
-/** Who is signed in, for the screen. */
-export const useAccount = create<{ user: { id: string; name: string } | null }>(() => ({ user: null }));
-
 let client: Promise<SupabaseClient> | null = null;
-/** Loaded on first use, so someone who never shares never downloads it or contacts the service. */
-function cloud(): Promise<SupabaseClient> {
+/** Loaded on first use, so the sign-in screen comes up without waiting for it. */
+export function cloud(): Promise<SupabaseClient> {
   client ??= import('@supabase/supabase-js').then(({ createClient }) => {
     const c = createClient(PROJECT_URL, PUBLISHABLE_KEY, { auth: { flowType: 'pkce', detectSessionInUrl: false, storageKey: ACCOUNT_KEY } });
     // Also fires when the sign-in window finishes: the library tells the app's other windows.
-    c.auth.onAuthStateChange((_event, session) => showUser(session));
+    c.auth.onAuthStateChange((_event, session) => {
+      // An account that couldn't be renewed because nothing answers is still theirs: the library forgets only one that was refused.
+      if (session || !localStorage.getItem(ACCOUNT_KEY)) showUser(session?.user);
+    });
     return c;
   });
   return client;
 }
 
-function showUser(session: Session | null) {
-  const u = session?.user;
-  const name = u && (u.user_metadata?.user_name ?? u.user_metadata?.full_name ?? u.email ?? 'your account');
-  useAccount.setState({ user: u ? { id: u.id, name: String(name) } : null });
+function showUser(u: Pick<User, 'id' | 'email' | 'user_metadata'> | undefined) {
+  // As the database names them (own_name).
+  const name = u && (u.user_metadata?.full_name || u.user_metadata?.user_name || u.email || 'your account');
+  if (useAccount.getState().user?.id !== u?.id || !u) useAccount.setState({ user: u ? { id: u.id, name: String(name) } : null });
 }
 
-// Someone who signed in before is signed in now. Nobody else causes a request.
-if (canShare && typeof localStorage !== 'undefined' && localStorage.getItem(ACCOUNT_KEY)) void cloud().catch(() => {});
+// Someone who signed in before is signed in now, without waiting for the library to check. Nobody else causes a request.
+if (canShare && typeof localStorage !== 'undefined' && localStorage.getItem(ACCOUNT_KEY)) {
+  try { showUser((JSON.parse(localStorage.getItem(ACCOUNT_KEY)!) as { user?: User }).user); } catch { /* The library says who it is. */ }
+  void cloud().catch(() => {});
+}
 
 /** Log a request, and turn the service's errors into something to act on. */
 async function ask<T>(title: string, request: unknown, fn: (c: SupabaseClient) => Promise<{ data: T; error: { message: string } | null }>): Promise<T> {
@@ -57,7 +62,7 @@ async function ask<T>(title: string, request: unknown, fn: (c: SupabaseClient) =
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     done({ status: 'error', error: message });
-    if (/fetch|network|timed? ?out/i.test(message)) throw new ShareError("The sharing service can't be reached. Check your connection and try again.");
+    if (/fetch|network|timed? ?out/i.test(message)) throw new ShareError("The account service can't be reached. Check your connection and try again.");
     throw new ShareError(message);
   }
 }
@@ -67,7 +72,7 @@ async function ask<T>(title: string, request: unknown, fn: (c: SupabaseClient) =
 /** The sign-in buttons that work: the ones switched on in the Supabase project. */
 export async function signInOptions(): Promise<ProviderId[]> {
   const res = await fetch(`${PROJECT_URL}/auth/v1/settings`, { headers: { apikey: PUBLISHABLE_KEY } }).catch(() => null);
-  if (!res?.ok) throw new ShareError("The sharing service can't be reached. Check your connection and try again.");
+  if (!res?.ok) throw new ShareError("The account service can't be reached. Check your connection and try again.");
   const { external } = (await res.json()) as { external: Record<string, boolean> };
   return PROVIDERS.map((p) => p.id).filter((id) => external[id]);
 }
@@ -87,8 +92,12 @@ export async function signIn(provider: ProviderId) {
   }
 }
 
-/** Is this page the sign-in window coming back? */
-export const isSignInReturn = () => new URLSearchParams(location.search).get('signin') === 'return';
+/** Is this page the sign-in window coming back? Supabase drops our own mark when a project allows only the plain address.
+ * A code is only any use in the browser that asked for it, so a link with someone else's signs nobody in. */
+export const isSignInReturn = () => {
+  const q = new URLSearchParams(location.search);
+  return q.get('signin') === 'return' || q.has('code') || q.has('error_description');
+};
 
 /** Finish signing in, in the sign-in window. */
 export async function finishSignIn() {
@@ -110,6 +119,7 @@ const pathOf = (owner: string, id: string) => `${owner}/${id}.csv.gz`;
 
 /** Upload a copy of the loaded data and this dashboard. Returns the new link's id. */
 export async function createShare(title: string): Promise<string> {
+  if (useApp.getState().product) throw new Error("A share link can't be made from a Data Product: anyone with it could read data the workspace keeps. Use Copy link, over the dashboard.");
   const { user } = useAccount.getState();
   if (!user) throw new ShareError('Sign in first.');
   const { history, packId, fileName } = useApp.getState();
@@ -156,7 +166,7 @@ export async function deleteShare(id: string) {
 
 export const linkTo = (id: string) => shareLink(appUrl(''), id);
 
-/** What a link opens. Needs no account. */
+/** What a link opens, for anyone signed in. */
 export async function fetchShare(id: string): Promise<{ title: string; fileName: string; doc: unknown; data: Blob }> {
   if (!canShare) throw new ShareError('Sharing is turned off in this copy of DataPier.');
   if (id === 'bad') throw new ShareError('This link is incomplete. Copy all of it and try again.');

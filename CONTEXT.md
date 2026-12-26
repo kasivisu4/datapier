@@ -13,7 +13,7 @@ The declarative description of a dashboard that is generated from the Brief. It 
 _Avoid_: Spec (unqualified)
 
 **SQL tile**:
-A dashboard tile pinned from hand-written SQL. It is visibly marked as outside the Brief, so the Brief's definitions do not apply to it.
+A dashboard tile pinned from hand-written SQL. It is visibly marked as outside the Brief, so the Brief's definitions do not apply to it. It has no spec, so it can't be promoted.
 _Avoid_: Custom tile, query tile
 
 **Field status**:
@@ -69,7 +69,7 @@ What a Tile shows, in DataPier's own small chart language: a mark, which fields 
 _Avoid_: Encoding, chart config, Vega-Lite spec
 
 **Note**:
-An annotation on a chart, part of its Chart spec: a highlight (top or bottom by value, or named categories), a callout beside one category, or a labelled line. Note text never contains numbers; numbers on a chart come from the data.
+An annotation on a chart, part of its Chart spec: a highlight (top or bottom by value, or named categories), a callout beside one category, a labelled line, or a few words placed on the plot. Note text never contains numbers; numbers on a chart come from the data. A **scratch note** is something else: a card on the dashboard for the person working there, never shared and never shown to readers.
 _Avoid_: Annotation layer, comment
 
 **Filter**:
@@ -77,8 +77,8 @@ Which rows a view shows: keep or drop some values of one column, or a range. A d
 _Avoid_: Slicer, where clause, segment
 
 **Share link**:
-A link that opens a copy of a dashboard, with its data, for anyone who has it. It is a snapshot: changes on either side don't reach the other. Only a person can make one.
-_Avoid_: Publish, export, invite
+A link that opens a copy of a dashboard, with its data, for anyone who has it. It is a frozen copy: changes on either side don't reach the other. Only a person can make one. It is not a way to publish a Data Product, and has no reviewer.
+_Avoid_: Publish, export, invite, Snapshot
 
 **Mention**:
 A chart named in a prompt with @, as @"Chart title". One mention aims the prompt at that chart; several are passed to the model.
@@ -135,16 +135,76 @@ _Avoid_: Plugin, add-on
 An optional bundle of metric templates, Layouts, charts and Enrichments for one field, such as lending. The core works without any.
 _Avoid_: Template pack, vertical, plugin
 
+**Mode**:
+One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated. Question mode and Focus mode are settings, not places. The code still calls a Mode a workspace.
+_Avoid_: Workspace, persona, role, view
+
 **Workspace**:
-One of the three places in the app: Brief (read the dashboard and ask about it), Build (look behind the numbers) and Explore (the dashboard, to change). It changes what is on screen, never what someone may do or how a number is calculated.
-_Avoid_: Persona, role, mode, view
+The team that owns Data Products: its members, their Roles, the products, listed Connections and settings. Someone who signs in without an invitation creates one. It never means Explore, Build or Brief: those are Modes.
+_Avoid_: Team, tenant, account
+
+**Role**:
+What a member may do in a Workspace: Viewer, Analyst, Engineer or Owner, each with everything the one before it can do. The database checks it on every request.
+_Avoid_: Persona, permission, mode
+
+**Data Product**:
+A dashboard a Workspace publishes for others to read, with its data, definitions and Reviewed questions. It is private to the Workspace unless an Owner publishes it to the public.
+_Avoid_: Report, share link, dataset
+
+**Draft**:
+A Version that hasn't been published yet. Promoting work from Explore makes one. Work that hasn't been promoted is not a Draft.
+_Avoid_: Preview, proposal
+
+**Version**:
+One published state of a Data Product, numbered v1, v2 and so on. It never changes; editing it starts a Draft of the next. It names its Snapshots and the versions of the spec compiler and Domain pack it was made with, so its numbers stay the same.
+_Avoid_: Revision, release, copy
+
+**Snapshot**:
+The data of a Version: a frozen, compressed file of the columns chosen in Promote, named by its SHA-256.
+_Avoid_: Share link, extract, backup
+
+**Promote**:
+To send chosen columns, charts, questions and notes from Explore to the Workspace, as a Draft. It is the first time data leaves the browser for a Data Product, and only a person can do it.
+_Avoid_: Publish, share, upload
+
+**Publish**:
+To verify a Draft and make it the Version readers see, under the name of the person who checked it. Never done by an Agent. **Publish to public** is a separate act, by an Owner, that lets people outside the Workspace read a Data Product.
+_Avoid_: Promote, share, deploy
+
+**Question spec**:
+What a question asks and how its answer is drawn, in the same small language as a Chart spec. The compiler turns it into SQL when it runs; the SQL isn't stored. Pinned, it is a Tile with a Chart spec that remembers the question. An answer written as SQL has none, so it can't be promoted.
+_Avoid_: Saved query, SQL answer
+
+**Reviewed question**:
+A Question spec an engineer has checked, with the SQL compiled from it, and published in a Version. It runs without a model, and is the only answer that says "Verified by".
+_Avoid_: Saved question, FAQ
+
+**Maker** and **Checker**:
+The two parts people play on one Version: the Maker submits the Draft for review, and the Checker approves and publishes it or requests changes. They are not Roles. One person may be both, and the Sign-off then says so. _Decided for phase 2, not built yet._
+_Avoid_: Author and approver (as Roles), Admin
+
+**Review artifact**:
+What DataPier writes down about a Version for its Checker, frozen with it: the data and PII manifest, every spec with its compiled SQL, and the Pre-flight checks. It is evidence: numbers are never run from it. _Decided for phase 2, not built yet._
+_Avoid_: Compliance packet (a phase 3 export of it), report, review (a single check)
+
+**Pre-flight check**:
+One line of a Review artifact that says pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts or stale takeaways. _Decided for phase 2, not built yet._
+_Avoid_: Check (which tests numbers against the data or the Brief)
+
+**Sign-off**:
+The record of one publication, which never changes: Maker, Checker, time, whether they checked their own work, release note, and the hashes of the Snapshot and the compiled SQL. _Decided for phase 2, not built yet._
+_Avoid_: Audit event (which holds no free text), approval
+
+**Audit event**:
+The record of one action in a Workspace: who did it (a person, an agent or the system), their Role then, what it was done to, and when. It is written with the action, and never changed or deleted afterwards. It holds no rows, SQL or secrets.
+_Avoid_: Log entry (the Log is this browser's own list of requests), history, activity
 
 **Block**:
 Words on the grid between the charts: a heading or a text. Text takes simple Markdown.
 _Avoid_: Widget, text tile
 
 **Note**:
-A Block for the person working, such as action items. It is never part of a share link or a published dashboard; "Use on dashboard" turns it into text.
+A Block for the person working, such as action items. It is never part of a share link or a published dashboard; "Use on dashboard" turns it into text. Promote can carry it to the engineer as context, if the person ticks it.
 _Avoid_: Comment, sticky note, scratchpad
 
 **Takeaway**:

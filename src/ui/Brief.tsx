@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { answerTileId, ask, brief as currentBrief, openAnswers, stopWork, usePack, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
 import { prompt } from '../app/prompt';
+import { isChecked } from '../app/products';
+import { useWorkspace } from '../app/person';
+import { TrustLine, useAnswerTrust } from './Trust';
 import { run } from '../tools';
 import { nextQuestions } from '../llm/turns';
 import { starterQuestions } from '../llm/skills';
@@ -14,7 +17,7 @@ import { Dashboard, FilterBar } from './Dashboard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Mark, MyAvatar } from './People';
 import { PromptBox } from './PromptBox';
-import { SqlBlock } from './SqlBlock';
+import { AnswerSource } from './SqlBlock';
 import { Divider, useSplit } from './split';
 import { Words } from './Words';
 import { Button, cx } from './primitives';
@@ -197,7 +200,23 @@ const suggested = new Map<string, Promise<string[]>>();
 const PATIENCE = 6000;
 
 /** Three questions to begin with: the model's when one is connected, else the ones that come with this kind of data. */
-function Starters({ onAsk, line = false }: { onAsk: (q: string) => void; /** In one line: the dashboard over them needs the height. Without a model, the line says what is missing instead. */ line?: boolean }) {
+function Starters(props: Parameters<typeof OwnStarters>[0]) {
+  return useApp((s) => !!s.product) ? <Kept {...props} /> : <OwnStarters {...props} />;
+}
+
+/** The questions kept with the open Data Product. They need no model; one of the reader's own does. */
+function Kept({ line = false }: { line?: boolean }) {
+  const questions = useApp((s) => s.reviewed), status = useApp((s) => s.llmStatus);
+  const connect = <button className="cursor-pointer text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => useApp.setState({ settingsOpen: true })}>connect a model</button>;
+  return (
+    <div className="space-y-3">
+      {!!questions.length && <div className={cx('flex min-h-8 flex-wrap justify-center gap-2', line && 'h-9 overflow-hidden')} aria-label="Questions with a checked answer">{questions.map((q) => <Chip key={q.id} onClick={() => void run('product.ask', { question: q.id })}>{q.question}</Chip>)}</div>}
+      {status === 'offline' && <p className="text-center text-[13px] text-muted">{questions.length ? <>These need no model. To ask your own, {connect}.</> : <>No questions come with this dashboard. To ask your own, {connect}.</>}</p>}
+    </div>
+  );
+}
+
+function OwnStarters({ onAsk, line = false }: { onAsk: (q: string) => void; /** In one line: the dashboard over them needs the height. Without a model, the line says what is missing instead. */ line?: boolean }) {
   const status = useApp((s) => s.llmStatus);
   const llm = useApp((s) => s.llm);
   const profile = useApp((s) => s.profile);
@@ -248,10 +267,13 @@ function TurnView({ turn, last, busy, onAsk, asked }: { turn: Turn; last: boolea
   const failed = !answer && !asks ? given.findLast((a) => a.status === 'error') : undefined;
   const reply = runs.at(-1);
   const words = reply?.status === 'running' ? reply.draft : reply?.message;
+  const product = useApp((s) => !!s.product), kept = useApp((s) => s.reviewed);
   const suggestions = useMemo(() => {
     const model = reply?.next ?? [];
+    // A Data Product's own questions come first: their answers were checked.
+    if (product) return [...kept.map((q) => q.question).filter((q) => !asked.includes(q)), ...model].slice(0, 3);
     return model.length ? model : nextQuestions(pack.suggestedQuestions(brief), asked, 2);
-  }, [reply?.next, pack, brief, asked]);
+  }, [reply?.next, pack, brief, asked, product, kept]);
 
   return (
     <article>
@@ -319,8 +341,8 @@ function WorkedOn({ turn, runs, answers, shown }: { turn: Turn; runs: RunItem[];
             {calls.map((x, i) => <li key={i} className={cx(!x.ok && 'text-bad', x.note && x.ok && 'text-muted')}>{x.label ?? x.tool}{x.note && ` (${x.note})`} <span className="font-mono text-[11px] text-muted">{x.tool}</span></li>)}
           </ol>
         )}
-        {sql && <SqlBlock sql={sql} />}
-        {earlier.map((a) => <details key={a.id}><summary className="cursor-pointer text-[12px] text-muted">Also ran: {a.plan?.title || a.question}</summary><SqlBlock sql={a.plan!.sql} className="mt-1" /></details>)}
+        {sql && <AnswerSource spec={shown?.spec} sql={sql} />}
+        {earlier.map((a) => <details key={a.id}><summary className="cursor-pointer text-[12px] text-muted">Also ran: {a.plan?.title || a.question}</summary><AnswerSource spec={a.spec} sql={a.plan!.sql} className="mt-1" /></details>)}
         {ids.map((id) => <div key={id} className="space-y-1.5"><Thoughts run={id} /><SentPrompts run={id} /></div>)}
       </div>
     </details>
@@ -333,6 +355,8 @@ function AnswerChart({ answer: a, says, busy }: { answer: Answer; /** Its words 
   const pinned = useTiles().some((t) => t.id === answerTileId(a.id));
   const plan = a.plan!;
   const link = 'cursor-pointer text-[13px] font-medium text-ink hover:underline hover:underline-offset-2';
+  // Only someone working on a draft keeps questions in it, not someone previewing it.
+  const keeps = useApp((s) => s.product?.kind === 'draft') && !useWorkspace((s) => s.asViewer), kept = useApp((s) => s.reviewed.some((q) => q.id === a.id || q.id === a.keptAs));
   return (
     <figure className="rise">
       {says && plan.explanation && <p className="mb-3 text-[15px] leading-7">{plan.explanation}</p>}
@@ -348,6 +372,7 @@ function AnswerChart({ answer: a, says, busy }: { answer: Answer; /** Its words 
       </div>
       {!busy && !a.forecast && <div className="border-t border-line px-4 py-2.5">
         {pinned ? <span className="text-[13px] text-muted">Pinned to dashboard</span> : <button className={link} title="Keep this chart on the dashboard" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin</button>}
+        {keeps && (kept ? <span className="ml-4 text-[13px] text-muted">Kept for readers</span> : <button className={cx(link, 'ml-4 disabled:cursor-default disabled:text-muted disabled:no-underline')} disabled={!a.spec} title={a.spec ? 'Readers can ask this without a model, once an Engineer has checked it' : "It was written as SQL, so it can't be part of a Data Product"} onClick={() => void run('product.keepQuestion', { answer: a.id })}>Keep for readers</button>)}
       </div>}
       </div>
     </figure>
@@ -359,15 +384,16 @@ function Trust({ answer: a }: { answer: Answer }) {
   const [open, setOpen] = useState(false);
   const profile = useApp((s) => s.profile);
   const brief = useApp((s) => s.history.present.brief);
-  const uses = a.uses ?? [];
+  const product = useApp((s) => s.product), trust = useAnswerTrust(a);
+  const uses = (a.uses ?? []).map((u) => (isChecked(product, u.id) ? { ...u, status: 'confirmed' } : u));
   const assumed = uses.filter((u) => u.status !== 'confirmed').length;
   const through = dataThrough(brief, profile);
   return (
     <footer className="text-[12px] text-muted">
       <p>
-        <span className="font-medium text-warn">Draft — not verified</span>
+        <TrustLine trust={trust} through={through} />
         {uses.length > 0 && <> · <button aria-expanded={open} className="cursor-pointer underline decoration-edge underline-offset-2 hover:text-ink" onClick={() => setOpen(!open)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : `${uses.length} confirmed ${uses.length === 1 ? 'definition' : 'definitions'}`}</button></>}
-        {through && <> · Data through {through}</>}
+        {through && trust.kind !== 'verified' && <> · Data through {through}</>}
       </p>
       {open && <ul className="mt-1.5 space-y-0.5 text-ink-2">{uses.map((u) => <li key={u.id}>{u.label}: {u.value} <span className={u.status === 'confirmed' ? 'text-good' : 'text-warn'}>({u.status})</span></li>)}</ul>}
     </footer>

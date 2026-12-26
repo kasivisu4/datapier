@@ -1,16 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../app/store';
-import { createShare, deleteShare, linkTo, listShares, PROVIDERS, signIn, signInOptions, useAccount, type ProviderId, type SavedShare } from '../app/cloud';
+import { createShare, deleteShare, linkTo, listShares, type SavedShare } from '../app/cloud';
+import { useAccount } from '../app/person';
 import { MAX_LINKS, MAX_MB } from '../core/share';
 import { Button } from './primitives';
+import { SignInButtons } from './Welcome';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** @guide share 10 Make a link
- * 1. Click [[Share]] and sign in. Your data stays open meanwhile.
+ * 1. Click [[Share]].
  * 2. Click [[Upload and create link]].
  *
- * Whoever opens it needs no account and gets a copy: their changes don't reach you, and your later ones don't reach them. You can have {{shareLinks}} links of up to {{shareMb}} each, after compression.
+ * Whoever opens it signs in, with any account, and gets a copy: their changes don't reach you, and your later ones don't reach them. You can have {{shareLinks}} links of up to {{shareMb}} each, after compression.
  */
 
 /** @guide share 20 Delete a link
@@ -45,28 +47,11 @@ export function ShareDialog() {
 const Problem = ({ children }: { children: ReactNode }) => <p role="alert" className="mt-3 rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{children}</p>;
 
 function SignIn() {
-  const [options, setOptions] = useState<ProviderId[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    signInOptions().then(setOptions, (e) => setError(message(e)));
-  }, []);
-  return (
-    <>
-      <p className="mt-2 text-xs text-ink-2">Sign in to make a link, so that you can delete it later. People you send it to don't need an account, and your data stays loaded here while you sign in.</p>
-      <div className="mt-4 flex flex-col gap-2">
-        {PROVIDERS.filter((p) => options?.includes(p.id)).map((p) => (
-          <Button key={p.id} onClick={() => { setError(''); signIn(p.id).catch((e) => setError(message(e))); }}>Continue with {p.label}</Button>
-        ))}
-      </div>
-      {!options && !error && <p className="text-xs text-muted">Loading…</p>}
-      {options?.length === 0 && <p className="text-xs text-ink-2">Sign-in isn't switched on yet, so links can't be made. Everything else works without an account.</p>}
-      {error && <Problem>{error}</Problem>}
-    </>
-  );
+  return <><p className="mt-2 text-xs text-ink-2">Sign in to make a link, so that you can delete it later.</p><SignInButtons className="mt-4" /></>;
 }
 
 function Links() {
-  const built = useApp((s) => s.built && s.phase === 'ready');
+  const built = useApp((s) => s.built && s.phase === 'ready' && !s.product), product = useApp((s) => !!s.product);
   const [links, setLinks] = useState<SavedShare[] | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -74,6 +59,7 @@ function Links() {
   useEffect(() => void refresh(), []);
   return (
     <>
+      {product && <p className="mt-2 text-xs text-ink-2">A Data Product has its own link, for the people who may read it: Copy link, over the dashboard.</p>}
       {built && (made ? <Made id={made} /> : <Create onMade={(id) => { setMade(id); void refresh(); }} />)}
       <h3 className="mt-5 text-xs font-semibold">Your links</h3>
       {error && <Problem>{error}</Problem>}

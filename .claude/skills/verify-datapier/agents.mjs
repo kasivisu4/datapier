@@ -149,6 +149,34 @@ export async function checkAgents({ page, out, url, repo }, drive) {
     const shown = await one.call('data_query', { sql: sql.replace('loans_view', view) });
     must('once allowed, a query gives its rows', shown.text.includes('"A"'), shown.text);
 
+    // A question as a spec: no SQL is sent, the numbers are those of the SQL, and once pinned it is a chart like any other.
+    await one.call('filter_clear', { on: 'all' });
+    const spec = { mark: 'bar', x: { role: 'grade' }, y: { measure: 'default_rate' }, filter: [{ column: 'state', keep: ['CA'] }] };
+    const words = { question: 'Which grade defaults most in California?', title: 'California by grade', explanation: 'Defaults among loans in California, by grade.' };
+    const answered = await one.call('answer_show', { ...words, spec });
+    const rowsIn = (text) => { const r = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); return (r.result ?? r).rows.map((x) => Object.values(x).map((v) => (typeof v === 'number' ? Number(v.toPrecision(9)) : v))); };
+    const written = await one.call('data_query', { sql: `SELECT grade, 100.0 * sum(default_weight) / sum(rate_weight) AS r FROM ${view} WHERE addr_state = 'CA' GROUP BY 1 ORDER BY 2 DESC` });
+    must('a question asked as a spec gives the numbers of the same SQL', answered.ok && JSON.stringify(rowsIn(answered.text)) === JSON.stringify(rowsIn(written.text)), `${answered.text}\n${written.text}`);
+    must('a value the data does not have is refused', !(await one.call('answer_show', { ...words, spec: { ...spec, filter: [{ column: 'state', keep: ['CA', 'Zebra'] }] } })).ok);
+    const mean = await one.call('answer_show', { ...words, spec: { ...spec, y: { measure: 'amount_lent', aggregate: 'mean' } } });
+    must('an average of a total is refused, with what to write instead', !mean.ok && mean.text.includes('loan_amount'), mean.text);
+    const count = { filter: [], mark: 'bar', x: { role: 'grade' }, y: { measure: 'loans' } };
+    must('a count under a title that says share is refused', !(await one.call('answer_show', { ...words, title: 'Share of loans by grade', spec: count })).ok);
+    const share = await one.call('answer_show', { ...words, title: 'Share of loans by grade', spec: { ...count, y: { measure: 'loans', share: 'total' } } });
+    must('a share adds up to 100', share.ok && Math.abs(rowsIn(share.text).reduce((sum, r) => sum + r[1], 0) - 100) < 1e-6, share.text);
+    const id = answered.text.match(/"answer":\s*"([^"]+)"/)[1];
+    const tileNamed = (t) => `[...document.querySelectorAll('section[data-tile]')].find((c) => c.querySelector('h3')?.textContent.includes(${JSON.stringify(t)}))`;
+    must('it can be pinned', (await one.call('layout_pinAnswer', { answer: id })).ok);
+    await until('the pinned question to be drawn', () => ev(`${tileNamed(words.title)}?.querySelectorAll('g[aria-label=bar] rect').length > 3`), 10_000);
+    must('pinned, it is a chart with its own filter', (await ev(`${tileNamed(words.title)}.textContent`)).includes('This chart only:'));
+    const bySql = await one.call('answer_show', { ...words, title: 'Asked in SQL', chart: 'bar', sql: `SELECT grade, count(*) AS n FROM ${view} GROUP BY 1` });
+    await one.call('layout_pinAnswer', { answer: bySql.text.match(/"answer":\s*"([^"]+)"/)[1] });
+    await until('the answer in SQL to say that it stays', () => ev(`${tileNamed('Asked in SQL')}?.textContent.includes("can't be part of a Data Product")`), 10_000);
+    await ev(`${tileNamed('Asked in SQL')}.scrollIntoView({ block: 'end' })`);
+    await sleep(500);
+    await shot('questions');
+    must('an answer in SQL says it can\'t be published, and a spec does not', !(await ev(`${tileNamed(words.title)}.textContent`)).includes('Data Product'));
+
     await page.send('Page.navigate', { url });
     await until('the start page', async () => (await body()).includes('Use sample lending data'));
     await until('opening the app again to turn it off', async () => (await one.call('dashboard_read')).text.includes('not connected'), 10_000);

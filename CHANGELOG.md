@@ -9,8 +9,32 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ## Unreleased
 
+### Added
+
+- **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
+- **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept.
+- **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
+- **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
+- **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.
+- **What stays published.** In Settings, an Owner withdraws a version, deletes its data for good, or lets anyone who signs in read a Data Product. Each step says first what readers will see, or lose.
+- **The audit log**, for Owners: who did what in the workspace, and when. An Owner can also delete the workspace.
+- **Read in Brief.** Brief lists what the workspace has published. A dashboard opens with the name and picture of who verified it, and the questions kept with it answer without a model. A link to it opens for the people who may read it.
+- **How far to trust a number**, in one line under the dashboard and every answer: who verified it, that nobody reviewed the answer, or that it is a draft. Click it for what is behind it.
+- **Verify & Publish.** An Engineer checks a draft in Build: its definitions, the words on it, and each question with its SQL and result. **Preview** shows it as a Viewer will see it. Published under the Engineer's name, a version never changes.
+- **Questions kept for readers.** Ask one in Brief while a draft is open, and keep its answer. Every one has to be checked before publishing.
+- **The next version**, on the same data or on new data with the same charts, questions and definitions. Readers see no change until it is published.
+- **From your workspace**, on the start page: what is published, and ClickHouse servers an Engineer listed. Only a server's name and address are kept.
+- **Text on a chart.** Put a few words on the plot from the **Mark** tab, and drag them where they fit. The arrow keys move them too. A model or agent can add them with `chart.annotate` (`kind: "text"`). They can't hold numbers, like every note.
+
 ### Changed
 
+- Opening a share link needs signing in, with any account. Links made before still open.
+- **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.
+- A chart spec can show a count or a sum as a **share of the total**: `share: "total"` on the value. "What share of defaulted loans is grade E?" uses it.
+- A model's spec that would give a wrong number under a right title is refused, with what to write instead: an average of a measure that is a total, a title that says share over a plain count, and a share by a column that is filtered to some of its values.
+- The ends of a filter's range (`min`, `max` in `filter.set` and `answer.show`) may be numbers as well as text. Held to text, a small model wrote broken ones.
+- Answers and tiles written as SQL say that they can't be part of a Data Product, which is coming. Answers pinned before this stay as they were.
+- **Edit as spec** and the **Spec** tab in Build show the SQL written from the spec. The query behind a chart now has every row of it, where it stopped at 50.
 - **Suggested filters** beside the charts are now slices of your data to click, such as a region in the latest year or late payments with a high amount. Each sets two filters or more at once, as one **Undo** step, and a second click takes off just those. They come from the groups and definitions in the data pack and your Brief, such as which places make a region. DataPier itself knows no places and no words for trouble: the lending pack says which US states are the East Coast and which statuses mean late. A connected model fills the gaps, and can propose groups for a column nobody grouped, which **Review suggestions** can save to the Brief (`brief.groupings`). With neither, you get plain slices that work on any data: common values, the highest quarter of a number, the latest period. **Review suggestions** is where you confirm, rename, change, remove or add one. Once one is confirmed, readers see only confirmed ones, and they go along in a share link. The filters in use are at the top. Filters for one column at a time are below, under **Filter by column**: the columns your dashboard uses come first, nothing moves while you are using the list, and columns you pick under **Choose** stay as you chose them.
 - DataPier has a new mark, a pier running out to the horizon, in the app, the docs and the browser tab. In the menu the name is written in two colors, with "Data to decisions" under it, and the mark stands for both when the menu is folded. The start page opens with "Where data teams and decision-makers meet". The menu is 40px wider.
 - **Brief** is the dashboard, with the full width and larger type. Your first question opens the answers beside it. Drag the line between them, or fold them with **Hide answers** or Esc. On a narrow screen they open below the dashboard. They never cover a chart. Folded, the box to ask in floats over the bottom of the dashboard, and before the first question it sits in the middle of the answers with the questions to start with.
@@ -41,6 +65,9 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- Promote no longer says your data goes to Supabase in a copy of DataPier that isn't connected to one. There, the draft stays in the tab.
+- Opening a share link needs an account in the database too, not only on screen.
+- A share link could be made from an open Data Product through Settings. It is refused now: a Data Product has a link of its own.
 - The note that newer months look lower because their loans are new shows only while they are lower. Before, it stayed under a flat line, such as 100% in every month with only charged-off loans.
 - Making a chart taller or shorter no longer upsets it or the one beside it. A color legend stays inside its card, clear of the axis title. A title on two lines no longer sets one plot lower than its neighbour's. The chart beside the one being resized keeps its size, names down the side of a chart no longer touch when it is short, and the hint under a histogram is not cut off mid-word.
 - Filters picked quickly one after another are all kept. Before, the second click could replace the first. The filters in force are now in the line under Explore's headline numbers, so the filters and charts no longer move down when the first one is set.

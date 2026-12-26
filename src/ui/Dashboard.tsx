@@ -1,3 +1,4 @@
+import { isChecked } from '../app/products';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,8 +14,10 @@ import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
 import { FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
+import { staysHere } from '../core/questionSpec';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
+import { roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run, shortWords, suggestionsFor } from '../tools';
 import { Maturing, Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
@@ -23,7 +26,8 @@ import { buildSpec, drawFactsOf, type DrawFacts } from '../spec/buildSpec';
 import { CHROME, COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
 import { autoTitle } from '../spec/compile';
 import type { EditContext } from '../core/chartEdit';
-import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog } from './ChartEditor';
+import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog, noteArgs } from './ChartEditor';
+import { ChartWords, type Words } from './ChartWords';
 import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
@@ -247,7 +251,8 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const tileById = new Map(tiles.map((t) => [t.id, t]));
   const visible = tiles.filter((t) => !settings(t).hidden);
   const hidden = tiles.filter((t) => settings(t).hidden);
-  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed');
+  const product = useApp((s) => s.product);
+  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed' && !isChecked(product, f.id));
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
@@ -381,7 +386,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     // The keyboard goes from one toggle to the other: hide and show are the same place.
     if (document.activeElement?.matches('[data-rail-toggle]')) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-rail-toggle]')?.focus());
   };
-  const seeChecks = () => void run('layout.openPanel', { panel: 'summary' });
+  const seeChecks = useWorkspace((s) => seesBuild(roleIn(s))) ? () => void run('layout.openPanel', { panel: 'summary' }) : undefined;
   const failures = failed > 0 ? `${failed} of ${checks.length} checks failed` : '';
   const trust = <TrustStatus
     assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}
@@ -533,6 +538,7 @@ function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeawa
       {<p aria-hidden={!filterActive} className={cx('mt-2 text-[11px] text-warn', !filterActive && 'invisible')}>A selection on a chart does not apply to this tile.</p>}
       {unfiltered && <p className="mt-2 text-[11px] text-warn">{sqlTile ? 'Dashboard filters do not apply to your SQL tile.' : 'Not filtered: this answer reads the raw table.'}</p>}
       {sqlTile && <p className="mt-2 text-[11px] text-muted">Your SQL decides what this shows. The Checks do not cover it.</p>}
+      {!reading && <p data-stays className={cx('text-[11px] text-muted', !sqlTile && 'mt-2')}>{staysHere(tile)}</p>}
     </Card>
   );
 }
@@ -570,10 +576,22 @@ function ZoomChart({ tile, of, ctx, words, quiet, ...chart }: { parts: PartHands
     zoom: (p: Part) => { if (zoomStep(of, p, ctx)) void go(p); },
   } : undefined;
   const hint = `${words ? `${words} ` : ''}${deeper ? `Double-click a ${unit ?? 'bar'} to see ${unit === null ? 'inside it' : `its ${EACH[where!.into!]}`}.` : ''}`;
+  const onPlot = (drawnSpec(of).notes ?? []).filter((n): n is Words => n.kind === 'text');
+  /** Move words to another place, or without one take them away. */
+  const rewrite = async (w: Words, at?: Pick<Words, 'x' | 'y'>) => {
+    const r = await run('chart.annotate', { tile, clear: true, notes: (of.notes ?? []).flatMap((n) => (n !== w ? [noteArgs(n)] : at ? [noteArgs({ ...w, ...at })] : [])) });
+    setError(r.ok ? '' : r.error);
+  };
   const crumb = 'cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink';
   return (
     <>
-      <MosaicChart {...chart} keep={tile} hands={hands} />
+      <div className="relative">
+        <MosaicChart {...chart} keep={tile} hands={hands} />
+        <ChartWords
+          words={onPlot} box={{ left: Number(chart.spec.marginLeft ?? 52), right: 20, top: chart.frame.marginTop, height: chart.frame.height - chart.frame.marginTop - chart.frame.marginBottom }}
+          onPick={() => chart.parts.pick('note')} onRemove={(w) => void rewrite(w)} onMove={quiet ? undefined : (w, at) => void rewrite(w, at)}
+        />
+      </div>
       {(steps.length > 0 || error || (!quiet && (next || deeper || words))) && (
         <div className="mt-0.5 flex h-5 items-center whitespace-nowrap gap-x-1.5 gap-y-1 text-[11px] text-muted">
           {steps.length > 0 && (

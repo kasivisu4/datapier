@@ -28,6 +28,8 @@ export interface ConnectionState {
   failed: string;
   /** Where the start page's ClickHouse source is: not chosen, the connect step, or the explorer. In memory only. */
   step: 'closed' | 'connect' | 'explore';
+  /** The address of a server the workspace lists, to fill in for the person. */
+  offered: string | null;
 }
 
 const storage = (remember: boolean): Storage | null => {
@@ -45,7 +47,7 @@ function saved(): Pick<ConnectionState, 'address' | 'remember'> {
 const start = typeof localStorage === 'undefined' ? { address: null, remember: false } : saved();
 let password = storage(start.remember)?.getItem(PASSWORD_KEY) ?? '';
 
-export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '', step: 'closed' }));
+export const useConnection = create<ConnectionState>(() => ({ ...start, status: 'none', info: null, error: '', open: false, copySql: '', failed: '', step: 'closed', offered: null }));
 
 /** Whether a password is held, without giving it out. */
 export const hasPassword = () => password !== '';
@@ -67,7 +69,7 @@ export async function connect(given: { url: string; user: string; database: stri
   sessionStorage.removeItem(PASSWORD_KEY);
   localStorage.removeItem(PASSWORD_KEY);
   if (password) storage(given.remember)?.setItem(PASSWORD_KEY, password);
-  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null, failed: '' });
+  useConnection.setState({ address, remember: given.remember, status: 'checking', error: '', info: null, failed: '', offered: null });
   try {
     const info = await serverInfo(address);
     useConnection.setState({ status: 'ok', info });

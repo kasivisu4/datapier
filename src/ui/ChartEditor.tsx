@@ -8,7 +8,7 @@ import { quoteIdent } from '../core/pack';
 import { containsSql, textSql } from '../core/dialect';
 import { isChanged, type Tile } from '../core/layout';
 import type { ShapeType } from '../core/chartShape';
-import { GROUP_SCHEMES, HUE_CHOICES, isValue, LINEAR, RAMP_SCHEMES, refName, settingsOf, type Aggregate, type AxisScale, type Channel, type ChannelName, type ChartPatch, type Look, type Mark, type Note, type ScaleType, type Scheme, type TimeUnit, type ChartSpec } from '../core/chartSpec';
+import { GROUP_SCHEMES, HUE_CHOICES, isValue, LINEAR, MAX_ON_CHART, RAMP_SCHEMES, refName, settingsOf, type Aggregate, type AxisScale, type Channel, type ChannelName, type ChartPatch, type Look, type Mark, type Note, type ScaleType, type Scheme, type TimeUnit, type ChartSpec } from '../core/chartSpec';
 import { aggregatesFor, canShade, columnOf, columnsFor, EDITOR_TABS, grains, CHART_KINDS, MAX_COLORS, slotsOf, withBins, withColumn, withGrain, withLabel, withMark, withValue, notesThatFit, type EditContext } from '../core/chartEdit';
 import { partInfo, type InspectorTab, type PartId } from '../core/chartParts';
 import type { FieldInfo } from '../core/semantic';
@@ -125,7 +125,7 @@ function Inspector({ tile, title, fields, drawn, before, after }: InspectorProps
       await tell(run('chart.update', { tile: id, spec: p }));
       // Notes the last kind couldn't draw come back with one that can.
       const next = tileSpecNow(), fit = next && notesThatFit({ ...next, notes: wanted });
-      if (fit?.length && JSON.stringify(fit) !== JSON.stringify(next!.notes)) await run('chart.annotate', { tile: id, clear: true, notes: fit.map((n) => (n.kind !== 'line' ? n : n.value === 'overall' ? { kind: n.kind, label: n.label, overall: true } : { ...n, value: n.value })) });
+      if (fit?.length && JSON.stringify(fit) !== JSON.stringify(next!.notes)) await run('chart.annotate', { tile: id, clear: true, notes: fit.map(noteArgs) });
     });
     const made = tileSpecNow();
     left.current = JSON.stringify(made?.notes);
@@ -463,7 +463,7 @@ function MarksTab({ tile, spec, drawn, change, tell }: TabProps) {
   return (
     <div className="space-y-3" data-part="marks">
       {spec.mark === 'line' && <Choice label="Line" value={spec.look?.curve ?? 'straight'} options={[['straight', 'Straight'], ['smooth', 'Smooth']]} pick={(x) => change({ look: { curve: x as 'straight' | 'smooth' } })} />}
-      <Notes tile={tile} notes={spec.notes ?? []} categories={type !== 'line-over-time' && type !== 'histogram'} tell={tell} />
+      <Notes tile={tile} notes={spec.notes ?? []} categories={type !== 'line-over-time' && type !== 'histogram'} plot={spec.look?.as !== 'list'} tell={tell} />
     </div>
   );
 }
@@ -561,13 +561,15 @@ function ValueRow({ name, channel, ctx, pick }: { name: string; channel: Channel
 // ---------- notes ----------
 
 const noteWords = (n: Note) => (n.kind === 'highlight' ? `Highlight: ${[n.top && `${n.top} highest`, n.bottom && `${n.bottom} lowest`, ...(n.categories ?? [])].filter(Boolean).join(', ')}`
-  : n.kind === 'callout' ? `${n.category}: ${n.text}` : `Line: ${n.label}${n.value === 'overall' ? '' : ` at ${n.value}`}`);
-const noteArgs = (n: Note) => (n.kind === 'line' ? { kind: n.kind, label: n.label, ...(n.value === 'overall' ? { overall: true } : { value: n.value }) } : { ...n });
+  : n.kind === 'text' ? `Text: ${n.text}` : n.kind === 'callout' ? `${n.category}: ${n.text}` : `Line: ${n.label}${n.value === 'overall' ? '' : ` at ${n.value}`}`);
+/** A note as `chart.annotate` takes it. */
+export const noteArgs = (n: Note) => (n.kind === 'line' ? { kind: n.kind, label: n.label, ...(n.value === 'overall' ? { overall: true } : { value: n.value }) } : { ...n });
 
-function Notes({ tile, notes, categories, tell }: { tile: Tile; notes: Note[]; categories: boolean; tell: (r: Promise<ToolResult>) => Promise<void> }) {
+function Notes({ tile, notes, categories, plot, tell }: { tile: Tile; notes: Note[]; categories: boolean; /** It has room for words: a list has none. */ plot: boolean; tell: (r: Promise<ToolResult>) => Promise<void> }) {
   const [names, setNames] = useState<string[]>([]);
   const [line, setLine] = useState({ value: '', label: '' });
   const [callout, setCallout] = useState({ category: '', text: '' });
+  const [words, setWords] = useState('');
   const shape = tileShape(tile);
   const sql = categories && shape ? rankQuery(shape, viewFor(tile.id)) : null;
   useEffect(() => {
@@ -600,6 +602,16 @@ function Notes({ tile, notes, categories, tell }: { tile: Tile; notes: Note[]; c
               </select>
               <input aria-label="Note text" required maxLength={40} placeholder="A few words" className={cx(FIELD, 'flex-1')} value={callout.text} onChange={(e) => setCallout({ ...callout, text: e.target.value })} />
               <button className="cursor-pointer font-medium text-accent hover:underline">Add note</button>
+            </Row>
+          </form>
+        </Box>
+      )}
+      {plot && (
+        <Box name="Text on the chart" part="note">
+          <form onSubmit={(e) => { e.preventDefault(); void tell(run('chart.annotate', { tile: tile.id, notes: [{ kind: 'text', text: words.trim() }] })).then(() => setWords('')); }}>
+            <Row label="Text" strong>
+              <input aria-label="Text on the chart" required maxLength={MAX_ON_CHART} placeholder="A few words" className={cx(FIELD, 'flex-1')} value={words} onChange={(e) => setWords(e.target.value)} />
+              <button className="cursor-pointer font-medium text-accent hover:underline">Add text</button>
             </Row>
           </form>
         </Box>

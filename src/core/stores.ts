@@ -1,0 +1,208 @@
+// What a Workspace keeps, behind two interfaces: `MetadataStore` for specs, people and the record of who did what, and
+// `SnapshotStore` for the data itself. They are written as actions. Each fully succeeds, with its Audit event, or changes
+// nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
+// `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
+import type { AuditEvent, REVIEW_KINDS } from './audit';
+import type { Origin, ProductMetadata } from './metadata';
+import type { ActorKind, Role } from './roles';
+
+/**
+ * Why an action was refused. `missing`: it isn't there, or isn't yours to see, and which of the two is not said.
+ * `refused`: your role doesn't allow it. `conflict`: someone changed it first. `invalid`: it can't be stored.
+ * `damaged`: a file isn't the one that was saved.
+ */
+export type StoreProblem = 'missing' | 'refused' | 'conflict' | 'invalid' | 'damaged';
+export class StoreError extends Error {
+  constructor(readonly problem: StoreProblem, message: string) { super(message); }
+}
+
+/** Goes with every action. `by`: a person unless said otherwise; it is what the app reports, not proof. */
+export interface Ask { requestId: string; by?: Exclude<ActorKind, 'system'> }
+
+export interface Person { userId: string; name: string }
+export interface Member extends Person { role: Role }
+/** Someone asked to join, as an Owner sees it. */
+export interface Invite { id: string; email: string; role: Role }
+/** The same, as the person asked sees it: the workspace's name, and who asked. */
+export interface MyInvite { id: string; workspace: string; role: Role; from: string }
+
+/** The file of one dataset. */
+export interface SnapshotRef { datasetId: string; sha256: string; bytes: number }
+
+export type ReviewKind = (typeof REVIEW_KINDS)[number];
+/** What a check is of: a definition or a question by its ID, or words by the ID of their Tile. `header` is the dashboard's own takeaway. */
+export interface ReviewItem { kind: ReviewKind; item: string }
+export interface Review extends ReviewItem { by: Person; at: string }
+
+/** What someone is working on in Explore, without its data. Only they see it. */
+export interface SavedWork { metadata: ProductMetadata; savedAt: string }
+
+export interface ProductContent {
+  metadata: ProductMetadata;
+  snapshots: SnapshotRef[];
+  /** Given back only to those who may read drafts. Left out when a draft is saved, it stays as it was. */
+  origin?: Origin;
+}
+
+/** A server an engineer lists for everyone in the workspace: its address, never how to sign in to it. */
+export interface ListedConnection { id: string; name: string; url: string }
+
+/** Which draft, and how it was when you last saw it. */
+export interface DraftAt { productId: string; revision: number }
+
+export interface DraftVersion extends ProductContent {
+  productId: string;
+  /** The number it gets when it is published. */
+  version: number;
+  /** Goes up with every change to what it holds. */
+  revision: number;
+  submitted: boolean;
+  author: Person;
+  updatedAt: string;
+  /** What an engineer has checked. A check goes when what it was of changes. */
+  reviews: Review[];
+}
+
+export interface PublishedVersion extends ProductContent {
+  productId: string;
+  workspaceId: string;
+  version: number;
+  author: Person;
+  publishedBy: Person;
+  publishedAt: string;
+  /** The person who verified it had also written some of it. */
+  ownWork: boolean;
+  reviews: Review[];
+}
+
+/** A line of a version's history: it stays when the version can't be read any more. */
+export interface VersionLine { version: number; publishedAt: string; publishedBy: Person; state: 'published' | 'withdrawn' | 'purged' }
+
+export interface ProductLine {
+  id: string;
+  title: string;
+  public: boolean;
+  /** Newest first: the ones you may read, and from Engineer up every one there was. */
+  versions: VersionLine[];
+  /** Its draft, when you may read it. */
+  draft?: { version: number; revision: number; submitted: boolean; author: Person };
+}
+
+export interface MetadataStore {
+  createWorkspace(ask: Ask, name: string): Promise<{ id: string }>;
+  /** The workspaces you are in. */
+  listWorkspaces(): Promise<{ id: string; name: string; role: Role }[]>;
+  /** Its audit log is kept, closed. */
+  deleteWorkspace(ask: Ask, workspaceId: string): Promise<void>;
+
+  listMembers(workspaceId: string): Promise<Member[]>;
+  /** Lets whoever signs in with this address join. Nothing is sent to them. */
+  invite(ask: Ask, workspaceId: string, invite: Omit<Invite, 'id'>): Promise<{ id: string }>;
+  listInvites(workspaceId: string): Promise<Invite[]>;
+  cancelInvite(ask: Ask, workspaceId: string, inviteId: string): Promise<void>;
+  /** The ones waiting for you, by the confirmed address of your account. */
+  myInvites(): Promise<MyInvite[]>;
+  /** Your name in the workspace is the one on your account, not one an Owner gave you. */
+  join(ask: Ask, inviteId: string): Promise<{ id: string }>;
+  setRole(ask: Ask, workspaceId: string, userId: string, role: Role): Promise<void>;
+  /** Yourself too: anyone may leave, but the last Owner. */
+  removeMember(ask: Ask, workspaceId: string, userId: string): Promise<void>;
+
+  /** One for each person in a workspace: the next takes its place. */
+  saveWork(ask: Ask, workspaceId: string, metadata: ProductMetadata): Promise<{ savedAt: string }>;
+  getWork(workspaceId: string): Promise<SavedWork | null>;
+  deleteWork(ask: Ask, workspaceId: string): Promise<void>;
+
+  listConnections(workspaceId: string): Promise<ListedConnection[]>;
+  addConnection(ask: Ask, workspaceId: string, connection: Omit<ListedConnection, 'id'>): Promise<{ id: string }>;
+  removeConnection(ask: Ask, workspaceId: string, connectionId: string): Promise<void>;
+
+  listProducts(workspaceId: string): Promise<ProductLine[]>;
+  /** A new product, or the next version of one that has no draft. Its files are saved first. */
+  createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
+  getDraft(productId: string): Promise<DraftVersion>;
+  saveDraft(ask: Ask, at: DraftAt, content: ProductContent): Promise<DraftAt>;
+  submitForReview(ask: Ask, at: DraftAt): Promise<void>;
+  /** An engineer checked this, or with `ok: false` takes the check back. */
+  recordReview(ask: Ask, at: DraftAt, item: ReviewItem, ok: boolean): Promise<void>;
+  /** A product that was never published goes with its draft. */
+  deleteDraft(ask: Ask, at: DraftAt): Promise<void>;
+
+  /** Makes the draft the version readers see. Every question in it has to be checked. */
+  publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
+  /** The newest version that can be read, or this one. */
+  getPublished(productId: string, version?: number): Promise<PublishedVersion>;
+  /** Readers get the one before, if there is one. */
+  withdraw(ask: Ask, productId: string, version: number): Promise<void>;
+  /** Deletes a version's data for good. The record of it stays. A file another version uses is kept, and counted. */
+  purge(ask: Ask, productId: string, version: number): Promise<{ files: number; filesKept: number }>;
+  /** Anyone signed in may read its newest version, or only the workspace. */
+  setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
+
+  /** Oldest first. With `before`, the last ones there were before that. */
+  auditLog(workspaceId: string, page?: { after?: number; before?: number; limit?: number }): Promise<AuditEvent[]>;
+}
+
+/** Files named by the SHA-256 of their exact bytes, in a workspace. A file counts for nothing until a draft names it. */
+export interface SnapshotStore {
+  /** The same bytes twice are one file. */
+  save(workspaceId: string, bytes: Uint8Array): Promise<{ sha256: string; bytes: number }>;
+  /** Only if you may read a draft or a version that names it. Checked: these are the bytes that were saved. */
+  open(workspaceId: string, sha256: string): Promise<Uint8Array>;
+  /** Only a file no draft or version names, such as one left by an upload that was given up. */
+  delete(workspaceId: string, sha256: string): Promise<void>;
+}
+
+export interface Stores { metadata: MetadataStore; snapshots: SnapshotStore }
+
+/** An address as it is compared, or null for something that isn't one. */
+export function emailOf(text: string): string | null {
+  const mail = text.trim().toLowerCase();
+  return mail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : null;
+}
+
+export const MAX_CONNECTIONS = 50;
+/** Only where the server is: no path, name, password or key. */
+export const isServerAddress = (url: string) => url.length <= 300 && /^https?:\/\/[^\s/?#@]+$/.test(url);
+
+export async function sha256(bytes: Uint8Array): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The bytes, once they are known to be the ones named. For every store to use on what it was sent. */
+export async function checked(bytes: Uint8Array, name: string): Promise<Uint8Array> {
+  if ((await sha256(bytes)) !== name) throw new StoreError('damaged', "This version's data isn't what was published, so it wasn't opened. Try again, or tell the person who published it.");
+  return bytes;
+}
+
+// ---------- What a check is of ----------
+
+/** Everything in a draft that can be checked. */
+export function reviewItems({ metadata: m }: Pick<ProductContent, 'metadata'>): ReviewItem[] {
+  return [
+    ...m.brief.map((f) => ({ kind: 'definition' as const, item: f.id })),
+    ...m.questions.map((q) => ({ kind: 'question' as const, item: q.id })),
+    ...(m.layout.header?.takeaway ? [{ kind: 'text' as const, item: 'header' }] : []),
+    ...m.layout.tiles.filter((t) => t.takeaway || t.source.kind === 'text' || t.source.kind === 'heading').map((t) => ({ kind: 'text' as const, item: t.id })),
+  ];
+}
+
+/** What someone looked at when they checked it. If any of this changes, they haven't checked what is there now. */
+function seen({ metadata: m, snapshots }: ProductContent, { kind, item }: ReviewItem): string {
+  const data = [m.made, m.datasets, snapshots, m.groupings ?? null];
+  if (kind === 'definition') return JSON.stringify([m.brief.find((f) => f.id === item) ?? null, data]);
+  const it = kind === 'question' ? m.questions.find((q) => q.id === item) : item === 'header' ? m.layout.header : m.layout.tiles.find((t) => t.id === item);
+  // Its numbers follow the definitions, and words about a dashboard follow its filters.
+  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null]);
+}
+
+/** The checks that still hold after a change. */
+export const reviewsThatHold = (reviews: Review[], before: ProductContent, after: ProductContent) => {
+  const there = new Set(reviewItems(after).map((r) => `${r.kind} ${r.item}`));
+  return reviews.filter((r) => there.has(`${r.kind} ${r.item}`) && seen(before, r) === seen(after, r));
+};
+
+/** The questions nobody has checked: a published one says "Verified by", so none may be left. */
+export const uncheckedQuestions = (d: Pick<DraftVersion, 'metadata' | 'reviews'>) =>
+  d.metadata.questions.filter((q) => !d.reviews.some((r) => r.kind === 'question' && r.item === q.id));

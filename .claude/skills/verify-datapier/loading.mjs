@@ -85,6 +85,7 @@ export async function checkLoading({ page, out, model, csv }, drive) {
   must(`the charts use the column the model chose (${months} months)`, points === months, points);
 
   const ask = `[...document.querySelectorAll('button')].find((b) => /^Answer \\d/.test(b.textContent))`;
+  await clickOn(page, 'the Draft menu', `document.querySelector('button[aria-label="Draft — not verified"]')`);
   await clickOn(page, 'the questions', ask);
   await until('the questions', async () => /They differ by/.test(await text()));
   must('the dashboard stays while questions are open', (await ev(`document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length`)) === 4);

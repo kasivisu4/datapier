@@ -4,7 +4,7 @@ import { Coordinator } from '@uwdata/mosaic-core';
 import { astToDOM, parseSpec } from '@uwdata/mosaic-spec';
 import { dressAxes } from '../spec/dress';
 import { createAPIContext } from '@uwdata/vgplot';
-import { readableTables, tiles as currentTiles, tileSpec, useApp, usePack, useTiles, viewFor } from '../app/store';
+import { readableTables, sqlBehind, tiles as currentTiles, tileSpec, useApp, usePack, useTiles, viewFor } from '../app/store';
 import { chartCodegen, errorText, guardedConnector } from '../engine/duckdb';
 import { buildSpec } from '../spec/buildSpec';
 import { chartYaml, problemIn, readChartYaml } from '../spec/chartYaml';
@@ -14,6 +14,7 @@ import { lineNaming, readSpec, type SpecProblem } from '../spec/readSpec';
 import { specYaml } from '../spec/specYaml';
 import { useChartInputs } from './Dashboard';
 import { finishPlot, type SmoothPlot } from './smooth';
+import { SqlBlock } from './SqlBlock';
 import { useWidth } from './width';
 import { Button, cx, Tag } from './primitives';
 import { YamlEditor } from './YamlEditor';
@@ -56,7 +57,10 @@ export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }
       )}
       {mosaic && drawn ? <SpecPanel tile={tile} /> : (
         <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); void apply(); } }} className="space-y-3">
-          <div className="h-80 overflow-hidden rounded-lg border border-line bg-panel"><YamlEditor label="Chart spec" text={text} onChange={setText} problem={problem} /></div>
+          <div className="@container"><div className="grid items-start gap-3 @xl:grid-cols-2">
+            <div className="h-80 min-w-0 overflow-hidden rounded-lg border border-line bg-panel"><YamlEditor label="Chart spec" text={text} onChange={setText} problem={problem} /></div>
+            <CompiledSql tile={tile} stale={edited} />
+          </div></div>
           {problem && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-bad">{problem.line ? <b>Line {problem.line}: </b> : null}{problem.message}</p>}
           <div className="flex items-center gap-2">
             <Button variant="primary" disabled={!edited} onClick={() => void apply()}>Apply</Button>
@@ -66,6 +70,20 @@ export function ChartSpecPanel({ tile, spec }: { tile: string; spec: ChartSpec }
         </div>
       )}
     </div>
+  );
+}
+
+/** The SQL DataPier writes from a chart's spec, to read beside it. `stale`: the text beside it was changed, and not applied yet. */
+function CompiledSql({ tile, stale = false }: { tile: string; stale?: boolean }) {
+  const t = useTiles().find((x) => x.id === tile);
+  useApp((s) => s.views);
+  const sql = t && sqlBehind(t);
+  if (!sql) return null;
+  return (
+    <section data-compiled aria-label="SQL written from this spec" className="min-w-0 space-y-1.5">
+      <SqlBlock sql={sql} />
+      <p className="text-[11px] text-muted">{stale ? 'Apply the change to see its SQL.' : 'DataPier writes this from the spec and the definitions in the Brief.'}</p>
+    </section>
   );
 }
 
@@ -147,6 +165,7 @@ export function SpecPanel({ tile }: { tile?: string }) {
           <SpecChart key={key} text={text} tables={tables} problem={problem} onProblem={setProblem} />
         </section>}
       </div>
+      {!tile && source.id !== ALL && <CompiledSql tile={source.id} />}
       <p className="text-[11px] text-muted">{tile ? 'A place to try things: an edit draws its own chart under the text, and leaves this one as it is.' : 'A place to try things: edits change only the chart here, not the dashboard or the Brief, so an edited chart is no longer covered by the Brief.'}</p>
     </div>
   );

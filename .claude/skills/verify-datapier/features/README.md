@@ -5,7 +5,7 @@ What a person can do in DataPier, and how to prove each still works. Read this f
 ## Baseline preconditions
 
 - `node .claude/skills/verify-datapier/drive.mjs doctor` passes.
-- Every command starts from a fresh dashboard of the sample loans, with no model connected. Nothing carries over between runs.
+- Every command starts from a fresh dashboard of the sample loans, with no model connected, signed in as a test account. Nothing carries over between runs.
 
 ## Driving conventions
 
@@ -25,7 +25,8 @@ What a person can do in DataPier, and how to prove each still works. Read this f
 - [Chart options](./chart-options.md): Chart, Values, Scale, Show, Sort and Labels in each chart's menu.
 - [Arranging charts](./arrange.md): pulling edges to resize, and dragging charts into place.
 - [Spec editor](./spec-editor.md): edit a chart's spec and see it redrawn.
-- [Share links](./share.md): sign in, make a link, open it as a guest, delete it.
+- [Accounts and people](./people.md): sign in, workspaces, saved work, invitations and roles.
+- [Share links](./share.md): make a link, open it as someone else, delete it.
 - [Prompts without a model](./prompts.md): changing a chart by typing.
 - [AI agents](./agents.md): Claude and others over MCP.
 - [The docs site](./docs.md): every page, search, and the pictures in it.

@@ -132,18 +132,73 @@
     {
       "id": "answer.show",
       "group": "answer",
-      "summary": "Answer a question about the data: run one read-only SELECT and show the result as a chart card the person can pin. Changes nothing.",
+      "summary": "Answer a question about the data and show the result as a chart card the person can pin. Give spec, a Chart spec with the filters the question names, and DataPier writes the SQL. Give sql, one read-only SELECT, only for what a spec can't say. Changes nothing.",
       "effect": "read",
       "who": "model",
-      "examples": [],
+      "examples": [
+        {
+          "prompt": "what share of web orders came from the north",
+          "args": {
+            "question": "What share of web orders came from the north?",
+            "title": "Share of web orders by region",
+            "spec": {
+              "filter": [
+                {
+                  "column": "channel",
+                  "keep": [
+                    "web"
+                  ]
+                }
+              ],
+              "mark": "bar",
+              "x": {
+                "field": "region"
+              },
+              "y": {
+                "measure": "rows",
+                "share": "total"
+              }
+            },
+            "explanation": "Web orders in each region, as a percent of all web orders."
+          }
+        },
+        {
+          "prompt": "how did orders over 100 change by month in the north",
+          "args": {
+            "question": "How did orders over 100 change by month in the north?",
+            "title": "Orders over 100 in the north by month",
+            "spec": {
+              "filter": [
+                {
+                  "column": "price",
+                  "min": "100.01"
+                },
+                {
+                  "column": "region",
+                  "keep": [
+                    "North"
+                  ]
+                }
+              ],
+              "mark": "line",
+              "x": {
+                "field": "order_date",
+                "time": "month"
+              },
+              "y": {
+                "measure": "rows"
+              }
+            },
+            "explanation": "Orders with a price over 100, counted by month."
+          }
+        }
+      ],
       "args": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "question",
-          "sql",
           "title",
-          "chart",
           "explanation"
         ],
         "properties": {
@@ -151,14 +206,356 @@
             "type": "string",
             "minLength": 1
           },
-          "sql": {
-            "type": "string",
-            "minLength": 1,
-            "description": "One DuckDB SELECT over the view"
-          },
           "title": {
             "type": "string",
             "maxLength": 80
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "filter",
+              "mark"
+            ],
+            "properties": {
+              "filter": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "column"
+                  ],
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "a column name or a Brief role"
+                    },
+                    "keep": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "maxItems": 60,
+                      "description": "only these values, written exactly as in the data"
+                    },
+                    "drop": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      "maxItems": 60,
+                      "description": "every value except these, written exactly as in the data"
+                    },
+                    "min": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      ],
+                      "description": "range start, included: a number or an ISO date. \"Over 100\" leaves 100 out, so write 100.01"
+                    },
+                    "max": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      ],
+                      "description": "range end, included: a number or an ISO date. \"Under 100\" leaves 100 out, so write 99.99"
+                    },
+                    "contains": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "for a text column: rows whose text holds this, whatever its capitals"
+                    },
+                    "missing": {
+                      "type": "string",
+                      "enum": [
+                        "drop",
+                        "only"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "description": "what the person called it, e.g. \"Main sites\"; no numbers"
+                    }
+                  }
+                },
+                "maxItems": 8,
+                "description": "The rows the question is about, one entry per column: \"for web orders\" is a filter. [] when it is about every row. Not the filters the dashboard has already"
+              },
+              "mark": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "point",
+                  "line",
+                  "number",
+                  "table"
+                ],
+                "description": "bar compares groups: asked which is highest or lowest, leave out top, so that every group is there to compare. line is over time. number is one total"
+              },
+              "x": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              },
+              "y": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              },
+              "color": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "description": "A Brief role: follows the Brief. One of those dashboard.read lists"
+                  },
+                  "field": {
+                    "type": "string",
+                    "description": "A column of the view, pinned. One of those dashboard.read lists"
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "A governed number the pack publishes. One of those dashboard.read lists"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "enum": [
+                      "count",
+                      "sum",
+                      "mean",
+                      "median",
+                      "min",
+                      "max",
+                      "distinct"
+                    ],
+                    "description": "For a field shown as a value: how values combine"
+                  },
+                  "time": {
+                    "type": "string",
+                    "enum": [
+                      "year",
+                      "quarter",
+                      "month",
+                      "week",
+                      "day"
+                    ],
+                    "description": "For a date: group by this unit"
+                  },
+                  "bin": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 200,
+                    "description": "For a number on a histogram: how many bins"
+                  },
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "value",
+                      "label"
+                    ],
+                    "description": "For a category: largest first, or by name"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500,
+                    "description": "For a category: the largest N; 0 means all"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "relative": {
+                    "type": "string",
+                    "enum": [
+                      "average"
+                    ],
+                    "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
+                  }
+                }
+              }
+            }
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Instead of spec: one DuckDB SELECT over the view, for what a spec can't say, such as a running total or a ratio that is no measure"
           },
           "chart": {
             "type": "string",
@@ -168,7 +565,7 @@
               "table",
               "number"
             ],
-            "description": "bar compares groups: asked which is highest or lowest, select every group in order, without LIMIT 1. line is over time. number is one total"
+            "description": "With sql: how to draw it"
           },
           "explanation": {
             "type": "string",
@@ -546,7 +943,7 @@
     {
       "id": "layout.openSettings",
       "group": "layout",
-      "summary": "Open the settings page at one section: model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
+      "summary": "Open the settings page at one section: workspace (your account, who else is here, and what is published); model (which model answers, and how much it may change without asking); data (the data pack, opening other data, and the work saved in this browser); clickhouse (the connection to your own server); privacy (where your data goes); appearance (the theme and the chart colors); agents (let Claude and other agents use this tab, and predict with your own runner); sharing (your links); logs (every request to the model and the database). It changes no setting.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -560,6 +957,7 @@
           "section": {
             "type": "string",
             "enum": [
+              "workspace",
               "model",
               "data",
               "clickhouse",
@@ -1228,6 +1626,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1309,6 +1714,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1390,6 +1802,13 @@
                           "average"
                         ],
                         "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                      },
+                      "share": {
+                        "type": "string",
+                        "enum": [
+                          "total"
+                        ],
+                        "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                       }
                     }
                   },
@@ -1833,6 +2252,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -1907,6 +2333,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -1981,6 +2414,13 @@
                       "average"
                     ],
                     "description": "For a value: show the difference from the average (for sums and counts, the average per category)"
+                  },
+                  "share": {
+                    "type": "string",
+                    "enum": [
+                      "total"
+                    ],
+                    "description": "For a count or a sum: show it as a percent of the total. \"What share of orders came from the north\" is every region, with share on the count: a filter for region would make it 100%"
                   }
                 }
               },
@@ -2187,7 +2627,7 @@
     {
       "id": "chart.annotate",
       "group": "chart",
-      "summary": "Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, or a labelled line at a value. Note text may not contain numbers: numbers come from the data.",
+      "summary": "Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, a labelled line at a value, or a few words anywhere on the plot (text). Note text may not contain numbers: numbers come from the data.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -2248,7 +2688,8 @@
                   "enum": [
                     "highlight",
                     "callout",
-                    "line"
+                    "line",
+                    "text"
                   ]
                 },
                 "top": {
@@ -2279,8 +2720,20 @@
                 },
                 "text": {
                   "type": "string",
-                  "maxLength": 40,
-                  "description": "callout: a few words, no numbers"
+                  "maxLength": 120,
+                  "description": "callout: a few words, at most 40 characters. text: a short sentence about the whole chart. No numbers in either"
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "text: how far across the plot, in percent. Left out with y, where the least is drawn"
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "text: how far down the plot, in percent. Left out with x, where the least is drawn"
                 },
                 "value": {
                   "type": "number",
@@ -2297,7 +2750,7 @@
                 }
               }
             },
-            "maxItems": 6
+            "maxItems": 12
           },
           "clear": {
             "type": "boolean",
@@ -2476,14 +2929,28 @@
             "description": "every value except these, written exactly as in the data"
           },
           "min": {
-            "type": "string",
-            "maxLength": 40,
-            "description": "range start, included: a number or an ISO date"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "description": "range start, included: a number or an ISO date. \"Over 100\" leaves 100 out, so write 100.01"
           },
           "max": {
-            "type": "string",
-            "maxLength": 40,
-            "description": "range end, included: a number or an ISO date"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 40
+              }
+            ],
+            "description": "range end, included: a number or an ISO date. \"Under 100\" leaves 100 out, so write 99.99"
           },
           "contains": {
             "type": "string",
@@ -2791,6 +3258,628 @@
               "distinct",
               "editorial"
             ]
+          }
+        }
+      }
+    },
+    {
+      "id": "people.invite",
+      "group": "people",
+      "summary": "Let someone join the workspace by signing in with this email address. Nothing is sent to them.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "analyst",
+              "engineer",
+              "owner"
+            ],
+            "description": "viewer: Reads what is published and asks questions. Never sees a draft. analyst: Makes drafts from their own data. engineer: Checks any draft, and publishes. owner: Also manages people, and what stays published"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.cancelInvite",
+      "group": "people",
+      "summary": "Take back an invitation nobody used yet.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.setRole",
+      "group": "people",
+      "summary": "Change someone's role. There is always an Owner.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "person",
+          "role"
+        ],
+        "properties": {
+          "person": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "analyst",
+              "engineer",
+              "owner"
+            ],
+            "description": "viewer: Reads what is published and asks questions. Never sees a draft. analyst: Makes drafts from their own data. engineer: Checks any draft, and publishes. owner: Also manages people, and what stays published"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.remove",
+      "group": "people",
+      "summary": "Remove someone from the workspace. They can open nothing in it from their next request on.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "person"
+        ],
+        "properties": {
+          "person": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.join",
+      "group": "people",
+      "summary": "Join the workspace of an invitation to you, and open it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "people.leave",
+      "group": "people",
+      "summary": "Leave the workspace. The last Owner can't.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "people.createWorkspace",
+      "group": "people",
+      "summary": "Make a workspace, with you as its Owner, and open it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "people.deleteWorkspace",
+      "group": "people",
+      "summary": "Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      }
+    },
+    {
+      "id": "product.promote",
+      "group": "product",
+      "summary": "Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "columns",
+          "parts"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          },
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.openDraft",
+      "group": "product",
+      "summary": "Open a draft in Build, on the data it was made with. Your own work comes back when you close it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.open",
+      "group": "product",
+      "summary": "Open what is published. Your own work comes back when you close it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.ask",
+      "group": "product",
+      "summary": "Answer a question kept with the open Data Product. It needs no model.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.close",
+      "group": "product",
+      "summary": "Close the Data Product that is open, and go back to your own work.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.saveDraft",
+      "group": "product",
+      "summary": "Save what you changed in the open draft. A check of something you changed has to be made again.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.submit",
+      "group": "product",
+      "summary": "Say that the open draft is ready for an Engineer to check.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.deleteDraft",
+      "group": "product",
+      "summary": "Delete a draft and its uploaded data for good.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.newData",
+      "group": "product",
+      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.nextVersion",
+      "group": "product",
+      "summary": "Start a draft of the next version from the published one that is open. Readers see no change until it is published.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.keepQuestion",
+      "group": "product",
+      "summary": "Keep an answer in the open draft, as a question readers can ask without a model.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.dropQuestion",
+      "group": "product",
+      "summary": "Take a question out of the open draft.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.check",
+      "group": "product",
+      "summary": "Record that you checked a definition, a question or some words of the open draft, or take that back. The check goes when what it was of changes.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "item",
+          "ok"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "definition",
+              "question",
+              "text"
+            ]
+          },
+          "item": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.preview",
+      "group": "product",
+      "summary": "See the open draft as a Viewer will once it is published, on the same data, or stop.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.publish",
+      "group": "product",
+      "summary": "Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.withdraw",
+      "group": "product",
+      "summary": "Take a published version away from readers. They get the one before, if there is one.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "version"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.purge",
+      "group": "product",
+      "summary": "Delete a version's uploaded data for good. The record that it was published stays.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "version"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "product.setPublic",
+      "group": "product",
+      "summary": "Let anyone who signs in read the newest version of a Data Product, or only the workspace.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "public"
+        ],
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.addConnection",
+      "group": "product",
+      "summary": "List a ClickHouse server for everyone in the workspace: its name and address, never how to sign in.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "url"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    {
+      "id": "product.removeConnection",
+      "group": "product",
+      "summary": "Take a server off the list. People who saved how to sign in to it keep that.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connection"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
           }
         }
       }

@@ -224,14 +224,15 @@ export function ChartSource({ tile, fields }: { tile: Tile; fields: BriefField[]
   // Your own SQL reads what it reads; every other chart reads the rows the definitions keep.
   const kept = useApp((s) => (tile.source.kind === 'sql' ? null : s.keptRows));
   const own = useApp((s) => s.tileRows?.[tile.id]);
-  return <SourceDetails fileName={fileName} facts={sourceFacts({ fileName, profile, kept, own })} fields={fields} sql={sqlBehind(tile)} />;
+  return <SourceDetails fileName={fileName} facts={sourceFacts({ fileName, profile, kept, own })} fields={fields} sql={sqlBehind(tile)} asked={tile.source.kind === 'chart' ? tile.source.asked : undefined} />;
 }
 
-export function SourceDetails({ fileName, facts, fields, sql }: { fileName: string; facts: ReturnType<typeof sourceFacts>; fields: BriefField[]; sql: string | null }) {
+export function SourceDetails({ fileName, facts, fields, sql, asked }: { fileName: string; facts: ReturnType<typeof sourceFacts>; fields: BriefField[]; sql: string | null; /** For a pinned answer: the question. */ asked?: { question: string; explanation: string } }) {
   return (
     <section data-source aria-label="Where these numbers come from" className="space-y-2 text-[12px]">
       <h3 className="text-muted">Where these numbers come from</h3>
       <p><b className="font-medium text-ink">{fileName}</b>{facts.rows && <span className="text-ink-2"> · {facts.rows} · {facts.where}</span>}</p>
+      {asked && <p data-asked className="text-ink-2">Asked: <span className="text-ink">{asked.question}</span>{asked.explanation && <> {asked.explanation}</>}</p>}
       {facts.details.length > 0 && <p className="text-ink-2">{facts.details.join(' ')}</p>}
       {fields.length > 0 && <div className="space-y-1"><Definitions fields={fields} /></div>}
       {sql ? <SqlBlock sql={sql} /> : <p className="text-muted">No query: this chart can't be read as a table.</p>}
@@ -283,7 +284,7 @@ export function DashboardTitle({ takeaway, writing, done }: { /** As it reads no
  * How far to trust the dashboard: "Draft", always in sight, with what is behind it one click away. A check that failed
  * is said beside it, never only inside.
  */
-export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; onChecks: () => void }) {
+export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; /** Not for a Viewer: the checks are in Build. */ onChecks?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   const [left, setLeft] = useState(0);
@@ -295,13 +296,13 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
   return (
     <span ref={box} className="relative flex shrink-0 items-center gap-2 text-[12px]" role="status">
       <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
-      {failed && <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button>}
+      {failed && (onChecks ? <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button> : <span className="whitespace-nowrap text-bad">{failed}</span>)}
       {open && (
         <span style={{ left }} className="menu absolute top-7 z-40 block w-72 p-1 text-[12px]">
           <span className="block px-2 pb-1 pt-1.5 font-medium text-warn">Draft — not verified</span>
           {!focus && <button className={row} title="What the numbers mean" onClick={pick(onDefinitions)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}{next}</button>}
           {!focus && (asking || questions > 0) && <button className={row} onClick={pick(onQuestions)}>{asking ? 'Close the questions' : `Answer ${questions} question${questions > 1 ? 's' : ''}`}{next}</button>}
-          <button className={row} title="See every check" onClick={pick(onChecks)}>{checks}{next}</button>
+          {onChecks && <button className={row} title="See every check" onClick={pick(onChecks)}>{checks}{next}</button>}
           {profile && <span className="mt-1 block border-t border-line px-2 py-1.5 leading-5 text-muted">{int(kept ?? profile.rows)}{kept != null && kept < profile.rows ? ` of ${int(profile.rows)}` : ''} rows used{through && <><br />Data through {through}</>}</span>}
         </span>
       )}

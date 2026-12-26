@@ -1,10 +1,12 @@
 // The frame around every workspace: the rail on the left, with the settings at its foot, and each workspace's first line,
 // with the data's name and the actions on it. No band across the top: one shell.
 import { useState } from 'react';
-import { copyFromClickHouse, useApp } from '../app/store';
+import { copyFromClickHouse, isGuest, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
+import { DEMO, leaveDemo } from '../app/demo';
+import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
@@ -13,6 +15,8 @@ import { Mark, Wordmark } from './People';
 import { useFlags } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
+import { ProductsNav } from './Product';
+import { AccountLine } from './Workspace';
 
 const RAIL_KEY = 'datapier.rail', SETTINGS_KEY = 'datapier.settings';
 /** Open where there is room for it, until the person folds or opens it. */
@@ -26,11 +30,12 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   const [open, setOpen] = useState(railStart);
   const place = useApp((s) => s.workspace);
   const settings = useApp((s) => s.settings);
-  const workspace = settings ? null : picking ? 'explore' : place;
   const empty = useApp((s) => s.phase === 'empty');
+  const workspace = settings ? null : picking && !(empty && place === 'brief') ? 'explore' : place;
   const loading = useApp((s) => s.phase === 'loading');
   const theme = useTheme((s) => s.theme);
-  const saved = useAutosave((s) => s.status);
+  const saved = useAutosave((s) => s.status), own = useApp((s) => !isGuest(s));
+  const role = useWorkspace(roleIn);
   const wide = open || over;
   const fold = () => { localStorage.setItem(RAIL_KEY, open ? 'folded' : 'open'); setOpen(!open); };
   const next = THEMES[(THEMES.findIndex((t) => t.id === theme) + 1) % THEMES.length];
@@ -45,13 +50,13 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
         {/* zinc-500 and zinc-400. Tailwind's dark: follows the computer's theme, not the one chosen here; light-dark() does. */}
         {wide && <p className="mb-3.5 mt-[3px] shrink-0 whitespace-nowrap border-b border-line/80 pb-3.5 pl-2.5 text-[10px] font-medium uppercase leading-[12px] tracking-[0.085em] text-[color:light-dark(var(--color-zinc-500),var(--color-zinc-400))]">Data to decisions</p>}
         <nav aria-label="Workspaces" className="space-y-0.5">
-          {WORKSPACES.map((w) => (
+          {WORKSPACES.filter((w) => w.id !== 'build' || seesBuild(role)).map((w) => (
             <button
-              key={w.id} disabled={loading || (empty && w.id !== 'explore')} title={empty && w.id !== 'explore' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
+              key={w.id} disabled={loading || (empty && w.id === 'build')} title={empty && w.id === 'build' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
               onClick={() => {
                 onClose();
                 if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
-                if (!empty) void run('layout.openWorkspace', { workspace: w.id });
+                if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
               }}
               className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
             >
@@ -60,19 +65,16 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
           ))}
         </nav>
         <div className={wide ? 'mt-6' : 'mt-4 border-t border-line pt-3'}>
-          {wide ? (
-            <>
-              <p className="px-2.5 text-[12px] text-ink-2">Data Products</p>
-              <p className="mt-1.5 px-2.5 text-[12px] text-muted">None published yet</p>
-            </>
-          ) : <span className="flex h-9 items-center justify-center text-muted" title="Data Products: none published yet"><Icon name="products" /></span>}
+          <ProductsNav wide={wide} onGo={onClose} />
         </div>
         <div className="mt-auto space-y-0.5 pt-6">
           <SettingsNav wide={wide} onGo={onClose} />
           <button className={cx(ITEM, QUIET)} onClick={() => setTheme(next.id)} aria-label={`Theme: ${THEMES.find((t) => t.id === theme)!.label}. Change to ${next.label}`} title={`Change to ${next.label}`}>
             <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
           </button>
-          {wide && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
+          {wide && DEMO && <p className="flex items-center justify-between gap-2 px-2.5 pb-1.5 pt-1 text-[12px] text-muted">Nothing here is kept<button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title="Ends the demo" onClick={leaveDemo}>Sign in</button></p>}
+          {wide && !DEMO && own && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
+          <AccountLine wide={wide} onGo={onClose} />
           {!wide && <button className={cx(ITEM, QUIET)} onClick={fold} aria-label="Open the menu" title="Open the menu"><Icon name="fold" /></button>}
         </div>
       </aside>
@@ -126,13 +128,15 @@ export const MenuButton = ({ onMenu }: { onMenu: () => void }) => (
  * acts on the page. Part of the page, not a band over it. The rail already says which workspace it is.
  */
 export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /** Explore's trust goes here, and its ⋯ menu at the end. */ status: (el: HTMLElement | null) => void; more: (el: HTMLElement | null) => void }) {
-  const { phase, workspace, answersOpen: answers, fileName, built, profile } = useApp();
+  const { phase, workspace, answersOpen: answers, fileName, built, profile, product } = useApp();
+  useWorkspace(roleIn); // Promote comes and goes with it.
   return (
     <div data-workspace-line className="flex h-11 shrink-0 items-center gap-3 px-6 max-sm:px-4">
       <MenuButton onMenu={onMenu} />
       <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
-        <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{fileName}</span>
-        {workspace === 'build' ? <DraftPill /> : (workspace === 'brief' || profile?.live) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
+        <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{product?.title ?? fileName}</span>
+        {workspace === 'build' && <DraftPill />}
+        {(product || (workspace !== 'build' && (workspace === 'brief' || profile?.live))) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
         {profile?.totalRows && workspace !== 'build' && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
             First {profile.rows.toLocaleString('en-US')} of {profile.totalRows.toLocaleString('en-US')} rows
@@ -142,7 +146,10 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
-        {workspace === 'explore' && built && canShare && !profile?.live && (
+        {workspace === 'explore' && built && !product && iMay('draft.create') && (
+          <button onClick={() => useApp.setState({ promoteOpen: true })} title="Make a draft of a Data Product from this dashboard" className={cx(ACTION, 'font-medium text-ink')}><Icon name="products" size={14} />Promote</button>
+        )}
+        {workspace === 'explore' && built && canShare && !profile?.live && !product && (
           <button onClick={() => useApp.setState({ shareOpen: true })} title="Make a link to this dashboard and its data" aria-label="Share" className={ACTION}><Icon name="link" size={14} /><span className="max-sm:hidden">Share</span></button>
         )}
         {workspace === 'explore' && built && (
@@ -161,7 +168,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
   );
 }
 
-/** How far this data is from ready, beside its name. Publishing, with its versions, comes in phase 2. */
+/** How far this data is from ready, beside its name. */
 function DraftPill() {
   const checked = useApp((s) => s.checks.length > 0);
   const failed = useFlags().filter((f) => f.failed).length;
@@ -193,6 +200,7 @@ export function SourceBadge() {
   const profile = useApp((s) => s.profile);
   const liveSql = useApp((s) => s.liveSql);
   const kept = useApp((s) => s.keptRows);
+  const product = useApp((s) => s.product);
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   if (!profile) return null;
@@ -200,6 +208,9 @@ export function SourceBadge() {
   // The rows the charts use, so this agrees with them, and how many there are when some are left out.
   const rows = left > 0 ? `${kept!.toLocaleString('en-US')} of ${all}` : all;
   const why = left > 0 ? ` ${left.toLocaleString('en-US')} rows are left out by the definitions. Build shows them.` : '';
+  if (product) {
+    return <span className="shrink-0 rounded bg-wash px-1.5 py-0.5 text-[11px] text-ink-2" title={`The data of ${product.kind === 'draft' ? 'the draft of ' : ''}version ${product.at.version} of ${product.title}, copied to this browser.${why}`}>{product.kind === 'draft' ? `Draft of v${product.at.version}` : `v${product.at.version}`} · {rows} rows</span>;
+  }
   if (!profile.live) {
     return <span className="shrink-0 rounded bg-wash px-1.5 py-0.5 text-[11px] text-ink-2" title={`The rows are in this browser. Every chart and number runs here.${why}`}>Loaded{profile.totalRows ? '' : ` · ${rows} rows`}</span>;
   }

@@ -27,14 +27,14 @@ interface Draft { url: string; user: string; database: string; remember: boolean
 /** The saved details, to fill the fields with. The password is never filled in: a placeholder says one is kept. */
 function useDraft(when: boolean): [Draft, Dispatch<SetStateAction<Draft>>, string, Dispatch<SetStateAction<string>>] {
   const address = useConnection((s) => s.address);
-  const remember = useConnection((s) => s.remember);
+  const remember = useConnection((s) => s.remember), offered = useConnection((s) => s.offered);
   const [draft, setDraft] = useState<Draft>({ url: '', user: '', database: '', remember: false });
   const [password, setPassword] = useState('');
   useEffect(() => {
     if (!when) return;
-    setDraft({ url: address?.url ?? '', user: address?.user ?? '', database: address?.database ?? '', remember });
+    setDraft(offered ? { url: offered, user: '', database: '', remember: false } : { url: address?.url ?? '', user: address?.user ?? '', database: address?.database ?? '', remember });
     setPassword('');
-  }, [when, address, remember]);
+  }, [when, address, remember, offered]);
   return [draft, setDraft, password, setPassword];
 }
 
