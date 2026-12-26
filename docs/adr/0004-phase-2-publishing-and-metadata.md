@@ -1,6 +1,6 @@
 # Published versions are specs plus a frozen snapshot, behind roles and an append-only audit log
 
-Status: accepted, 25 December 2026. Not built yet. It ships as one pull request; the checkpoints are in the [plan](../mvp-1-plan.md#how-phase-2-is-sliced).
+Status: accepted, 25 December 2026. Being built. It ships as one pull request; the checkpoints are in the [plan](../mvp-1-plan.md#how-phase-2-is-sliced).
 
 An engineer publishes a **Data Product** and an executive reads it. Each published **Version** is two things: metadata (specs, layout, words, definitions) in Postgres, and a **snapshot** of the chosen columns in private file storage. The metadata never holds rows. The numbers come from compiling the specs and running the SQL in the reader's browser, on the snapshot, as DataPier does everywhere else.
 

@@ -1,0 +1,310 @@
+// Both stores in memory, for tests and for working without a database. Every request looks the person up in the members
+// again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
+import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
+import { MetadataError, readMetadata } from './metadata';
+import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
+import { checked, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SnapshotStore, type Stores, type VersionLine } from './stores';
+
+interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[] }
+interface HeldVersion extends PublishedVersion { state: VersionLine['state'] }
+interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; members: Member[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+
+export interface MemoryCloud {
+  /** The stores as this person sees them. */
+  as(person: Person): Stores;
+  /** For tests: changes the bytes of a file behind the store's back. */
+  damage(workspaceId: string, sha256: string): void;
+}
+
+const missing = (what: string) => new StoreError('missing', `${what} isn't here, or you can't open it.`);
+const notAllowed = () => new StoreError('refused', "Your role in this workspace doesn't allow that. Ask an Owner.");
+const counts = ({ metadata: m, snapshots }: ProductContent) => ({
+  charts: m.layout.tiles.filter((t) => t.datasetId !== undefined).length, questions: m.questions.length,
+  columns: m.datasets.reduce((n, d) => n + d.columns.length, 0), bytes: snapshots.reduce((n, f) => n + f.bytes, 0), snapshots: snapshots.map((f) => f.sha256),
+});
+const isLive = (v: HeldVersion) => v.state === 'published';
+const newest = (p: HeldProduct) => p.versions.findLast(isLive);
+const named = (w: HeldWorkspace) => new Set(w.products.flatMap((p) => [...p.versions.filter((v) => v.state !== 'purged'), ...(p.draft ? [p.draft] : [])].flatMap((v) => v.snapshots.map((f) => f.sha256))));
+/** Deletes the files among these that nothing names any more, and says how many. */
+function dropUnnamed(w: HeldWorkspace, files: { sha256: string }[]): number {
+  const used = named(w);
+  return new Set(files.map((f) => f.sha256).filter((h) => !used.has(h) && w.files.delete(h))).size;
+}
+
+export function memoryCloud({ now = () => new Date(), newId = () => crypto.randomUUID() as string }: { now?: () => Date; newId?: () => string } = {}): MemoryCloud {
+  const workspaces = new Map<string, HeldWorkspace>();
+
+  function as({ userId, name }: Person): Stores {
+    const me: Person = { userId, name };
+    const roleIn = (w: HeldWorkspace): Role | null => w.members.find((m) => m.userId === userId)?.role ?? null;
+    const own = (d: DraftVersion | null) => d?.author.userId === userId;
+
+    /** A workspace you are in. To anyone else it isn't there. */
+    function open(id: string): { w: HeldWorkspace; role: Role } {
+      const w = workspaces.get(id), role = w && !w.deleted ? roleIn(w) : null;
+      if (!w || !role) throw missing('This workspace');
+      return { w, role };
+    }
+    const find = (productId: string) => {
+      for (const w of workspaces.values()) { const p = !w.deleted && w.products.find((x) => x.id === productId); if (p) return { w, p, role: roleIn(w) }; }
+      throw missing('This Data Product');
+    };
+    const inside = (productId: string) => { const { w, p, role } = find(productId); if (!role) throw missing('This Data Product'); return { w, p, role }; };
+    const mayOpen = (w: HeldWorkspace, p: HeldProduct, v: HeldVersion) => isLive(v) && (may(roleIn(w), 'version.read') || (p.public && v === newest(p)));
+
+    /** Runs an action on a copy, writes its event, and only then keeps the copy. */
+    function act<T>(ask: Ask, from: HeldWorkspace, action: AuditAction, change: (w: HeldWorkspace) => { target: AuditTarget; details: AuditEvent['details']; result: T; /** The role to record, for the one who makes a workspace. */ role?: Role }): T {
+      const w: HeldWorkspace = { ...structuredClone({ ...from, files: null }), files: new Map(from.files) };
+      const { target, details, result, role = roleIn(from) } = change(w);
+      let written: AuditEvent;
+      try {
+        written = auditEvent({ seq: w.audit.length + 1, at: now().toISOString(), workspaceId: w.id, requestId: ask.requestId, actor: { kind: ask.by ?? 'person', id: userId }, roleAtTime: role, action, target, details });
+      } catch (e) { throw new StoreError('invalid', (e as Error).message); }
+      w.audit.push(written);
+      workspaces.set(w.id, w);
+      return structuredClone(result);
+    }
+    const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
+
+    /** What may be stored, with every dataset's file already saved. */
+    function content(w: HeldWorkspace, given: ProductContent): ProductContent {
+      let metadata;
+      try { metadata = readMetadata(structuredClone(given.metadata)); } catch (e) { throw e instanceof MetadataError ? new StoreError('invalid', e.message) : e; }
+      const want = metadata.datasets.map((d) => d.id).sort(), have = given.snapshots.map((f) => f.datasetId).sort();
+      if (JSON.stringify(want) !== JSON.stringify(have)) throw new StoreError('invalid', "This can't be stored: each dataset needs one file.");
+      const snapshots = given.snapshots.map(({ datasetId, sha256: hash }) => {
+        const file = w.files.get(hash);
+        if (!file) throw new StoreError('missing', "The data wasn't uploaded, or was cleaned up. Upload it again.");
+        // The size is the file's own, whatever was claimed.
+        return { datasetId, sha256: hash, bytes: file.length };
+      });
+      return { metadata, snapshots };
+    }
+
+    /** A draft you may read, as you last saw it, in a workspace being changed. */
+    function draftAt(w: HeldWorkspace, { productId, revision }: DraftAt): { p: HeldProduct; draft: HeldDraft } {
+      const p = w.products.find((x) => x.id === productId)!;
+      if (p.draft!.revision !== revision) throw new StoreError('conflict', 'Someone changed this draft after you opened it. Open it again to see the change.');
+      return { p, draft: p.draft! };
+    }
+    function onDraft<T>(ask: Ask, at: DraftAt, what: Act, action: AuditAction, change: (w: HeldWorkspace, p: HeldProduct, draft: HeldDraft) => { details: AuditEvent['details']; result: T }): T {
+      const { w, p, role } = inside(at.productId);
+      if (!p.draft || !may(role, 'draft.read', { own: own(p.draft) })) throw missing('This draft');
+      allow(role, what, ask, own(p.draft));
+      return act(ask, w, action, (next) => {
+        const { p: product, draft } = draftAt(next, at), version = draft.version;
+        return { target: { kind: 'version', id: at.productId, version }, ...change(next, product, draft) };
+      });
+    }
+    function onVersion<T>(ask: Ask, productId: string, version: number, what: Act, action: AuditAction, change: (w: HeldWorkspace, v: HeldVersion) => { details: AuditEvent['details']; result: T }): T {
+      const { w, p, role } = inside(productId);
+      allow(role, what, ask);
+      if (!p.versions.some((v) => v.version === version)) throw missing('This version');
+      return act(ask, w, action, (next) => ({ target: { kind: 'version', id: productId, version }, ...change(next, next.products.find((x) => x.id === productId)!.versions.find((v) => v.version === version)!) }));
+    }
+    function onMember(ask: Ask, workspaceId: string, who: string, action: AuditAction, change: (w: HeldWorkspace, m: Member | undefined) => AuditEvent['details'], leaving = false): void {
+      const { w, role } = open(workspaceId);
+      if (!leaving) allow(role, 'member.manage', ask);
+      else if ((ask.by ?? 'person') !== 'person') throw notAllowed();
+      act(ask, w, action, (next) => ({ target: { kind: 'member', id: who }, details: change(next, next.members.find((m) => m.userId === who)), result: undefined }));
+    }
+    const keepAnOwner = (w: HeldWorkspace, who: string, role: Role | null) => { if (leavesNoOwner(w.members, who, role)) throw new StoreError('refused', 'A workspace always has an Owner. Make someone else an Owner first.'); };
+    const knownRole = (role: unknown) => { if (!isRole(role)) throw new StoreError('invalid', "This role isn't one of the four."); };
+
+    const metadata: MetadataStore = {
+      async createWorkspace(ask, given) {
+        const title = given.trim();
+        if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], products: [], audit: [], files: new Map() };
+        if ((ask.by ?? 'person') !== 'person') throw notAllowed();
+        return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner' }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
+      },
+      async listWorkspaces() {
+        return [...workspaces.values()].flatMap((w) => { const role = w.deleted ? null : roleIn(w); return role ? [{ id: w.id, name: w.name, role }] : []; });
+      },
+      async deleteWorkspace(ask, workspaceId) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'workspace.delete', ask);
+        act(ask, w, 'workspace.delete', (next) => {
+          const details = { members: next.members.length, products: next.products.length, files: next.files.size };
+          Object.assign(next, { deleted: true, members: [], products: [], files: new Map() });
+          return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
+        });
+      },
+
+      async listMembers(workspaceId) {
+        const { w, role } = open(workspaceId);
+        if (!may(role, 'member.manage')) throw notAllowed();
+        return structuredClone(w.members);
+      },
+      async addMember(ask, workspaceId, member) {
+        knownRole(member.role);
+        onMember(ask, workspaceId, member.userId, 'member.add', (w, m) => {
+          if (m) throw new StoreError('conflict', 'They are in this workspace already. Change their role instead.');
+          w.members.push({ userId: member.userId, name: member.name, role: member.role });
+          return { role: member.role };
+        });
+      },
+      async setRole(ask, workspaceId, who, role) {
+        knownRole(role);
+        onMember(ask, workspaceId, who, 'member.role', (w, m) => {
+          if (!m) throw missing('This member');
+          keepAnOwner(w, who, role);
+          const from = m.role;
+          m.role = role;
+          return { from, to: role };
+        });
+      },
+      async removeMember(ask, workspaceId, who) {
+        const left = who === userId;
+        onMember(ask, workspaceId, who, 'member.remove', (w, m) => {
+          if (!m) throw missing('This member');
+          keepAnOwner(w, who, null);
+          w.members = w.members.filter((x) => x !== m);
+          return { role: m.role, left };
+        }, left);
+      },
+
+      async listProducts(workspaceId) {
+        const { w, role } = open(workspaceId);
+        const all = may(role, 'draft.read');
+        return structuredClone(w.products.flatMap((p): ProductLine[] => {
+          const versions = p.versions.filter((v) => all || isLive(v)).map(({ version, publishedAt, publishedBy, state }) => ({ version, publishedAt, publishedBy, state })).reverse();
+          const d = p.draft && may(role, 'draft.read', { own: own(p.draft) }) ? p.draft : null;
+          if (!versions.length && !d) return [];
+          const shown = newest(p) ?? d ?? p.versions.at(-1)!;
+          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, author: d.author } } : {}) }];
+        }));
+      },
+      async createDraft(ask, workspaceId, given, productId) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'draft.create', ask);
+        const kept = content(w, given);
+        return act(ask, w, 'draft.create', (next) => {
+          let p = next.products.find((x) => x.id === productId);
+          // A withdrawn version can be followed by a better one. A product that is only someone else's draft isn't yours to see.
+          if (productId && (!p || (!p.versions.length && !may(role, 'draft.read', { own: own(p.draft) })))) throw missing('This Data Product');
+          if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
+          if (!p) { p = { id: newId(), public: false, versions: [], draft: null }; next.products.push(p); }
+          const version = (p.versions.at(-1)?.version ?? 0) + 1;
+          p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId] };
+          return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
+        });
+      },
+      async getDraft(productId) {
+        const { p, role } = inside(productId);
+        if (!p.draft || !may(role, 'draft.read', { own: own(p.draft) })) throw missing('This draft');
+        const { editors: _, ...draft } = p.draft;
+        return structuredClone(draft);
+      },
+      async saveDraft(ask, at, given) {
+        return onDraft(ask, at, 'draft.save', 'draft.save', (w, _p, draft) => {
+          const kept = content(w, given), before = { metadata: draft.metadata, snapshots: draft.snapshots }, reviews = reviewsThatHold(draft.reviews, before, kept);
+          const checksDropped = draft.reviews.length - reviews.length, revision = draft.revision + 1;
+          Object.assign(draft, kept, { revision, reviews, updatedAt: now().toISOString(), editors: [...new Set([...draft.editors, userId])] });
+          dropUnnamed(w, before.snapshots);
+          return { details: { revision, ...counts(kept), checksDropped }, result: { productId: at.productId, revision } };
+        });
+      },
+      async submitForReview(ask, at) {
+        onDraft(ask, at, 'draft.submit', 'draft.submit', (_w, _p, draft) => {
+          if (draft.submitted) throw new StoreError('conflict', 'This draft is already waiting for review.');
+          draft.submitted = true;
+          return { details: { revision: at.revision }, result: undefined };
+        });
+      },
+      async recordReview(ask, at, { kind, item }, ok) {
+        onDraft(ask, at, 'review.record', 'review.record', (_w, _p, draft) => {
+          if (!reviewItems(draft).some((r) => r.kind === kind && r.item === item)) throw missing('What you checked');
+          draft.reviews = [...draft.reviews.filter((r) => r.kind !== kind || r.item !== item), ...(ok ? [{ kind, item, by: me, at: now().toISOString() }] : [])];
+          return { details: { revision: at.revision, kind, item, ok }, result: undefined };
+        });
+      },
+      async deleteDraft(ask, at) {
+        onDraft(ask, at, 'draft.delete', 'draft.delete', (w, p, draft) => {
+          p.draft = null;
+          if (!p.versions.length) w.products = w.products.filter((x) => x !== p);
+          return { details: { revision: at.revision, files: dropUnnamed(w, draft.snapshots) }, result: undefined };
+        });
+      },
+
+      async publish(ask, at) {
+        return onDraft(ask, at, 'version.publish', 'version.publish', (_w, p, draft) => {
+          const left = uncheckedQuestions(draft);
+          if (left.length) throw new StoreError('invalid', `Check every question before you publish. Still to check: ${left.slice(0, 5).map((q) => `"${q.title}"`).join(', ')}.`);
+          const { metadata: m, snapshots, version, author, reviews, editors } = draft, ownWork = editors.includes(userId);
+          p.versions.push({ metadata: m, snapshots, productId: p.id, version, author, reviews, publishedBy: me, publishedAt: now().toISOString(), ownWork, state: 'published' });
+          p.draft = null;
+          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork }, result: { version } };
+        });
+      },
+      async getPublished(productId, version) {
+        const { w, p } = find(productId);
+        const v = version === undefined ? newest(p) : p.versions.find((x) => x.version === version);
+        if (!v || !mayOpen(w, p, v)) throw missing(version === undefined ? 'This Data Product' : 'This version');
+        const { state: _, ...shown } = v;
+        return structuredClone(shown);
+      },
+      async withdraw(ask, productId, version) {
+        onVersion(ask, productId, version, 'version.withdraw', 'version.withdraw', (_w, v) => {
+          if (!isLive(v)) throw new StoreError('conflict', 'Readers can no longer open this version already.');
+          v.state = 'withdrawn';
+          return { details: {}, result: undefined };
+        });
+      },
+      async purge(ask, productId, version) {
+        return onVersion(ask, productId, version, 'version.purge', 'version.purge', (w, v) => {
+          if (v.state === 'purged') throw new StoreError('conflict', "This version's data is gone already.");
+          v.state = 'purged';
+          const files = dropUnnamed(w, v.snapshots), done = { files, filesKept: new Set(v.snapshots.map((f) => f.sha256)).size - files };
+          return { details: done, result: done };
+        });
+      },
+      async setPublic(ask, productId, isPublic) {
+        const { w, p, role } = inside(productId);
+        allow(role, 'product.public', ask);
+        if (isPublic && !newest(p)) throw new StoreError('invalid', 'Publish a version first.');
+        if (p.public === isPublic) throw new StoreError('conflict', isPublic ? 'It is public already.' : 'It is private already.');
+        act(ask, w, 'product.public', (next) => {
+          next.products.find((x) => x.id === productId)!.public = isPublic;
+          return { target: { kind: 'product', id: productId }, details: { public: isPublic }, result: undefined };
+        });
+      },
+
+      async auditLog(workspaceId, { after = 0, limit = 200 } = {}) {
+        const { w, role } = open(workspaceId);
+        if (!may(role, 'audit.read')) throw notAllowed();
+        return structuredClone(w.audit.filter((e) => e.seq > after).slice(0, Math.min(limit, 1000)));
+      },
+    };
+
+    const snapshots: SnapshotStore = {
+      async save(workspaceId, bytes) {
+        const file = bytes.slice(), hash = await sha256(file);
+        // Looked up after the wait: they may have been removed meanwhile.
+        const { w, role } = open(workspaceId);
+        if (!may(role, 'draft.create')) throw notAllowed();
+        if (!w.files.has(hash)) w.files.set(hash, file);
+        return { sha256: hash, bytes: file.length };
+      },
+      async open(workspaceId, hash) {
+        const w = workspaces.get(workspaceId), role = w && !w.deleted ? roleIn(w) : null;
+        const names = (v: ProductContent) => v.snapshots.some((f) => f.sha256 === hash);
+        const allowed = w && !w.deleted && w.products.some((p) => p.versions.some((v) => names(v) && mayOpen(w, p, v)) || (p.draft && names(p.draft) && may(role, 'draft.read', { own: own(p.draft) })));
+        const file = allowed ? w.files.get(hash) : undefined;
+        if (!file) throw missing('This data');
+        return checked(file.slice(), hash);
+      },
+      async delete(workspaceId, hash) {
+        const { w, role } = open(workspaceId);
+        if (!may(role, 'draft.create')) throw notAllowed();
+        if (named(w).has(hash)) throw new StoreError('conflict', 'A draft or a version uses this data.');
+        w.files.delete(hash);
+      },
+    };
+    return { metadata, snapshots };
+  }
+
+  return { as, damage(workspaceId, hash) { const f = workspaces.get(workspaceId)?.files.get(hash)?.slice(); if (f) { f[0] ^= 1; workspaces.get(workspaceId)!.files.set(hash, f); } } };
+}
