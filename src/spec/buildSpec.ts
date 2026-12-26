@@ -171,6 +171,9 @@ const sideways = (c: ChartShape, v: DrawLook, facts: DrawFacts): boolean =>
   // You can still ask for turned labels ("rotate"); this is only the default.
   || (c.type === 'bar-by-category' && !c.period && (v.labels ?? 'auto') === 'auto' && rotates(v, drawnCategories(v, facts.categories), facts.longestLabel, facts.across));
 
+/** The same, on a card of the usual width when it isn't known. */
+export const runsSideways = (c: ChartShape, v: DrawLook, facts: DrawFacts) => sideways(c, v, { across: 420, ...facts });
+
 /** How many are drawn: 25 asked for, of 5 there are, is 5. */
 export const drawnCategories = (v: DrawLook, categories?: number): number | undefined => {
   const shown = shownCategories(v, categories);

@@ -134,6 +134,7 @@ const note = either<Note>(
   s.object({ kind: only('highlight'), top: s.int({ min: 0, max: 1000 }), bottom: s.int({ min: 0, max: 1000 }), categories: s.array(text(1000), { maxItems: 200 }) }, ['top', 'bottom', 'categories']),
   s.object({ kind: only('callout'), category: text(1000), text: text() }),
   s.object({ kind: only('line'), value: either<number | 'overall'>(s.number(), only('overall')), label: text() }),
+  s.object({ kind: only('text'), text: text(), x: s.int({ min: 0, max: 100 }), y: s.int({ min: 0, max: 100 }) }),
 );
 
 export const patch = s.object({

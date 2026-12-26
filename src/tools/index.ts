@@ -16,8 +16,9 @@ import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed }
 import { goalsOf } from '../core/setup';
 import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
-import { blockHeight } from '../spec/buildSpec';
-import { AGGREGATES, type Aggregate, applyPatch, categoryPatch, cleanPatch, MARKS, NOTE_KINDS, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
+import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
+import { blockHeight, DEFAULT_TOP, drawFactsOf, runsSideways } from '../spec/buildSpec';
+import { AGGREGATES, type Aggregate, applyPatch, categoryPatch, cleanPatch, MARKS, MAX_ON_CHART, NOTE_KINDS, ON_CHART, refName, relativePatch, settingsOf, TIME_UNITS, type Channel, type ChartPatch, type ChartSpec, type Note, type Scales, HUE_CHOICES, GROUP_SCHEMES, LINEAR, RAMP_SCHEMES, SCALE_TYPES, fitScales, fromOldLook } from '../core/chartSpec';
 import { columnOf, notesThatFit } from '../core/chartEdit';
 import { drillWhere, partName, zoomable, zoomStep } from '../core/drill';
 import type { ChartShape } from '../core/chartShape';
@@ -962,9 +963,13 @@ const chart = {
 // ---------- chart.annotate: notes on a chart ----------
 
 /** One note as the model writes it: a flat object (easier for small models than a union), made a Note on run. */
-interface NoteArgs { kind: 'highlight' | 'callout' | 'line'; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; value?: number; overall?: boolean; label?: string }
+interface NoteArgs { x?: number; y?: number; kind: Note['kind']; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; value?: number; overall?: boolean; label?: string }
 
 function toNote(a: NoteArgs): Note {
+  if (a.kind === 'text') {
+    if (!a.text?.trim()) throw new Error('Text on a chart needs text.');
+    return { kind: 'text', text: a.text.trim(), x: a.x ?? ON_CHART.x, y: a.y ?? ON_CHART.y };
+  }
   if (a.kind === 'highlight') return { kind: 'highlight', ...(a.top ? { top: a.top } : {}), ...(a.bottom ? { bottom: a.bottom } : {}), ...(a.categories?.length ? { categories: a.categories } : {}) };
   if (a.kind === 'callout') {
     if (!a.category || !a.text) throw new Error('A callout needs a category and a short text.');
@@ -1000,11 +1005,24 @@ async function checkLinesFit(shape: ChartShape, notes: Note[], tile: string, by:
   }
 }
 
+/** The corner of a chart with the least drawn in it, for words no one placed. */
+async function cornerOf(t: Tile): Promise<{ x: number; y: number }> {
+  const shape = tileShape(t), facts = useApp.getState().tileFacts[t.id];
+  if (!shape) return { ...ON_CHART };
+  const { labels, top: topN, sort } = settingsOf(tileSpec(t)), drawn = facts ? drawFactsOf(facts) : {};
+  if (runsSideways(shape, { labels, topN }, drawn)) return emptyCorner(true);
+  if (!needsValues(shape.type, sort === 'value' || (drawn.categories ?? 0) > DEFAULT_TOP ? 'value' : 'label') || (shape.type !== 'line-over-time' && shape.type !== 'bar-by-category')) return emptyCorner(false);
+  const dim = typeof shape.x === 'string' ? quoteIdent(shape.x) : shape.x.sql;
+  // Only a default: a chart whose values can't be read gets its words at the top right.
+  const rows = await query(`SELECT ${dim} AS c, ${shape.y} AS v FROM ${quoteIdent(viewFor(t.id))} WHERE ${dim} IS NOT NULL GROUP BY 1 ORDER BY 1`, `Room for text: ${t.id}`).catch(() => []);
+  return emptyCorner(false, rows.map((r) => (r.v == null ? null : Number(r.v))));
+}
+
 const annotate = {
   'chart.annotate': defineTool<{ tile: string; notes?: NoteArgs[]; clear?: boolean }, ToolContext>({
     id: 'chart.annotate', group: 'chart', effect: 'view', model: true,
     keywords: ['annotate', 'annotation', 'highlight', 'point out', 'mark', 'call out', 'callout', 'label', 'note', 'emphasize', 'target line', 'threshold', 'goal', 'benchmark', 'highest', 'lowest', 'best', 'worst', 'outlier'],
-    summary: 'Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, or a labelled line at a value. Note text may not contain numbers: numbers come from the data.',
+    summary: 'Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, a labelled line at a value, or a few words anywhere on the plot (text). Note text may not contain numbers: numbers come from the data.',
     examples: [
       { prompt: 'point out the highest and the lowest', args: { tile: 'avg_by_region', notes: [{ kind: 'highlight', top: 1, bottom: 1 }] } },
       { prompt: 'mark the north region as our focus and add a target line at 50', args: { tile: 'avg_by_region', notes: [{ kind: 'callout', category: 'North', text: 'Our focus' }, { kind: 'line', value: 50, label: 'Target' }] } },
@@ -1017,17 +1035,28 @@ const annotate = {
         bottom: s.int({ min: 1, max: 20, description: 'highlight: the N smallest' }),
         categories: s.array(s.string({ maxLength: 80 }), { maxItems: 10, description: 'highlight: categories by name' }),
         category: s.string({ maxLength: 80, description: 'callout: the category it sits beside' }),
-        text: s.string({ maxLength: 40, description: 'callout: a few words, no numbers' }),
+        text: s.string({ maxLength: MAX_ON_CHART, description: 'callout: a few words, at most 40 characters. text: a short sentence about the whole chart. No numbers in either' }),
+        x: s.int({ min: 0, max: 100, description: 'text: how far across the plot, in percent. Left out with y, where the least is drawn' }),
+        y: s.int({ min: 0, max: 100, description: 'text: how far down the plot, in percent. Left out with x, where the least is drawn' }),
         value: s.number({ description: "line: a number the person gave (a target or threshold), in the measure's own units, even on a chart of differences" }),
         overall: s.bool('line: at the overall (average) value, worked out from the data. Use this for "the average", never a number you worked out'),
         label: s.string({ maxLength: 40, description: 'line: a few words, no numbers' }),
-      }, ['top', 'bottom', 'categories', 'category', 'text', 'value', 'overall', 'label']), { maxItems: 6 }),
+      }, ['top', 'bottom', 'categories', 'category', 'text', 'x', 'y', 'value', 'overall', 'label']), { maxItems: 12 }),
       clear: s.bool('Remove the notes already on the chart first'),
     }, ['notes', 'clear']),
     run: async ({ tile, notes = [], clear }, _c, by) => {
       const t = tiles().find((x) => x.id === tile)!;
       const current = tileSpec(t);
       const added = notes.map(toNote);
+      const kept = clear ? [] : current.notes ?? [];
+      for (const [i, n] of notes.entries()) {
+        const words = added[i];
+        if (words.kind !== 'text' || n.x !== undefined || n.y !== undefined) continue;
+        const others = [...kept, ...added.slice(0, i)].filter((o) => o.kind === 'text');
+        Object.assign(words, besideOthers(await cornerOf(t), others));
+      }
+      // Words lie over a plot. A list, a table and a single number have none.
+      if (added.some((n) => n.kind === 'text') && (!tileShape(t) || current.look?.as === 'list')) throw new Error('Text goes on a chart with a plot, and this one is a list, a table or a number. Give it a takeaway, or put a text block beside it.');
       // Named categories must exist: a note beside nothing would be silently lost.
       const named = added.flatMap((n) => (n.kind === 'callout' ? [n.category] : n.kind === 'highlight' ? n.categories ?? [] : []));
       const shape = tileShape(t);

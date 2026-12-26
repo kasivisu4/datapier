@@ -69,7 +69,7 @@ What a Tile shows, in DataPier's own small chart language: a mark, which fields 
 _Avoid_: Encoding, chart config, Vega-Lite spec
 
 **Note**:
-An annotation on a chart, part of its Chart spec: a highlight (top or bottom by value, or named categories), a callout beside one category, or a labelled line. Note text never contains numbers; numbers on a chart come from the data.
+An annotation on a chart, part of its Chart spec: a highlight (top or bottom by value, or named categories), a callout beside one category, a labelled line, or a few words placed on the plot. Note text never contains numbers; numbers on a chart come from the data. A **scratch note** is something else: a card on the dashboard for the person working there, never shared or promoted.
 _Avoid_: Annotation layer, comment
 
 **Filter**:

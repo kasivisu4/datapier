@@ -24,7 +24,8 @@ import { buildSpec, drawFactsOf, type DrawFacts } from '../spec/buildSpec';
 import { CHROME, COLUMNS, GAP, placesOf, ROW, settle, type Box, type Cell, type Frame, type Grid } from '../spec/arrange';
 import { autoTitle } from '../spec/compile';
 import type { EditContext } from '../core/chartEdit';
-import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog } from './ChartEditor';
+import { ChartInspector, ChartSourcePanel, EditButton, SpecDialog, noteArgs } from './ChartEditor';
+import { ChartWords, type Words } from './ChartWords';
 import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
@@ -572,10 +573,22 @@ function ZoomChart({ tile, of, ctx, words, quiet, ...chart }: { parts: PartHands
     zoom: (p: Part) => { if (zoomStep(of, p, ctx)) void go(p); },
   } : undefined;
   const hint = `${words ? `${words} ` : ''}${deeper ? `Double-click a ${unit ?? 'bar'} to see ${unit === null ? 'inside it' : `its ${EACH[where!.into!]}`}.` : ''}`;
+  const onPlot = (drawnSpec(of).notes ?? []).filter((n): n is Words => n.kind === 'text');
+  /** Move words to another place, or without one take them away. */
+  const rewrite = async (w: Words, at?: Pick<Words, 'x' | 'y'>) => {
+    const r = await run('chart.annotate', { tile, clear: true, notes: (of.notes ?? []).flatMap((n) => (n !== w ? [noteArgs(n)] : at ? [noteArgs({ ...w, ...at })] : [])) });
+    setError(r.ok ? '' : r.error);
+  };
   const crumb = 'cursor-pointer text-ink-2 underline decoration-dotted underline-offset-2 hover:text-ink';
   return (
     <>
-      <MosaicChart {...chart} keep={tile} hands={hands} />
+      <div className="relative">
+        <MosaicChart {...chart} keep={tile} hands={hands} />
+        <ChartWords
+          words={onPlot} box={{ left: Number(chart.spec.marginLeft ?? 52), right: 20, top: chart.frame.marginTop, height: chart.frame.height - chart.frame.marginTop - chart.frame.marginBottom }}
+          onPick={() => chart.parts.pick('note')} onRemove={(w) => void rewrite(w)} onMove={quiet ? undefined : (w, at) => void rewrite(w, at)}
+        />
+      </div>
       {(steps.length > 0 || error || (!quiet && (next || deeper || words))) && (
         <div className="mt-0.5 flex h-5 items-center whitespace-nowrap gap-x-1.5 gap-y-1 text-[11px] text-muted">
           {steps.length > 0 && (

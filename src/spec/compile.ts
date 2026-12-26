@@ -6,7 +6,7 @@ import type { Measure } from '../core/pack';
 import { quoteIdent } from '../core/pack';
 import { dateTextSql, quantileContSql, truncSql } from '../core/dialect';
 import type { FieldInfo } from '../core/semantic';
-import { drawnSpec, hasNumber, isRamp, isValue, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
+import { drawnSpec, hasNumber, isRamp, isValue, MAX_ON_CHART, refKind, refName, type Aggregate, type Channel, type ChartSpec, type Note, type Look, type Scales } from '../core/chartSpec';
 import { isNumeric, MAX_COLORS } from '../core/chartEdit';
 import { FilterError, filterColumn, filterWhere } from '../core/filter';
 import type { QuestionChart } from '../core/questionSpec';
@@ -207,6 +207,12 @@ function resolveNotes(notes: Note[], shape: ChartShape): ShapeNotes {
   const value = shape.type === 'bar-by-category' || shape.type === 'line-over-time' ? shape.y : shape.type === 'histogram' ? null : shape.x;
   const relative = !!shape.overall?.relative;
   for (const n of notes) {
+    if (n.kind === 'text') {
+      // Drawn over the chart (ui/ChartWords.tsx), so there is nothing to work out.
+      if (hasNumber(n.text)) throw new SpecError(`Notes can't contain numbers ("${n.text}"): every number on a chart comes from the data. Write the text without the number.`);
+      if (n.text.length > MAX_ON_CHART) throw new SpecError(`Keep text on a chart short (at most ${MAX_ON_CHART} characters). For more, put a text block beside the chart.`);
+      continue;
+    }
     if (n.kind !== 'line' && !CATEGORY_SHAPES.has(shape.type)) throw new SpecError('Highlights and callouts work on charts of categories (bars or dots). Use a line on this chart instead.');
     const text = n.kind === 'callout' ? n.text : n.kind === 'line' ? n.label : '';
     if (hasNumber(text)) throw new SpecError(`Notes can't contain numbers ("${text}"): every number on a chart comes from the data. Use a highlight, which prints the values, or write the note without the number.`);

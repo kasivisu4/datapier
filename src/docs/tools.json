@@ -2626,7 +2626,7 @@
     {
       "id": "chart.annotate",
       "group": "chart",
-      "summary": "Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, or a labelled line at a value. Note text may not contain numbers: numbers come from the data.",
+      "summary": "Add notes to a chart: highlight categories (top/bottom N or by name, values printed from the data), a short callout beside one category, a labelled line at a value, or a few words anywhere on the plot (text). Note text may not contain numbers: numbers come from the data.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -2687,7 +2687,8 @@
                   "enum": [
                     "highlight",
                     "callout",
-                    "line"
+                    "line",
+                    "text"
                   ]
                 },
                 "top": {
@@ -2718,8 +2719,20 @@
                 },
                 "text": {
                   "type": "string",
-                  "maxLength": 40,
-                  "description": "callout: a few words, no numbers"
+                  "maxLength": 120,
+                  "description": "callout: a few words, at most 40 characters. text: a short sentence about the whole chart. No numbers in either"
+                },
+                "x": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "text: how far across the plot, in percent. Left out with y, where the least is drawn"
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "text: how far down the plot, in percent. Left out with x, where the least is drawn"
                 },
                 "value": {
                   "type": "number",
@@ -2736,7 +2749,7 @@
                 }
               }
             },
-            "maxItems": 6
+            "maxItems": 12
           },
           "clear": {
             "type": "boolean",

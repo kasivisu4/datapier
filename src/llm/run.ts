@@ -242,7 +242,7 @@ const SPEC_SHEET = [
 ].join('\n');
 const CHART_SHEET = [
   SPEC_SHEET,
-  'To point something out on a chart, use chart.annotate: highlight (top/bottom N, or categories by name), callout (a few words beside one category) or line (a labelled value).',
+  'To point something out on a chart, use chart.annotate: highlight (top/bottom N, or categories by name), callout (a few words beside one category), line (a labelled value) or text (a short sentence on the plot, about the whole chart).',
   'Note text never contains numbers: the chart prints the numbers from the data.',
   'A line sits at overall: true (the average, worked out from the data) or at a number the person gave. Never type a number you worked out.',
 ].join('\n');

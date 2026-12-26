@@ -131,7 +131,7 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'chart.annotate': {
       const notes = (a.notes ?? []) as { kind: string; top?: number; bottom?: number; categories?: string[]; category?: string; text?: string; label?: string; value?: number; overall?: boolean }[];
       const what = notes.map((n) => n.kind === 'highlight' ? `highlight ${[n.top && `top ${n.top}`, n.bottom && `bottom ${n.bottom}`, n.categories?.join(', ')].filter(Boolean).join(', ')}`
-        : n.kind === 'callout' ? `"${n.text}" beside ${n.category}` : `line "${n.label}" at ${n.overall ? 'the overall value' : n.value}`);
+        : n.kind === 'text' ? `"${n.text}" on the chart` : n.kind === 'callout' ? `"${n.text}" beside ${n.category}` : `line "${n.label}" at ${n.overall ? 'the overall value' : n.value}`);
       return `${tile}: ${a.clear ? 'clear notes' : ''}${a.clear && what.length ? '; ' : ''}${what.join('; ')}`;
     }
     case 'tile.reset': return `${tile}: back to its default`;

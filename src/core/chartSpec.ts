@@ -46,6 +46,8 @@ export type Channel = ChannelRef & {
 /** @guide charts 20 Highlights, notes and target lines
  * On the [[Mark]] tab, mark the highest or lowest, put a few words beside one category, or draw a line at a target.
  *
+ * [[Add text]] puts a few words on the chart itself. Drag them where they fit, or move them with the arrow keys. They stay on the plot at any size, and step aside while you are zoomed in.
+ *
  * You can't type a number into a note: numbers on a chart are printed from the data, so a note can't contradict it. A target line takes the value you give it.
  */
 
@@ -165,9 +167,16 @@ export type Note =
   /** A short note beside one category's mark, with its value printed from the data. */
   | { kind: 'callout'; category: string; text: string }
   /** A labelled line across the value axis: at a value you give (a target or threshold), or at the overall value. */
-  | { kind: 'line'; value: number | 'overall'; label: string };
+  | { kind: 'line'; value: number | 'overall'; label: string }
+  /** A few words anywhere on the plot. `x` and `y`: how far across and down the room there is, 0 to 100. */
+  | { kind: 'text'; text: string; x: number; y: number };
 
-export const NOTE_KINDS = ['highlight', 'callout', 'line'] as const;
+/** The most characters of words placed on a chart: more belongs in a text block beside it. */
+export const MAX_ON_CHART = 120;
+/** Where they go when nobody said: the top right, where most charts have the least. */
+export const ON_CHART = { x: 100, y: 0 } as const;
+
+export const NOTE_KINDS = ['highlight', 'callout', 'line', 'text'] as const;
 
 /** A number written as text: on a chart, numbers come from the data, never from someone's sentence. */
 export const hasNumber = (text: string) => /\d/.test(text);
