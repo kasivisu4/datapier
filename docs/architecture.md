@@ -611,6 +611,7 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
    - **Run safety:** an unchanged retry of a call that already ran is skipped. When that's all the model does, the run stops and says why the change couldn't be made, instead of looping until the step limit. When a patch changes only x or y, the error says what the other channel still is and what the changed one was.
 3. The task set, with your examples, run against your local model.
 4. `data.describe`, `layout.arrange`, `data.derive`; `answer.show` takes a Chart spec (**built**: `core/questionSpec.ts`, and `compileQuestion` in `spec/compile.ts`).
+   **Versions** (**built**, `spec/versions.ts`): the spec format, the compiler and each Domain pack have a number. A published Version names the three that made it, and `madeBy` gives back exactly those or refuses; it never takes the nearest. `spec/golden/` holds the SQL each writes and the rows it gives. Changing SQL that compiled before means a new number, the old code kept beside the new, and a new golden file.
 5. `split` and `top`+`other` in the compiler, which closes the split-values and axis-range gaps. Filters have their own plan: see Filters below.
 
 ## Filters

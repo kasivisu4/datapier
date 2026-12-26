@@ -1,0 +1,699 @@
+{
+ "view": {
+  "sql": "SELECT *,\n  CAST((coalesce(\"days_past_due\", 0) >= 90 OR regexp_matches(lower(CAST(\"loan_status\" AS VARCHAR)), 'charged|default|written|write.?off')) AS INTEGER) AS is_default,\n  1.0 AS rate_weight,\n  CAST((coalesce(\"days_past_due\", 0) >= 90 OR regexp_matches(lower(CAST(\"loan_status\" AS VARCHAR)), 'charged|default|written|write.?off')) AS INTEGER) * 1.0 AS default_weight,\n  CAST(date_trunc('month', CAST(\"issue_date\" AS DATE)) AS DATE) AS cohort_month\nFROM raw\nWHERE CAST(date_trunc('month', CAST(\"issue_date\" AS DATE)) AS DATE) < (SELECT date_trunc('month', max(CAST(\"issue_date\" AS DATE))) FROM raw)"
+ },
+ "numbers": {
+  "measure: default_rate": {
+   "sql": "SELECT sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS v FROM \"loans\"",
+   "rows": [
+    [
+     5.580883788
+    ]
+   ]
+  },
+  "measure: loans": {
+   "sql": "SELECT count(*) AS v FROM \"loans\"",
+   "rows": [
+    [
+     56371
+    ]
+   ]
+  },
+  "measure: amount_lent": {
+   "sql": "SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\"",
+   "rows": [
+    [
+     951.7323
+    ]
+   ]
+  },
+  "measure: avg_int_rate": {
+   "sql": "SELECT avg(\"int_rate\") AS v FROM \"loans\"",
+   "rows": [
+    [
+     13.64138901
+    ]
+   ]
+  },
+  "headline: loans": {
+   "sql": "SELECT count(*) AS v FROM \"loans\"",
+   "rows": [
+    [
+     56371
+    ]
+   ]
+  },
+  "headline: amount_lent": {
+   "sql": "SELECT sum(\"loan_amount\") AS v FROM \"loans\"",
+   "rows": [
+    [
+     951732300
+    ]
+   ]
+  },
+  "headline: default_rate": {
+   "sql": "SELECT sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS v FROM \"loans\"",
+   "rows": [
+    [
+     5.580883788
+    ]
+   ]
+  },
+  "headline: avg_int_rate": {
+   "sql": "SELECT avg(\"int_rate\") AS v FROM \"loans\"",
+   "rows": [
+    [
+     13.64138901
+    ]
+   ]
+  }
+ },
+ "charts": {
+  "rate_by_month": {
+   "shape": {
+    "type": "line-over-time",
+    "x": "cohort_month",
+    "y": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+    "yLabel": "Default rate (%)",
+    "period": "month",
+    "named": "Month",
+    "overall": {
+     "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+     "view": "\"loans\"",
+     "percent": true
+    }
+   },
+   "sql": "SELECT strftime(\"cohort_month\", '%Y-%m') AS \"cohort_month\", sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS \"Default rate (%)\" FROM \"loans\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023-01",
+     14.09090909
+    ],
+    [
+     "2023-02",
+     13.35676626
+    ],
+    [
+     "2023-03",
+     14.69838573
+    ],
+    [
+     "2023-04",
+     12.10873147
+    ],
+    [
+     "2023-05",
+     11.58146965
+    ],
+    [
+     "2023-06",
+     9.84496124
+    ],
+    [
+     "2023-07",
+     12.04819277
+    ],
+    [
+     "2023-08",
+     10.46852123
+    ],
+    [
+     "2023-09",
+     9.544159544
+    ],
+    [
+     "2023-10",
+     9.065743945
+    ],
+    [
+     "2023-11",
+     9.115462525
+    ],
+    [
+     "2023-12",
+     9.222661397
+    ],
+    [
+     "2024-01",
+     8.483290488
+    ],
+    [
+     "2024-02",
+     7.21455458
+    ],
+    [
+     "2024-03",
+     7.536764706
+    ],
+    [
+     "2024-04",
+     6.766467066
+    ],
+    [
+     "2024-05",
+     6.908665105
+    ],
+    [
+     "2024-06",
+     5.899198167
+    ],
+    [
+     "2024-07",
+     5.044843049
+    ],
+    [
+     "2024-08",
+     4.226125137
+    ],
+    [
+     "2024-09",
+     4.674905965
+    ],
+    [
+     "2024-10",
+     4.16227608
+    ],
+    [
+     "2024-11",
+     3.512396694
+    ],
+    [
+     "2024-12",
+     3.292806484
+    ],
+    [
+     "2025-01",
+     2.634194831
+    ],
+    [
+     "2025-02",
+     2.584105314
+    ],
+    [
+     "2025-03",
+     1.772030651
+    ],
+    [
+     "2025-04",
+     1.69332079
+    ],
+    [
+     "2025-05",
+     1.01663586
+    ],
+    [
+     "2025-06",
+     1.226158038
+    ],
+    [
+     "2025-07",
+     0.2678571429
+    ],
+    [
+     "2025-08",
+     0
+    ],
+    [
+     "2025-09",
+     0
+    ]
+   ]
+  },
+  "rate_by_grade": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "grade",
+    "y": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+    "yLabel": "Default rate (%)",
+    "named": "Grade",
+    "overall": {
+     "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+     "view": "\"loans\"",
+     "percent": true
+    }
+   },
+   "sql": "SELECT \"grade\" AS \"grade\", sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS \"Default rate (%)\" FROM \"loans\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "E",
+     13.57638112
+    ],
+    [
+     "D",
+     9.506959188
+    ],
+    [
+     "C",
+     6.054967077
+    ],
+    [
+     "B",
+     3.853157122
+    ],
+    [
+     "A",
+     1.85915493
+    ]
+   ]
+  },
+  "lent_by_state": {
+   "shape": {
+    "type": "ranked-bars",
+    "y": "addr_state",
+    "x": "sum(\"loan_amount\") / 1e6",
+    "xLabel": "Millions of dollars",
+    "named": "State",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT sum(\"loan_amount\") / 1e6 AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")",
+     "per": "addr_state",
+     "written": {
+      "before": "$",
+      "after": "M"
+     }
+    }
+   },
+   "sql": "SELECT \"addr_state\" AS \"addr_state\", sum(\"loan_amount\") / 1e6 AS \"Millions of dollars\" FROM \"loans\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "CA",
+     148.517925
+    ],
+    [
+     "TX",
+     104.15615
+    ],
+    [
+     "NY",
+     94.10135
+    ],
+    [
+     "FL",
+     82.38925
+    ],
+    [
+     "IL",
+     52.11995
+    ],
+    [
+     "PA",
+     51.739725
+    ],
+    [
+     "NC",
+     42.724475
+    ],
+    [
+     "OH",
+     42.6647
+    ],
+    [
+     "GA",
+     40.8867
+    ],
+    [
+     "NJ",
+     32.974825
+    ],
+    [
+     "VA",
+     31.493925
+    ],
+    [
+     "MI",
+     31.425775
+    ],
+    [
+     "WA",
+     31.316075
+    ],
+    [
+     "AZ",
+     30.7077
+    ],
+    [
+     "MA",
+     30.42215
+    ],
+    [
+     "MN",
+     22.26975
+    ],
+    [
+     "TN",
+     21.278275
+    ],
+    [
+     "OR",
+     20.9301
+    ],
+    [
+     "NV",
+     20.8607
+    ],
+    [
+     "CO",
+     18.7528
+    ]
+   ]
+  },
+  "int_rate_hist": {
+   "shape": {
+    "type": "histogram",
+    "x": "int_rate",
+    "xLabel": "Interest rate (%)"
+   }
+  }
+ },
+ "questions": {
+  "one total": {
+   "sql": "SELECT sum(\"loan_amount\") / 1e6 AS \"Millions of dollars\" FROM \"loans\"",
+   "rows": [
+    [
+     951.7323
+    ]
+   ]
+  },
+  "by group": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "grade",
+    "y": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+    "yLabel": "Default rate (%)",
+    "named": "Grade",
+    "overall": {
+     "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+     "view": "\"loans\"",
+     "percent": true
+    }
+   },
+   "sql": "SELECT \"grade\" AS \"grade\", sum(default_weight) / nullif(sum(rate_weight), 0) * 100 AS \"Default rate (%)\" FROM \"loans\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "E",
+     13.57638112
+    ],
+    [
+     "D",
+     9.506959188
+    ],
+    [
+     "C",
+     6.054967077
+    ],
+    [
+     "B",
+     3.853157122
+    ],
+    [
+     "A",
+     1.85915493
+    ]
+   ]
+  },
+  "by group, some rows": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "grade",
+    "y": "quantile_cont(\"int_rate\", 0.5)",
+    "yLabel": "Median int_rate",
+    "named": "Grade",
+    "overall": {
+     "sql": "quantile_cont(\"int_rate\", 0.5)",
+     "view": "\"loans\""
+    }
+   },
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"loans\" WHERE (CAST(\"addr_state\" AS VARCHAR) IN ('CA', 'NY')) AND (\"issue_date\" >= CAST('2024-01-01' AS DATE))) SELECT \"grade\" AS \"grade\", quantile_cont(\"int_rate\", 0.5) AS \"Median int_rate\" FROM \"asked\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "E",
+     24.55
+    ],
+    [
+     "D",
+     19.41
+    ],
+    [
+     "C",
+     15.06
+    ],
+    [
+     "B",
+     11.21
+    ],
+    [
+     "A",
+     7.44
+    ]
+   ]
+  },
+  "largest few": {
+   "shape": {
+    "type": "ranked-bars",
+    "y": "addr_state",
+    "x": "count(*)",
+    "xLabel": "Loans",
+    "count": true,
+    "named": "State",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")",
+     "per": "addr_state"
+    }
+   },
+   "sql": "SELECT \"addr_state\" AS \"addr_state\", count(*) AS \"Loans\" FROM \"loans\" WHERE \"addr_state\" IN (SELECT \"addr_state\" FROM \"loans\" GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 5) GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "CA",
+     8776
+    ],
+    [
+     "TX",
+     6134
+    ],
+    [
+     "NY",
+     5546
+    ],
+    [
+     "FL",
+     4912
+    ],
+    [
+     "IL",
+     3060
+    ]
+   ]
+  },
+  "by quarter": {
+   "shape": {
+    "type": "line-over-time",
+    "x": {
+     "sql": "date_trunc('quarter', \"issue_date\")"
+    },
+    "y": "avg(\"int_rate\")",
+    "yLabel": "Average interest rate (%)",
+    "period": "quarter",
+    "named": "Issue date",
+    "overall": {
+     "sql": "avg(\"int_rate\")",
+     "view": "\"loans\"",
+     "percent": true
+    }
+   },
+   "sql": "SELECT strftime(date_trunc('quarter', \"issue_date\"), '%Y') || '-Q' || quarter(date_trunc('quarter', \"issue_date\")) AS \"issue_date\", avg(\"int_rate\") AS \"Average interest rate (%)\" FROM \"loans\" GROUP BY ALL ORDER BY 1",
+   "rows": [
+    [
+     "2023-Q1",
+     13.80515959
+    ],
+    [
+     "2023-Q2",
+     13.68163206
+    ],
+    [
+     "2023-Q3",
+     13.58186676
+    ],
+    [
+     "2023-Q4",
+     13.60673717
+    ],
+    [
+     "2024-Q1",
+     13.56531368
+    ],
+    [
+     "2024-Q2",
+     13.54057182
+    ],
+    [
+     "2024-Q3",
+     13.55121639
+    ],
+    [
+     "2024-Q4",
+     13.74080579
+    ],
+    [
+     "2025-Q1",
+     13.62770119
+    ],
+    [
+     "2025-Q2",
+     13.75170672
+    ],
+    [
+     "2025-Q3",
+     13.61965028
+    ]
+   ]
+  },
+  "two groups": {
+   "shape": {
+    "type": "ranked-bars",
+    "y": "addr_state",
+    "x": "count(*)",
+    "xLabel": "Loans",
+    "count": true,
+    "color": "grade",
+    "colorLabel": "grade",
+    "named": "State",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT count(*) AS v FROM \"loans\" WHERE \"addr_state\" IS NOT NULL GROUP BY \"addr_state\")",
+     "per": "addr_state"
+    }
+   },
+   "sql": "SELECT \"addr_state\" AS \"addr_state\", \"grade\" AS \"grade\", count(*) AS \"Loans\" FROM \"loans\" WHERE \"addr_state\" IN (SELECT \"addr_state\" FROM \"loans\" GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 2) GROUP BY ALL ORDER BY 3 DESC, 1, 2",
+   "rows": [
+    [
+     "CA",
+     "B",
+     2689
+    ],
+    [
+     "CA",
+     "C",
+     2127
+    ],
+    [
+     "CA",
+     "A",
+     1958
+    ],
+    [
+     "TX",
+     "B",
+     1858
+    ],
+    [
+     "TX",
+     "C",
+     1489
+    ],
+    [
+     "TX",
+     "A",
+     1337
+    ],
+    [
+     "CA",
+     "D",
+     1328
+    ],
+    [
+     "TX",
+     "D",
+     944
+    ],
+    [
+     "CA",
+     "E",
+     674
+    ],
+    [
+     "TX",
+     "E",
+     506
+    ]
+   ]
+  },
+  "against the average": {
+   "shape": {
+    "type": "dot-plot",
+    "y": "grade",
+    "x": "(sum(default_weight) / nullif(sum(rate_weight), 0) * 100) - (SELECT sum(default_weight) / nullif(sum(rate_weight), 0) * 100 FROM \"loans\")",
+    "xLabel": "Default rate (%) vs overall",
+    "named": "Grade",
+    "overall": {
+     "sql": "sum(default_weight) / nullif(sum(rate_weight), 0) * 100",
+     "view": "\"loans\"",
+     "percent": true,
+     "relative": true
+    }
+   },
+   "sql": "SELECT \"grade\" AS \"grade\", (sum(default_weight) / nullif(sum(rate_weight), 0) * 100) - (SELECT sum(default_weight) / nullif(sum(rate_weight), 0) * 100 FROM \"loans\") AS \"Default rate (%) vs overall\" FROM \"loans\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "E",
+     7.995497335
+    ],
+    [
+     "D",
+     3.926075401
+    ],
+    [
+     "C",
+     0.4740832892
+    ],
+    [
+     "B",
+     -1.727726666
+    ],
+    [
+     "A",
+     -3.721728858
+    ]
+   ]
+  },
+  "share of the total": {
+   "shape": {
+    "type": "bar-by-category",
+    "x": "grade",
+    "y": "100.0 * (count(*)) / nullif((SELECT count(*) FROM \"loans\"), 0)",
+    "yLabel": "Share of loans (%)",
+    "named": "Grade",
+    "overall": {
+     "sql": "avg(v)",
+     "view": "(SELECT 100.0 * (count(*)) / nullif((SELECT count(*) FROM \"loans\"), 0) AS v FROM \"loans\" WHERE \"grade\" IS NOT NULL GROUP BY \"grade\")",
+     "per": "grade",
+     "percent": true
+    }
+   },
+   "sql": "WITH \"asked\" AS (SELECT * FROM \"loans\" WHERE (\"is_default\" IN (1))) SELECT \"grade\" AS \"grade\", 100.0 * (count(*)) / nullif((SELECT count(*) FROM \"asked\"), 0) AS \"Share of loans (%)\" FROM \"asked\" GROUP BY ALL ORDER BY 2 DESC, 1",
+   "rows": [
+    [
+     "C",
+     26.89129053
+    ],
+    [
+     "D",
+     25.61983471
+    ],
+    [
+     "B",
+     20.8518754
+    ],
+    [
+     "E",
+     19.29434202
+    ],
+    [
+     "A",
+     7.342657343
+    ]
+   ]
+  }
+ }
+}

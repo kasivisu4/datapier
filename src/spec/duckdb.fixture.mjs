@@ -8,7 +8,8 @@ import { semanticTypes } from '../core/semantic';
 const require = createRequire(import.meta.url);
 const LOANS = 'public/sample/loans.csv';
 
-const ORDERS = `SELECT * FROM (VALUES
+// Prices as a CSV file gives them, not as the exact decimals SQL would make of them.
+const ORDERS = `SELECT order_date, CAST(price AS DOUBLE) AS price, region, channel FROM (VALUES
   (DATE '2023-11-03', 120.5, 'North', 'web'), (DATE '2023-12-15', 80.0, 'South', 'web'), (DATE '2024-01-05', 10.0, 'North', 'web'),
   (DATE '2024-01-20', 4.0, 'South', 'shop'), (DATE '2024-02-10', 6.0, 'East', 'web'), (DATE '2024-02-11', 100.0, 'North', 'shop'),
   (DATE '2024-03-02', 8.0, 'South', 'shop'), (DATE '2024-03-03', 99.0, NULL, 'shop'), (DATE '2024-05-09', 99.0, 'West', 'web'),

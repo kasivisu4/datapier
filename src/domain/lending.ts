@@ -282,6 +282,7 @@ function targets(brief: Brief, profile: DatasetProfile, asked?: number): Predict
 
 export const lendingPack: DomainPack = {
   id: 'lending',
+  version: 1,
   label: 'Lending',
   viewName: VIEW,
   fit: (profile) => roleFit(ROLES, profile),
