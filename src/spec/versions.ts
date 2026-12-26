@@ -1,5 +1,6 @@
 // What a published number was made with. A Version keeps its specs and not their SQL, so the SQL has to come out the same
 // years later: each compiler that wrote any stays here under its number, and golden tests hold what each writes.
+import type { MadeWith } from '../core/metadata';
 import type { DomainPack } from '../core/pack';
 import { compile, compileQuery, compileQuestion } from './compile';
 
@@ -15,9 +16,6 @@ export const COMPILER_VERSION = 1;
 export interface Compiler { compile: typeof compile; compileQuery: typeof compileQuery; compileQuestion: typeof compileQuestion }
 
 const COMPILERS: Readonly<Record<number, Compiler>> = { 1: { compile, compileQuery, compileQuestion } };
-
-/** What made the numbers. A pack is part of it: packs write the SQL behind definitions and measures. */
-export interface MadeWith { format: number; compiler: number; pack: { id: string; version: number } }
 
 export const madeWith = (pack: Pick<DomainPack, 'id' | 'version'>): MadeWith => ({ format: SPEC_FORMAT, compiler: COMPILER_VERSION, pack: { id: pack.id, version: pack.version } });
 

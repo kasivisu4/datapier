@@ -49,16 +49,19 @@ export interface SharedDoc {
 
 export class ShareError extends Error {}
 
+/** The choices made in a Brief, without the reasons, evidence and impact, which hold numbers from the data. */
+export const choicesOf = (brief: Brief): SharedField[] => brief.order.map((id) => {
+  const f = brief.fields[id];
+  return { id, value: f.value, confirmed: f.status === 'confirmed', by: f.source ?? 'rule' };
+});
+
 /** The share of a dashboard. Evidence, reasons, the conversation and scratch notes stay behind. */
 export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): SharedDoc {
   return {
     v: 1,
     columns: sharedColumns(columns),
     pack: packId,
-    brief: doc.brief.order.map((id) => {
-      const f = doc.brief.fields[id];
-      return { id, value: f.value, confirmed: f.status === 'confirmed', by: f.source ?? 'rule' };
-    }),
+    brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
     layout: { ...doc.layout, tiles: doc.layout.tiles.filter((t) => !isNote(t)) },
   };
@@ -81,7 +84,8 @@ export const readCsvSql = (table: string, columns: readonly SharedColumn[], file
 
 // ---------- Reading one ----------
 
-const text = (maxLength = 200) => s.string({ maxLength });
+/** The parts of a stored dashboard's schema. The metadata of a Data Product is made of the same ones (core/metadata.ts). */
+export const text = (maxLength = 200) => s.string({ maxLength });
 
 /** Exactly one of these keys names the column, role or measure. */
 function oneRef<T>(inner: Schema<unknown>, keys: string[]): Schema<T> {
@@ -95,7 +99,7 @@ function oneRef<T>(inner: Schema<unknown>, keys: string[]): Schema<T> {
   };
 }
 
-function either<T>(...of: Schema<unknown>[]): Schema<T> {
+export function either<T>(...of: Schema<unknown>[]): Schema<T> {
   return {
     json: { anyOf: of.map((x) => x.json) },
     parse: (v, path = '') => {
@@ -110,18 +114,18 @@ function either<T>(...of: Schema<unknown>[]): Schema<T> {
   };
 }
 
-const channel = oneRef<Channel>(s.object({
+export const channel = oneRef<Channel>(s.object({
   role: text(), field: text(), measure: text(), aggregate: s.oneOf(AGGREGATES), time: s.oneOf(TIME_UNITS),
   bin: either<true | number>(s.int({ min: 1, max: 1000 }), only(true)),
   sort: s.oneOf(['value', 'label'] as const), top: s.int({ min: 0, max: 10_000 }), label: text(), relative: s.oneOf(['average'] as const), share: only('total'),
 }, ['role', 'field', 'measure', 'aggregate', 'time', 'bin', 'sort', 'top', 'label', 'relative', 'share']), ['role', 'field', 'measure']);
 
-function only<const T extends string | boolean>(value: T): Schema<T> {
+export function only<const T extends string | boolean>(value: T): Schema<T> {
   return { json: { const: value }, parse: (v, path = '') => (v === value ? { ok: true, value } : { ok: false, error: `${path} must be ${value}.` }) };
 }
 
 const filterValue = either<FilterValue>(s.string({ maxLength: 1000 }), s.number(), s.bool());
-const filter = oneRef<Filter>(s.object({
+export const filter = oneRef<Filter>(s.object({
   role: text(), field: text(), keep: s.array(filterValue, { maxItems: 2000 }), drop: s.array(filterValue, { maxItems: 2000 }),
   min: filterValue, max: filterValue, contains: text(), missing: s.oneOf(['drop', 'only'] as const), label: text(),
 }, ['role', 'field', 'keep', 'drop', 'min', 'max', 'contains', 'missing', 'label']), ['role', 'field']);
@@ -132,7 +136,7 @@ const note = either<Note>(
   s.object({ kind: only('line'), value: either<number | 'overall'>(s.number(), only('overall')), label: text() }),
 );
 
-const patch = s.object({
+export const patch = s.object({
   mark: s.oneOf(MARKS), x: s.nullable(channel), y: s.nullable(channel), color: s.nullable(channel), title: s.nullable(text()),
   look: s.object({ scale: s.oneOf(['linear', 'log'] as const), labels: s.oneOf(['auto', 'rotate', 'hide'] as const), hue: s.oneOf(HUE_CHOICES), area: s.bool(), curve: s.oneOf(['straight', 'smooth'] as const), grid: s.bool(), width: s.number(), height: s.number(), at: s.object({ x: s.int({ min: 0, max: 11 }), y: s.int({ min: 0, max: 5000 }), w: s.int({ min: 1, max: 12 }), h: s.int({ min: 0, max: 60 }) }), hidden: s.bool(), as: s.nullable(s.oneOf(['list'] as const)) }, ['scale', 'labels', 'hue', 'area', 'curve', 'grid', 'width', 'height', 'at', 'hidden', 'as']),
   scales: s.object({
@@ -146,15 +150,19 @@ const patch = s.object({
 
 // SQL is only text here. It runs where every other pinned SQL does: read-only, on the loaded data alone.
 const sql = s.string({ maxLength: 20_000 });
-const source = either<TileSource>(
+/** Where a chart comes from when a spec says all of it. */
+export const specSources = [
   s.object({ kind: only('brief'), chartId: text() }),
   s.object({ kind: only('chart'), asked: s.object({ question: text(4000), explanation: text(1000) }) }, ['asked']),
+] as const;
+const source = either<TileSource>(
+  ...specSources,
   s.object({ kind: only('sql'), sql }),
   s.object({ kind: only('answer'), sql, question: text(4000), uses: s.array(text(), { maxItems: 100 }) }),
   s.object({ kind: only('heading'), text: text() }),
   s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES), suggested: only(true) }, ['suggested']),
 );
-const takeaway = s.object({ text: text(), suggested: only(true), rows: text(20) }, ['suggested', 'rows']);
+export const takeaway = s.object({ text: text(), suggested: only(true), rows: text(20) }, ['suggested', 'rows']);
 
 const tile = s.object({ id: text(), source, patch, dismissed: s.array(text(), { maxItems: 50 }), takeaway }, ['dismissed', 'takeaway']) as Schema<Tile>;
 
@@ -163,15 +171,19 @@ const presets = s.object({
   removed: s.array(s.object({ id: text(20_000), name: text(1000) }), { maxItems: 500 }),
 }) as Schema<SavedPresets>;
 
-const columnType: Schema<string> = { json: { type: 'string' }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
+export const choices = s.array(s.object({ id: text(), value: s.nullable(text(1000)), confirmed: s.bool(), by: s.oneOf(['user', 'model', 'rule'] as const) }), { maxItems: 200 });
+export const groupings = s.array(s.object({ column: text(1000), name: text(), groups: s.array(s.object({ name: text(), values: s.array(text(1000), { maxItems: 2000 }) }), { maxItems: MAX_GROUPS }) }), { maxItems: MAX_GROUPINGS });
+export const layoutOf = <T>(one: Schema<T>) => s.object({ tiles: s.array(one, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), presets, kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'presets', 'kpis']);
+
+export const columnType: Schema<string> = { json: { type: 'string' }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
 
 const shared = s.object({
   v: s.int(),
   columns: s.array(s.object({ name: text(1000), type: columnType }), { maxItems: 5000 }),
   pack: text(),
-  brief: s.array(s.object({ id: text(), value: s.nullable(text(1000)), confirmed: s.bool(), by: s.oneOf(['user', 'model', 'rule'] as const) }), { maxItems: 200 }),
-  groupings: s.array(s.object({ column: text(1000), name: text(), groups: s.array(s.object({ name: text(), values: s.array(text(1000), { maxItems: 2000 }) }), { maxItems: MAX_GROUPS }) }), { maxItems: MAX_GROUPINGS }),
-  layout: s.object({ tiles: s.array(tile, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), presets, kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'presets', 'kpis']),
+  brief: choices,
+  groupings,
+  layout: layoutOf(tile),
 }, ['groupings']);
 
 export function readShare(json: unknown, packIds: readonly string[]): SharedDoc {
