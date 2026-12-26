@@ -1,6 +1,7 @@
 // How far to trust what is on screen, in one line, with what it rests on a click away. One of three things
 // (core/trust.ts), and never more than was checked.
 import { useState } from 'react';
+import { assumedWords, isAssumed } from '../core/brief';
 import { trustNow, trustOf } from '../app/products';
 import { useApp, type Answer } from '../app/store';
 import { trustWords, type Trust } from '../core/trust';
@@ -39,13 +40,13 @@ export function TrustLine({ trust, through, up = false }: { trust: Trust; throug
 function Behind({ trust }: { trust: Exclude<Trust, { kind: 'draft' }> }) {
   const { at } = trust, check = trust.kind === 'verified' ? trust.check : undefined;
   const person = check?.by ?? at.publishedBy;
-  const all = at.metadata.brief.filter((f) => f.value !== null), checked = all.filter((f) => f.confirmed || at.reviews.some((r) => r.kind === 'definition' && r.item === f.id)).length;
+  const all = at.metadata.brief.filter((f) => f.value !== null).length, assumed = at.metadata.brief.filter((f) => isAssumed(f, at.reviews.some((r) => r.kind === 'definition' && r.item === f.id))).length;
   return (
     <>
       {trust.kind === 'verified' ? (
         <span className="flex items-start gap-2 text-ink"><Avatar person={{ id: person.userId, name: person.name }} size={24} /><span>{check ? `${person.name} checked this question, the SQL made from it and its result on ${day(check.at)}. No model was used.` : `${person.name} verified this dashboard and published it as version ${at.version} on ${day(at.publishedAt)}.`}</span></span>
       ) : <span className="block text-ink">A model worked out what to ask, and DataPier wrote the SQL. Nobody has checked this answer.</span>}
-      <span className="block">{checked} of {all.length} definitions were checked{checked < all.length ? '; the others are assumed' : ''}.</span>
+      <span className="block">{all - assumed} of {all} definitions were checked{assumed ? `: ${assumedWords(assumed)}` : ''}.</span>
       {at.ownWork && <span className="block text-warn">{at.publishedBy.name} also wrote part of this version.</span>}
       <span className="block">The data is the file that was published, checked by its fingerprint: <span className="break-all font-mono text-[11px]">{at.snapshots[0].sha256.slice(0, 16)}…</span></span>
     </>

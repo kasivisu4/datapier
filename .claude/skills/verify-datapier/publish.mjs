@@ -7,6 +7,15 @@ export async function checkPublishing(app, driver) {
   const inDialog = (words) => clickOn(page, `"${words}" in the dialog`, `[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && !b.disabled)`);
   const card = (title) => `document.querySelector('section[aria-label=${JSON.stringify(title)}]')`;
   const ws = (await cloud.rpc('owner', 'list_workspaces'))[0].id;
+  const submit = async (note) => {
+    await click('Submit for review…');
+    await until('the pre-flight checks', () => page.eval(`document.querySelectorAll('dialog[open] [data-preflight]').length === 5`), 20_000);
+    must('it says what is uploaded and who reads it', await page.eval(`/Uploaded already:.*rows.*Who can read it:/s.test(document.querySelector('[data-disclosure]').innerText)`));
+    await page.eval(`(() => { const t = document.querySelector('dialog[open] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(note)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await shot('0-submit');
+    await inDialog('Submit for review');
+    await see('Waiting for an Engineer to check it', 20_000);
+  };
   const refused = async (what, asking) => must(what, await asking.then(() => false, () => true));
   /** A Viewer, who reads what is published. */
   await cloud.account('vera');
@@ -40,9 +49,28 @@ export async function checkPublishing(app, driver) {
   await until('the question\'s result', () => page.eval(`!!${card('4. Questions')}?.querySelector('svg')`), 15_000);
   must('its SQL is beside it', await page.eval(`/GROUP BY/i.test(${card('4. Questions')}.innerText)`));
   await shot('1-review');
-  await click('Verify & Publish…');
+  must('it can\'t be published before it is submitted', !(await says('Approve & Publish')));
+  await refused('nor by going around the app', cloud.act('owner', 'publish_draft', { product, revision: 2 }));
+  await submit('The first one');
+  await see('Review of version 1');
+  must('the review has its checks, its columns and its SQL', await page.eval(`(() => { const t = document.querySelector('[aria-label="Review of this version"]'); return t.querySelectorAll('[data-preflight]').length === 5 && /addr_state/.test(t.innerText) && t.querySelectorAll('details pre').length > 5 && [...t.querySelectorAll('details pre')].every((x) => x.textContent.length > 5 && !/No SQL/.test(x.textContent)); })()`));
+  must('and its charts work', await page.eval(`!!document.querySelector('[data-preflight="charts pass"]')`));
+  await shot('1b-artifact');
+
+  // ---------- Sent back, and submitted again ----------
+  await click('Request changes…');
+  await clickOn(page, 'the note', `document.querySelector('dialog[open] textarea')`);
+  await page.send('Input.insertText', { text: 'Say what a default is.' });
+  await shot('1c-request');
+  await inDialog('Send it back');
+  await see('You asked for changes');
+  await see('Say what a default is.');
+  must('it is out of review', !(await says('Approve & Publish')));
+  await shot('1d-returned');
+  await submit('With the definition');
+  await click('Approve & Publish…');
   await see('Check “Which state has the most loans?” first.');
-  must('it can\'t be published before its questions are checked', await page.eval(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Verify & Publish').disabled`));
+  must('it can\'t be published before its questions are checked', await page.eval(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Approve & Publish').disabled`));
   await shot('2-not-yet');
   await inDialog('Cancel');
   await clickOn(page, 'the check of the question', `document.querySelector('[aria-label^="Check \\\\"Which state"]')`);
@@ -60,14 +88,33 @@ export async function checkPublishing(app, driver) {
   await until('Build again', () => page.eval(`!!${labelled('Build')}`));
 
   // ---------- Publishing ----------
-  await click('Verify & Publish…');
+  await click('Approve & Publish…');
   await see('You made this draft yourself');
+  await until('the line that says what is published', () => page.eval(`!!document.querySelector('[data-publishing]')`));
+  const said = await page.eval(`document.querySelector('[data-publishing]').innerText`);
+  must(`one line says what is published (${said})`, /^Publishing v1 to .+ · \d+ PII columns? excluded · 1 reviewed Q&A spec$/.test(said));
   await shot('4-publish');
-  await inDialog('Verify & Publish');
+  await inDialog('Approve & Publish');
   await until('who verified it', () => page.eval(`document.querySelector('[data-verified-by]')?.innerText.includes('Verified by Owner')`), 25_000);
   await shot('5-published');
   const v1 = await cloud.rpc('vera', 'get_published', { product });
   must('a Viewer can read version 1, by name', v1.version === 1 && v1.publishedBy.name === 'Owner' && v1.ownWork === true);
+  const { signOff, sql } = await cloud.rpc('owner', 'get_review', { product, version: 1 });
+  must('it is signed off, by one person who did both', signOff.selfVerified && signOff.releaseNote === 'With the definition' && /^[0-9a-f]{64}$/.test(signOff.sqlSha256) && /SELECT/i.test(sql));
+  await refused('a Viewer can\'t read the review', cloud.rpc('vera', 'get_review', { product, version: 1 }));
+
+  // ---------- A published version in Build is only read ----------
+  const foot = await page.eval(`document.querySelector('[data-reading-foot]')?.innerText.match(/(\\d+) assumed/)?.[1]`);
+  await page.eval(`document.querySelector('[data-trust="verified"]').click()`);
+  const behind = await page.eval(`document.querySelector('[aria-label="What this rests on"]').innerText.match(/(\\d+) assumed/)?.[1]`);
+  await clickOn(page, 'Build', labelled('Build'));
+  await until('the review', () => page.eval(`!!document.querySelector('[data-read-only]')`));
+  const line = await page.eval(`document.querySelector('[data-workspace-line]').innerText.replace(/\\s+/g, ' ')`);
+  must(`the line at the top says Published (${line})`, /Published/.test(line) && !/Draft/.test(line));
+  must('nothing in Build changes it', await page.eval(`![...document.querySelectorAll('main button')].some((b) => /^(Confirm|Check|Remove)$/.test(b.textContent)) && !document.querySelector('main section select')`));
+  const build = await page.eval(`document.querySelector('[data-assumed]').innerText.match(/(\\d+) assumed/)?.[1]`);
+  must(`Build, Brief and the trust line count the same (${build}, ${foot}, ${behind})`, +build > 0 && build === foot && foot === behind);
+  await shot('5b-build');
 
   // ---------- The next version, on the same data ----------
   await click('Edit in a new version');

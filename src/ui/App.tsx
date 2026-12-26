@@ -15,6 +15,7 @@ import { resumeTraining } from '../app/training';
 import { cx } from './primitives';
 import { Brief } from './Brief';
 import { BriefPanel } from './BriefPanel';
+import { LeaveDemoDialog } from './LeaveDemo';
 import { HistoryDrawer } from './Chat';
 import { CommandBar } from './CommandBar';
 import { Dashboard } from './Dashboard';
@@ -201,6 +202,7 @@ function Inside() {
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
+      <LeaveDemoDialog />
     </div>
   );
 }

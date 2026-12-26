@@ -19,6 +19,8 @@ import { field, linkMuted } from './startStyle';
  * 2. Name it, and tick the columns, charts, text and questions that go in. Everything else stays in your browser.
  * 3. Read what is uploaded and who can open it, then click [[Upload and make the draft]]. In a copy of DataPier that isn't connected to Supabase, nothing is uploaded: the button says [[Make the draft]], and the draft is gone when you reload.
  *
+ * The columns you leave out stay in your browser. Their names are kept with the draft, for the Engineers who check it.
+ *
  * Columns that may say who someone is, such as an email address, start unticked. Including one asks you to confirm it, and the workspace's log records how many you included. These are guesses from names and values, so look through the others too.
  *
  * Notes only for you start unticked too. Tick one to send it to the Engineers with the draft: it never shows on the dashboard.
@@ -237,6 +239,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
       <Row label={LOCAL ? 'Left out' : 'Stays here'}>
         {away.length || unticked.length || leftOut.length ? <>
           {!!away.length && <p>{some(away.length, 'column')}: <span className="break-words font-mono text-[12px]">{away.join(', ')}</span></p>}
+          {!!away.length && !LOCAL && <p data-names className="mt-1">Only {away.length === 1 ? 'its name is' : 'their names are'} uploaded, and whether {away.length === 1 ? 'it' : 'each'} may say who someone is, so that the Engineers see what isn't in it.</p>}
           {!!unticked.length && <p className="mt-1">{list(unticked)}</p>}
           {leftOut.map((l) => <p key={l.id} className="mt-1">“{titled(l.id)}”. {l.why}</p>)}
         </> : null}
@@ -257,7 +260,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
 function Made({ version }: { version: number }) {
   return (
     <div className="space-y-2 text-[13px] leading-[1.55] text-ink-2">
-      <p>It will be version {version} once an Engineer checks and publishes it. Until then only you, the Engineers and the Owners can open it.</p>
+      <p>It will be version {version} once you submit it for review and an Engineer publishes it. Until then only you, the Engineers and the Owners can open it.</p>
       <p>Your own dashboard is as you left it. What you change there doesn't reach the draft: open the draft to change it, submit it for review, or delete it with its data.</p>
     </div>
   );

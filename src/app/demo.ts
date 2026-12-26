@@ -5,7 +5,7 @@ import { productIdIn, shareIdIn } from '../core/share';
 /** @guide start 3 Try it without an account
  * On the sign-in screen, click [[Try the demo]]. It opens made-up data in a workspace of your own, as its Owner: change the charts, promote the dashboard, publish it and read it in Brief.
  *
- * Nothing you do there is uploaded or kept, not even in your browser: it is gone when you reload. Sharing links and inviting people need an account. [[Sign in]], at the bottom of the menu, ends the demo.
+ * Nothing you do there is uploaded or kept, not even in your browser: it is gone when you reload. Sharing links and inviting people need an account. [[Sign in]], at the bottom of the menu, ends the demo, and asks first if you made anything in it.
  */
 
 /** Kept for this tab alone, so a reload is a new demo and another tab still asks for an account. */

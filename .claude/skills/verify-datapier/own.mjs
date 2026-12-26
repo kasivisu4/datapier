@@ -25,6 +25,7 @@ export async function checkOwning(app, driver) {
   await run('product.nextVersion', {});
   const item = (await cloud.rpc('owner', 'get_draft', { product })).metadata.questions[0].id;
   await run('product.check', { kind: 'question', item, ok: true });
+  await run('product.submit', {});
   await run('product.publish', {});
   const version = (who) => cloud.rpc(who, 'get_published', { product }).then((p) => p.version);
   must('readers get version 2', (await version('vera')) === 2);
@@ -45,6 +46,8 @@ export async function checkOwning(app, driver) {
   await inProducts('Publish to public…');
   await see('every row of');
   await shot('1-public');
+  must('it asks for the name first', await page.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Publish to public').disabled`));
+  await type('Name of the Data Product', 'Loan book');
   await inProducts('Publish to public');
   await see('It is public.');
   must('now they can', (await version('olga')) === 2);
@@ -70,6 +73,10 @@ export async function checkOwning(app, driver) {
   await inProducts('Delete data');
   await see('The data of version 2 was deleted', 20_000);
   must('then it is gone', cloud.snapshots.size === 0);
+  await clickOn(page, 'the sign-off of version 2', labelled('Sign-off of version 2 of Loan book'));
+  await see('Checked their own work');
+  const gone = await cloud.rpc('owner', 'get_review', { product, version: 2 });
+  must('its sign-off and hashes stay, and its SQL is gone', gone.sql === null && gone.signOff.sqlSha256 === gone.sqlSha256 && gone.signOff.snapshotSha256.length === 64);
   must('and the record of both stays', await page.eval(`document.querySelector('[aria-label="Versions of Loan book"]').innerText.match(/its data deleted/g).length === 2`));
 
   // ---------- The audit log ----------

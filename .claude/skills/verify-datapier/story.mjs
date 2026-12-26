@@ -60,11 +60,13 @@ export async function checkStory(app, driver) {
   await run('answer.show', { question: 'Which grade has the most loans?', title: 'Loans by grade', explanation: 'Loans counted by grade.', spec: { filter: [], mark: 'bar', x: { field: 'grade' }, y: { measure: 'loans' } } }, 'model').then(({ answer }) => run('product.keepQuestion', { answer }));
   await click('Save changes');
   await see('Saved');
-  must('an Analyst isn\'t offered to publish', !(await says('Verify & Publish')));
+  must('an Analyst isn\'t offered to publish', !(await says('Approve & Publish')));
   const product = (await cloud.rpc('ana', 'list_products', { workspace: ws }))[0].id;
   await refused('and can\'t', cloud.act('ana', 'publish_draft', { product, revision: 2 }));
   await refused('a Viewer can\'t read the draft', cloud.rpc('vera', 'get_draft', { product }));
-  await click('Submit for review');
+  await click('Submit for review…');
+  await until('the review', () => page.eval(`document.querySelectorAll('dialog[open] [data-preflight]').length === 5`), 20_000);
+  await inDialog('Submit for review');
   await see('Waiting for an Engineer');
 
   // ---------- Priya, an Engineer ----------
@@ -80,10 +82,10 @@ export async function checkStory(app, driver) {
   must('the preview says it is a draft', await says('Draft — not verified'));
   await shot('2-priya-previews');
   await click('End preview');
-  await click('Verify & Publish…');
-  await see('Verify and publish version 1?');
+  await click('Approve & Publish…');
+  await see('Approve and publish version 1?');
   must('nothing says she wrote it herself', !(await says('You made this draft yourself')));
-  await inDialog('Verify & Publish');
+  await inDialog('Approve & Publish');
   await until('her name under the title', () => page.eval(`document.querySelector('[data-verified-by]')?.innerText.includes('Verified by Priya')`), 25_000);
 
   // ---------- Vera, who reads, and has no model ----------
@@ -114,6 +116,10 @@ export async function checkStory(app, driver) {
   const before = await cloud.rpc('vera', 'get_published', { product });
   await cloud.act('ana', 'create_draft', { workspace: ws, product, metadata: { ...before.metadata, questions: [] }, files: before.snapshots });
   must('a draft of version 2 changes nothing for Vera', JSON.stringify(await cloud.rpc('vera', 'get_published', { product })) === JSON.stringify(before) && !JSON.stringify(await cloud.rpc('vera', 'list_products', { workspace: ws })).includes('draft'));
+  await refused('Priya can\'t publish it before it is submitted', cloud.act('priya', 'publish_draft', { product, revision: 1 }));
+  const second = { ...before.metadata, questions: [] }, tiles = second.layout.tiles.filter((t) => t.datasetId);
+  const { artifact, sql } = await page.eval(`import('/src/core/reviewArtifact.ts').then(({ makeReview }) => makeReview({ metadata: ${JSON.stringify(second)}, sha256: ${JSON.stringify(before.snapshots[0].sha256)}, rows: 57282, nullPct: {}, parts: ${JSON.stringify(tiles.map((t) => ({ kind: 'chart', id: t.id, title: t.id, sql: 'SELECT 1', works: true })))}, views: [], checks: [], assumed: [], otherRows: new Set(), readAgain: new Set(), titleOf: (t) => t.id, labelOf: (id) => id }))`);
+  await cloud.act('ana', 'submit_draft', { product, revision: 1, artifact, evidence: sql });
   await cloud.act('priya', 'publish_draft', { product, revision: 1 });
   must('publishing it does', (await cloud.rpc('vera', 'get_published', { product })).version === 2);
 

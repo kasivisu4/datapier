@@ -64,10 +64,10 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `datasets` opens Hugging Face datasets from their page: the examples, the part picker, the row cap, refusals and an agent opening a part. It needs the internet. Use it after changing `src/core/hfDataset.ts`, the start page or `loadParquetLinks`.
 - `people` signs in, saves to the account, comes back on another computer, invites someone and changes their role. The stand-in runs the real `supabase/migrations`. Use it after changing `app/workspace.ts`, `app/autosave.ts`, `app/cloud*.ts`, `ui/Welcome.tsx`, `ui/Workspace.tsx` or a migration.
 - `products` promotes the sample, reads the uploaded file for columns that were left out, and opens, changes, submits and deletes the draft. Use it after changing `spec/promote.ts`, `app/products.ts`, `ui/Promote.tsx`, `ui/Product.tsx` or a migration.
-- `publish` keeps a question, checks and previews a draft, publishes it, and makes the next version on the same data and on new data. Use it after changing `ui/Checking.tsx` as well.
+- `publish` keeps a question, submits a draft, sends it back with a note and submits it again, checks and previews it, publishes it, looks at it read-only in Build, and makes the next version on the same data and on new data. Use it after changing `ui/Checking.tsx`, `ui/VersionReview.tsx` or `core/reviewArtifact.ts` as well.
 - `read` opens a published version as a Viewer without a model, and checks its numbers, its trust lines, its link, and that an altered file isn't opened.
 - `own` is an Owner's side: going public, withdrawing, deleting data, the audit log and deleting the workspace, each refused to the other roles.
-- `demo` is the app without an account, from the sign-in screen to a published dashboard, and checks that nothing reaches the project.
+- `demo` is the app without an account, from the sign-in screen to a published dashboard, and checks that nothing reaches the project and that leaving asks first.
 - `story` is Phase 2 as its people live it: an Analyst promotes, an Engineer previews and publishes, a Viewer reads the same numbers without a model, then asks a stand-in one.
 - `share` makes a link, opens it as someone else, compares the charts and deletes it, against `fake-cloud.mjs`.
 - `agents` starts the real MCP server twice, as two agents would, and checks what they see, change, must ask for and may not do. Use it after changing `mcp/`, `app/agents.ts`, `app/prompt.ts` or `core/catalog.ts`.

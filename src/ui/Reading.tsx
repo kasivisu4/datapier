@@ -2,6 +2,7 @@
 // the end, and one line on how far to trust it. Changing the dashboard happens in Explore.
 import { useState } from 'react';
 import { sqlBehind, useApp } from '../app/store';
+import { assumedWords } from '../core/brief';
 import { dataThrough } from '../core/freshness';
 import { isBlock, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
@@ -75,7 +76,7 @@ export function ReadingFoot({ assumed, failed, selection }: { assumed: { label: 
         ) : (
           <p>
             {line}
-            {assumed.length > 0 && <> · <button aria-expanded={open} className={link} onClick={() => setOpen(!open)}>{assumed.length} assumed {assumed.length === 1 ? 'definition' : 'definitions'}</button></>}
+            {assumed.length > 0 && <> · <button aria-expanded={open} className={link} onClick={() => setOpen(!open)}>{assumedWords(assumed.length)}</button></>}
             {failed > 0 && <> · {build ? <button className={cx(link, 'text-bad')} onClick={() => void run('layout.openPanel', { panel: 'summary' })}>{failedWords}</button> : <span className="text-bad">{failedWords}</span>}</>}
             {through && trust.kind !== 'verified' && <> · Data through {through}</>}
           </p>

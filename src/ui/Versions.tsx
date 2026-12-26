@@ -11,14 +11,16 @@ import { run } from '../tools';
 import { Button, cx, Tag } from './primitives';
 import { field } from './startStyle';
 import { day } from './Trust';
+import { SignOffLines, useReview } from './VersionReview';
 import { Problem, useAct } from './Welcome';
 
 /** @guide workspace 30 What stays published
  * An Owner sees every version of every Data Product in [[Settings]], under [[Workspace]].
  *
  * - [[Withdraw]] takes a version away from readers. They get the one before, if there is one. It can't be brought back: publish it again as a new version.
- * - [[Delete data]] deletes a version's uploaded data for good. That it was published, when and by whom stays on record.
- * - [[Publish to public]] lets anyone who signs in to DataPier read the newest version, if they have its link. It is off until an Owner turns it on, and [[Make private]] turns it off.
+ * - [[Delete data]] deletes a version's uploaded data, and the SQL kept with its review, for good. That it was published, when and by whom stays on record.
+ * - [[Publish to public]] lets anyone who signs in to DataPier read the newest version, if they have its link. It is off until an Owner turns it on, and types the Data Product's name to confirm. Later versions are then public as they are published. [[Make private]] turns it off.
+ * - [[Sign-off]] shows who submitted and who approved a version, its release note, and the fingerprints of its data and SQL. It stays when the data is deleted.
  *
  * Someone who has a version open keeps what is on their screen until they reload.
  */
@@ -56,15 +58,15 @@ function Product({ line }: { line: ProductLine }) {
           ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void change(() => run('product.setPublic', { product: line.id, public: false }), 'Only this workspace can read it now.')}>Make private</Button>
           : !!live.length && asking?.what !== 'public' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => ask({ what: 'public' })}>Publish to public…</Button>}</span>
       </div>
-      {asking?.what === 'public' && <GoPublic line={line} busy={busy} onYes={() => void change(() => run('product.setPublic', { product: line.id, public: true }), 'It is public. Send people its link, under Copy link when it is open.')} no={no} />}
+      {asking?.what === 'public' && <GoPublic line={line} busy={busy} onYes={(name) => void change(() => run('product.setPublic', { product: line.id, public: true, name }), 'It is public. Send people its link, under Copy link when it is open.')} no={no} />}
       <ul aria-label={`Versions of ${line.title}`}>
         {line.draft && (
-          <Row name="Draft" says={`Of version ${line.draft.version}, by ${line.draft.author.name}${line.draft.submitted ? '. In review' : ''}`}>
+          <Row name="Draft" says={`Of version ${line.draft.version}, by ${line.draft.author.name}${line.draft.submitted ? '. In review' : line.draft.returned ? '. Changes asked for' : ''}`}>
             {asking?.what !== 'draft' && <Button size="sm" variant="ghost" disabled={busy} aria-label={`Delete the draft of ${line.title}`} onClick={() => ask({ what: 'draft' })}>Delete draft</Button>}
             {asking?.what === 'draft' && <Sure words="Delete this draft and its uploaded data? This can't be undone."><Button size="sm" variant="danger" disabled={busy} onClick={() => void change(() => run('product.deleteDraft', { product: line.id }), 'The draft was deleted.')}>Delete draft</Button>{no}</Sure>}
           </Row>
         )}
-        {line.versions.map((v) => <Version key={v.version} v={v} next={live.find((x) => x.version < v.version)} newest={live[0]?.version === v.version} title={line.title} asking={asking} busy={busy} onAsk={ask} no={no}
+        {line.versions.map((v) => <Version key={v.version} v={v} next={live.find((x) => x.version < v.version)} newest={live[0]?.version === v.version} product={line.id} title={line.title} asking={asking} busy={busy} onAsk={ask} no={no}
           onWithdraw={() => void change(() => run('product.withdraw', { product: line.id, version: v.version }), `Version ${v.version} was withdrawn.`)}
           onPurge={() => void purge(v.version)} />)}
       </ul>
@@ -80,21 +82,30 @@ const Row = ({ name, says, faded, children }: { name: string; says: string; fade
 const Sure = ({ words, children }: { words: string; children: React.ReactNode }) => <div role="alert" className="mb-2 w-full rounded-lg border border-line p-3"><p>{words}</p><div className="mt-2 flex gap-2">{children}</div></div>;
 
 const STATE = { published: '', withdrawn: 'Withdrawn', purged: 'Withdrawn, and its data deleted' } as const;
-function Version({ v, next, newest, title, asking, busy, onAsk, onWithdraw, onPurge, no }: { v: VersionLine; next?: VersionLine; newest: boolean; title: string; asking: Asking; busy: boolean; onAsk: (a: Asking) => void; onWithdraw: () => void; onPurge: () => void; no: React.ReactNode }) {
+function Version({ v, next, newest, product, title, asking, busy, onAsk, onWithdraw, onPurge, no }: { v: VersionLine; next?: VersionLine; newest: boolean; product: string; title: string; asking: Asking; busy: boolean; onAsk: (a: Asking) => void; onWithdraw: () => void; onPurge: () => void; no: React.ReactNode }) {
+  const [signed, setSigned] = useState(false);
   const mine = asking && 'version' in asking && asking.version === v.version ? asking.what : null;
   const then = !newest ? '' : next ? ` They get version ${next.version} instead.` : ' Nothing of it is left to read.';
   return (
     <Row name={`v${v.version}`} faded={v.state !== 'published'} says={[STATE[v.state], `Published by ${v.publishedBy.name}, ${day(v.publishedAt)}`].filter(Boolean).join('. ')}>
+      <Button size="sm" variant="ghost" aria-expanded={signed} aria-label={`Sign-off of version ${v.version} of ${title}`} onClick={() => setSigned(!signed)}>Sign-off</Button>
       {!mine && v.state === 'published' && <Button size="sm" variant="ghost" disabled={busy} aria-label={`Withdraw version ${v.version} of ${title}`} onClick={() => onAsk({ what: 'withdraw', version: v.version })}>Withdraw</Button>}
       {!mine && v.state !== 'purged' && <Button size="sm" variant="ghost" disabled={busy} aria-label={`Delete the data of version ${v.version} of ${title}`} onClick={() => onAsk({ what: 'purge', version: v.version })}>Delete data</Button>}
+      {signed && <Signed product={product} version={v.version} state={v.state} />}
       {mine === 'withdraw' && <Sure words={`Take version ${v.version} away from readers?${then} This can't be undone.`}><Button size="sm" variant="danger" disabled={busy} onClick={onWithdraw}>Withdraw</Button>{no}</Sure>}
-      {mine === 'purge' && <Sure words={`Delete the data of version ${v.version} for good?${v.state === 'published' ? ` Readers can't open it any more.${then}` : ''} This can't be undone.`}><Button size="sm" variant="danger" disabled={busy} onClick={onPurge}>Delete data</Button>{no}</Sure>}
+      {mine === 'purge' && <Sure words={`Delete the data of version ${v.version} for good, and its SQL? The sign-off stays.${v.state === 'published' ? ` Readers can't open it any more.${then}` : ''} This can't be undone.`}><Button size="sm" variant="danger" disabled={busy} onClick={onPurge}>Delete data</Button>{no}</Sure>}
     </Row>
   );
 }
 
+function Signed({ product, version, state }: { product: string; version: number; state: string }) {
+  const { review, problem } = useReview(product, version, state);
+  return <div className="mb-2 w-full rounded-lg border border-line p-3">{problem ? <Problem>{problem}</Problem> : !review ? <p role="status" className="text-[12px] text-muted">Loading…</p> : review.signOff ? <SignOffLines signOff={review.signOff} /> : <p className="text-[12px] text-muted">None: it was published before there were any.</p>}</div>;
+}
+
 /** Says what will be seen, from the version itself, before it is public. */
-function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean; onYes: () => void; no: React.ReactNode }) {
+function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean; onYes: (name: string) => void; no: React.ReactNode }) {
+  const [typed, setTyped] = useState('');
   const [seen, setSeen] = useState<{ version: number; columns: string[]; personal: string[]; charts: number; questions: number } | null>(null), [problem, setProblem] = useState('');
   useEffect(() => {
     stores().metadata.getPublished(line.id).then((p) => {
@@ -104,15 +115,16 @@ function GoPublic({ line, busy, onYes, no }: { line: ProductLine; busy: boolean;
   }, [line.id]);
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
   return (
-    <div role="alert" className="my-2 rounded-lg border border-line p-3">
+    <form role="alert" className="my-2 rounded-lg border border-line p-3" onSubmit={(e) => { e.preventDefault(); onYes(typed); }}>
       <p className="font-medium">Let anyone read {line.title}?</p>
       {problem ? <Problem>{problem}</Problem> : !seen ? <p className="mt-1 text-muted">Looking up what they will see…</p> : <>
         <p className="mt-1 text-ink-2">Anyone who signs in to DataPier and has the link will see version {seen.version}, its {n(seen.charts, 'chart')} and {n(seen.questions, 'question')}, the names of who checked it, and every row of {n(seen.columns.length, 'column')}: {seen.columns.join(', ')}. Later versions are public as you publish them.</p>
         {!!seen.personal.length && <p className="mt-1 text-warn">{seen.personal.join(', ')} may say who someone is.</p>}
         <p className="mt-1 text-ink-2">You can make it private again, but not take back what was read.</p>
+        <label className="mt-2 block font-medium">Type its name, {line.title}, to confirm<input autoFocus autoComplete="off" aria-label="Name of the Data Product" value={typed} onChange={(e) => setTyped(e.target.value)} className={cx(field, 'mt-1.5 font-normal')} /></label>
       </>}
-      <div className="mt-2 flex gap-2"><Button size="sm" variant="danger" disabled={busy || !seen} onClick={onYes}>Publish to public</Button>{no}</div>
-    </div>
+      <div className="mt-2 flex gap-2"><Button size="sm" type="submit" variant="danger" disabled={busy || !seen || typed.trim() !== line.title.trim()}>Publish to public</Button>{no}</div>
+    </form>
   );
 }
 

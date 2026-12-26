@@ -16,7 +16,9 @@ export const PULLED_FROM = ['file', 'link', 'clickhouse', 'share', 'product'] as
 export interface Pulled { from: (typeof PULLED_FROM)[number]; /** When its rows were read. */ at: string; /** How many rows there were, when only the first ones were taken. */ totalRows?: number }
 
 /** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and nothing runs the query. */
-export interface Origin { address?: string; query?: string; notes?: string }
+export interface Origin { address?: string; query?: string; notes?: string; /** The columns someone left out, for who checks it: never a value or a type. */ leftOut?: LeftOutColumn[] }
+/** `personal`: it may say who someone is. */
+export interface LeftOutColumn { name: string; personal?: true }
 
 /** `personal`: it may say who someone is, and the person who promoted it chose to include it. */
 export interface MetaColumn extends SharedColumn { personal?: true }
@@ -90,14 +92,16 @@ const metadata = s.object({
 /** The same schema as JSON, for the database to check by (supabase/migrations). */
 export const METADATA_SCHEMA = metadata.json;
 
-const originOf = s.object({ address: text(2000), query: s.string({ maxLength: 100_000 }), notes: s.string({ maxLength: 20_000 }) }, ['address', 'query', 'notes']);
+const leftOutColumns = s.array(s.object({ name: text(1000), personal: only(true) }, ['personal']), { maxItems: 5000 });
+export const LEFT_OUT_SCHEMA = leftOutColumns.json;
+const originOf = s.object({ address: text(2000), query: s.string({ maxLength: 100_000 }), notes: s.string({ maxLength: 20_000 }), leftOut: leftOutColumns }, ['address', 'query', 'notes', 'leftOut']);
 /** What may be written after an address: a key in a link, or a name and a password. */
 const SECRETS = /[?#]|\/\/[^/]*@/;
 export function readOrigin(json: unknown): Origin {
   const r = originOf.parse(json);
   if (!r.ok) throw new MetadataError(`Where the data came from can't be stored: ${r.error}`);
   if (SECRETS.test(r.value.address ?? '')) throw new MetadataError("Where the data came from can't be stored: the address may hold a password or a key.");
-  return r.value;
+  return r.value as Origin;
 }
 
 /** Metadata as it may be stored. Throws, naming the field, on anything the schema doesn't list. */

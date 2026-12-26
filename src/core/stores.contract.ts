@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductMetadata } from './metadata';
 import type { Role } from './roles';
+import { makeReview, readSql, type Submission } from './reviewArtifact';
 import { sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
 
 export interface StoresUnderTest {
@@ -36,6 +37,15 @@ const doc = (change: (m: ProductMetadata) => void = () => {}): ProductMetadata =
   return m;
 };
 
+/** What the app sends when someone submits this draft. */
+export const review = ({ metadata, snapshots }: Pick<ProductContent, 'metadata' | 'snapshots'>, releaseNote?: string): Submission => ({
+  ...makeReview({
+    metadata, sha256: snapshots[0].sha256, rows: 1, nullPct: {}, assumed: [], checks: [], otherRows: new Set(), readAgain: new Set(), titleOf: (x) => x.id, labelOf: (id) => id,
+    leftOut: [{ name: 'email', personal: true }], views: [{ id: 'data', sql: 'SELECT * FROM "raw"' }],
+    parts: [...metadata.layout.tiles.filter((x) => x.datasetId).map((x) => ({ kind: 'chart' as const, id: x.id, title: x.id, sql: 'SELECT "region", count(*) FROM "data" GROUP BY 1', works: true })), ...metadata.questions.map((q) => ({ kind: 'question' as const, id: q.id, title: q.question, sql: 'SELECT count(*) FROM "data"', works: true }))],
+  }), ...(releaseNote === undefined ? {} : { releaseNote }),
+});
+
 const fails = async (doing: Promise<unknown>, problem: StoreProblem) => {
   const error = await doing.then(() => null, (e: unknown) => e);
   expect(error, `expected it to be ${problem}`).toMatchObject({ problem });
@@ -55,9 +65,11 @@ async function team(make: () => StoresUnderTest | Promise<StoresUnderTest>) {
     return { metadata, snapshots: [{ datasetId: 'main', ...file }] };
   };
   const draft = async (given?: ProductContent, by = analyst, productId?: string) => by.metadata.createDraft(ask(), ws, given ?? await content(), productId);
-  const publish = async (at: DraftAt, by = engineer) => { await by.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); return by.metadata.publish(ask(), at); };
+  const submit = async (at: DraftAt, by = analyst, note?: string) => by.metadata.submitForReview(ask(), at, review(await by.metadata.getDraft(at.productId), note));
+  /** Submitted by who made it, checked and published. */
+  const publish = async (at: DraftAt, by = engineer) => { const d = await engineer.metadata.getDraft(at.productId); if (!d.submitted) await submit(at, cloud.as(d.author)); await by.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); return by.metadata.publish(ask(), at); };
   const events = () => owner.metadata.auditLog(ws);
-  return { cloud, ws, to, mail: (who: string) => mail(`${who}-${id}`), userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
+  return { cloud, ws, to, mail: (who: string) => mail(`${who}-${id}`), userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, submit, publish, events };
 }
 
 export function storesContract(name: string, make: () => StoresUnderTest | Promise<StoresUnderTest>) {
@@ -251,7 +263,7 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       const before = await t.events();
       await fails(t.analyst.metadata.saveDraft(ask(), at, await t.content(doc((m) => { m.layout.header = { title: 'Mine' }; }))), 'conflict');
       await fails(t.engineer.metadata.publish(ask(), at), 'conflict');
-      await fails(t.analyst.metadata.submitForReview(ask(), at), 'conflict');
+      await fails(t.analyst.metadata.submitForReview(ask(), at, review(await t.content(theirs))), 'conflict');
       await fails(t.analyst.metadata.deleteDraft(ask(), at), 'conflict');
       expect((await t.analyst.metadata.getDraft(at.productId)).metadata).toEqual(theirs);
       expect(await t.events()).toEqual(before);
@@ -274,9 +286,9 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
     it('are submitted once', async () => {
       const t = await team(make), at = await t.draft();
-      await t.analyst.metadata.submitForReview(ask(), at);
-      expect((await t.engineer.metadata.listProducts(t.ws))[0].draft).toMatchObject({ submitted: true, version: 1 });
-      await fails(t.analyst.metadata.submitForReview(ask(), at), 'conflict');
+      await t.submit(at);
+      expect((await t.engineer.metadata.listProducts(t.ws))[0].draft).toMatchObject({ submitted: true, returned: false, version: 1 });
+      await fails(t.submit(at), 'conflict');
     });
     it('deleted, are gone with their data, and any draft can be by an Owner', async () => {
       const t = await team(make), given = await t.content(), at = await t.draft(given), file = given.snapshots[0].sha256;
@@ -323,6 +335,13 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await t.analyst.metadata.saveDraft(ask(), next, { ...given, origin: { query: 'SELECT 2' } });
       expect((await t.analyst.metadata.getDraft(at.productId)).origin).toEqual({ query: 'SELECT 2' });
     });
+    it('keeps the names of the columns that were left out, for the same people, and nothing else about them', async () => {
+      const t = await team(make), given = await t.content(), leftOut = [{ name: 'email', personal: true as const }, { name: 'note' }], at = await t.draft({ ...given, origin: { leftOut } });
+      expect((await t.engineer.metadata.getDraft(at.productId)).origin).toEqual({ leftOut });
+      await t.publish(at);
+      expect(await t.viewer.metadata.getPublished(at.productId)).not.toHaveProperty('origin');
+      for (const more of [{ type: 'VARCHAR' }, { top: ['x'] }, { personal: false }]) await fails(t.draft({ ...given, origin: { leftOut: [{ name: 'a', ...more }] } as never }), 'invalid');
+    });
     it('is refused with a password or a key in its address, and then nothing is saved', async () => {
       const t = await team(make), given = await t.content();
       for (const address of ['https://me:secret@db.example.com', 'https://files.example.com/a.csv?key=1', 'https://files.example.com/a.csv#x']) await fails(t.draft({ ...given, origin: { address } }), 'invalid');
@@ -354,9 +373,99 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: maker and checker`, () => {
+    it('a draft is submitted before it is published, with a review of exactly what it holds', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true);
+      await fails(m.publish(ask(), at), 'invalid');
+      const d = await t.analyst.metadata.getDraft(at.productId), good = review(d), change = (f: (a: any) => void) => { const s = structuredClone(good); f(s.artifact); return s; };
+      for (const wrong of [
+        change((a) => { a.data.sha256 = 'a'.repeat(64); }), change((a) => { a.columns = []; }), change((a) => { a.columns[0].personal = true; }), change((a) => { a.columns[0].top = ['north']; }), change((a) => { a.columns[0].nullPct = 4; }),
+        change((a) => { a.specs.pop(); }), change((a) => { a.rows = [[1]]; }), change((a) => { a.preflight[0].result = 'fine'; }),
+        { ...good, sql: 'SELECT 1' }, { ...good, sql: '[{"kind":"chart","id":"nope","sql":"SELECT 1"}]' }, { ...good, releaseNote: 'x'.repeat(2001) },
+      ]) await fails(t.analyst.metadata.submitForReview(ask(), at, wrong), 'invalid');
+      await fails(t.viewer.metadata.submitForReview(ask(), at, good), 'missing');
+      await fails(t.owner.metadata.submitForReview(ask('agent'), at, good), 'refused');
+      expect((await t.analyst.metadata.getReview(at.productId, 1)).artifact).toBeNull();
+      await t.analyst.metadata.submitForReview(ask(), at, { ...good, releaseNote: '  Now by region. ' });
+      const got = await m.getReview(at.productId, 1);
+      expect(got).toEqual({ artifact: good.artifact, sql: readSql(good.sql), sqlSha256: await sha256(bytes(good.sql)), signOff: null });
+      expect(await m.getDraft(at.productId)).toMatchObject({ submitted: true, submission: { by: t.whom('analyst'), releaseNote: 'Now by region.' } });
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'draft.submit', details: { revision: 1, releaseNote: true } });
+      expect(await m.publish(ask(), at)).toEqual({ version: 1 });
+    });
+    it('a checker asks for changes with a note, which the maker reads, and it is submitted again', async () => {
+      const t = await team(make), at = await t.draft(), id = at.productId, m = t.engineer.metadata;
+      await fails(m.requestChanges(ask(), at, 'Not yet submitted'), 'conflict');
+      await t.submit(at, t.analyst, 'First');
+      await fails(t.analyst.metadata.requestChanges(ask(), at, 'My own'), 'refused');
+      await fails(m.requestChanges(ask('agent'), at, 'x'), 'refused');
+      await fails(m.requestChanges(ask(), at, '  '), 'invalid');
+      await fails(m.requestChanges(ask(), at, 'x'.repeat(2001)), 'invalid');
+      await m.requestChanges(ask(), at, ' The average is of shipped orders only. ');
+      expect(await t.analyst.metadata.getDraft(id)).toMatchObject({ submitted: false, submission: { releaseNote: 'First' }, changes: { by: t.whom('engineer'), note: 'The average is of shipped orders only.' } });
+      expect((await t.analyst.metadata.listProducts(t.ws))[0].draft).toMatchObject({ submitted: false, returned: true });
+      expect(await m.getReview(id, 1)).toEqual({ artifact: null, sql: null, sqlSha256: null, signOff: null });
+      await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true);
+      await fails(m.publish(ask(), at), 'invalid');
+      expect((await t.events()).filter((e) => e.action === 'draft.return')).toMatchObject([{ details: { revision: 1 } }]);
+      expect(JSON.stringify(await t.events())).not.toMatch(/shipped orders|First/);
+      const now = await t.analyst.metadata.saveDraft(ask(), at, await t.content(doc((d) => { d.layout.header = { title: 'Better' }; })));
+      await t.submit(now, t.analyst, 'Second');
+      expect(await m.getDraft(id)).toMatchObject({ submitted: true, submission: { releaseNote: 'Second' }, changes: { note: 'The average is of shipped orders only.' } });
+      expect((await m.listProducts(t.ws))[0].draft).toMatchObject({ submitted: true, returned: false });
+      await t.publish(now);
+      expect((await m.getReview(id, 1)).signOff).toMatchObject({ releaseNote: 'Second' });
+    });
+    it('a change to a submitted draft takes it back: what is published is what was submitted', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      await t.submit(at);
+      const now = await m.saveDraft(ask(), at, await t.content(doc((d) => { d.layout.header = { title: 'Edited' }; })));
+      await m.recordReview(ask(), now, { kind: 'question', item: 'q1' }, true);
+      expect(await m.getDraft(at.productId)).toMatchObject({ submitted: false });
+      expect((await m.getReview(at.productId, 1)).artifact).toBeNull();
+      await fails(m.publish(ask(), now), 'invalid');
+    });
+    it('each publication leaves a sign-off: who made it, who checked it, and the hashes', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), id = at.productId;
+      await t.submit(at, t.analyst, 'The first one');
+      await t.publish(at);
+      const { sql, sqlSha256, signOff, artifact } = await t.engineer.metadata.getReview(id, 1), { publishedAt } = await t.viewer.metadata.getPublished(id);
+      expect(signOff).toEqual({ maker: t.whom('analyst'), checker: t.whom('engineer'), at: publishedAt, selfVerified: false, releaseNote: 'The first one', snapshotSha256: given.snapshots[0].sha256, sqlSha256 });
+      expect([sql!.length, artifact!.leftOut]).toEqual([3, [{ name: 'email', personal: true }]]);
+      // Who made the draft reads it too, and readers don't.
+      expect((await t.analyst.metadata.getReview(id, 1)).signOff).toEqual(signOff);
+      for (const who of [t.viewer, t.other, t.outsider]) await fails(who.metadata.getReview(id, 1), 'missing');
+      await fails(t.engineer.metadata.getReview(id, 2), 'missing');
+    });
+    it('one person may do both, and the sign-off and the log say so', async () => {
+      const t = await team(make), mine = await t.draft(await t.content(doc(), 'region\nnorth', t.engineer), t.engineer);
+      await t.publish(mine);
+      expect((await t.owner.metadata.getReview(mine.productId, 1)).signOff).toMatchObject({ maker: t.whom('engineer'), checker: t.whom('engineer'), selfVerified: true });
+      expect((await t.events()).at(-1)!.details).toMatchObject({ ownWork: true, selfVerified: true });
+      // Submitted by the checker, though someone else wrote it.
+      const theirs = await t.draft();
+      await t.submit(theirs, t.engineer);
+      await t.publish(theirs);
+      expect((await t.owner.metadata.getReview(theirs.productId, 1)).signOff).toMatchObject({ maker: t.whom('engineer'), selfVerified: true });
+      expect((await t.events()).at(-1)!.details).toMatchObject({ ownWork: false, selfVerified: true });
+    });
+    it('a purge deletes the SQL, and keeps the sign-off, the hashes and the review', async () => {
+      const t = await team(make), at = await t.draft(), id = at.productId;
+      await t.publish(at);
+      const before = await t.engineer.metadata.getReview(id, 1);
+      await t.owner.metadata.withdraw(ask(), id, 1);
+      expect(await t.engineer.metadata.getReview(id, 1)).toEqual(before);
+      await t.owner.metadata.purge(ask(), id, 1);
+      expect(before.sql).not.toBeNull();
+      expect(await t.engineer.metadata.getReview(id, 1)).toEqual({ ...before, sql: null });
+    });
+  });
+
   describe(`${name}: versions`, () => {
     it('need every question checked, and say who verified them', async () => {
       const t = await team(make), at = await t.draft();
+      await t.submit(at);
       await fails(t.engineer.metadata.publish(ask(), at), 'invalid');
       expect(await t.publish(at)).toEqual({ version: 1 });
       const v = await t.viewer.metadata.getPublished(at.productId);
@@ -437,15 +546,16 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
   describe(`${name}: the audit log`, () => {
     it('has one event for each action, numbered without a gap, with who, their role then and the request', async () => {
       const t = await team(make), at = await t.draft();
+      await t.submit(at);
       await t.engineer.metadata.recordReview({ requestId: 'review-1' }, at, { kind: 'question', item: 'q1' }, true);
       await t.engineer.metadata.publish({ requestId: 'publish-1' }, at);
       await t.owner.metadata.setRole(ask(), t.ws, t.userId('engineer'), 'viewer');
       const log = await t.events();
       expect(log.map((e) => e.seq)).toEqual(log.map((_, i) => i + 1));
-      expect(log.map((e) => e.action)).toEqual(['workspace.create', ...['', '', '', ''].flatMap(() => ['member.invite', 'member.add']), 'draft.create', 'review.record', 'version.publish', 'member.role']);
-      expect(log[11]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false } });
-      expect((await t.owner.metadata.auditLog(t.ws, { after: 11, limit: 1 })).map((e) => e.seq)).toEqual([12]);
-      expect((await t.owner.metadata.auditLog(t.ws, { before: Number.MAX_SAFE_INTEGER, limit: 2 })).map((e) => e.seq)).toEqual([12, 13]);
+      expect(log.map((e) => e.action)).toEqual(['workspace.create', ...['', '', '', ''].flatMap(() => ['member.invite', 'member.add']), 'draft.create', 'draft.submit', 'review.record', 'version.publish', 'member.role']);
+      expect(log[12]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false, selfVerified: false } });
+      expect((await t.owner.metadata.auditLog(t.ws, { after: 12, limit: 1 })).map((e) => e.seq)).toEqual([13]);
+      expect((await t.owner.metadata.auditLog(t.ws, { before: Number.MAX_SAFE_INTEGER, limit: 2 })).map((e) => e.seq)).toEqual([13, 14]);
       expect((await t.owner.metadata.auditLog(t.ws, { before: 3, limit: 50 })).map((e) => e.seq)).toEqual([1, 2]);
     });
     it('says when an agent saved', async () => {

@@ -829,7 +829,9 @@ async function syncViews() {
   const p = pack();
   const ctx = { brief: brief(), fields: fieldTypes() };
   const make = async (name: string, from: string, where: string) => {
-    await addFilteredView(name, `SELECT * FROM ${quoteIdent(from)} ${where}`);
+    const sql = `SELECT * FROM ${quoteIdent(from)} ${where}`;
+    await addFilteredView(name, sql);
+    viewSql.set(name, sql);
     return name;
   };
   const dashWhere = narrowing().where;
@@ -857,6 +859,13 @@ async function syncViews() {
   });
 }
 let counting = 0;
+/** What each filtered view keeps. Its name has a hash of it, so one name is always the same rows. */
+const viewSql = new Map<string, string>();
+/** The views the charts read now, with their SQL: the definitions first, then the filters on them. */
+export const viewsBehind = (): { id: string; sql: string }[] => {
+  const v = get().views, named = [...new Set([v?.shown, ...tiles().map((t) => v?.tiles[t.id])])].filter((x): x is string => !!x);
+  return [{ id: pack().viewName, sql: pack().compileSelect(brief()) }, ...named.flatMap((id) => (viewSql.has(id) ? [{ id, sql: viewSql.get(id)! }] : []))];
+};
 
 /** Rows a chart's own filter keeps, counted like keptRows: before the dashboard's filters, which every chart shares. */
 const countRows = (view: string, where: string, tileId: string) =>
@@ -1185,6 +1194,9 @@ export function sqlBehind(t: Tile): string | null {
   const q = compileQuery({ ...tileSpec(t), mark: 'table' }, compileContext(view), view, true);
   return q.ok ? q.sql : null;
 }
+
+/** Whether a Tile's spec comes to something that can be drawn. */
+export const canDraw = (t: Tile) => isBlock(t) || !!tileQuery(t) || !!tileShape(t);
 
 /** Run the SQL behind SQL and answer Tiles: those missing rows, or all of them after the Brief changed. */
 /** The SQL behind a Tile drawn from rows: a SQL or answer tile, or a number or table chart. Null for Mosaic charts. */

@@ -1,4 +1,6 @@
 import { useApp, usePack } from '../app/store';
+import { isChecked } from '../app/products';
+import { isAssumed } from '../core/brief';
 import { run } from '../tools';
 import { columnsFor, kindOf } from '../domain/shared';
 import type { BriefField } from '../core/types';
@@ -11,14 +13,13 @@ export function BriefPanel() {
   const fields = brief.order.map((id) => brief.fields[id]);
   const defs = fields.filter((f) => f.kind !== 'role');
   const roles = fields.filter((f) => f.kind === 'role');
-  const counts = { open: 0, assumed: 0, confirmed: 0 };
-  fields.forEach((f) => counts[f.status]++);
+  const product = useApp((s) => s.product), open = fields.filter((f) => f.value === null).length, assumed = fields.filter((f) => isAssumed(f, isChecked(product, f.id))).length;
 
   return (
     <div className="p-4">
       <h2 className="text-[13px] font-semibold">Definitions</h2>
       <p className="mt-1 text-xs text-muted">
-        What the numbers mean. Every chart is built from it. {counts.confirmed} confirmed · {counts.assumed} assumed · {counts.open} open
+        What the numbers mean. Every chart is built from it. {fields.length - assumed - open} confirmed · {assumed} assumed · {open} open
       </p>
 
       {defs.length > 0 && (
@@ -41,11 +42,13 @@ export function BriefPanel() {
 }
 
 function FieldRow({ field: f }: { field: BriefField }) {
+  // A published version is changed on your own screen, never confirmed.
+  const published = useApp((s) => s.product?.kind === 'published'), checked = useApp((s) => isChecked(s.product, f.id));
   return (
     <div className="rounded-md border border-line p-2.5">
       <div className="flex items-start justify-between gap-2">
         <div className="text-xs font-medium text-ink">{f.label}</div>
-        <StatusBadge status={f.status} />
+        <StatusBadge status={checked ? 'confirmed' : f.status} />
       </div>
       <select
         aria-label={f.label}
@@ -62,7 +65,7 @@ function FieldRow({ field: f }: { field: BriefField }) {
           {f.source === 'model' ? 'Model' : f.source === 'rule' ? 'Rule' : 'You'}: {f.reason}
         </p>
       )}
-      {f.status === 'assumed' && (
+      {f.status === 'assumed' && !published && (
         <button className="mt-1 cursor-pointer text-[11px] font-medium text-accent hover:underline" onClick={() => void run('brief.confirm', { field: f.id })}>
           Confirm
         </button>

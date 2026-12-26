@@ -5,7 +5,8 @@ import { copyFromClickHouse, isGuest, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
-import { DEMO, leaveDemo } from '../app/demo';
+import { DEMO } from '../app/demo';
+import { askToLeaveDemo } from '../app/demoWork';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
@@ -72,7 +73,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
           <button className={cx(ITEM, QUIET)} onClick={() => setTheme(next.id)} aria-label={`Theme: ${THEMES.find((t) => t.id === theme)!.label}. Change to ${next.label}`} title={`Change to ${next.label}`}>
             <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
           </button>
-          {wide && DEMO && <p className="flex items-center justify-between gap-2 px-2.5 pb-1.5 pt-1 text-[12px] text-muted">Nothing here is kept<button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title="Ends the demo" onClick={leaveDemo}>Sign in</button></p>}
+          {wide && DEMO && <p className="flex items-center justify-between gap-2 px-2.5 pb-1.5 pt-1 text-[12px] text-muted">Nothing here is kept<button className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title="Ends the demo" onClick={askToLeaveDemo}>Sign in</button></p>}
           {wide && !DEMO && own && saved !== 'off' && <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted" role="status">{SAVED_WORDS[saved]}</p>}
           <AccountLine wide={wide} onGo={onClose} />
           {!wide && <button className={cx(ITEM, QUIET)} onClick={fold} aria-label="Open the menu" title="Open the menu"><Icon name="fold" /></button>}
@@ -135,7 +136,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
       <MenuButton onMenu={onMenu} />
       <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
         <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{product?.title ?? fileName}</span>
-        {workspace === 'build' && <DraftPill />}
+        {workspace === 'build' && <StatePill />}
         {(product || (workspace !== 'build' && (workspace === 'brief' || profile?.live))) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
         {profile?.totalRows && workspace !== 'build' && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
@@ -168,11 +169,12 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
   );
 }
 
-/** How far this data is from ready, beside its name. */
-function DraftPill() {
+/** Whether it is published, and how far its data is from ready, beside its name. */
+export function StatePill() {
+  const product = useApp((s) => s.product), is = product?.kind === 'published' ? 'Published' : product?.at.submitted ? 'In review' : 'Draft';
   const checked = useApp((s) => s.checks.length > 0);
   const failed = useFlags().filter((f) => f.failed).length;
-  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">Draft{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
+  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
 }
 
 /** Build's tabs, over the page they change. */

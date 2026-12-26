@@ -22,6 +22,14 @@ export type BriefAction =
   /** The data changed: confirmed fields go back to assumed until re-confirmed. */
   | { type: 'dataChanged'; fingerprint: string };
 
+/**
+ * What is only assumed: a definition or column match with a value nobody agreed to. The one count for every screen, so
+ * that Build, Brief and the line on trust say the same. `checked`: an Engineer checked it in the draft or version open.
+ */
+export const isAssumed = (f: { value: string | null } & ({ status: BriefField['status'] } | { confirmed: boolean }), checked = false): boolean =>
+  f.value !== null && !checked && !('confirmed' in f ? f.confirmed : f.status === 'confirmed');
+export const assumedWords = (n: number) => `${n} assumed ${n === 1 ? 'definition' : 'definitions'}`;
+
 export const emptyBrief = (): Brief => ({ fields: {}, order: [], version: 0 });
 
 function patch(brief: Brief, id: string, change: Partial<BriefField>): Brief {

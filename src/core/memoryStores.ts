@@ -3,10 +3,13 @@
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
-import { checked, emailOf, isServerAddress, MAX_CONNECTIONS, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type ListedConnection, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SavedWork, type SnapshotStore, type Stores, type VersionLine } from './stores';
+import { noteOf, readSql, readSubmission, type ReviewArtifact } from './reviewArtifact';
+import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type ListedConnection, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SavedWork, type SignOff, type SnapshotStore, type Stores, type VersionLine } from './stores';
 
-interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[] }
-interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state'] }
+/** `sql` goes when the version's data does. The hash stays. */
+interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: string }
+interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
+interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
 interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
 interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
@@ -240,7 +243,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           const d = p.draft && may(role, 'draft.read', { own: own(p.draft) }) ? p.draft : null;
           if (!versions.length && !d) return [];
           const shown = newest(p) ?? d ?? p.versions.at(-1)!;
-          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, author: d.author } } : {}) }];
+          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, returned: isReturned(d), author: d.author } } : {}) }];
         }));
       },
       async createDraft(ask, workspaceId, given, productId) {
@@ -254,31 +257,48 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
           if (!p) { p = { id: newId(), public: false, versions: [], draft: null }; next.products.push(p); }
           const version = (p.versions.at(-1)?.version ?? 0) + 1;
-          p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId] };
+          p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId], review: null };
           return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
         });
       },
       async getDraft(productId) {
         const { p, role } = inside(productId);
         if (!p.draft || !may(role, 'draft.read', { own: own(p.draft) })) throw missing('This draft');
-        const { editors: _, ...draft } = p.draft;
+        const { editors: _, review: _r, ...draft } = p.draft;
         return structuredClone(draft);
       },
       async saveDraft(ask, at, given) {
         return onDraft(ask, at, 'draft.save', 'draft.save', (w, _p, draft) => {
           const kept = content(w, given), before = { metadata: draft.metadata, snapshots: draft.snapshots }, reviews = reviewsThatHold(draft.reviews, before, kept);
           const checksDropped = draft.reviews.length - reviews.length, revision = draft.revision + 1;
-          Object.assign(draft, kept, { revision, reviews, updatedAt: now().toISOString(), editors: [...new Set([...draft.editors, userId])] });
+          Object.assign(draft, kept, { revision, submitted: false, review: null, reviews, updatedAt: now().toISOString(), editors: [...new Set([...draft.editors, userId])] });
           dropUnnamed(w, before.snapshots);
           return { details: { revision, ...counts(kept), checksDropped }, result: { productId: at.productId, revision } };
         });
       },
-      async submitForReview(ask, at) {
+      async submitForReview(ask, at, { artifact, sql, releaseNote }) {
+        const sqlSha256 = await sha256(new TextEncoder().encode(sql));
         onDraft(ask, at, 'draft.submit', 'draft.submit', (_w, _p, draft) => {
           if (draft.submitted) throw new StoreError('conflict', 'This draft is already waiting for review.');
-          draft.submitted = true;
+          const kept = stored(() => readSubmission({ artifact: structuredClone(artifact), sql }, draft.metadata, draft.snapshots[0].sha256)), note = stored(() => noteOf(releaseNote));
+          Object.assign(draft, { submitted: true, review: { artifact: kept, sql, sqlSha256 }, submission: { by: me, at: now().toISOString(), ...(note ? { releaseNote: note } : {}) } });
+          return { details: { revision: at.revision, releaseNote: !!note }, result: undefined };
+        });
+      },
+      async requestChanges(ask, at, given) {
+        onDraft(ask, at, 'review.record', 'draft.return', (_w, _p, draft) => {
+          if (!draft.submitted) throw new StoreError('conflict', "This draft isn't waiting for review.");
+          const note = stored(() => noteOf(given));
+          if (!note) throw new StoreError('invalid', 'Say what to change.');
+          Object.assign(draft, { submitted: false, review: null, changes: { by: me, at: now().toISOString(), note } });
           return { details: { revision: at.revision }, result: undefined };
         });
+      },
+      async getReview(productId, version) {
+        const { p, role } = inside(productId), draft = p.draft?.version === version ? p.draft : null, v = draft ?? p.versions.find((x) => x.version === version);
+        if (!v || !may(role, 'draft.read', { own: v.author.userId === userId })) throw missing('This version');
+        const { review } = v;
+        return structuredClone({ artifact: review?.artifact ?? null, sql: review?.sql ? readSql(review.sql) : null, sqlSha256: review?.sqlSha256 ?? null, signOff: 'signOff' in v ? v.signOff : null });
       },
       async recordReview(ask, at, { kind, item }, ok) {
         onDraft(ask, at, 'review.record', 'review.record', (_w, _p, draft) => {
@@ -297,19 +317,22 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
 
       async publish(ask, at) {
         return onDraft(ask, at, 'version.publish', 'version.publish', (_w, p, draft) => {
+          const { review, submission } = draft;
+          if (!draft.submitted || !review || !submission) throw new StoreError('invalid', 'Submit this draft for review before it is published.');
           const left = uncheckedQuestions(draft);
           if (left.length) throw new StoreError('invalid', `Check every question before you publish. Still to check: ${left.slice(0, 5).map((q) => `"${q.title}"`).join(', ')}.`);
-          const { metadata: m, snapshots, origin, version, author, reviews, editors } = draft, ownWork = editors.includes(userId);
-          p.versions.push({ metadata: m, snapshots, ...(origin ? { origin } : {}), productId: p.id, version, author, reviews, publishedBy: me, publishedAt: now().toISOString(), ownWork, state: 'published' });
+          const { metadata: m, snapshots, origin, version, author, reviews, editors } = draft, ownWork = editors.includes(userId), selfVerified = ownWork || submission.by.userId === userId, publishedAt = now().toISOString();
+          const signOff: SignOff = { maker: submission.by, checker: me, at: publishedAt, selfVerified, ...(submission.releaseNote ? { releaseNote: submission.releaseNote } : {}), snapshotSha256: snapshots[0].sha256, sqlSha256: review.sqlSha256 };
+          p.versions.push({ metadata: m, snapshots, ...(origin ? { origin } : {}), productId: p.id, version, author, reviews, publishedBy: me, publishedAt, ownWork, state: 'published', review, signOff });
           p.draft = null;
-          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork }, result: { version } };
+          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified }, result: { version } };
         });
       },
       async getPublished(productId, version) {
         const { w, p } = find(productId);
         const v = version === undefined ? newest(p) : p.versions.find((x) => x.version === version);
         if (!v || !mayOpen(w, p, v)) throw missing(version === undefined ? 'This Data Product' : 'This version');
-        const { state: _, origin, ...shown } = v;
+        const { state: _, review: _r, signOff: _s, origin, ...shown } = v;
         return structuredClone({ ...shown, workspaceId: w.id, ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
       },
       async withdraw(ask, productId, version) {
@@ -323,6 +346,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         return onVersion(ask, productId, version, 'version.purge', 'version.purge', (w, v) => {
           if (v.state === 'purged') throw new StoreError('conflict', "This version's data is gone already.");
           v.state = 'purged';
+          v.review.sql = null;
           const files = dropUnnamed(w, v.snapshots), done = { files, filesKept: new Set(v.snapshots.map((f) => f.sha256)).size - files };
           return { details: done, result: done };
         });

@@ -15,6 +15,7 @@ export async function publishSample({ page }, { loadSample, until }, { title = '
     await run('product.saveDraft');
     await run('product.check', { kind: 'question', item: answer, ok: true });
     for (const f of useApp.getState().product.at.metadata.brief) await run('product.check', { kind: 'definition', item: f.id, ok: true });
+    await run('product.submit', { releaseNote: 'The first one' });
     await run('product.publish');
     return productId;
   })()`);

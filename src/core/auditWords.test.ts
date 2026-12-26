@@ -12,6 +12,11 @@ describe('an audit event in words', () => {
     expect(eventWords(event({ action: 'member.role', target: { kind: 'member', id: 'p2' }, details: { from: 'viewer', to: 'engineer' } }), names).what).toBe('Priya made Tom Engineer, from Viewer');
     expect(eventWords(event({ action: 'work.save', actor: { kind: 'agent', id: 'gone' }, details: { charts: 1, questions: 0, columns: 2 } }), names).what).toBe('Someone who has left, through an AI agent, saved their own work');
   });
+  it('says that a draft was submitted or sent back, never what the note says', () => {
+    const target = { kind: 'version' as const, id: 'd1', version: 2 };
+    expect(eventWords(event({ action: 'draft.submit', target, details: { revision: 1, releaseNote: true } }), names)).toEqual({ what: 'Priya submitted the draft of version 2 of Loan book for review', more: 'With a release note' });
+    expect(eventWords(event({ action: 'draft.return', target, details: { revision: 1 } }), names).what).toBe('Priya asked for changes to the draft of version 2 of Loan book');
+  });
   it('has words for every action, and leaves no gap', () => {
     for (const action of AUDIT_ACTIONS) expect(eventWords(event({ action, target: { kind: 'version', id: 'x', version: 1 } }), names).what, action).not.toMatch(/\[object|^\s|\s{2}/);
   });

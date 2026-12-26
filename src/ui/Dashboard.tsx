@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, sourceShownFor, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
 import { partWords } from '../core/chartParts';
-import { optionLabel } from '../core/brief';
+import { isAssumed, optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
 import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
@@ -252,7 +252,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const visible = tiles.filter((t) => !settings(t).hidden);
   const hidden = tiles.filter((t) => settings(t).hidden);
   const product = useApp((s) => s.product);
-  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => f.affectsNumbers && f.status !== 'confirmed' && !isChecked(product, f.id));
+  const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => isAssumed(f, isChecked(product, f.id)));
   const failed = checks.filter((c) => c.status === 'failed').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
