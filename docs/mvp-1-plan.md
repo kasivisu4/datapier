@@ -506,7 +506,7 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 - [x] **(new)** Promote records the source, the query and when the data was pulled
 - [x] **(new)** Choose columns, charts, questions and notes in Promote. Left-out columns never leave the browser
 - [x] Reviewed questions: the engineer keeps an answer, checks its spec and the SQL compiled from it, and publishes it
-- [x] "Verify & Publish", recording who and when. Only a person can do it, never an agent
+- [x] "Verify & Publish" (now "Approve & Publish"), recording who and when. Only a person can do it, never an agent
 - [x] Readers open the published version by signing in, and can't open drafts
 - [x] The three footers, with details on click
 - [x] **(new)** The dashboard header shows who verified it, with their avatar and the version
@@ -526,21 +526,21 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 
 #### Added to phase 2: maker and checker
 
-**Decided on 25 December 2026, after the checkpoints below were built. Not implemented yet.** The rules are [22 to 28 in ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#maker-and-checker), with [open questions](./adr/0004-phase-2-publishing-and-metadata.md#from-maker-and-checker-rules-22-to-28) where they meet what is built. The four roles don't change. Work is tracked in [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) and [#53](https://github.com/kasivisu4/datapier/issues/53).
+**Decided on 25 December 2026, after the checkpoints below were built, and built the same day in a pull request of its own.** The rules are [22 to 28 in ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#maker-and-checker), with [open questions](./adr/0004-phase-2-publishing-and-metadata.md#from-maker-and-checker-rules-22-to-28) where they meet what is built. The four roles don't change. Work is tracked in [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) and [#53](https://github.com/kasivisu4/datapier/issues/53).
 
 A **Review Artifact**, made automatically and frozen with each version:
 
-- [ ] **(new)** Data and PII manifest: columns included and left out, with left-out PII highlighted; row count; where the data came from; the snapshot's SHA-256; and what changed since v(N-1)
-- [ ] **(new)** Every chart spec and reviewed question spec, beside the exact compiled SQL that runs when it is read
-- [ ] **(new)** Pre-flight checks, each pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts, stale takeaways
+- [x] Data and PII manifest: columns included and left out, with left-out PII highlighted; row count; where the data came from; the snapshot's SHA-256; and what changed since v(N-1)
+- [x] Every chart spec and reviewed question spec, beside the exact compiled SQL that runs when it is read
+- [x] Pre-flight checks, each pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts, stale takeaways
 
 The flow and its confirmations:
 
-- [ ] **(new)** Maker, "Submit for review": an optional short release note ("What changed in v2"), and a confirmation of what is uploaded, before it is
-- [ ] **(new)** Checker, "Approve & Publish" or "Request changes": an Engineer approves, or sends the draft back to the maker with a short note
-- [ ] **(new)** A last confirmation in plain English right before publishing, such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs"
-- [ ] **(new)** "Publish to public": the Owner types the Data Product's name first
-- [ ] **(new)** A sign-off record that never changes: maker, checker, timestamp, `self_verified`, release note, snapshot hash and compiled SQL hash. Checking your own work stays allowed
+- [x] Maker, "Submit for review": an optional short release note ("What changed in v2"), and a confirmation of what is uploaded, before it is
+- [x] Checker, "Approve & Publish" or "Request changes": an Engineer approves, or sends the draft back to the maker with a short note
+- [x] A last confirmation in plain English right before publishing, such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs"
+- [ ] "Publish to public": the Owner types the Data Product's name first
+- [x] A sign-off record that never changes: maker, checker, timestamp, `self_verified`, release note, snapshot hash and compiled SQL hash. Checking your own work stays allowed
 
 Not in phase 2: a strict four-eyes setting and exported compliance packets. Both are in [phase 3](#phase-3-review).
 
@@ -562,7 +562,7 @@ Milestone: [Phase 2: Publish and read](https://github.com/kasivisu4/datapier/mil
 | PR 7 | Reading a published version in Brief | PR 6 | [#58](https://github.com/kasivisu4/datapier/issues/58) |
 | PR 8 | Owner controls: withdraw, publish to public, purge, audit log | PR 7 | [#59](https://github.com/kasivisu4/datapier/issues/59) |
 | PR 10 | Security review, and the whole flow checked | PR 8 | [#61](https://github.com/kasivisu4/datapier/issues/61) |
-| Added, not built yet | [Maker and checker](#added-to-phase-2-maker-and-checker) | PR 8 | [#53](https://github.com/kasivisu4/datapier/issues/53), [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) |
+| Added | [Maker and checker](#added-to-phase-2-maker-and-checker) | PR 8 | [#53](https://github.com/kasivisu4/datapier/issues/53), [#57](https://github.com/kasivisu4/datapier/issues/57), [#59](https://github.com/kasivisu4/datapier/issues/59) |
 
 There is no PR 9. It was a hosted model for typed questions, dropped from phase 2 ([#60](https://github.com/kasivisu4/datapier/issues/60), decision 2).
 

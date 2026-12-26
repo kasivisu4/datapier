@@ -33,8 +33,12 @@ export async function checkDemo(app, driver) {
   await see('is a draft', 20_000);
   await inDialog('Open the draft in Build');
   await see('Draft of version 1 by you', 20_000);
-  await click('Verify & Publish…');
-  await inDialog('Verify & Publish');
+  await click('Submit for review…');
+  await see('so nothing is uploaded');
+  await until('the review to be made', () => page.eval(`document.querySelectorAll('dialog[open] [data-preflight]').length === 5`), 20_000);
+  await inDialog('Submit for review');
+  await click('Approve & Publish…');
+  await inDialog('Approve & Publish');
   await until('the published version', () => page.eval(`!!document.querySelector('[data-verified-by]')`), 25_000);
   must('it has no link to copy: nobody else could open it', !(await says('Copy link')));
   await shot('3-published');

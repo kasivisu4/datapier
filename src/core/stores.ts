@@ -4,6 +4,7 @@
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
 import type { Origin, ProductMetadata } from './metadata';
+import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
 import type { ActorKind, Role } from './roles';
 
 /**
@@ -50,15 +51,48 @@ export interface ListedConnection { id: string; name: string; url: string }
 /** Which draft, and how it was when you last saw it. */
 export interface DraftAt { productId: string; revision: number }
 
+/** Who did something, and when. */
+export interface Signed { by: Person; at: string }
+
+/** The record of one publication. It never changes, and stays when the version's data is deleted. */
+export interface SignOff {
+  /** Who submitted it. */
+  maker: Person;
+  /** Who approved and published it. */
+  checker: Person;
+  at: string;
+  /** The checker had also submitted it, or written some of it. */
+  selfVerified: boolean;
+  releaseNote?: string;
+  snapshotSha256: string;
+  /** Of the text of all its compiled SQL. */
+  sqlSha256: string;
+}
+
+/** What was put before the checker, for who may read drafts. A version published before there were any has none. */
+export interface VersionReview {
+  artifact: ReviewArtifact | null;
+  /** Evidence, which nothing runs. Null once the version's data was deleted. */
+  sql: SqlEvidence[] | null;
+  sqlSha256: string | null;
+  /** Null for a draft. */
+  signOff: SignOff | null;
+}
+
 export interface DraftVersion extends ProductContent {
   productId: string;
   /** The number it gets when it is published. */
   version: number;
   /** Goes up with every change to what it holds. */
   revision: number;
+  /** Waiting for a checker, with a Review Artifact. Saving a change takes it back: what is published is what was submitted. */
   submitted: boolean;
   author: Person;
   updatedAt: string;
+  /** Who submitted it last, and what they said is new. It stays when changes are asked for. */
+  submission?: Signed & { releaseNote?: string };
+  /** What a checker asked to change last. */
+  changes?: Signed & { note: string };
   /** What an engineer has checked. A check goes when what it was of changes. */
   reviews: Review[];
 }
@@ -85,7 +119,7 @@ export interface ProductLine {
   /** Newest first: the ones you may read, and from Engineer up every one there was. */
   versions: VersionLine[];
   /** Its draft, when you may read it. */
-  draft?: { version: number; revision: number; submitted: boolean; author: Person };
+  draft?: { version: number; revision: number; submitted: boolean; /** A checker asked for changes, and it wasn't submitted again. */ returned: boolean; author: Person };
 }
 
 export interface MetadataStore {
@@ -122,19 +156,24 @@ export interface MetadataStore {
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
   getDraft(productId: string): Promise<DraftVersion>;
   saveDraft(ask: Ask, at: DraftAt, content: ProductContent): Promise<DraftAt>;
-  submitForReview(ask: Ask, at: DraftAt): Promise<void>;
+  /** Freezes its Review Artifact. Refused when that is of something else than the draft holds. */
+  submitForReview(ask: Ask, at: DraftAt, given: Submission): Promise<void>;
+  /** Sends a submitted draft back to its maker, with a note. For who may check it. */
+  requestChanges(ask: Ask, at: DraftAt, note: string): Promise<void>;
+  /** The review of a submitted draft, or of a version whatever became of it. */
+  getReview(productId: string, version: number): Promise<VersionReview>;
   /** An engineer checked this, or with `ok: false` takes the check back. */
   recordReview(ask: Ask, at: DraftAt, item: ReviewItem, ok: boolean): Promise<void>;
   /** A product that was never published goes with its draft. */
   deleteDraft(ask: Ask, at: DraftAt): Promise<void>;
 
-  /** Makes the draft the version readers see. Every question in it has to be checked. */
+  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked. */
   publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
   /** The newest version that can be read, or this one. */
   getPublished(productId: string, version?: number): Promise<PublishedVersion>;
   /** Readers get the one before, if there is one. */
   withdraw(ask: Ask, productId: string, version: number): Promise<void>;
-  /** Deletes a version's data for good. The record of it stays. A file another version uses is kept, and counted. */
+  /** Deletes a version's data and its SQL for good. The sign-off and the hashes stay. A file another version uses is kept, and counted. */
   purge(ask: Ask, productId: string, version: number): Promise<{ files: number; filesKept: number }>;
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
@@ -202,6 +241,9 @@ export const reviewsThatHold = (reviews: Review[], before: ProductContent, after
   const there = new Set(reviewItems(after).map((r) => `${r.kind} ${r.item}`));
   return reviews.filter((r) => there.has(`${r.kind} ${r.item}`) && seen(before, r) === seen(after, r));
 };
+
+/** A checker asked for changes, and nobody submitted it again since. */
+export const isReturned = (d: Pick<DraftVersion, 'submitted' | 'submission' | 'changes'>) => !d.submitted && !!d.changes && (!d.submission || d.changes.at >= d.submission.at);
 
 /** The questions nobody has checked: a published one says "Verified by", so none may be left. */
 export const uncheckedQuestions = (d: Pick<DraftVersion, 'metadata' | 'reviews'>) =>

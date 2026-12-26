@@ -2,7 +2,8 @@
 // and turns its answers into the errors of core/stores.ts. Data is sent only by `snapshots.save`.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readMetadata } from '../core/metadata';
-import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SavedWork, type SnapshotStore, type StoreProblem, type Stores } from '../core/stores';
+import { readSql } from '../core/reviewArtifact';
+import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SavedWork, type SnapshotStore, type StoreProblem, type Stores, type VersionReview } from '../core/stores';
 
 export type StoresClient = Pick<SupabaseClient, 'rpc' | 'storage'>;
 
@@ -80,7 +81,9 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(r.workspaceId, r.loose);
       return { productId, revision: r.revision };
     },
-    submitForReview: (ask, { productId, revision }) => act('submit_draft', ask, { product: productId, revision }),
+    submitForReview: (ask, { productId, revision }, { artifact, sql, releaseNote }) => act('submit_draft', ask, { product: productId, revision, artifact, evidence: sql, ...(releaseNote ? { note: releaseNote } : {}) }),
+    requestChanges: (ask, { productId, revision }, note) => act('request_changes', ask, { product: productId, revision, note }),
+    async getReview(product, version) { const { sql, ...review } = await rpc<Omit<VersionReview, 'sql'> & { sql: string | null }>('get_review', { product, version }); return { ...review, sql: sql === null ? null : readSql(sql) }; },
     recordReview: (ask, { productId, revision }, { kind, item }, ok) => act('record_review', ask, { product: productId, revision, kind, item, ok }),
     async deleteDraft(ask, { productId, revision }) {
       const r = await act<{ workspaceId: string; loose: string[] }>('delete_draft', ask, { product: productId, revision });

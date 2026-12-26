@@ -1,16 +1,19 @@
 // Checking a draft in Build before it is published: each question with its SQL, each piece of writing, and where the
-// data came from. Then the last look, and Verify & Publish.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { hasChanges } from '../app/products';
+// data came from. Then the last look, and Approve & Publish.
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { hasChanges, loadProducts, useProducts } from '../app/products';
 import { iMay, useAccount, useWorkspace } from '../app/person';
 import { compileContext, showAnswer, useApp, usePack } from '../app/store';
 import { compileQuestion } from '../spec/compile';
 import { reviewItems, uncheckedQuestions, type DraftVersion, type ReviewItem } from '../core/stores';
+import { preflightWords, publishWords } from '../core/reviewArtifact';
 import { run } from '../tools';
 import { AutoChart } from './Charts';
 import { Button, cx } from './primitives';
 import { AnswerSource } from './SqlBlock';
 import { useWidth } from './width';
+import { Dialog } from './Dialog';
+import { useReview } from './VersionReview';
 import { Problem, useAct } from './Welcome';
 import { int } from './format';
 
@@ -26,10 +29,12 @@ import { int } from './format';
  * A check goes when what it was of changes. [[Preview]] shows the draft as a Viewer will see it.
  */
 
-/** @guide products 30 Verify and publish
- * [[Verify & Publish]] makes the draft version 1, then 2 and so on, with your name on it. Everyone in the workspace can read it from then on, and it never changes again.
+/** @guide products 30 Approve and publish
+ * [[Approve & Publish…]] makes a submitted draft version 1, then 2 and so on, with your name on it. A last dialog says in one line what is published, who can read it, how many columns that may say who someone is were left out, and how many questions were reviewed. From then on it never changes.
  *
- * Every question has to be checked first. Definitions and words you haven't checked don't stop you, but they are counted before you publish, and readers see such definitions as assumed. If you also wrote part of the draft, readers are told that too.
+ * Every publication leaves a **sign-off** that nobody can change: who submitted it, who approved it and when, the release note, and fingerprints of the data and the SQL. You may do both parts yourself, for a team too small for a second person, and the sign-off then says so.
+ *
+ * Every question has to be checked first. Definitions and words you haven't checked don't stop you, nor does a failed pre-flight check, but they are listed before you publish, and readers see such definitions as assumed. If you also wrote part of the draft, readers are told that too.
  */
 
 export const useDraft = (): DraftVersion | null => useApp((s) => (s.product?.kind === 'draft' ? s.product.at : null));
@@ -83,7 +88,7 @@ export function DraftChecks() {
           <li key={w.id} className="flex items-start gap-4 py-2.5"><div className="min-w-0 flex-1"><p className="text-[12px] text-muted">{w.where}</p><p className="whitespace-pre-wrap break-words text-[13px]">{w.text}</p></div>{checks && <CheckIt kind="text" item={w.id} label={`"${w.text.slice(0, 40)}"`} />}</li>
         ))}</ul>
       </Card>
-      {origin && (
+      {origin && (origin.address || origin.query || origin.notes) && (
         <Card title="Where the data came from" says="Only for the people who make and check drafts. Nothing runs this query.">
           <div className="space-y-2 text-[13px]">
             {origin.address && <p className="break-all font-mono text-[12px]">{origin.address}</p>}
@@ -125,35 +130,39 @@ function Question({ id, checks }: { id: string; checks: boolean }) {
 // ---------- The last look ----------
 
 export function PublishDialog({ onClose }: { onClose: () => void }) {
-  const draft = useDraft()!, team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, rows = useApp((s) => s.profile?.rows);
+  const draft = useDraft()!, { review, problem } = useReview(draft.productId, draft.version, draft.submission?.at), open = useProducts((s) => !!s.lines.find((l) => l.id === draft.productId)?.public), team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, rows = useApp((s) => s.profile?.rows);
   const { busy, error, act } = useAct();
-  const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => { box.current?.showModal(); }, []);
+  // An Owner may have made it public since.
+  useEffect(() => { void loadProducts(); }, []);
   // A definition nobody set says nothing to check.
   const unset = new Set(draft.metadata.brief.filter((f) => f.value === null).map((f) => f.id)), counts = (r: ReviewItem) => r.kind !== 'definition' || !unset.has(r.item);
   const all = reviewItems(draft).filter(counts), done = (kind: ReviewItem['kind']) => draft.reviews.filter((r) => r.kind === kind && counts(r)).length, of = (kind: ReviewItem['kind']) => all.filter((r) => r.kind === kind).length;
-  const waiting = uncheckedQuestions(draft);
+  const waiting = uncheckedQuestions(draft), artifact = review?.artifact;
+  // The checks of the data are told from the ones that ran now, with why.
+  const wrong = artifact?.preflight.filter((l) => l.result === 'fail' && l.id !== 'checks') ?? [];
   const line = (kind: ReviewItem['kind'], what: string, left: string) => {
     const n = done(kind), total = of(kind);
     if (!total) return null;
     return <li className="flex gap-3 py-2"><span aria-hidden className={cx('w-4 shrink-0', n === total ? 'text-good' : 'text-warn')}>{n === total ? '✓' : '!'}</span><span className="min-w-0">{n} of {total} {what} checked{n < total && <span className="block text-[12px] text-muted">{left}</span>}</span></li>;
   };
   return (
-    <dialog ref={box} aria-label={`Verify and publish version ${draft.version}`} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} className="m-auto w-[calc(100vw-32px)] max-w-[520px] rounded-xl border border-line bg-panel p-6 text-ink shadow-xl backdrop:bg-black/30">
-      <h2 className="text-[16px] font-semibold">Verify and publish version {draft.version}?</h2>
+    <Dialog title={`Approve and publish version ${draft.version}?`} busy={busy} onClose={onClose} actions={<>
+      <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button variant="primary" disabled={busy || !!waiting.length || !artifact} onClick={() => void act(() => run('product.publish', {})).then((ok) => ok && onClose())}>{busy ? 'Publishing…' : 'Approve & Publish'}</Button>
+    </>}>
+      {artifact && <p data-publishing className="mt-2 text-[13px] font-medium">{publishWords({ version: draft.version, audience: open ? 'to the public' : `to ${team}`, artifact, questions: done('question') })}</p>}
+      {problem && <Problem>{problem}</Problem>}
       <ul className="mt-3 divide-y divide-line text-[13px]">
         {line('question', of('question') === 1 ? 'question' : 'questions', `Check ${waiting.map((q) => `“${q.question}”`).join(', ')} first.`)}
         {line('definition', 'definitions and column matches', 'Readers will see the others as assumed.')}
         {line('text', 'headings, texts and takeaways', 'Read the others: they may be about older data.')}
         {failed > 0 && <li className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">!</span><span>{failed} failed {failed === 1 ? 'check' : 'checks'} of the data{failing.map((c) => <span key={c.id} className="block text-[12px] text-ink-2">{c.label}{c.detail && `: ${c.detail}`}</span>)}<span className="block text-[12px] text-muted">Readers will see this too.</span></span></li>}
+        {wrong.map((l) => <li key={l.id} className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">✕</span><span className="min-w-0">{preflightWords(l)}<span className="block break-words text-[12px] text-muted">{l.items.join(', ')}</span></span></li>)}
       </ul>
-      <p className="mt-3 border-t border-line pt-3 text-[13px] leading-[1.55] text-ink-2">Everyone in {team} will be able to read all {int(rows)} rows of it, under your name. A published version never changes: a mistake is corrected in the next one.</p>
-      {mine(draft.author.userId) && <p className="mt-2 text-[13px] text-warn">You made this draft yourself, and readers will be told so. Someone else may see what you missed.</p>}
+      <p className="mt-3 border-t border-line pt-3 text-[13px] leading-[1.55] text-ink-2">{open ? <><b className="font-medium text-ink">This goes to the public.</b> Anyone who signs in to DataPier and has the link</> : `Everyone in ${team}`} will be able to read all {int(rows)} rows of it, under your name. A published version never changes: a mistake is corrected in the next one.</p>
+      {mine(draft.author.userId) ? <p className="mt-2 text-[13px] text-warn">You made this draft yourself, and readers will be told so. Someone else may see what you missed.</p>
+        : draft.submission && mine(draft.submission.by.userId) && <p className="mt-2 text-[13px] text-warn">You submitted this draft yourself, and the sign-off will say so.</p>}
       {error && <Problem>{error}</Problem>}
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={busy || !!waiting.length} onClick={() => void act(() => run('product.publish', {})).then((ok) => ok && onClose())}>{busy ? 'Publishing…' : 'Verify & Publish'}</Button>
-      </div>
-    </dialog>
+    </Dialog>
   );
 }

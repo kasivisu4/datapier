@@ -11,6 +11,7 @@ import { query } from '../engine/duckdb';
 import { isChecked } from '../app/products';
 import { assumedWords, isAssumed } from '../core/brief';
 import { CheckIt, DraftChecks, useChecks } from './Checking';
+import { ReviewOfVersion } from './VersionReview';
 import { Button, cx } from './primitives';
 import { int } from './format';
 
@@ -55,6 +56,7 @@ export function ReviewPanel() {
   return (
     <div className="space-y-4">
       {product?.kind === 'published' && <p data-read-only className="text-[13px] text-ink-2">Version {product.at.version} is published, so nothing here can be changed. To correct it, click <b className="font-medium text-ink">Edit in a new version</b>.</p>}
+      <ReviewOfVersion />
       <section aria-label="Datasets" className="card flex items-center gap-6 px-4 py-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-3">
         <div className="w-40 shrink-0">
           <h2 className="text-[13px] font-semibold">Datasets</h2>

@@ -11,11 +11,12 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
 import { REVIEW_KINDS } from '../core/audit';
+import { MAX_NOTE } from '../core/reviewArtifact';
 import type { ReviewKind } from '../core/stores';
 import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
@@ -1381,12 +1382,19 @@ const product = {
     args: () => s.object({}) as never,
     run: () => saveDraft(),
   }),
-  'product.submit': defineTool<Record<string, never>, ToolContext>({
+  'product.submit': defineTool<{ releaseNote?: string }, ToolContext>({
     id: 'product.submit', ...person, effect: 'meaning',
     keywords: ['submit for review', 'ask for review'],
-    summary: 'Say that the open draft is ready for an Engineer to check.',
-    args: () => s.object({}) as never,
-    run: () => submitDraft(),
+    summary: 'Submit the open draft for review, with a review DataPier makes of it: its columns, what changed, its SQL and what may be wrong. It has to be submitted before it can be published.',
+    args: () => s.object({ releaseNote: s.string({ maxLength: MAX_NOTE }) }, ['releaseNote']),
+    run: ({ releaseNote }) => submitDraft(releaseNote),
+  }),
+  'product.requestChanges': defineTool<{ note: string }, ToolContext>({
+    id: 'product.requestChanges', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['request changes', 'send back'],
+    summary: 'Send the open draft back to who submitted it, with a note on what to change.',
+    args: () => s.object({ note: s.string({ minLength: 1, maxLength: MAX_NOTE }) }),
+    run: ({ note }) => requestChanges(note),
   }),
   'product.deleteDraft': defineTool<{ product: string }, ToolContext>({
     id: 'product.deleteDraft', ...person, effect: 'meaning',
@@ -1439,8 +1447,8 @@ const product = {
   }),
   'product.publish': defineTool<Record<string, never>, ToolContext>({
     id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
-    keywords: ['verify and publish'],
-    summary: 'Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.',
+    keywords: ['approve and publish', 'verify and publish'],
+    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.',
     args: () => s.object({}) as never,
     run: () => publishDraft(),
   }),

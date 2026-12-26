@@ -180,19 +180,19 @@ A Question spec an engineer has checked, with the SQL compiled from it, and publ
 _Avoid_: Saved question, FAQ
 
 **Maker** and **Checker**:
-The two parts people play on one Version: the Maker submits the Draft for review, and the Checker approves and publishes it or requests changes. They are not Roles. One person may be both, and the Sign-off then says so. _Decided for phase 2, not built yet._
+The two parts people play on one Version: the Maker submits the Draft for review, and the Checker approves and publishes it or requests changes. They are not Roles. One person may be both, and the Sign-off then says so.
 _Avoid_: Author and approver (as Roles), Admin
 
 **Review artifact**:
-What DataPier writes down about a Version for its Checker, frozen with it: the data and PII manifest, every spec with its compiled SQL, and the Pre-flight checks. It is evidence: numbers are never run from it. _Decided for phase 2, not built yet._
+What DataPier writes down about a Version for its Checker, frozen with it: the data and PII manifest, every spec with its compiled SQL, and the Pre-flight checks. It is evidence: numbers are never run from it.
 _Avoid_: Compliance packet (a phase 3 export of it), report, review (a single check)
 
 **Pre-flight check**:
-One line of a Review artifact that says pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts or stale takeaways. _Decided for phase 2, not built yet._
+One line of a Review artifact that says pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts or stale takeaways.
 _Avoid_: Check (which tests numbers against the data or the Brief)
 
 **Sign-off**:
-The record of one publication, which never changes: Maker, Checker, time, whether they checked their own work, release note, and the hashes of the Snapshot and the compiled SQL. _Decided for phase 2, not built yet._
+The record of one publication, which never changes: Maker, Checker, time, whether they checked their own work, release note, and the hashes of the Snapshot and the compiled SQL.
 _Avoid_: Audit event (which holds no free text), approval
 
 **Audit event**:

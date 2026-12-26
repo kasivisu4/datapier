@@ -35,8 +35,11 @@ export async function checkProducts(app, driver) {
   const file = [...cloud.snapshots.values()][0], rows = gunzipSync(Buffer.from(file.bytes ?? file)).toString().trim().split('\n').map((r) => r.split(','));
   must(`every row has only the chosen columns, such as ${rows[0].join()}`, rows.length === 57282 && rows.every((r) => r.length === 8));
   must('no state and no rate is in it', !rows.some((r) => r.some((v) => /^"([A-Z]{2}|\d+\.\d+)"$/.test(v))));
+  // The names of the columns left out go to the Engineers, and nothing else about them.
+  const names = '"leftOut":[{"name":"int_rate"},{"name":"addr_state"}]', all = cloud.requests.slice(whole).map((r) => r.sent).join();
+  must('the names of the columns left out were sent, and only the names', all.includes(names));
   const sent = cloud.requests.slice(whole).filter((r) => r.path.endsWith('create_draft')).map((r) => r.sent).join()
-    .replace('{"id":"int_rate","value":null', ''); // The lending pack's own name for a role, which is empty here.
+    .replace('{"id":"int_rate","value":null', '').replace(names, ''); // The lending pack's own name for a role, which is empty here.
   for (const word of ['addr_state', 'int_rate', 'SELECT', '"rows":[', 'nullPct', 'evidence']) must(`what was saved with it has no ${word}`, !sent.includes(word));
   await shot('4-made');
 
@@ -59,7 +62,9 @@ export async function checkProducts(app, driver) {
   await click('Save changes');
   await see('Saved.');
   await shot('6-saved');
-  await click('Submit for review');
+  await click('Submit for review…');
+  await until('the review', () => page.eval(`document.querySelectorAll('dialog[open] [data-preflight]').length === 5`), 20_000);
+  await clickOn(page, 'Submit for review, in the dialog', `[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Submit for review' && !b.disabled)`);
   await see('Waiting for an Engineer to check it');
   await click('Close');
   await until("the person's own dashboard to come back", async () => (await titles()) === before, 20_000);

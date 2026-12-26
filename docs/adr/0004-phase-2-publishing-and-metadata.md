@@ -37,7 +37,7 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 | --- | --- |
 | Viewer | Work on their own data in Explore. Read published versions, run reviewed questions, ask their own. Never sees Build or a draft |
 | Analyst | Promote; edit, submit and delete their own drafts |
-| Engineer | Review any draft, preview as an executive, confirm definitions, review questions, list shared connections (the address, never a password), Verify & Publish |
+| Engineer | Review any draft, preview as an executive, confirm definitions, review questions, list shared connections (the address, never a password), Approve & Publish, Request changes |
 | Owner | Manage members and roles, withdraw a version, Publish to public, view the audit log, purge a version's data, override a blocking error, delete any draft, delete the workspace |
 
 9. **The database decides,** from the members table, on every request. The app's own checks are only for showing the right buttons.
@@ -65,7 +65,7 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 
 ### Maker and checker
 
-**Added to phase 2 on 25 December 2026, after the rest was built. Not implemented yet:** nothing in rules 22 to 28 is in the code. "Today" below means the code as built.
+**Added to phase 2 on 25 December 2026, after the rest was built.** Rules 22 to 27 are built, with the [defaults below](#from-maker-and-checker-rules-22-to-28). Rule 28 is for phase 3.
 
 The **maker** submits a draft and the **checker** decides on it. They are parts someone plays on one version, not roles: the four roles stay as they are. An Analyst or above can be the maker, and an Engineer or Owner the checker.
 
@@ -79,6 +79,15 @@ The **maker** submits a draft and the **checker** decides on it. They are parts 
 26. **Publish to public asks the Owner to type the Data Product's name** before it becomes public.
 27. **Each publication leaves a sign-off record that never changes:** `maker`, `checker`, `timestamp`, `self_verified` (true or false), the release note, the snapshot hash and the hash of the compiled SQL. Checking your own work stays allowed in phase 2, for teams too small for a second person.
 28. **Left for phase 3:** a strict four-eyes setting ("Require a different reviewer"), and compliance packets exported as PDF or JSON.
+
+How it is built:
+
+- **The maker's browser makes the artifact,** when they submit. The database has no DuckDB, and no Edge Functions (rule 21), so it can't compile a spec or count a row. It checks what it can: the shape, the snapshot's hash, that the columns and specs are the ones in the draft, and it works out the hash of the SQL itself. So the row count, the pre-flight results and the SQL text are what the maker's app reports, not proof.
+- **Saving a draft takes it out of review.** Its artifact and SQL are removed, and it is submitted again. What is published is always what was submitted.
+- **The compiled SQL has a table of its own,** `sql_evidence`. No function runs it. The sign-off keeps its hash.
+- **The artifact, the SQL and the sign-off are for the people who may read a draft of that version.** Readers see "Verified by" as before.
+- **Request changes needs the permission to check a draft,** which an Engineer has. There is no new permission.
+- **Drafts submitted before this have no artifact,** so they are submitted again. Versions published before have no sign-off, and the app says so.
 
 ## Consequences
 
@@ -108,18 +117,18 @@ Each has a default that follows the locked decisions as written, so work can sta
 
 ### From maker and checker (rules 22 to 28)
 
-These are where the new rules meet a rule above, or the code as built. The defaults hold until Kasi decides.
+These are where the new rules meet a rule above, or the code as built. They are built with the defaults, which hold until Kasi decides.
 
 8. **May the Review Artifact hold SQL text?** Rules 1, 13 and 15 keep SQL out of the metadata and the audit log. Default: yes, as evidence, stored apart from both, for people who may read drafts. Nothing ever runs from it: readers still compile the specs. SQL can name values used in filters, as specs already do.
-9. **May the names of left-out columns be uploaded?** Today they never leave the browser, and only the columns that go in are stored. The manifest needs them. Default: the name and whether it may identify a person, never a value or a type, and Promote says so before uploading.
-10. **How are missing values recorded?** Column statistics are refused in the metadata. Default: the artifact stores the column's name and pass, warn or fail, not the percentage. The threshold isn't chosen.
+9. **May the names of left-out columns be uploaded?** Before this they never left the browser, and only the columns that go in were stored. The manifest needs them. Default: the name and whether it may identify a person, never a value or a type, and Promote says so before uploading.
+10. **How are missing values recorded?** Column statistics are refused in the metadata. Default: the artifact stores the column's name and pass, warn or fail, not the percentage. The thresholds are provisional: over half of the values missing warns, and all of them fails.
 11. **When is "before anything is uploaded"?** Today Promote uploads the data and asks for confirmation first, and Submit for review comes later and uploads nothing. Default: the confirmation stays in Promote, and Submit repeats what is already uploaded and who can read it.
-12. **Does a failed pre-flight check block publishing?** Today only an unchecked question does, and phase 3 brings errors that block. Default: the same in phase 2, and the last confirmation names each failure.
-13. **Must a draft be submitted before it is published?** Today an Engineer can publish a draft nobody submitted. Default: yes, and someone working alone does both steps.
-14. **Who is the maker when several people edited a draft?** Today a version is marked as the publisher's own work if they edited any of it. Default: the maker is whoever submitted it, and `self_verified` keeps today's wider meaning.
+12. **Does a failed pre-flight check block publishing?** Only an unchecked question does, and phase 3 brings errors that block. Default: the same in phase 2, and the last confirmation names each failure.
+13. **Must a draft be submitted before it is published?** Before this an Engineer could publish a draft nobody submitted. Default: yes, and someone working alone does both steps.
+14. **Who is the maker when several people edited a draft?** Today a version is marked as the publisher's own work if they edited any of it. Default: the maker is whoever submitted it, and `self_verified` is true if the publisher edited any of it or submitted it.
 15. **Where do the free-text notes go?** Audit events hold only fixed words. Default: the release note is in the sign-off record and the change note is with the draft; the audit events say only that they happened.
 16. **Is typing the name once enough?** Once a product is public, each later version is public as soon as an Engineer publishes it. Default: yes, and the last confirmation then says "to the public" instead of naming the workspace.
-17. **What does the button say?** Today it is "Verify & Publish", and readers see "Verified by". Default: the button becomes "Approve & Publish", and "Verified by" stays.
+17. **What does the button say?** It was "Verify & Publish", and readers see "Verified by". Default: the button becomes "Approve & Publish", and "Verified by" stays.
 18. **What does a purge leave?** Default: the sign-off record and the hashes stay, and the SQL text goes with the data.
 
 ## What the security review changed (25 December 2026)

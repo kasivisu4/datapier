@@ -3584,7 +3584,7 @@
     {
       "id": "product.submit",
       "group": "product",
-      "summary": "Say that the open draft is ready for an Engineer to check.",
+      "summary": "Submit the open draft for review, with a review DataPier makes of it: its columns, what changed, its SQL and what may be wrong. It has to be submitted before it can be published.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3592,7 +3592,34 @@
         "type": "object",
         "additionalProperties": false,
         "required": [],
-        "properties": {}
+        "properties": {
+          "releaseNote": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "product.requestChanges",
+      "group": "product",
+      "summary": "Send the open draft back to who submitted it, with a note on what to change.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
       }
     },
     {
@@ -3750,7 +3777,7 @@
     {
       "id": "product.publish",
       "group": "product",
-      "summary": "Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.",
+      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.",
       "effect": "meaning",
       "who": "person",
       "examples": [],

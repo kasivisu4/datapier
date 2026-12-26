@@ -1,18 +1,24 @@
-// Data Products in the Workspace that is open: making a draft from the dashboard, opening one, saving, submitting and
-// deleting it. Data leaves this browser only in `promoteNow`, and only the columns someone ticked.
+// Data Products in the Workspace that is open: making a draft from the dashboard, opening one, saving, submitting,
+// sending back, publishing and deleting it. Data leaves this browser only in `promoteNow`, and only the columns someone ticked.
 import { create } from 'zustand';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { MetadataError, toMetadata, type LeftOut, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
 import { quoteIdent } from '../core/pack';
 import { productIdIn, productLink } from '../core/share';
-import type { DraftVersion, ListedConnection, ProductContent, ProductLine, ReviewItem } from '../core/stores';
-import { writeSnapshot } from '../engine/duckdb';
+import { isAssumed } from '../core/brief';
+import { isBlock, type Tile } from '../core/layout';
+import { mayIdentify } from '../core/personal';
+import { makeReview, type Submission } from '../core/reviewArtifact';
+import { StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type ReviewItem } from '../core/stores';
+import { needsLine } from '../core/takeaway';
+import { query, writeSnapshot } from '../engine/duckdb';
+import { autoTitle, compileQuestion } from '../spec/compile';
 import { notesSent, offerOf, promote, renew, PromoteError, type Chosen, type Dashboard } from '../spec/promote';
 import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { iMay, useWorkspace } from './person';
-import { addChat, newId, openAnswers, openProduct, openWorkspace, pack, showAnswer, tiles, useApp, type Answer, type OpenProduct, type State } from './store';
+import { addChat, canDraw, compileContext, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
 import type { Doc } from '../core/edit';
@@ -72,7 +78,9 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
   const when = pulled && copy ? { ...pulled, at: new Date().toISOString() } : pulled;
   const made = make({ ...source, columns, ...(when ? { pulled: { ...when, ...(total && total > rows ? { totalRows: total } : {}) } } : {}) });
   const notes = last ? '' : notesSent(from.tiles, (wanted as Chosen).parts);
-  const origin: Origin = { ...(notes ? { notes } : {}), ...(s.pulled?.address ? { address: s.pulled.address } : {}), ...(s.pulled?.query ? { query: s.pulled.query } : {}) };
+  // Names only, so that who checks it sees what isn't in it.
+  const leftOut = from.profile.columns.filter((c) => !names.includes(c.name)).map((c) => ({ name: c.name, ...(mayIdentify(c) ? { personal: true as const } : {}) }));
+  const origin: Origin = { leftOut, ...(notes ? { notes } : {}), ...(s.pulled?.address ? { address: s.pulled.address } : {}), ...(s.pulled?.query ? { query: s.pulled.query } : {}) };
   const prepared = { ...made, file: new Uint8Array(await data.arrayBuffer()), rows, origin };
   if (useApp.getState().history.present !== from.doc) throw new PromoteError('The dashboard changed while its data was copied. Try again.');
   ready = { for: key, doc: from.doc, prepared };
@@ -173,9 +181,51 @@ export async function saveDraft() {
 /** The open draft, when what is on screen is what is stored. */
 const savedDraft = () => { const at = draftNow(); if (hasChanges()) throw new Error('Save your changes first.'); return at; };
 
-export async function submitDraft() {
+/** What a chart is called: the title someone gave it, or the one its spec makes. */
+export function chartTitle(t: Tile): string {
+  try { const spec = tileSpec(t); return spec.title || autoTitle(spec, compileContext()) || 'Untitled chart'; } catch { return t.patch.title || 'Untitled chart'; }
+}
+/** Whether a query runs on this data and gives any row. */
+const runs = (sql: string, what: string) => query(`SELECT count(*) AS n FROM (\n${sql}\n) AS q`, `Review: ${what}`).then(([r]) => Number(r?.n) > 0, () => false);
+/** The version readers have now, or none. */
+const lastOf = ({ productId, version }: DraftVersion) => (version === 1 ? undefined : stores().metadata.getPublished(productId).catch((e: unknown) => { if (e instanceof StoreError && e.problem === 'missing') return undefined; throw e; }));
+
+let reviewed: { of: DraftVersion; made: Submission } | null = null;
+/** The Review Artifact of the open draft and its SQL, worked out in this browser on the draft's own data. Nothing is sent. */
+export async function reviewNow(): Promise<Submission> {
   const at = savedDraft();
-  await stores().metadata.submitForReview(asked(), at);
+  if (reviewed?.of === at) return reviewed.made;
+  if (!useApp.getState().checks.length || useApp.getState().checks.some((c) => c.status === 'unchecked')) await runChecks();
+  const s = useApp.getState(), { profile, views, checks } = s, ctx = compileContext(pack().viewName), last = await lastOf(at), { brief } = s.history.present;
+  const charts = tiles().filter((t) => !isBlock(t)).map((t) => ({ kind: 'chart' as const, id: t.id, title: chartTitle(t), sql: sqlBehind(t), drawn: canDraw(t) }));
+  const questions = at.metadata.questions.map((q) => { const c = compileQuestion(q.chart, ctx, pack().viewName); return { kind: 'question' as const, id: q.id, title: q.question, sql: c.ok ? c.sql : null, drawn: c.ok }; });
+  const parts = await Promise.all([...charts, ...questions].map(async ({ drawn, ...p }) => ({ ...p, works: drawn && (!p.sql || await runs(p.sql, p.title)) })));
+  const { header } = s.history.present.layout, rows = writtenFor(views?.shown);
+  const made = makeReview({
+    metadata: at.metadata, sha256: at.snapshots[0].sha256, rows: profile!.rows, nullPct: Object.fromEntries(profile!.columns.map((c) => [c.name, c.nullPct])), leftOut: at.origin?.leftOut, parts, views: viewsBehind(), checks,
+    assumed: brief.order.map((id) => brief.fields[id]).filter((f) => isAssumed(f, isChecked(s.product, f.id))).map((f) => f.label),
+    otherRows: new Set([...(needsLine(header?.takeaway, rows) ? ['header'] : []), ...tiles().filter((t) => needsLine(t.takeaway, rows)).map((t) => t.id)]),
+    readAgain: new Set(at.reviews.filter((r) => r.kind === 'text').map((r) => r.item)),
+    ...(last ? { last: { version: last.version, metadata: last.metadata, sha256: last.snapshots[0].sha256 } } : {}),
+    titleOf: (t) => chartTitle(t as Tile), labelOf: (id) => brief.fields[id]?.label ?? id,
+  });
+  if (draftNow() !== at || hasChanges()) throw new Error('The draft changed while its review was made. Try again.');
+  reviewed = { of: at, made };
+  return made;
+}
+
+/** Puts the open draft before a checker, with its review. */
+export async function submitDraft(releaseNote?: string) {
+  const made = await reviewNow(), at = savedDraft();
+  await stores().metadata.submitForReview(asked(), at, { ...made, ...(releaseNote?.trim() ? { releaseNote } : {}) });
+  refreshed(await stores().metadata.getDraft(at.productId));
+  await loadProducts();
+}
+
+/** Sends the open draft back to who submitted it, saying what to change. */
+export async function requestChanges(note: string) {
+  const at = savedDraft();
+  await stores().metadata.requestChanges(asked(), at, note);
   refreshed(await stores().metadata.getDraft(at.productId));
   await loadProducts();
 }

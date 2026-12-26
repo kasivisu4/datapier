@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { hasChanges, loadProducts, useProducts } from '../app/products';
 import { iMay, roleIn, useAccount, useWorkspace } from '../app/person';
 import { PublishDialog } from './Checking';
+import { RequestChangesDialog, SubmitDialog } from './VersionReview';
 import { useApp } from '../app/store';
 import { LOCAL } from '../app/workspace';
 import { useConnection } from '../app/connection';
-import type { ProductLine } from '../core/stores';
+import { isReturned, type ProductLine } from '../core/stores';
 import { run } from '../tools';
 import { day, useTrust } from './Trust';
 import { productLink } from '../core/share';
@@ -20,7 +21,7 @@ import { Problem, useAct } from './Welcome';
  * Drafts are in the menu on the left, under Data Products. A draft opens in [[Build]], on the data it was made with, while your own work waits.
  *
  * - Its definitions and checks are in [[Build]], and its charts and words in [[Explore]]. Change them as you would your own, then [[Save changes]]. Its data and columns stay the ones you chose.
- * - [[Submit for review]] tells the Engineers it is ready.
+ * - [[Submit for review…]] tells the Engineers it is ready. If they ask for changes, their note is over the draft.
  * - [[Delete draft]] removes it and its uploaded data. An Analyst deletes their own, and an Owner any.
  * - [[Close]] goes back to your own work.
  *
@@ -45,7 +46,7 @@ const entriesOf = (lines: ProductLine[]): Entry[] => lines.flatMap((l) => {
   const live = l.versions.find((v) => v.state === 'published');
   return [
     ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}`, draft: false }] : []),
-    ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : 'Draft', draft: true }] : []),
+    ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : l.draft.returned ? 'To change' : 'Draft', draft: true }] : []),
   ];
 });
 const openEntry = (e: Entry) => (e.draft ? run('product.openDraft', { product: e.id }) : run('product.open', { product: e.id }));
@@ -141,7 +142,7 @@ function PublishedBar() {
 function DraftBar() {
   const product = useApp((s) => s.product)!, history = useApp((s) => s.history), reviewed = useApp((s) => s.reviewed), me = useAccount((s) => s.user?.id);
   useWorkspace(roleIn);
-  const [publishing, setPublishing] = useState(false), publishes = iMay('version.publish');
+  const [open, setOpen] = useState<'submit' | 'publish' | 'return' | null>(null), publishes = iMay('version.publish'), sendsBack = iMay('review.record');
   const [asking, setAsking] = useState<'delete' | 'close' | null>(null), [said, setSaid] = useState('');
   const { busy, error, act } = useAct();
   const changed = useMemo(() => hasChanges({ product, history, reviewed }), [product, history, reviewed]);
@@ -154,7 +155,7 @@ function DraftBar() {
   }, [changed]);
   if (product.kind !== 'draft') return null;
   const at = product.at, own = at.author.userId === me, may = (what: 'draft.save' | 'draft.submit' | 'draft.delete') => iMay(what, { own });
-  const doing = (what: () => Promise<{ ok: boolean; error?: string }>, done: string) => { setSaid(''); void act(what).then((ok) => ok && setSaid(done)); };
+  const returned = isReturned(at), who = at.changes?.by.userId === me ? 'You' : at.changes?.by.name;
   const save = () => run('product.saveDraft', {}).then((r) => {
     const out = r.ok ? (r.result as { leftOut: unknown[] }).leftOut.length : 0;
     if (r.ok) setSaid(out ? `Saved, without ${out === 1 ? 'one chart or note' : `${out} charts or notes`} that can't be in a Data Product.` : 'Saved.');
@@ -164,7 +165,7 @@ function DraftBar() {
     <section aria-label="Draft" className={BAR}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Draft of version {at.version}</b> by {own ? 'you' : at.author.name}
-          <span role="status" className="text-muted"> · {busy ? 'Working…' : changed ? 'Changes not saved' : said || (at.submitted ? 'Waiting for an Engineer to check it' : `Saved ${when(at.updatedAt)}`)}</span></p>
+          <span role="status" className="text-muted"> · {busy ? 'Working…' : changed ? (at.submitted ? 'Changes not saved. Saving them takes the draft out of review' : 'Changes not saved') : (!at.submitted && said) || (at.submitted ? 'Waiting for an Engineer to check it' : `Saved ${when(at.updatedAt)}`)}</span></p>
         {asking === 'delete' ? (
           <span role="alert" className="flex flex-wrap items-center gap-2">Delete this draft and its uploaded data? This can't be undone.
             <Button size="sm" variant="danger" disabled={busy} onClick={() => void act(() => run('product.deleteDraft', { product: at.productId }))}>Delete draft</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>Keep it</Button></span>
@@ -175,15 +176,21 @@ function DraftBar() {
           <span className="flex flex-wrap items-center gap-2">
             {changed && may('draft.save') && <Button size="sm" variant="primary" disabled={busy} onClick={() => void act(save)}>Save changes</Button>}
             {!changed && <Button size="sm" disabled={busy} title="See it as a Viewer will" onClick={() => void act(() => run('product.preview', { on: true }))}>Preview</Button>}
-            {!changed && publishes && <Button size="sm" variant="primary" disabled={busy} onClick={() => setPublishing(true)}>Verify & Publish…</Button>}
-            {!at.submitted && !changed && may('draft.submit') && <Button size="sm" variant={publishes ? 'ghost' : 'primary'} disabled={busy} onClick={() => doing(() => run('product.submit', {}), '')}>Submit for review</Button>}
+            {at.submitted && !changed && sendsBack && <Button size="sm" disabled={busy} onClick={() => setOpen('return')}>Request changes…</Button>}
+            {at.submitted && !changed && publishes && <Button size="sm" variant="primary" disabled={busy} onClick={() => setOpen('publish')}>Approve & Publish…</Button>}
+            {!at.submitted && !changed && may('draft.submit') && <Button size="sm" variant="primary" disabled={busy} onClick={() => setOpen('submit')}>Submit for review…</Button>}
             {may('draft.delete') && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking('delete')}>Delete draft</Button>}
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => (changed ? setAsking('close') : void run('product.close', {}))}>Close</Button>
           </span>
         )}
       </div>
       {error && <Problem>{error}</Problem>}
-      {publishing && <PublishDialog onClose={() => setPublishing(false)} />}
+      {at.changes && (returned || at.submitted) && (
+        <div data-changes className="mt-2 border-t border-line pt-2"><p className="text-ink-2">{returned ? <b className="font-medium text-ink">{who} asked for changes</b> : `${who} asked for changes before`} · {when(at.changes.at)}</p><p className="mt-0.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{at.changes.note}</p></div>
+      )}
+      {open === 'submit' && <SubmitDialog draft={at} onClose={() => setOpen(null)} />}
+      {open === 'publish' && <PublishDialog onClose={() => setOpen(null)} />}
+      {open === 'return' && <RequestChangesDialog draft={at} onClose={() => setOpen(null)} />}
     </section>
   );
 }
