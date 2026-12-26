@@ -5,12 +5,16 @@ import type { Role } from './roles';
 import { sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
 
 export interface StoresUnderTest {
+  /** The stores as this person sees them, who has an account from then on. */
   as(person: Person): Stores;
   /** Changes the bytes of a file where they are kept. */
   damage(workspaceId: string, sha256: string): void | Promise<void>;
 }
 
-const person = (userId: string): Person => ({ userId, name: `${userId} name` });
+/** One ID for each name used in a test: real ones are UUIDs. */
+const ids = new Map<string, string>();
+const uuid = (who: string) => { if (!ids.has(who)) ids.set(who, crypto.randomUUID()); return ids.get(who)!; };
+const person = (who: string): Person => ({ userId: uuid(who), name: `${who} name` });
 let asked = 0;
 const ask = (by?: Ask['by']): Ask => ({ requestId: `r${++asked}`, ...(by ? { by } : {}) });
 const bytes = (words: string) => new TextEncoder().encode(words);
@@ -52,7 +56,7 @@ async function team(make: () => StoresUnderTest | Promise<StoresUnderTest>) {
   const draft = async (given?: ProductContent, by = analyst, productId?: string) => by.metadata.createDraft(ask(), ws, given ?? await content(), productId);
   const publish = async (at: DraftAt, by = engineer) => { await by.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); return by.metadata.publish(ask(), at); };
   const events = () => owner.metadata.auditLog(ws);
-  return { cloud, ws, userId: (who: string) => `${who}-${id}`, owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
+  return { cloud, ws, userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
 }
 
 export function storesContract(name: string, make: () => StoresUnderTest | Promise<StoresUnderTest>) {
@@ -166,9 +170,9 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await t.viewer.metadata.removeMember(ask(), t.ws, t.userId('viewer'));
       expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain(t.userId('viewer'));
       expect((await t.events()).at(-1)).toMatchObject({ action: 'member.remove', roleAtTime: 'viewer', details: { left: true } });
-      await fails(t.owner.metadata.addMember(ask(), t.ws, { ...person(t.userId('analyst')), role: 'viewer' }), 'conflict');
+      await fails(t.owner.metadata.addMember(ask(), t.ws, { ...t.whom('analyst'), role: 'viewer' }), 'conflict');
       await fails(t.owner.metadata.addMember(ask(), t.ws, { ...person('new'), role: 'admin' as never }), 'invalid');
-      await fails(t.owner.metadata.setRole(ask(), t.ws, 'nobody', 'viewer'), 'missing');
+      await fails(t.owner.metadata.setRole(ask(), t.ws, uuid('nobody'), 'viewer'), 'missing');
     });
   });
 
@@ -242,7 +246,7 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(t.engineer.metadata.publish(ask(), at), 'invalid');
       expect(await t.publish(at)).toEqual({ version: 1 });
       const v = await t.viewer.metadata.getPublished(at.productId);
-      expect(v).toMatchObject({ version: 1, author: person(t.userId('analyst')), publishedBy: person(t.userId('engineer')), ownWork: false });
+      expect(v).toMatchObject({ version: 1, author: t.whom('analyst'), publishedBy: t.whom('engineer'), ownWork: false });
       await fails(t.engineer.metadata.getDraft(at.productId), 'missing');
     });
     it('say when someone verified what they had written, or changed', async () => {
@@ -339,8 +343,9 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       const before = await t.events();
       await fails(t.engineer.metadata.recordReview(ask(), at, { kind: 'question', item: 'Who is Jane Doe' }, true), 'invalid');
       expect((await t.engineer.metadata.getDraft(at.productId)).reviews).toEqual([]);
+      await t.cloud.as(person('new')).metadata.listWorkspaces();
       await fails(t.owner.metadata.addMember({ requestId: 'not an id' }, t.ws, { ...person('new'), role: 'viewer' }), 'invalid');
-      expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain('new');
+      expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain(uuid('new'));
       expect(await t.events()).toEqual(before);
     });
     it('holds nothing of what was saved, and can\'t be changed through what it gives back', async () => {

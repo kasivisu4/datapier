@@ -72,6 +72,9 @@ const metadata = s.object({
   questions: s.array(question, { maxItems: 200 }),
 }, ['groupings']);
 
+/** The same schema as JSON, for the database to check by (supabase/migrations). */
+export const METADATA_SCHEMA = metadata.json;
+
 /** Metadata as it may be stored. Throws, naming the field, on anything the schema doesn't list. */
 export function readMetadata(json: unknown): ProductMetadata {
   const v = (json as { v?: unknown } | null)?.v;

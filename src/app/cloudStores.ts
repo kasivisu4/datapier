@@ -1,0 +1,105 @@
+// The stores on Supabase. The database decides who may do what, on every request (supabase/migrations); this only asks,
+// and turns its answers into the errors of core/stores.ts. Data is sent only by `snapshots.save`.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { readMetadata } from '../core/metadata';
+import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SnapshotStore, type StoreProblem, type Stores } from '../core/stores';
+
+export type StoresClient = Pick<SupabaseClient, 'rpc' | 'storage'>;
+
+const BUCKET = 'snapshots';
+/** What the storage takes in one file. */
+export const MAX_SNAPSHOT_MB = 50;
+
+/** The database answers with an HTTP status after PT; the others are Postgres's own. */
+const PROBLEMS: Record<string, StoreProblem> = { PT404: 'missing', PT403: 'refused', PT409: 'conflict', PT422: 'invalid', '42501': 'refused', '22P02': 'missing' };
+/** Nothing was said about the action itself: it may be tried again. */
+export class Unreachable extends Error {}
+const unreachable = () => new Unreachable("Your workspace can't be reached. Check your connection and try again.");
+
+function refusal({ code, message }: { code?: string; message: string }): Error {
+  const problem = PROBLEMS[code ?? ''];
+  if (!problem) return /fetch|network|timed? ?out/i.test(message) ? unreachable() : new Error(message);
+  return new StoreError(problem, code!.startsWith('PT') ? message : problem === 'missing' ? "This isn't here, or you can't open it." : "You can't do that. Sign in again, or ask an Owner.");
+}
+
+export function cloudStores(client: () => Promise<StoresClient>): Stores {
+  async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const { data, error } = await (await client()).rpc(name, args);
+    if (error) throw refusal(error);
+    return data as T;
+  }
+  const act = <T = void>(name: string, { requestId, by = 'person' }: Ask, args: Record<string, unknown>) => rpc<T>(name, { request_id: requestId, acted_by: by, ...args });
+  const bucket = async () => (await client()).storage.from(BUCKET);
+
+  /** Deletes files nothing names any more. The action is done already, and nobody can open them, so a failure waits for `tidy`. */
+  const drop = async (workspaceId: string, files: string[]) => { if (files.length) await bucket().then((b) => b.remove(files.map((f) => `${workspaceId}/${f}`))).catch(() => {}); };
+  const tidy = (workspaceId: string) => void rpc<string[]>('loose_files', { workspace: workspaceId }).then((files) => drop(workspaceId, files)).catch(() => {});
+  const known = <T extends ProductContent>(v: T): T => ({ ...v, metadata: readMetadata(v.metadata) });
+  const content = ({ metadata, snapshots }: ProductContent) => ({ metadata, files: snapshots });
+
+  const metadata: MetadataStore = {
+    createWorkspace: (ask, name) => act('create_workspace', ask, { name }),
+    listWorkspaces: () => rpc('list_workspaces'),
+    async deleteWorkspace(ask, workspace) { await drop(workspace, (await act<{ loose: string[] }>('delete_workspace', ask, { workspace })).loose); },
+
+    listMembers: (workspace) => rpc('list_members', { workspace }),
+    addMember: (ask, workspace, m) => act('add_member', ask, { workspace, person: m.userId, person_name: m.name, new_role: m.role }),
+    setRole: (ask, workspace, person, role) => act('set_role', ask, { workspace, person, new_role: role }),
+    removeMember: (ask, workspace, person) => act('remove_member', ask, { workspace, person }),
+
+    listProducts: (workspace) => rpc('list_products', { workspace }),
+    async createDraft(ask, workspace, given, product) {
+      const made = await act<{ productId: string; revision: number; version: number }>('create_draft', ask, { workspace, ...content(given), ...(product ? { product } : {}) });
+      tidy(workspace);
+      return made;
+    },
+    getDraft: async (product) => known(await rpc('get_draft', { product })),
+    async saveDraft(ask, { productId, revision }, given) {
+      const r = await act<{ revision: number; workspaceId: string; loose: string[] }>('save_draft', ask, { product: productId, revision, ...content(given) });
+      await drop(r.workspaceId, r.loose);
+      return { productId, revision: r.revision };
+    },
+    submitForReview: (ask, { productId, revision }) => act('submit_draft', ask, { product: productId, revision }),
+    recordReview: (ask, { productId, revision }, { kind, item }, ok) => act('record_review', ask, { product: productId, revision, kind, item, ok }),
+    async deleteDraft(ask, { productId, revision }) {
+      const r = await act<{ workspaceId: string; loose: string[] }>('delete_draft', ask, { product: productId, revision });
+      await drop(r.workspaceId, r.loose);
+    },
+
+    publish: (ask, { productId, revision }) => act('publish_draft', ask, { product: productId, revision }),
+    getPublished: async (product, version) => known(await rpc('get_published', { product, ...(version === undefined ? {} : { wanted: version }) })),
+    withdraw: (ask, product, version) => act('withdraw_version', ask, { product, version }),
+    async purge(ask, product, version) {
+      const { workspaceId, loose, ...done } = await act<{ workspaceId: string; loose: string[]; files: number; filesKept: number }>('purge_version', ask, { product, version });
+      await drop(workspaceId, loose);
+      return done;
+    },
+    setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
+
+    auditLog: (workspace, { after = 0, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit }),
+  };
+
+  const snapshots: SnapshotStore = {
+    async save(workspaceId, bytes) {
+      if (bytes.length > MAX_SNAPSHOT_MB * 1024 * 1024) throw new StoreError('invalid', `This data is ${Math.ceil(bytes.length / 1024 / 1024)} MB after compression; a version can hold ${MAX_SNAPSHOT_MB} MB. Nothing was uploaded.`);
+      const file = bytes.slice(), hash = await sha256(file);
+      await rpc('check_upload', { workspace: workspaceId });
+      const { error } = await (await bucket()).upload(`${workspaceId}/${hash}`, new Blob([file], { type: 'application/gzip' }), { contentType: 'application/gzip', cacheControl: '0' });
+      // The same bytes are there already, which is as good.
+      if (error && !/already exists|duplicate/i.test(error.message)) throw /fetch|network/i.test(error.message) ? unreachable() : new StoreError('refused', "The data couldn't be uploaded. Try again.");
+      return { sha256: hash, bytes: file.length };
+    },
+    async open(workspaceId, hash) {
+      const { data, error } = await (await bucket()).download(`${workspaceId}/${hash}`);
+      if (error && /fetch|network/i.test(error.message)) throw unreachable();
+      if (error || !data) throw new StoreError('missing', "This data isn't here, or you can't open it.");
+      return checked(new Uint8Array(await data.arrayBuffer()), hash);
+    },
+    async delete(workspaceId, hash) {
+      await rpc('check_delete', { workspace: workspaceId, sha: hash });
+      const { error } = await (await bucket()).remove([`${workspaceId}/${hash}`]);
+      if (error) throw refusal(error);
+    },
+  };
+  return { metadata, snapshots };
+}

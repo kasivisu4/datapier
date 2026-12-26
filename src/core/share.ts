@@ -176,7 +176,7 @@ export const choices = s.array(s.object({ id: text(), value: s.nullable(text(100
 export const groupings = s.array(s.object({ column: text(1000), name: text(), groups: s.array(s.object({ name: text(), values: s.array(text(1000), { maxItems: 2000 }) }), { maxItems: MAX_GROUPS }) }), { maxItems: MAX_GROUPINGS });
 export const layoutOf = <T>(one: Schema<T>) => s.object({ tiles: s.array(one, { maxItems: 200 }), filters: s.array(filter, { maxItems: 100 }), header: s.object({ title: text(), takeaway }, ['title', 'takeaway']), rail: s.array(text(1000), { maxItems: MAX_CONTROLS }), controls: s.array(s.object({ column: text(1000), as: s.oneOf(CONTROL_IDS) }), { maxItems: MAX_CONTROLS }), presets, kpis: s.object({ all: s.oneOf(KPI_DETAIL_IDS), each: s.array(s.object({ kpi: text(), as: s.oneOf(KPI_DETAIL_IDS) }), { maxItems: 20 }) }, ['all', 'each']) }, ['filters', 'header', 'rail', 'controls', 'presets', 'kpis']);
 
-export const columnType: Schema<string> = { json: { type: 'string' }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
+export const columnType: Schema<string> = { json: { type: 'string', pattern: CSV_TYPE.source }, parse: (v, path = '') => (typeof v === 'string' && CSV_TYPE.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a type a link can hold.` }) };
 
 const shared = s.object({
   v: s.int(),
