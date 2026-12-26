@@ -42,7 +42,8 @@ export function BriefPanel() {
 }
 
 function FieldRow({ field: f }: { field: BriefField }) {
-  const checked = useApp((s) => isChecked(s.product, f.id));
+  // A published version is changed on your own screen, never confirmed.
+  const published = useApp((s) => s.product?.kind === 'published'), checked = useApp((s) => isChecked(s.product, f.id));
   return (
     <div className="rounded-md border border-line p-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -64,7 +65,7 @@ function FieldRow({ field: f }: { field: BriefField }) {
           {f.source === 'model' ? 'Model' : f.source === 'rule' ? 'Rule' : 'You'}: {f.reason}
         </p>
       )}
-      {f.status === 'assumed' && (
+      {f.status === 'assumed' && !published && (
         <button className="mt-1 cursor-pointer text-[11px] font-medium text-accent hover:underline" onClick={() => void run('brief.confirm', { field: f.id })}>
           Confirm
         </button>

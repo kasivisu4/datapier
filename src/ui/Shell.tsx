@@ -136,7 +136,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
       <MenuButton onMenu={onMenu} />
       <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
         <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{product?.title ?? fileName}</span>
-        {workspace === 'build' && <DraftPill />}
+        {workspace === 'build' && <StatePill />}
         {(product || (workspace !== 'build' && (workspace === 'brief' || profile?.live))) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
         {profile?.totalRows && workspace !== 'build' && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
@@ -169,11 +169,12 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
   );
 }
 
-/** How far this data is from ready, beside its name. */
-function DraftPill() {
+/** Whether it is published, and how far its data is from ready, beside its name. */
+export function StatePill() {
+  const product = useApp((s) => s.product), is = product?.kind === 'published' ? 'Published' : product?.at.submitted ? 'In review' : 'Draft';
   const checked = useApp((s) => s.checks.length > 0);
   const failed = useFlags().filter((f) => f.failed).length;
-  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">Draft{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
+  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
 }
 
 /** Build's tabs, over the page they change. */

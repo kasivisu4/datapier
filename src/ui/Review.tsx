@@ -54,6 +54,7 @@ export function ReviewPanel() {
 
   return (
     <div className="space-y-4">
+      {product?.kind === 'published' && <p data-read-only className="text-[13px] text-ink-2">Version {product.at.version} is published, so nothing here can be changed. To correct it, click <b className="font-medium text-ink">Edit in a new version</b>.</p>}
       <section aria-label="Datasets" className="card flex items-center gap-6 px-4 py-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-3">
         <div className="w-40 shrink-0">
           <h2 className="text-[13px] font-semibold">Datasets</h2>
@@ -158,25 +159,26 @@ function RowsKept() {
   );
 }
 
-/** A definition or a column match: what it is, the choice, where the choice came from, and Confirm while it is only assumed. */
+/** A definition or a column match: what it is, the choice, where the choice came from, and Confirm while it is only assumed. In a published version it is only read. */
 export function DefinitionRow({ field: f }: { field: BriefField }) {
-  const checks = useChecks();
+  const checks = useChecks(), published = useApp((s) => s.product?.kind === 'published'), checked = useApp((s) => isChecked(s.product, f.id));
   const from = f.source === 'model' ? 'Model' : f.source === 'rule' ? 'Rule' : 'You';
   return (
     <div className="flex items-start gap-3 border-t border-line py-2.5">
       <div className="min-w-0 flex-1">
         <p className="text-[13px]">{f.label}</p>
-        <select
+        {published ? <p className="mt-0.5 py-0.5 text-[12px] text-muted">{f.value == null ? 'Not set' : optionLabel(f)}</p> : <select
           aria-label={f.label} value={f.value ?? ''} title={f.reason && f.status !== 'confirmed' ? `${from}: ${f.reason}` : optionLabel(f)}
           onChange={(e) => void run('brief.set', { field: f.id, value: e.target.value })}
           className="-ml-1 mt-0.5 max-w-full cursor-pointer truncate rounded border border-transparent [field-sizing:content] bg-transparent py-0.5 text-[12px] text-muted hover:border-line hover:text-ink"
         >
           {f.value == null && <option value="">Not set</option>}
           {f.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-        </select>
+        </select>}
         {f.note && <p className="mt-1 text-[12px] text-warn">{f.note}</p>}
       </div>
-      {checks ? <CheckIt kind="definition" item={f.id} label={f.label} /> : f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
+      {published ? <span data-state className={cx('flex h-7 items-center text-[12px]', checked || f.status === 'confirmed' ? 'text-good' : 'text-muted')}>{checked ? '✓ Checked' : f.status === 'confirmed' ? '✓ Confirmed' : f.value == null ? 'Not set' : 'Assumed'}</span>
+        : checks ? <CheckIt kind="definition" item={f.id} label={f.label} /> : f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
         : <span className={cx('flex h-7 items-center text-[12px]', f.status === 'confirmed' ? 'text-good' : 'text-muted')}>{f.status === 'confirmed' ? '✓ Confirmed' : 'Not set'}</span>}
     </div>
   );
