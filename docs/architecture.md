@@ -621,6 +621,7 @@ The retrieval test set grows into a **task set**: a prompt, a starting dashboard
    - A check by an engineer goes when what it was of changes: new data drops all of them, other words only their own. A draft can't be published while a question is unchecked. Whether unchecked definitions and words block too is for the review screen to settle.
    - A withdrawn or purged version is a line in the history, from Engineer up, that nobody can open.
    - A file goes when no draft or version names it any more.
+   - People join by an invitation to their email address. It works only for the account with that address, confirmed, and their name comes from that account. Nothing is emailed: the Owner tells them.
    - On Supabase, writing goes only through one database function for each action, and reading follows row-level security. The functions lock the workspace, so its events have no gaps and two saves can't both win.
    - The database checks metadata by the same schema as the app: `METADATA_SCHEMA`, written into a migration. Changing the schema needs a new migration, and a test says so.
    - The database can't delete a stored file itself. It says which files nothing names now, and the app deletes them. Until then nobody can open them, and `loose_files` finds what was missed.

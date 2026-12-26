@@ -3,16 +3,16 @@
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
 import { MetadataError, readMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
-import { checked, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SnapshotStore, type Stores, type VersionLine } from './stores';
+import { checked, emailOf, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SnapshotStore, type Stores, type VersionLine } from './stores';
 
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[] }
 interface HeldVersion extends PublishedVersion { state: VersionLine['state'] }
 interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; members: Member[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
   /** The stores as this person sees them. */
-  as(person: Person): Stores;
+  as(person: Person & { /** A confirmed address, which invitations are for. */ email?: string }): Stores;
   /** For tests: changes the bytes of a file behind the store's back. */
   damage(workspaceId: string, sha256: string): void;
 }
@@ -35,8 +35,8 @@ function dropUnnamed(w: HeldWorkspace, files: { sha256: string }[]): number {
 export function memoryCloud({ now = () => new Date(), newId = () => crypto.randomUUID() as string }: { now?: () => Date; newId?: () => string } = {}): MemoryCloud {
   const workspaces = new Map<string, HeldWorkspace>();
 
-  function as({ userId, name }: Person): Stores {
-    const me: Person = { userId, name };
+  function as({ userId, name, email }: Person & { email?: string }): Stores {
+    const me: Person = { userId, name }, myEmail = email ? emailOf(email) : null;
     const roleIn = (w: HeldWorkspace): Role | null => w.members.find((m) => m.userId === userId)?.role ?? null;
     const own = (d: DraftVersion | null) => d?.author.userId === userId;
 
@@ -116,9 +116,9 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], products: [], audit: [], files: new Map() };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], invites: [], products: [], audit: [], files: new Map() };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
-        return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner' }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
+        return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
       async listWorkspaces() {
         return [...workspaces.values()].flatMap((w) => { const role = w.deleted ? null : roleIn(w); return role ? [{ id: w.id, name: w.name, role }] : []; });
@@ -128,7 +128,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'workspace.delete', ask);
         act(ask, w, 'workspace.delete', (next) => {
           const details = { members: next.members.length, products: next.products.length, files: next.files.size };
-          Object.assign(next, { deleted: true, members: [], products: [], files: new Map() });
+          Object.assign(next, { deleted: true, members: [], invites: [], products: [], files: new Map() });
           return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
         });
       },
@@ -136,14 +136,43 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async listMembers(workspaceId) {
         const { w, role } = open(workspaceId);
         if (!may(role, 'member.manage')) throw notAllowed();
-        return structuredClone(w.members);
+        return w.members.map(({ userId, name, role }) => ({ userId, name, role }));
       },
-      async addMember(ask, workspaceId, member) {
-        knownRole(member.role);
-        onMember(ask, workspaceId, member.userId, 'member.add', (w, m) => {
-          if (m) throw new StoreError('conflict', 'They are in this workspace already. Change their role instead.');
-          w.members.push({ userId: member.userId, name: member.name, role: member.role });
-          return { role: member.role };
+      async invite(ask, workspaceId, { email, role }) {
+        const { w, role: mine } = open(workspaceId);
+        allow(mine, 'member.manage', ask);
+        knownRole(role);
+        const mail = emailOf(email);
+        if (!mail) throw new StoreError('invalid', "This isn't an email address.");
+        if (w.members.some((m) => m.email === mail)) throw new StoreError('conflict', 'They are in this workspace already. Change their role instead.');
+        if (w.invites.some((i) => i.email === mail)) throw new StoreError('conflict', 'They are invited already. Cancel that invitation to change it.');
+        const id = newId();
+        return act(ask, w, 'member.invite', (next) => { next.invites.push({ id, email: mail, role, from: name }); return { target: { kind: 'invite', id }, details: { role }, result: { id } }; });
+      },
+      async listInvites(workspaceId) {
+        const { w, role } = open(workspaceId);
+        if (!may(role, 'member.manage')) throw notAllowed();
+        return w.invites.map(({ id, email, role }) => ({ id, email, role }));
+      },
+      async cancelInvite(ask, workspaceId, inviteId) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'member.manage', ask);
+        if (!w.invites.some((i) => i.id === inviteId)) throw missing('This invitation');
+        act(ask, w, 'member.uninvite', (next) => { next.invites = next.invites.filter((i) => i.id !== inviteId); return { target: { kind: 'invite', id: inviteId }, details: {}, result: undefined }; });
+      },
+      async myInvites() {
+        return [...workspaces.values()].flatMap((w) => (w.deleted || roleIn(w) ? [] : w.invites.filter((i) => i.email === myEmail).map((i) => ({ id: i.id, workspace: w.name, role: i.role, from: i.from }))));
+      },
+      async join(ask, inviteId) {
+        if ((ask.by ?? 'person') !== 'person') throw notAllowed();
+        const w = [...workspaces.values()].find((x) => !x.deleted && x.invites.some((i) => i.id === inviteId && i.email === myEmail));
+        if (!w) throw missing('This invitation');
+        if (roleIn(w)) throw new StoreError('conflict', 'You are in this workspace already.');
+        const { role } = w.invites.find((i) => i.id === inviteId)!;
+        return act(ask, w, 'member.add', (next) => {
+          next.invites = next.invites.filter((i) => i.id !== inviteId);
+          next.members.push({ ...me, role, email: myEmail });
+          return { target: { kind: 'member', id: userId }, details: { role, invite: inviteId }, result: { id: w.id } };
         });
       },
       async setRole(ask, workspaceId, who, role) {

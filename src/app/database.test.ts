@@ -7,7 +7,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'products', 'versions', 'version_files', 'reviews', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'products', 'versions', 'version_files', 'reviews', 'audit_events'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -24,10 +24,10 @@ const act = (who: SignedIn, name: string, args: Record<string, unknown> = {}, by
 const upload = (who: SignedIn | null, path: string, bucket = 'snapshots') => sql(who, `insert into storage.objects (bucket_id, name, metadata) values ($1, $2, '{"size": 3}')`, [bucket, path], 'storage.object.upload');
 
 async function team() {
-  const someone = async (name: string, more: Partial<SignedIn> = {}): Promise<SignedIn> => { const p = { userId: crypto.randomUUID(), name, ...more }; await local.signUp(p); return p; };
+  const someone = async (name: string, more: Partial<SignedIn> = {}): Promise<SignedIn> => { const p = { userId: crypto.randomUUID(), name, email: `${name}-${crypto.randomUUID()}@example.com`, ...more }; await local.signUp(p); return p; };
   const owner = await someone('Olive'), engineer = await someone('Eve'), analyst = await someone('Ana'), viewer = await someone('Vic'), outsider = await someone('Otto'), guest = await someone('Guest', { anonymous: true });
   const ws: string = (await act(owner, 'create_workspace', { name: 'Team' })).data.id;
-  for (const [p, role] of [[engineer, 'engineer'], [analyst, 'analyst'], [viewer, 'viewer']] as const) await act(owner, 'add_member', { workspace: ws, person: p.userId, person_name: p.name, new_role: role });
+  for (const [p, role] of [[engineer, 'engineer'], [analyst, 'analyst'], [viewer, 'viewer']] as const) await act(p, 'join_workspace', { invitation: (await act(owner, 'invite', { workspace: ws, address: p.email, new_role: role })).data.id });
   const files = [{ datasetId: 'main', sha256: HASH, bytes: 3 }];
   await upload(analyst, `${ws}/${HASH}`);
   const made = await act(analyst, 'create_draft', { workspace: ws, metadata: doc(), files });
@@ -117,6 +117,20 @@ describe('Going around the app', () => {
     t.engineer.name = 'Olive';
     await t.publish();
     expect((await call(t.viewer, 'get_published', { product: t.product })).data.publishedBy.name).toBe('Eve');
+  });
+  it('an invitation is only for an address that was confirmed, whatever someone says theirs is', async () => {
+    const t = await team(), { id } = (await act(t.owner, 'invite', { workspace: t.ws, address: 'New@Example.com', new_role: 'owner' })).data;
+    // The claim in a request isn't the account's address, and an address nobody confirmed proves nothing.
+    const liar = { ...t.outsider, email: 'new@example.com' };
+    expect((await call(liar, 'my_invites')).data).toEqual([]);
+    expect((await act(liar, 'join_workspace', { invitation: id })).error!.code).toBe('PT404');
+    await local.db.query(`update auth.users set email = 'new@example.com', email_confirmed_at = null where id = $1`, [t.outsider.userId]);
+    expect((await act(t.outsider, 'join_workspace', { invitation: id })).error!.code).toBe('PT404');
+    expect((await sql(t.outsider, 'select * from public.invites')).rows).toEqual([]);
+    expect((await sql(t.engineer, 'select * from public.invites')).rows).toEqual([]);
+    await local.db.query(`update auth.users set email_confirmed_at = now() where id = $1`, [t.outsider.userId]);
+    expect((await act(t.outsider, 'join_workspace', { invitation: id })).data.id).toBe(t.ws);
+    await local.db.query('update auth.users set email = null where id = $1', [t.outsider.userId]);
   });
   it('a guest account can\'t make a workspace, or read what is public', async () => {
     const t = await team();

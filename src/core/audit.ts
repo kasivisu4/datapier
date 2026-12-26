@@ -4,7 +4,7 @@ import { ACTOR_KINDS, ROLES, type ActorKind, type Role } from './roles';
 import { s, type Schema } from './schema';
 
 /** What was acted on. */
-export const TARGET_KINDS = ['workspace', 'member', 'product', 'version'] as const;
+export const TARGET_KINDS = ['workspace', 'member', 'invite', 'product', 'version'] as const;
 export interface AuditTarget { kind: (typeof TARGET_KINDS)[number]; id: string; /** The number of the version. */ version?: number }
 
 export interface AuditEvent {
@@ -40,7 +40,9 @@ export const REVIEW_KINDS = ['definition', 'question', 'text'] as const;
 const DETAILS = {
   'workspace.create': s.object({}),
   'workspace.delete': s.object({ members: count, products: count, files: count }),
-  'member.add': s.object({ role }),
+  'member.invite': s.object({ role }),
+  'member.uninvite': s.object({}),
+  'member.add': s.object({ role, invite: id }),
   'member.role': s.object({ from: role, to: role }),
   'member.remove': s.object({ role, left: yes }),
   'draft.create': s.object(held),

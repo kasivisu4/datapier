@@ -43,7 +43,11 @@ export function cloudStores(client: () => Promise<StoresClient>): Stores {
     async deleteWorkspace(ask, workspace) { await drop(workspace, (await act<{ loose: string[] }>('delete_workspace', ask, { workspace })).loose); },
 
     listMembers: (workspace) => rpc('list_members', { workspace }),
-    addMember: (ask, workspace, m) => act('add_member', ask, { workspace, person: m.userId, person_name: m.name, new_role: m.role }),
+    invite: (ask, workspace, { email, role }) => act('invite', ask, { workspace, address: email, new_role: role }),
+    listInvites: (workspace) => rpc('list_invites', { workspace }),
+    cancelInvite: (ask, workspace, invitation) => act('cancel_invite', ask, { workspace, invitation }),
+    myInvites: () => rpc('my_invites'),
+    join: (ask, invitation) => act('join_workspace', ask, { invitation }),
     setRole: (ask, workspace, person, role) => act('set_role', ask, { workspace, person, new_role: role }),
     removeMember: (ask, workspace, person) => act('remove_member', ask, { workspace, person }),
 

@@ -26,6 +26,19 @@ create table public.members (
 );
 create index members_user_idx on public.members (user_id);
 
+-- Someone asked to join, until they do. Only the person whose confirmed address it is can.
+create table public.invites (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces (id),
+  email text not null check (email = lower(btrim(email)) and char_length(email) <= 254),
+  role text not null check (role in ('viewer', 'analyst', 'engineer', 'owner')),
+  invited_by uuid not null,
+  inviter_name text not null,
+  created_at timestamptz not null default now(),
+  unique (workspace_id, email)
+);
+create index invites_email_idx on public.invites (email);
+
 create table public.products (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id),
@@ -90,7 +103,7 @@ create table public.audit_events (
   actor_id uuid,
   role_at_time text check (role_at_time in ('viewer', 'analyst', 'engineer', 'owner')),
   action text not null check (action ~ '^[a-z]+\.[a-z]+$'),
-  target_kind text not null check (target_kind in ('workspace', 'member', 'product', 'version')),
+  target_kind text not null check (target_kind in ('workspace', 'member', 'invite', 'product', 'version')),
   target_id uuid not null,
   target_version int,
   -- IDs, counts, hashes and fixed words. An ID has no spaces, so a sentence or a value from the data can't pass for one.
@@ -197,6 +210,7 @@ $$;
 
 alter table public.workspaces enable row level security;
 alter table public.members enable row level security;
+alter table public.invites enable row level security;
 alter table public.products enable row level security;
 alter table public.versions enable row level security;
 alter table public.version_files enable row level security;
@@ -204,12 +218,13 @@ alter table public.reviews enable row level security;
 alter table public.audit_events enable row level security;
 alter table private.may enable row level security;
 
-revoke all on public.workspaces, public.members, public.products, public.versions, public.version_files, public.reviews, public.audit_events from public, anon, authenticated;
-grant select on public.workspaces, public.members, public.products, public.versions, public.version_files, public.reviews, public.audit_events to authenticated;
+revoke all on public.workspaces, public.members, public.invites, public.products, public.versions, public.version_files, public.reviews, public.audit_events from public, anon, authenticated;
+grant select on public.workspaces, public.members, public.invites, public.products, public.versions, public.version_files, public.reviews, public.audit_events to authenticated;
 
 create policy "Members see their workspace" on public.workspaces for select to authenticated using (private.role_in(id) is not null);
 create policy "People see their own membership, and Owners everyone's" on public.members for select to authenticated
   using ((user_id = (select private.me()) and private.role_in(workspace_id) is not null) or private.may(private.role_in(workspace_id), 'member.manage'));
+create policy "Owners see who is invited" on public.invites for select to authenticated using (private.may(private.role_in(workspace_id), 'member.manage'));
 create policy "Members see a product through a version they may open" on public.products for select to authenticated
   using (private.role_in(workspace_id) is not null and exists (select 1 from public.versions v where v.product_id = products.id));
 create policy "Versions are read by role, and drafts by few" on public.versions for select to authenticated using (private.may_open(product_id, version));
@@ -390,9 +405,13 @@ begin
   if d.revision is distinct from seen then perform private.fail('conflict', 'Someone changed this draft after you opened it. Open it again to see the change.'); end if;
 end $$;
 
+-- The name on someone's account, which is the one that will sign what they verify.
+create function private.own_name() returns text language sql stable set search_path = ''
+as $$ select left(coalesce(nullif(btrim(auth.jwt() #>> '{user_metadata,full_name}'), ''), nullif(btrim(auth.jwt() #>> '{user_metadata,user_name}'), ''), nullif(auth.jwt() ->> 'email', ''), 'No name'), 200) $$;
+
 create function public.create_workspace(request_id text, acted_by text, name text) returns jsonb language plpgsql security definer set search_path = ''
 as $$
-declare ws uuid; u jsonb := auth.jwt() -> 'user_metadata';
+declare ws uuid;
 begin
   if private.me() is null then perform private.fail('refused', 'Sign in first.'); end if;
   if acted_by is distinct from 'person' then perform private.not_allowed(); end if;
@@ -401,7 +420,7 @@ begin
   if (select count(*) from public.workspaces w where w.created_by = private.me() and w.deleted_at is null) >= 10 then perform private.fail('refused', 'You have made 10 workspaces, the most an account can have. Delete one to make another.'); end if;
   insert into public.workspaces (name, created_by) values (btrim(create_workspace.name), private.me()) returning id into ws;
   insert into public.members (workspace_id, user_id, name, role)
-    values (ws, private.me(), left(coalesce(nullif(u ->> 'user_name', ''), nullif(u ->> 'full_name', ''), nullif(auth.jwt() ->> 'email', ''), 'Owner'), 200), 'owner');
+    values (ws, private.me(), private.own_name(), 'owner');
   perform private.record(ws, request_id, acted_by, 'owner', 'workspace.create', 'workspace', ws, null, '{}');
   return jsonb_build_object('id', ws);
 end $$;
@@ -419,6 +438,7 @@ begin
   perform private.record(workspace, request_id, acted_by, role, 'workspace.delete', 'workspace', workspace, null, details);
   update public.workspaces set deleted_at = now(), deleted_by = private.me() where id = workspace;
   delete from public.products where workspace_id = workspace;
+  delete from public.invites where workspace_id = workspace;
   delete from public.members where workspace_id = workspace;
   return jsonb_build_object('loose', loose);
 end $$;
@@ -440,16 +460,67 @@ begin
   end if;
 end $$;
 
-create function public.add_member(request_id text, acted_by text, workspace uuid, person uuid, person_name text, new_role text) returns void language plpgsql security definer set search_path = ''
+-- The confirmed address of the person signed in: an invitation is for whoever can prove it is theirs.
+create function private.my_email() returns text language sql stable security definer set search_path = ''
+as $$ select lower(u.email) from auth.users u where u.id = private.me() and u.email_confirmed_at is not null $$;
+
+create function public.invite(request_id text, acted_by text, workspace uuid, address text, new_role text) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare role text := private.enter(workspace); sent uuid; mail text := lower(btrim(address));
+begin
+  perform private.allow(role, 'member.manage', acted_by);
+  if new_role is null or new_role not in ('viewer', 'analyst', 'engineer', 'owner') then perform private.fail('invalid', 'This role isn''t one of the four.'); end if;
+  if mail is null or char_length(mail) > 254 or mail !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then perform private.fail('invalid', 'This isn''t an email address.'); end if;
+  if exists (select 1 from public.members m join auth.users u on u.id = m.user_id where m.workspace_id = workspace and lower(u.email) = mail) then perform private.fail('conflict', 'They are in this workspace already. Change their role instead.'); end if;
+  if exists (select 1 from public.invites i where i.workspace_id = workspace and i.email = mail) then perform private.fail('conflict', 'They are invited already. Cancel that invitation to change it.'); end if;
+  if (select count(*) from public.invites i where i.workspace_id = workspace) >= 100 then perform private.fail('refused', 'There are 100 open invitations, the most a workspace can have. Cancel one first.'); end if;
+  insert into public.invites (workspace_id, email, role, invited_by, inviter_name) values (workspace, mail, new_role, private.me(), private.my_name(workspace)) returning id into sent;
+  perform private.record(workspace, request_id, acted_by, role, 'member.invite', 'invite', sent, null, jsonb_build_object('role', new_role));
+  return jsonb_build_object('id', sent);
+end $$;
+
+create function public.list_invites(workspace uuid) returns jsonb language plpgsql stable set search_path = ''
+as $$
+declare role text := private.role_in(workspace);
+begin
+  if role is null then perform private.not_here('This workspace'); end if;
+  if not private.may(role, 'member.manage') then perform private.not_allowed(); end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'email', i.email, 'role', i.role) order by i.created_at, i.id), '[]') from public.invites i where i.workspace_id = workspace);
+end $$;
+
+create function public.cancel_invite(request_id text, acted_by text, workspace uuid, invitation uuid) returns void language plpgsql security definer set search_path = ''
 as $$
 declare role text := private.enter(workspace);
 begin
   perform private.allow(role, 'member.manage', acted_by);
-  if new_role is null or new_role not in ('viewer', 'analyst', 'engineer', 'owner') then perform private.fail('invalid', 'This role isn''t one of the four.'); end if;
-  if exists (select 1 from public.members m where m.workspace_id = workspace and m.user_id = person) then perform private.fail('conflict', 'They are in this workspace already. Change their role instead.'); end if;
-  if not exists (select 1 from auth.users u where u.id = person) then perform private.not_here('This person'); end if;
-  insert into public.members (workspace_id, user_id, name, role) values (workspace, person, left(person_name, 200), new_role);
-  perform private.record(workspace, request_id, acted_by, role, 'member.add', 'member', person, null, jsonb_build_object('role', new_role));
+  delete from public.invites i where i.workspace_id = workspace and i.id = invitation;
+  if not found then perform private.not_here('This invitation'); end if;
+  perform private.record(workspace, request_id, acted_by, role, 'member.uninvite', 'invite', invitation, null, '{}');
+end $$;
+
+-- The invitations waiting for the person signed in.
+create function public.my_invites() returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'workspace', w.name, 'role', i.role, 'from', i.inviter_name) order by i.created_at, i.id), '[]')
+  from public.invites i join public.workspaces w on w.id = i.workspace_id
+  where i.email = private.my_email() and w.deleted_at is null and private.role_in(w.id) is null
+$$;
+
+create function public.join_workspace(request_id text, acted_by text, invitation uuid) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare i public.invites; ws uuid;
+begin
+  if acted_by is distinct from 'person' then perform private.not_allowed(); end if;
+  select workspace_id into ws from public.invites where id = invitation and email = private.my_email();
+  perform 1 from public.workspaces w where w.id = ws and w.deleted_at is null for update;
+  if not found then perform private.not_here('This invitation'); end if;
+  if private.role_in(ws) is not null then perform private.fail('conflict', 'You are in this workspace already.'); end if;
+  -- It may have been cancelled while this waited.
+  delete from public.invites where id = invitation returning * into i;
+  if not found then perform private.not_here('This invitation'); end if;
+  insert into public.members (workspace_id, user_id, name, role) values (ws, private.me(), private.own_name(), i.role);
+  perform private.record(ws, request_id, acted_by, null, 'member.add', 'member', private.me(), null, jsonb_build_object('role', i.role, 'invite', i.id));
+  return jsonb_build_object('id', ws);
 end $$;
 
 create function public.set_role(request_id text, acted_by text, workspace uuid, person uuid, new_role text) returns void language plpgsql security definer set search_path = ''
@@ -749,12 +820,12 @@ grant execute on function private.me(), private.role_in(uuid), private.may(text,
   private.fail(text, text), private.not_allowed(), private.not_here(text) to authenticated;
 
 revoke all on function
-  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.add_member(text, text, uuid, uuid, text, text), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
+  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   from public, anon;
 grant execute on function
-  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.add_member(text, text, uuid, uuid, text, text), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
+  public.create_workspace(text, text, text), public.list_workspaces(), public.delete_workspace(text, text, uuid), public.list_members(uuid), public.invite(text, text, uuid, text, text), public.list_invites(uuid), public.cancel_invite(text, text, uuid, uuid), public.my_invites(), public.join_workspace(text, text, uuid), public.set_role(text, text, uuid, uuid, text), public.remove_member(text, text, uuid, uuid),
   public.list_products(uuid), public.create_draft(text, text, uuid, jsonb, jsonb, uuid), public.get_draft(uuid), public.version_files_json(uuid, int), public.reviews_json(uuid, int), public.save_draft(text, text, uuid, int, jsonb, jsonb), public.submit_draft(text, text, uuid, int), public.record_review(text, text, uuid, int, text, text, boolean), public.delete_draft(text, text, uuid, int),
   public.publish_draft(text, text, uuid, int), public.get_published(uuid, int), public.withdraw_version(text, text, uuid, int), public.purge_version(text, text, uuid, int), public.set_public(text, text, uuid, boolean), public.audit_log(uuid, bigint, int), public.check_upload(uuid), public.check_delete(uuid, text), public.loose_files(uuid)
   to authenticated;

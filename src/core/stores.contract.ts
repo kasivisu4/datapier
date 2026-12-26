@@ -6,7 +6,7 @@ import { sha256, type Ask, type DraftAt, type Person, type ProductContent, type 
 
 export interface StoresUnderTest {
   /** The stores as this person sees them, who has an account from then on. */
-  as(person: Person): Stores;
+  as(person: Person & { email?: string }): Stores;
   /** Changes the bytes of a file where they are kept. */
   damage(workspaceId: string, sha256: string): void | Promise<void>;
 }
@@ -15,6 +15,7 @@ export interface StoresUnderTest {
 const ids = new Map<string, string>();
 const uuid = (who: string) => { if (!ids.has(who)) ids.set(who, crypto.randomUUID()); return ids.get(who)!; };
 const person = (who: string): Person => ({ userId: uuid(who), name: `${who} name` });
+const mail = (who: string) => `${who}@example.com`;
 let asked = 0;
 const ask = (by?: Ask['by']): Ask => ({ requestId: `r${++asked}`, ...(by ? { by } : {}) });
 const bytes = (words: string) => new TextEncoder().encode(words);
@@ -43,10 +44,10 @@ const fails = async (doing: Promise<unknown>, problem: StoreProblem) => {
 /** One workspace with someone in each role, two analysts, and someone who isn't in it. */
 async function team(make: () => StoresUnderTest | Promise<StoresUnderTest>) {
   const cloud = await make(), id = crypto.randomUUID().slice(0, 8);
-  const to = (who: string) => cloud.as(person(`${who}-${id}`));
+  const to = (who: string) => cloud.as({ ...person(`${who}-${id}`), email: mail(`${who}-${id}`) });
   const [owner, engineer, analyst, other, viewer, outsider] = ['owner', 'engineer', 'analyst', 'other', 'viewer', 'outsider'].map(to);
   const ws = (await owner.metadata.createWorkspace(ask(), 'Sales team')).id;
-  const add = (who: string, role: Role) => owner.metadata.addMember(ask(), ws, { ...person(`${who}-${id}`), role });
+  const add = async (who: string, role: Role) => { const { id: invite } = await owner.metadata.invite(ask(), ws, { email: mail(`${who}-${id}`), role }); await to(who).metadata.join(ask(), invite); };
   await add('engineer', 'engineer'); await add('analyst', 'analyst'); await add('other', 'analyst'); await add('viewer', 'viewer');
 
   const content = async (metadata = doc(), data = 'region\nnorth', by: Stores = analyst): Promise<ProductContent> => {
@@ -56,7 +57,7 @@ async function team(make: () => StoresUnderTest | Promise<StoresUnderTest>) {
   const draft = async (given?: ProductContent, by = analyst, productId?: string) => by.metadata.createDraft(ask(), ws, given ?? await content(), productId);
   const publish = async (at: DraftAt, by = engineer) => { await by.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); return by.metadata.publish(ask(), at); };
   const events = () => owner.metadata.auditLog(ws);
-  return { cloud, ws, userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
+  return { cloud, ws, to, mail: (who: string) => mail(`${who}-${id}`), userId: (who: string) => uuid(`${who}-${id}`), whom: (who: string) => person(`${who}-${id}`), owner, engineer, analyst, other, viewer, outsider, content, draft, publish, events };
 }
 
 export function storesContract(name: string, make: () => StoresUnderTest | Promise<StoresUnderTest>) {
@@ -100,7 +101,9 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(m.withdraw(ask(), at.productId, 1), 'refused');
       await fails(m.purge(ask(), at.productId, 1), 'refused');
       await fails(m.setPublic(ask(), at.productId, true), 'refused');
-      await fails(m.addMember(ask(), t.ws, { ...person('new'), role: 'viewer' }), 'refused');
+      await fails(m.invite(ask(), t.ws, { email: t.mail('new'), role: 'viewer' }), 'refused');
+      await fails(m.listInvites(t.ws), 'refused');
+      await fails(m.cancelInvite(ask(), t.ws, uuid('any')), 'refused');
       await fails(m.setRole(ask(), t.ws, t.userId('viewer'), 'owner'), 'refused');
       await fails(m.listMembers(t.ws), 'refused');
       await fails(m.auditLog(t.ws), 'refused');
@@ -111,6 +114,8 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(m.createDraft(by(), t.ws, given), 'refused');
       await fails(m.recordReview(by(), at, { kind: 'question', item: 'q1' }, true), 'refused');
       await fails(m.publish(by(), at), 'refused');
+      await fails(m.invite(by(), t.ws, { email: t.mail('new'), role: 'viewer' }), 'refused');
+      await fails(t.outsider.metadata.join(by(), (await m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'viewer' })).id), 'refused');
       await fails(m.removeMember(by(), t.ws, t.userId('viewer')), 'refused');
       await fails(m.removeMember(by(), t.ws, t.userId('owner')), 'refused');
       await fails(m.deleteWorkspace(by(), t.ws), 'refused');
@@ -125,6 +130,8 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
         () => m.listProducts(t.ws),
         () => m.listMembers(t.ws),
         () => m.auditLog(t.ws),
+        () => m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'owner' }),
+        () => m.listInvites(t.ws),
         () => m.getPublished(at.productId),
         () => m.getDraft(at.productId),
         () => m.withdraw(ask(), at.productId, 1),
@@ -165,13 +172,43 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(t.engineer.metadata.removeMember(ask(), t.ws, t.userId('engineer')), 'refused');
       expect(await m.listWorkspaces()).toEqual([{ id: t.ws, name: 'Sales team', role: 'viewer' }]);
     });
-    it('anyone else may leave, and nobody is added twice or with a role that isn\'t one', async () => {
+    it('join when they are invited by their address, under their own name', async () => {
+      const t = await team(make), m = t.owner.metadata, out = t.outsider.metadata;
+      const { id } = await m.invite(ask(), t.ws, { email: `  ${t.mail('outsider').toUpperCase()} `, role: 'analyst' });
+      expect(await m.listInvites(t.ws)).toEqual([{ id, email: t.mail('outsider'), role: 'analyst' }]);
+      expect(await out.myInvites()).toEqual([{ id, workspace: 'Sales team', role: 'analyst', from: t.whom('owner').name }]);
+      await fails(out.listProducts(t.ws), 'missing');
+      expect(await out.join(ask(), id)).toEqual({ id: t.ws });
+      expect((await m.listMembers(t.ws)).find((x) => x.userId === t.userId('outsider'))).toEqual({ ...t.whom('outsider'), role: 'analyst' });
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'member.add', actor: { id: t.userId('outsider') }, roleAtTime: null, details: { role: 'analyst', invite: id } });
+      expect([await out.myInvites(), await m.listInvites(t.ws)]).toEqual([[], []]);
+      await fails(out.join(ask(), id), 'missing');
+    });
+    it('can\'t join with an invitation to someone else, one that was cancelled, or without a confirmed address', async () => {
+      const t = await team(make), m = t.owner.metadata, { id } = await m.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'owner' });
+      const other = t.to('stranger').metadata, nobody = t.cloud.as(person(`plain-${t.ws}`)).metadata;
+      for (const who of [other, nobody]) { expect(await who.myInvites()).toEqual([]); await fails(who.join(ask(), id), 'missing'); }
+      await m.cancelInvite(ask(), t.ws, id);
+      await fails(t.outsider.metadata.join(ask(), id), 'missing');
+      await fails(m.cancelInvite(ask(), t.ws, id), 'missing');
+      expect((await t.events()).slice(-2).map((e) => [e.action, e.target.kind])).toEqual([['member.invite', 'invite'], ['member.uninvite', 'invite']]);
+    });
+    it('aren\'t asked to a workspace that was deleted', async () => {
+      const t = await team(make), { id } = await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('outsider'), role: 'viewer' });
+      await t.owner.metadata.deleteWorkspace(ask(), t.ws);
+      expect(await t.outsider.metadata.myInvites()).toEqual([]);
+      await fails(t.outsider.metadata.join(ask(), id), 'missing');
+    });
+    it('anyone else may leave, and nobody is invited twice, or with a role or an address that isn\'t one', async () => {
       const t = await team(make);
       await t.viewer.metadata.removeMember(ask(), t.ws, t.userId('viewer'));
       expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain(t.userId('viewer'));
       expect((await t.events()).at(-1)).toMatchObject({ action: 'member.remove', roleAtTime: 'viewer', details: { left: true } });
-      await fails(t.owner.metadata.addMember(ask(), t.ws, { ...t.whom('analyst'), role: 'viewer' }), 'conflict');
-      await fails(t.owner.metadata.addMember(ask(), t.ws, { ...person('new'), role: 'admin' as never }), 'invalid');
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('analyst'), role: 'viewer' }), 'conflict');
+      await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('new'), role: 'viewer' });
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('new'), role: 'owner' }), 'conflict');
+      for (const email of ['', 'nobody', 'a b@example.com', `${'x'.repeat(250)}@example.com`]) await fails(t.owner.metadata.invite(ask(), t.ws, { email, role: 'viewer' }), 'invalid');
+      await fails(t.owner.metadata.invite(ask(), t.ws, { email: t.mail('newer'), role: 'admin' as never }), 'invalid');
       await fails(t.owner.metadata.setRole(ask(), t.ws, uuid('nobody'), 'viewer'), 'missing');
     });
   });
@@ -328,9 +365,9 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await t.owner.metadata.setRole(ask(), t.ws, t.userId('engineer'), 'viewer');
       const log = await t.events();
       expect(log.map((e) => e.seq)).toEqual(log.map((_, i) => i + 1));
-      expect(log.map((e) => e.action)).toEqual(['workspace.create', 'member.add', 'member.add', 'member.add', 'member.add', 'draft.create', 'review.record', 'version.publish', 'member.role']);
-      expect(log[7]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false } });
-      expect((await t.owner.metadata.auditLog(t.ws, { after: 7, limit: 1 })).map((e) => e.seq)).toEqual([8]);
+      expect(log.map((e) => e.action)).toEqual(['workspace.create', ...['', '', '', ''].flatMap(() => ['member.invite', 'member.add']), 'draft.create', 'review.record', 'version.publish', 'member.role']);
+      expect(log[11]).toMatchObject({ workspaceId: t.ws, requestId: 'publish-1', actor: { kind: 'person', id: t.userId('engineer') }, roleAtTime: 'engineer', target: { kind: 'version', id: at.productId, version: 1 }, details: { charts: 1, questions: 1, columns: 1, checks: 1, ownWork: false } });
+      expect((await t.owner.metadata.auditLog(t.ws, { after: 11, limit: 1 })).map((e) => e.seq)).toEqual([12]);
     });
     it('says when an agent saved', async () => {
       const t = await team(make), at = await t.draft();
@@ -343,16 +380,15 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       const before = await t.events();
       await fails(t.engineer.metadata.recordReview(ask(), at, { kind: 'question', item: 'Who is Jane Doe' }, true), 'invalid');
       expect((await t.engineer.metadata.getDraft(at.productId)).reviews).toEqual([]);
-      await t.cloud.as(person('new')).metadata.listWorkspaces();
-      await fails(t.owner.metadata.addMember({ requestId: 'not an id' }, t.ws, { ...person('new'), role: 'viewer' }), 'invalid');
-      expect((await t.owner.metadata.listMembers(t.ws)).map((x) => x.userId)).not.toContain(uuid('new'));
+      await fails(t.owner.metadata.invite({ requestId: 'not an id' }, t.ws, { email: t.mail('new'), role: 'viewer' }), 'invalid');
+      expect(await t.owner.metadata.listInvites(t.ws)).toEqual([]);
       expect(await t.events()).toEqual(before);
     });
     it('holds nothing of what was saved, and can\'t be changed through what it gives back', async () => {
       const t = await team(make), at = await t.draft();
       await t.publish(at);
       const log = await t.events(), text = JSON.stringify(log);
-      for (const word of ['north', 'region', 'How many', 'Orders', 'orders.csv', 'Sales team', ' name']) expect(text).not.toContain(word);
+      for (const word of ['north', 'region', 'How many', 'Orders', 'orders.csv', 'Sales team', ' name', '@']) expect(text).not.toContain(word);
       log[0].action = 'workspace.delete';
       expect((await t.events())[0].action).toBe('workspace.create');
     });

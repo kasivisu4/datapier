@@ -21,6 +21,10 @@ export interface Ask { requestId: string; by?: Exclude<ActorKind, 'system'> }
 
 export interface Person { userId: string; name: string }
 export interface Member extends Person { role: Role }
+/** Someone asked to join, as an Owner sees it. */
+export interface Invite { id: string; email: string; role: Role }
+/** The same, as the person asked sees it: the workspace's name, and who asked. */
+export interface MyInvite { id: string; workspace: string; role: Role; from: string }
 
 /** The file of one dataset. */
 export interface SnapshotRef { datasetId: string; sha256: string; bytes: number }
@@ -80,7 +84,14 @@ export interface MetadataStore {
   deleteWorkspace(ask: Ask, workspaceId: string): Promise<void>;
 
   listMembers(workspaceId: string): Promise<Member[]>;
-  addMember(ask: Ask, workspaceId: string, member: Member): Promise<void>;
+  /** Lets whoever signs in with this address join. Nothing is sent to them. */
+  invite(ask: Ask, workspaceId: string, invite: Omit<Invite, 'id'>): Promise<{ id: string }>;
+  listInvites(workspaceId: string): Promise<Invite[]>;
+  cancelInvite(ask: Ask, workspaceId: string, inviteId: string): Promise<void>;
+  /** The ones waiting for you, by the confirmed address of your account. */
+  myInvites(): Promise<MyInvite[]>;
+  /** Your name in the workspace is the one on your account, not one an Owner gave you. */
+  join(ask: Ask, inviteId: string): Promise<{ id: string }>;
   setRole(ask: Ask, workspaceId: string, userId: string, role: Role): Promise<void>;
   /** Yourself too: anyone may leave, but the last Owner. */
   removeMember(ask: Ask, workspaceId: string, userId: string): Promise<void>;
@@ -122,6 +133,12 @@ export interface SnapshotStore {
 }
 
 export interface Stores { metadata: MetadataStore; snapshots: SnapshotStore }
+
+/** An address as it is compared, or null for something that isn't one. */
+export function emailOf(text: string): string | null {
+  const mail = text.trim().toLowerCase();
+  return mail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : null;
+}
 
 export async function sha256(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
