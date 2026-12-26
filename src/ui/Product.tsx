@@ -1,7 +1,8 @@
 // Data Products on screen: the list in the menu, what a workspace offers on the start page, and the bar over an open draft.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { hasChanges, loadProducts, useProducts } from '../app/products';
-import { iMay, useAccount, useWorkspace } from '../app/person';
+import { iMay, roleIn, useAccount, useWorkspace } from '../app/person';
+import { PublishDialog } from './Checking';
 import { useApp } from '../app/store';
 import { useConnection } from '../app/connection';
 import type { ProductLine } from '../core/stores';
@@ -83,16 +84,54 @@ export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void })
   );
 }
 
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Over an open draft: whose it is, whether it is saved, and what can be done with it. */
 export function ProductBar() {
-  const product = useApp((s) => s.product);
-  return product?.kind === 'draft' ? <DraftBar key={product.at.productId} /> : null;
+  const product = useApp((s) => s.product), preview = useWorkspace((s) => s.asViewer);
+  if (preview) return <PreviewBar />;
+  return product?.kind === 'draft' ? <DraftBar key={product.at.productId} /> : product ? <PublishedBar /> : null;
+}
+
+const BAR = 'border-b border-line bg-accent-soft px-6 py-2 text-[13px] max-sm:px-4';
+/** Over the preview, which is otherwise exactly what a Viewer gets. */
+function PreviewBar() {
+  return (
+    <section aria-label="Preview" className={cx(BAR, 'flex flex-wrap items-center gap-3')}>
+      <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Preview</b> · What a Viewer will see once it is published. Nobody else sees this, and what you try here isn't kept.</p>
+      <Button size="sm" onClick={() => void run('product.preview', { on: false })}>End preview</Button>
+    </section>
+  );
+}
+
+/** Over a published version: which one it is, and the ways on from it. */
+function PublishedBar() {
+  const product = useApp((s) => s.product)!, line = useProducts((s) => s.lines.find((l) => l.id === product.at.productId));
+  useWorkspace(roleIn);
+  const { busy, error, act } = useAct();
+  if (product.kind !== 'published') return null;
+  const { at } = product, live = line?.versions.find((v) => v.state === 'published')?.version;
+  return (
+    <section aria-label="Published version" className={BAR}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Version {at.version}</b> · verified by {at.publishedBy.name} on {day(at.publishedAt)}{live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}</p>
+        <span className="flex flex-wrap items-center gap-2">
+          {iMay('draft.create') && (line?.draft
+            ? <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: at.productId }))}>Open the draft of v{line.draft.version}</Button>
+            : <Button size="sm" disabled={busy} title="Readers see no change until it is published" onClick={() => void act(() => run('product.nextVersion', {}))}>{busy ? 'Starting it…' : 'Edit in a new version'}</Button>)}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run('product.close', {})}>Close</Button>
+        </span>
+      </div>
+      {error && <Problem>{error}</Problem>}
+    </section>
+  );
 }
 
 function DraftBar() {
   const product = useApp((s) => s.product)!, history = useApp((s) => s.history), reviewed = useApp((s) => s.reviewed), me = useAccount((s) => s.user?.id);
+  useWorkspace(roleIn);
+  const [publishing, setPublishing] = useState(false), publishes = iMay('version.publish');
   const [asking, setAsking] = useState<'delete' | 'close' | null>(null), [said, setSaid] = useState('');
   const { busy, error, act } = useAct();
   const changed = useMemo(() => hasChanges({ product, history, reviewed }), [product, history, reviewed]);
@@ -112,7 +151,7 @@ function DraftBar() {
     return r;
   });
   return (
-    <section aria-label="Draft" className="border-b border-line bg-accent-soft px-6 py-2 text-[13px] max-sm:px-4">
+    <section aria-label="Draft" className={BAR}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">Draft of version {at.version}</b> by {own ? 'you' : at.author.name}
           <span role="status" className="text-muted"> · {busy ? 'Working…' : changed ? 'Changes not saved' : said || (at.submitted ? 'Waiting for an Engineer to check it' : `Saved ${when(at.updatedAt)}`)}</span></p>
@@ -125,13 +164,16 @@ function DraftBar() {
         ) : (
           <span className="flex flex-wrap items-center gap-2">
             {changed && may('draft.save') && <Button size="sm" variant="primary" disabled={busy} onClick={() => void act(save)}>Save changes</Button>}
-            {!at.submitted && !changed && may('draft.submit') && <Button size="sm" variant="primary" disabled={busy} onClick={() => doing(() => run('product.submit', {}), '')}>Submit for review</Button>}
+            {!changed && <Button size="sm" disabled={busy} title="See it as a Viewer will" onClick={() => void act(() => run('product.preview', { on: true }))}>Preview</Button>}
+            {!changed && publishes && <Button size="sm" variant="primary" disabled={busy} onClick={() => setPublishing(true)}>Verify & Publish…</Button>}
+            {!at.submitted && !changed && may('draft.submit') && <Button size="sm" variant={publishes ? 'ghost' : 'primary'} disabled={busy} onClick={() => doing(() => run('product.submit', {}), '')}>Submit for review</Button>}
             {may('draft.delete') && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking('delete')}>Delete draft</Button>}
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => (changed ? setAsking('close') : void run('product.close', {}))}>Close</Button>
           </span>
         )}
       </div>
       {error && <Problem>{error}</Problem>}
+      {publishing && <PublishDialog onClose={() => setPublishing(false)} />}
     </section>
   );
 }

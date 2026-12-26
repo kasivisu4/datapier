@@ -3574,6 +3574,151 @@
       }
     },
     {
+      "id": "product.newData",
+      "group": "product",
+      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.nextVersion",
+      "group": "product",
+      "summary": "Start a draft of the next version from the published one that is open. Readers see no change until it is published.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.keepQuestion",
+      "group": "product",
+      "summary": "Keep an answer in the open draft, as a question readers can ask without a model.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.dropQuestion",
+      "group": "product",
+      "summary": "Take a question out of the open draft.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.check",
+      "group": "product",
+      "summary": "Record that you checked a definition, a question or some words of the open draft, or take that back. The check goes when what it was of changes.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "item",
+          "ok"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "definition",
+              "question",
+              "text"
+            ]
+          },
+          "item": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.preview",
+      "group": "product",
+      "summary": "See the open draft as a Viewer will once it is published, on the same data, or stop.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.publish",
+      "group": "product",
+      "summary": "Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
       "id": "product.addConnection",
       "group": "product",
       "summary": "List a ClickHouse server for everyone in the workspace: its name and address, never how to sign in.",

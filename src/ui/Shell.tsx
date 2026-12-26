@@ -5,7 +5,7 @@ import { copyFromClickHouse, isGuest, useApp } from '../app/store';
 import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
-import { iMay, seesBuild, useWorkspace } from '../app/person';
+import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
@@ -34,7 +34,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   const loading = useApp((s) => s.phase === 'loading');
   const theme = useTheme((s) => s.theme);
   const saved = useAutosave((s) => s.status), own = useApp((s) => !isGuest(s));
-  const role = useWorkspace((s) => s.current?.role);
+  const role = useWorkspace(roleIn);
   const wide = open || over;
   const fold = () => { localStorage.setItem(RAIL_KEY, open ? 'folded' : 'open'); setOpen(!open); };
   const next = THEMES[(THEMES.findIndex((t) => t.id === theme) + 1) % THEMES.length];
@@ -127,7 +127,7 @@ export const MenuButton = ({ onMenu }: { onMenu: () => void }) => (
  */
 export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /** Explore's trust goes here, and its ⋯ menu at the end. */ status: (el: HTMLElement | null) => void; more: (el: HTMLElement | null) => void }) {
   const { phase, workspace, answersOpen: answers, fileName, built, profile, product } = useApp();
-  useWorkspace((s) => s.current?.role); // Promote comes and goes with it.
+  useWorkspace(roleIn); // Promote comes and goes with it.
   return (
     <div data-workspace-line className="flex h-11 shrink-0 items-center gap-3 px-6 max-sm:px-4">
       <MenuButton onMenu={onMenu} />

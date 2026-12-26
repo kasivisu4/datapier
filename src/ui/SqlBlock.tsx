@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { SQL_STAYS, type QuestionSpec } from '../core/questionSpec';
 import { formatSql } from '../core/sqlFormat';
 import { specYaml } from '../spec/specYaml';
-import { seesBuild, useWorkspace } from '../app/person';
+import { roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { cx } from './primitives';
 
@@ -53,7 +53,7 @@ export function AnswerSource({ spec, sql, className }: { spec?: QuestionSpec; sq
 
 export function SqlBlock({ sql, className }: { sql: string; className?: string }) {
   const text = useMemo(() => formatSql(sql), [sql]);
-  const build = useWorkspace((s) => seesBuild(s.current?.role));
+  const build = useWorkspace((s) => seesBuild(roleIn(s)));
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard.writeText(text);

@@ -11,10 +11,12 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, closeProduct, deleteDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
+import { addConnection, check, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, useProducts } from '../app/products';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
+import { REVIEW_KINDS } from '../core/audit';
+import type { ReviewKind } from '../core/stores';
 import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
@@ -1377,6 +1379,55 @@ const product = {
     summary: 'Delete a draft and its uploaded data for good.',
     args: () => s.object({ product: s.oneOf(draftIds()) }),
     run: ({ product: id }) => deleteDraft(id),
+  }),
+  'product.newData': defineTool<{ product: string }, ToolContext>({
+    id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['refresh', 'new data', 'next month'],
+    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.',
+    args: () => s.object({ product: s.oneOf(publishedIds()) }),
+    run: ({ product: sameAs }) => promoteNow({ sameAs }),
+  }),
+  'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.nextVersion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['edit published', 'new version'],
+    summary: 'Start a draft of the next version from the published one that is open. Readers see no change until it is published.',
+    args: () => s.object({}) as never,
+    run: () => nextVersion(),
+  }),
+  'product.keepQuestion': defineTool<{ answer: string }, ToolContext>({
+    id: 'product.keepQuestion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['keep question', 'reviewed question'],
+    summary: 'Keep an answer in the open draft, as a question readers can ask without a model.',
+    args: (c) => s.object({ answer: s.oneOf(Object.keys(c.state.answers)) }),
+    run: ({ answer: id }) => keepQuestion(id),
+  }),
+  'product.dropQuestion': defineTool<{ question: string }, ToolContext>({
+    id: 'product.dropQuestion', ...person, effect: 'meaning', needs: 'draft.create',
+    keywords: ['remove question'],
+    summary: 'Take a question out of the open draft.',
+    args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
+    run: ({ question }) => dropQuestion(question),
+  }),
+  'product.check': defineTool<{ kind: ReviewKind; item: string; ok: boolean }, ToolContext>({
+    id: 'product.check', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['check', 'review', 'confirm'],
+    summary: 'Record that you checked a definition, a question or some words of the open draft, or take that back. The check goes when what it was of changes.',
+    args: () => s.object({ kind: s.oneOf(REVIEW_KINDS), item: s.string({ maxLength: 200 }), ok: s.bool() }),
+    run: ({ ok, ...item }) => check(item, ok),
+  }),
+  'product.preview': defineTool<{ on: boolean }, ToolContext>({
+    id: 'product.preview', ...person, effect: 'view',
+    keywords: ['preview as executive', 'see as a viewer'],
+    summary: 'See the open draft as a Viewer will once it is published, on the same data, or stop.',
+    args: () => s.object({ on: s.bool() }),
+    run: ({ on }) => preview(on),
+  }),
+  'product.publish': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
+    keywords: ['verify and publish'],
+    summary: 'Verify the open draft under your name and make it what everyone in the workspace reads. A published version never changes.',
+    args: () => s.object({}) as never,
+    run: () => publishDraft(),
   }),
   'product.addConnection': defineTool<{ name: string; url: string }, ToolContext>({
     id: 'product.addConnection', ...person, effect: 'meaning', needs: 'connection.list',

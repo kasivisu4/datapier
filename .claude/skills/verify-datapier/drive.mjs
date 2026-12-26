@@ -12,6 +12,7 @@ import { loansTruth } from '../../../scripts/loans-truth.mjs';
 import { fakeCloud } from './fake-cloud.mjs';
 import { checkPeople } from './people.mjs';
 import { checkProducts } from './products.mjs';
+import { checkPublishing } from './publish.mjs';
 import { fakeWeb } from './fake-web.mjs';
 import { checkFiles, PARQUET } from './files.mjs';
 import { checkEditor } from './edit.mjs';
@@ -688,6 +689,18 @@ const commands = {
     await withApp(async ({ page, out, url, cloud }) => {
       try {
         await checkProducts({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** Checking a draft, publishing it, and the next version. The checks are in publish.mjs. */
+  async publish() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkPublishing({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

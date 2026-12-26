@@ -6,7 +6,7 @@ import type { Channel, ChartSpec } from '../core/chartSpec';
 import type { Doc } from '../core/edit';
 import { filterColumn, type Filter } from '../core/filter';
 import { isBlock, isNote, type Layout, type Tile } from '../core/layout';
-import { toMetadata, type LeftOut, type MadeWith, type MetaDataset, type ProductMetadata, type Pulled } from '../core/metadata';
+import { readMetadata, toMetadata, type LeftOut, type MadeWith, type MetaDataset, type ProductMetadata, type Pulled } from '../core/metadata';
 import type { DomainPack } from '../core/pack';
 import { mayIdentify } from '../core/personal';
 import { staysHere, type QuestionSpec } from '../core/questionSpec';
@@ -179,4 +179,27 @@ export function promote(from: Dashboard, chosen: Chosen, { made, name, columns, 
   const lost = kept.filter((id) => changed.has(id));
   leftOut.push(...lost.map((id) => ({ id, why: 'It would say something else without the columns you left out.' })));
   return { metadata: lost.length ? store((id) => kept.includes(id) && !changed.has(id)) : first, leftOut };
+}
+
+const KINDS: [RegExp, string][] = [[/INT|DECIMAL|NUMERIC|DOUBLE|FLOAT|REAL/i, 'number'], [/DATE|TIME/i, 'date'], [/BOOL/i, 'yes or no']];
+const kindOf = (type: string) => KINDS.find(([test]) => test.test(type))?.[1] ?? 'text';
+
+/**
+ * The next version of a Data Product with new data: the same charts, words, questions and definitions, on the same
+ * columns. A person confirmed the definitions on the old data, so they are only assumed on the new. Throws, saying what
+ * is missing, when they can't be kept.
+ */
+export function renew(old: ProductMetadata, { pack, profile }: Pick<Dashboard, 'pack' | 'profile'>, { made, name, columns, pulled }: { made: MadeWith; name: string; columns: { name: string; type: string }[]; pulled?: Pulled }): ProductMetadata {
+  const [main] = old.datasets, there = new Map(columns.map((c) => [c.name, c.type]));
+  const missing = main.columns.filter((c) => !there.has(c.name)), other = main.columns.filter((c) => there.has(c.name) && kindOf(there.get(c.name)!) !== kindOf(c.type));
+  if (missing.length) throw new PromoteError(`This data has no ${missing.map((c) => `"${c.name}"`).join(', ')}, which the last version has.`);
+  if (other.length) throw new PromoteError(`${other.map((c) => `"${c.name}" was a ${kindOf(c.type)} and is a ${kindOf(there.get(c.name)!)} here`).join('. ')}.`);
+  const next: ProductMetadata = {
+    ...old, made, brief: old.brief.map((f) => ({ ...f, confirmed: false })),
+    datasets: [{ ...main, name: name.slice(0, 200), columns: main.columns.map((c) => ({ ...c, type: there.get(c.name)! })), pulled }],
+  };
+  const read = briefFrom(next, pack, { ...profile, columns: profile.columns.filter((c) => main.columns.some((x) => x.name === c.name)) });
+  const lost = old.brief.filter((f) => f.value !== null && read.fields[f.id]?.value !== f.value).map((f) => `"${read.fields[f.id]?.label ?? f.id}"`);
+  if (lost.length) throw new PromoteError(`This data can't keep what the last version says for ${lost.join(', ')}. Promote it from its own dashboard instead.`);
+  return readMetadata(JSON.parse(JSON.stringify(next)));
 }

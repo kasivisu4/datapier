@@ -10,7 +10,7 @@ import { briefFrom, readCsvSql, writeCsvSql } from '../core/share';
 import { openData } from './duckdb.fixture.mjs';
 import { specOf } from './buildSpec';
 import { compileQuery } from './compile';
-import { firstChoice, notesSent, offerOf, promote } from './promote';
+import { firstChoice, notesSent, offerOf, promote, renew } from './promote';
 import { madeWith } from './versions';
 
 const pack = packById('lending');
@@ -124,5 +124,28 @@ describe('Promoting', () => {
     const after = numbers(brief, part, layoutOfMetadata(m).tiles);
     expect(Object.keys(after)).toEqual(['rate_by_month', 'rate_by_grade']);
     for (const id of Object.keys(after)) expect(after[id], id).toEqual(before[id]);
+  });
+});
+
+describe('The next version with new data', () => {
+  const last = () => promote(from, { title: 'Loans', ...firstChoice(offerOf(from)) }, source()).metadata;
+  let now;
+  beforeAll(() => { now = { made: madeWith(pack), name: 'loans-january.csv', columns: source().columns, pulled: { from: 'file', at: '2027-01-25T10:00:00.000Z' } }; });
+  it('keeps everything but the data, and nothing in it is confirmed', () => {
+    const old = last(), next = renew({ ...old, brief: old.brief.map((f) => ({ ...f, confirmed: true })) }, from, now);
+    expect(next.layout).toEqual(old.layout);
+    expect(next.questions).toEqual(old.questions);
+    expect(next.brief.map((f) => f.value)).toEqual(old.brief.map((f) => f.value));
+    expect(next.brief.some((f) => f.confirmed)).toBe(false);
+    expect(next.datasets[0]).toMatchObject({ name: 'loans-january.csv', pulled: now.pulled });
+  });
+  it('takes only the columns the last one had, and whole numbers of another size', () => {
+    const next = renew(last(), from, { ...now, columns: [...now.columns.map((c) => (c.name === 'loan_amount' ? { ...c, type: 'BIGINT' } : c)), { name: 'email', type: 'VARCHAR' }] });
+    expect(next.datasets[0].columns.map((c) => c.name)).toEqual(now.columns.map((c) => c.name));
+    expect(next.datasets[0].columns.find((c) => c.name === 'loan_amount').type).toBe('BIGINT');
+  });
+  it('says what is missing, or is something else now', () => {
+    expect(() => renew(last(), from, { ...now, columns: now.columns.filter((c) => c.name !== 'grade') })).toThrow('This data has no "grade"');
+    expect(() => renew(last(), from, { ...now, columns: now.columns.map((c) => (c.name === 'issue_date' ? { ...c, type: 'VARCHAR' } : c)) })).toThrow('"issue_date" was a date and is a text here');
   });
 });

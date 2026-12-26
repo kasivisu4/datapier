@@ -16,9 +16,13 @@ export const useWorkspace = create<{
   /** Asked to join these. */
   invites: MyInvite[];
   problem: string;
-}>(() => ({ status: 'checking', spaces: [], current: null, invites: [], problem: '' }));
+  /** Looking at a draft as a Viewer will: the screens then offer what a Viewer may do. */
+  asViewer: boolean;
+}>(() => ({ status: 'checking', spaces: [], current: null, invites: [], problem: '', asViewer: false }));
 
-export const myRole = (): Role | null => useWorkspace.getState().current?.role ?? null;
+/** The role the screens go by. */
+export const roleIn = (s: { current: Space | null; asViewer: boolean }): Role | null => (s.current && s.asViewer ? 'viewer' : s.current?.role ?? null);
+export const myRole = (): Role | null => roleIn(useWorkspace.getState());
 export const iMay = (act: Act, how?: Parameters<typeof may>[2]) => may(myRole(), act, how);
 /** Build is where drafts are made and checked, which a Viewer never sees. */
 export const seesBuild = (role: Role | null | undefined) => !role || atLeast(role, 'analyst');

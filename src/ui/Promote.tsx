@@ -24,6 +24,13 @@ import { field, linkMuted } from './startStyle';
  * A chart or question that needs a column you leave out is left out as well, and says which column. A column the definitions or the dashboard's filters are worked out from can't be left out.
  */
 
+/** @guide products 40 The next version
+ * A published version never changes. To correct or refresh it, make the next one, and publish that when it has been checked. Readers see no change until then.
+ *
+ * - **Other charts, words or definitions:** open the published version and click [[Edit in a new version]]. It has the same data.
+ * - **New data:** open the new file or query in [[Explore]] and click [[Promote]]. Choose the next version of your Data Product, then [[Only the data]]. The new data needs the same columns.
+ */
+
 /** @guide products 5 What is kept with it
  * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them, and DataPier never runs them.
  *
@@ -41,7 +48,9 @@ export function PromoteDialog() {
 function Promote({ onClose }: { onClose: () => void }) {
   const [offer] = useState(offerNow);
   const [chosen, setChosen] = useState<Chosen>(() => { const s = useApp.getState(); return { title: s.history.present.layout.header?.title || s.fileName.replace(/\.[^.]+$/, ''), ...firstChoice(offer) }; });
-  const [next, setNext] = useState('');
+  const [next, setNext] = useState(''), [same, setSame] = useState(true);
+  /** Only the data is new: the charts and definitions stay the last version's. */
+  const keeps = !!next && same;
   const [ready, setReady] = useState<Prepared | null>(null), [made, setMade] = useState<{ id: string; version: number } | null>(null), [progress, setProgress] = useState('');
   const { busy, error, act } = useAct();
   const box = useRef<HTMLDialogElement>(null);
@@ -52,15 +61,16 @@ function Promote({ onClose }: { onClose: () => void }) {
   useEffect(() => { heading.current?.focus(); }, [step]);
 
   const parts = chosen.parts.filter((id) => { const p = offer.parts.find((x) => x.id === id)!; return !missingFor(p, chosen.columns).length; });
-  const undecided = offer.columns.filter((c) => c.locked && !chosen.columns.includes(c.name));
+  const undecided = keeps ? [] : offer.columns.filter((c) => c.locked && !chosen.columns.includes(c.name));
   const now: Chosen = { ...chosen, parts };
-  const look = () => act(async () => { try { setReady(await prepare(now, setProgress)); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; } finally { setProgress(''); } });
+  const look = () => act(async () => { try { setReady(await prepare(keeps ? { sameAs: next } : now, setProgress)); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; } finally { setProgress(''); } });
   const upload = () => act(async () => {
-    const r = await run('product.promote', { title: now.title.trim(), columns: [...now.columns], parts: [...now.parts], ...(next ? { product: next } : {}) });
+    const r = keeps ? await run('product.newData', { product: next }) : await run('product.promote', { title: now.title.trim(), columns: [...now.columns], parts: [...now.parts], ...(next ? { product: next } : {}) });
     if (r.ok) { const { productId, version } = r.result as { productId: string; version: number }; setMade({ id: productId, version }); }
     return r;
   });
-  const title = made ? `“${now.title.trim()}” is a draft` : ready ? 'Check what leaves this browser' : 'Promote to a Data Product';
+  const called = keeps ? ready?.metadata.layout.header?.title ?? '' : now.title.trim();
+  const title = made ? `“${called}” is a draft` : ready ? 'Check what leaves this browser' : 'Promote to a Data Product';
   return (
     <dialog ref={box} aria-label={title} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} onClick={(e) => { if (e.target === box.current && step === 'done') onClose(); }}
       className="m-auto flex max-h-[min(860px,calc(100dvh-32px))] w-[calc(100vw-32px)] max-w-[880px] flex-col rounded-xl border border-line bg-panel p-0 text-ink shadow-xl backdrop:bg-black/30">
@@ -69,7 +79,7 @@ function Promote({ onClose }: { onClose: () => void }) {
         {step !== 'done' && <span className="shrink-0 text-[12px] text-muted">Step {ready ? 2 : 1} of 2</span>}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4">
-        {made ? <Made version={made.version} /> : ready ? <Check ready={ready} offer={offer} chosen={now} /> : <Choose offer={offer} chosen={chosen} onChange={setChosen} next={next} onNext={setNext} />}
+        {made ? <Made version={made.version} /> : ready ? <Check ready={ready} offer={offer} chosen={keeps ? { title: called, columns: ready.metadata.datasets[0].columns.map((c) => c.name), parts: offer.parts.map((p) => p.id) } : now} /> : <Choose offer={offer} chosen={chosen} onChange={setChosen} next={next} onNext={setNext} same={same} onSame={setSame} />}
       </div>
       <footer className="shrink-0 border-t border-line px-6 py-3 max-sm:px-4">
         {error && <Problem>{error}</Problem>}
@@ -77,7 +87,7 @@ function Promote({ onClose }: { onClose: () => void }) {
           {step === 'choose' && <>
             <p className="mr-auto text-[12px] text-muted" role="status">{busy ? progress || 'Copying the columns in this browser…' : undecided.length ? `Decide about ${list(undecided.map((c) => c.name))} first` : 'Nothing is uploaded yet'}</p>
             <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button variant="primary" disabled={busy || !chosen.title.trim() || !chosen.columns.length || !!undecided.length} onClick={() => void look()}>Continue</Button>
+            <Button variant="primary" disabled={busy || (!keeps && (!chosen.title.trim() || !chosen.columns.length)) || !!undecided.length} onClick={() => void look()}>Continue</Button>
           </>}
           {step === 'check' && <>
             <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => setReady(null)}>Back</Button>
@@ -96,16 +106,16 @@ function Promote({ onClose }: { onClose: () => void }) {
 
 // ---------- Step 1 ----------
 
-function Choose({ offer, chosen, onChange, next, onNext }: { offer: Offer; chosen: Chosen; onChange: (c: Chosen) => void; next: string; onNext: (id: string) => void }) {
+function Choose({ offer, chosen, onChange, next, onNext, same, onSame }: { offer: Offer; chosen: Chosen; onChange: (c: Chosen) => void; next: string; onNext: (id: string) => void; same: boolean; onSame: (same: boolean) => void }) {
   const published = useProducts((s) => s.lines).filter((l) => l.versions.length && !l.draft);
   const setColumns = (columns: string[]) => onChange({ ...chosen, columns });
   const setPart = (id: string, on: boolean) => onChange({ ...chosen, parts: on ? [...chosen.parts, id] : chosen.parts.filter((p) => p !== id) });
   return (
     <>
       <div className="flex flex-wrap gap-4">
-        <label className="min-w-60 flex-1 text-[13px] font-medium">Name
+        {!(next && same) && <label className="min-w-60 flex-1 text-[13px] font-medium">Name
           <input value={chosen.title} maxLength={200} onChange={(e) => onChange({ ...chosen, title: e.target.value })} className={cx(field, 'mt-1.5 font-normal')} />
-        </label>
+        </label>}
         {!!published.length && (
           <label className="min-w-60 flex-1 text-[13px] font-medium">Make it
             <select value={next} onChange={(e) => onNext(e.target.value)} className={cx(field, 'mt-1.5 cursor-pointer font-normal')}>
@@ -115,7 +125,15 @@ function Choose({ offer, chosen, onChange, next, onNext }: { offer: Offer; chose
           </label>
         )}
       </div>
-      <div className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+      {next && (
+        <fieldset className="mt-5 space-y-2 text-[13px]">
+          <legend className="mb-1.5 font-semibold">What is new in it</legend>
+          {[{ is: true, label: 'Only the data', about: 'The charts, questions and definitions stay those of the last version. Each has to be checked again on this data.' }, { is: false, label: 'The whole dashboard', about: 'What you tick here takes the place of the last version.' }].map((o) => (
+            <label key={o.label} className="flex cursor-pointer items-start gap-2.5"><input type="radio" name="new-in-it" checked={same === o.is} onChange={() => onSame(o.is)} className="mt-0.5 accent-[var(--color-button)]" /><span>{o.label}<span className="block text-[12px] text-muted">{o.about}</span></span></label>
+          ))}
+        </fieldset>
+      )}
+      {!(next && same) && <div className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
         <Columns columns={offer.columns} ticked={chosen.columns} onChange={setColumns} />
         <div className="min-w-0 space-y-5">
           {KINDS.map(({ kind, label }) => {
@@ -134,7 +152,7 @@ function Choose({ offer, chosen, onChange, next, onNext }: { offer: Offer; chose
           })}
           <p className="text-[12px] leading-[1.5] text-muted">The conversation always stays in this browser, and so do notes you don't tick.</p>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

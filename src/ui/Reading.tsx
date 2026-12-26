@@ -5,7 +5,7 @@ import { sqlBehind, useApp } from '../app/store';
 import { dataThrough } from '../core/freshness';
 import { isBlock, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
-import { seesBuild, useWorkspace } from '../app/person';
+import { roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { COMPUTED } from './Blocks';
 import { dashboardFilter } from './Charts';
@@ -63,7 +63,7 @@ export function ReadingFoot({ assumed, failed, selection }: { assumed: { label: 
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   const through = dataThrough(brief, profile);
-  const build = useWorkspace((s) => seesBuild(s.current?.role)), failedWords = `${failed} ${failed === 1 ? 'check' : 'checks'} failed`;
+  const build = useWorkspace((s) => seesBuild(roleIn(s))), failedWords = `${failed} ${failed === 1 ? 'check' : 'checks'} failed`;
   const link = 'cursor-pointer underline decoration-edge underline-offset-2 hover:text-ink';
   return (
     <footer data-reading-foot className="mt-auto flex min-h-9 items-center border-t border-line py-2">

@@ -16,7 +16,7 @@ import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } fro
 import { staysHere } from '../core/questionSpec';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
-import { seesBuild, useWorkspace } from '../app/person';
+import { roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run, shortWords, suggestionsFor } from '../tools';
 import { Maturing, Questions } from './Chat';
 import { columnOf, firstChart } from '../core/chartEdit';
@@ -384,7 +384,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     // The keyboard goes from one toggle to the other: hide and show are the same place.
     if (document.activeElement?.matches('[data-rail-toggle]')) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-rail-toggle]')?.focus());
   };
-  const seeChecks = useWorkspace((s) => seesBuild(s.current?.role)) ? () => void run('layout.openPanel', { panel: 'summary' }) : undefined;
+  const seeChecks = useWorkspace((s) => seesBuild(roleIn(s))) ? () => void run('layout.openPanel', { panel: 'summary' }) : undefined;
   const failures = failed > 0 ? `${failed} of ${checks.length} checks failed` : '';
   const trust = <TrustStatus
     assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}

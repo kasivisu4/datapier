@@ -1,7 +1,7 @@
 // App state and the flow between Tools, Skills and the Brief.
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import type { BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
+import type { Brief as BriefDoc, BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
 import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, type Tile } from '../core/layout';
@@ -63,6 +63,9 @@ export interface Answer {
   filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
   uses?: { id: string; label: string; value: string; status: string }[];
+  /** The question of the open Data Product it answers, by id, and the definitions it was worked out with. */
+  keptAs?: string;
+  brief?: BriefDoc;
   /** Set when a model runner predicted it. Its numbers can't be fetched again with SQL, so it can't be pinned. */
   forecast?: Forecast;
 }
@@ -1092,7 +1095,7 @@ function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows
 export const compileContext = (view = pack().viewName) => ({ brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view });
 
 /** Show the answer to a question as a temporary card in the chat, from its spec, or from SQL where a spec can't say it. Throws if it can't run. */
-export async function showAnswer(question: string, title: string, explanation: string, asks: { spec: QuestionChart } | { sql: string; chart: ChartKind }) {
+export async function showAnswer(question: string, title: string, explanation: string, asks: { spec: QuestionChart } | { sql: string; chart: ChartKind }, how: { keptAs?: string; /** Kept out of the conversation. */ quiet?: boolean } = {}) {
   const spec: QuestionSpec | undefined = 'spec' in asks ? { question, title, chart: asks.spec, explanation } : undefined;
   const made = spec ? compileQuestion(spec.chart, compileContext(), pack().viewName) : null;
   if (made && !made.ok) throw new Error(made.error);
@@ -1102,8 +1105,8 @@ export async function showAnswer(question: string, title: string, explanation: s
   if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
-  const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered } as Answer;
-  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
+  const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered, ...(how.keptAs ? { keptAs: how.keptAs, brief: brief() } : {}) } as Answer;
+  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: how.quiet ? s.chat : [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
   return { answer: id, rows: run.rows.length, columns: run.columns, ...(scope.filtered ? { filtered: scope.filtered } : {}) };
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { answerTileId, ask, brief as currentBrief, openAnswers, stopWork, usePack, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
 import { prompt } from '../app/prompt';
+import { useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { nextQuestions } from '../llm/turns';
 import { starterQuestions } from '../llm/skills';
@@ -333,6 +334,8 @@ function AnswerChart({ answer: a, says, busy }: { answer: Answer; /** Its words 
   const pinned = useTiles().some((t) => t.id === answerTileId(a.id));
   const plan = a.plan!;
   const link = 'cursor-pointer text-[13px] font-medium text-ink hover:underline hover:underline-offset-2';
+  // Only someone working on a draft keeps questions in it, not someone previewing it.
+  const keeps = useApp((s) => s.product?.kind === 'draft') && !useWorkspace((s) => s.asViewer), kept = useApp((s) => s.reviewed.some((q) => q.id === a.id || q.id === a.keptAs));
   return (
     <figure className="rise">
       {says && plan.explanation && <p className="mb-3 text-[15px] leading-7">{plan.explanation}</p>}
@@ -348,6 +351,7 @@ function AnswerChart({ answer: a, says, busy }: { answer: Answer; /** Its words 
       </div>
       {!busy && !a.forecast && <div className="border-t border-line px-4 py-2.5">
         {pinned ? <span className="text-[13px] text-muted">Pinned to dashboard</span> : <button className={link} title="Keep this chart on the dashboard" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin</button>}
+        {keeps && (kept ? <span className="ml-4 text-[13px] text-muted">Kept for readers</span> : <button className={cx(link, 'ml-4 disabled:cursor-default disabled:text-muted disabled:no-underline')} disabled={!a.spec} title={a.spec ? 'Readers can ask this without a model, once an Engineer has checked it' : "It was written as SQL, so it can't be part of a Data Product"} onClick={() => void run('product.keepQuestion', { answer: a.id })}>Keep for readers</button>)}
       </div>}
       </div>
     </figure>

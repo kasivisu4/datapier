@@ -800,6 +800,9 @@ A Data Product starts as a Draft made from someone's dashboard, in `app/products
 - **What leaves the browser.** `writeSnapshot` writes only the chosen columns to the file, so no other can be in it. It is written before the last step, which shows its real size, and the same bytes are uploaded. Rows of a Live dataset are copied through a table of their own, so the open dashboard doesn't change.
 - **Where it came from** is stored twice over: that it was a file, a link or ClickHouse, and when, for everyone; the address, the query and notes for the Engineers in `origins`, which readers can't open. An address loses everything after `?` and before `@`. Nothing runs the query.
 - **Opening one** replaces what is on screen with its snapshot, checked against its SHA-256, and marks the state with `product`. While that is set, nothing is saved as the person's own work, which comes back when it is closed. A draft is saved only with **Save changes**, and only over the revision that was opened.
+- **Checking and publishing** happen in Build (`ui/Checking.tsx`). A check is a record beside the draft, not a change to it, and goes when what it was of changes. Every question must be checked, which the database holds to as well. Definitions and words that aren't are counted before publishing, and readers see such definitions as assumed.
+- **Preview** opens the stored draft with the role `viewer` for every screen (`asViewer` in `app/person.ts`). What is tried in it is dropped when it ends.
+- **The next version** is a new draft with the same file, or one made by `renew` in `spec/promote.ts`: the last version's metadata over new data with the same columns, with nothing confirmed.
 - **Listed Connections** hold a name and an address. Signing in stays in each person's browser.
 
 ## Share links
