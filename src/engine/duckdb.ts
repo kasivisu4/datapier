@@ -665,13 +665,13 @@ export async function loadShared(data: Blob, columns: SharedColumn[], table = RA
   }
 }
 
-/** Profiling is a Tool: plain SQL, no model. `quarters`: the columns `loadFile` read as quarters. */
-export async function profile(fileName: string, quarters: string[] = []): Promise<DatasetProfile> {
+/** Profiling is a Tool: plain SQL, no model. `quarters`: the columns `loadFile` read as quarters. `table`: one loaded beside the open data. */
+export async function profile(fileName: string, quarters: string[] = [], table: string = RAW_TABLE): Promise<DatasetProfile> {
   if (live) return liveProfile(fileName, live.body);
-  const summary = await query(`SUMMARIZE ${RAW_TABLE}`, 'Profile');
-  const [{ n }] = await query(`SELECT count(*) AS n FROM ${RAW_TABLE}`, 'Profile');
+  const summary = await query(`SUMMARIZE ${table}`, 'Profile');
+  const [{ n }] = await query(`SELECT count(*) AS n FROM ${table}`, 'Profile');
   // SUMMARIZE only estimates them: 175 for 180 IDs that are all different.
-  const [exact] = summary.length && countsExactly(Number(n)) ? await query(distinctSql(summary.map((s) => String(s.column_name)), RAW_TABLE), 'Profile') : [];
+  const [exact] = summary.length && countsExactly(Number(n)) ? await query(distinctSql(summary.map((s) => String(s.column_name)), table), 'Profile') : [];
   const columns: ColumnProfile[] = [];
   for (const [i, s] of summary.entries()) {
     const name = String(s.column_name);
@@ -686,15 +686,15 @@ export async function profile(fileName: string, quarters: string[] = []): Promis
     };
     if (/VARCHAR/.test(type) && col.distinct <= 60) {
       const qn = `"${name.replaceAll('"', '""')}"`;
-      col.top = (await query(`SELECT CAST(${qn} AS VARCHAR) AS v, count(*) AS n FROM ${RAW_TABLE} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, 'Profile')).map((r) => ({ value: String(r.v), n: Number(r.n) }));
+      col.top = (await query(`SELECT CAST(${qn} AS VARCHAR) AS v, count(*) AS n FROM ${table} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`, 'Profile')).map((r) => ({ value: String(r.v), n: Number(r.n) }));
     }
-    if (/^(DATE|TIMESTAMP)/.test(type) && (quarters.includes(name) || (await query(isQuarterlySql(RAW_TABLE, name), 'Profile'))[0]?.ok)) col.grain = 'quarter';
+    if (/^(DATE|TIMESTAMP)/.test(type) && (quarters.includes(name) || (await query(isQuarterlySql(table, name), 'Profile'))[0]?.ok)) col.grain = 'quarter';
     else if (holdsYears(col)) col.grain = 'year';
     columns.push(col);
   }
   const rows = Number(n);
   const fingerprint = `${fileName}|${rows}|${columns.map((c) => `${c.name}:${c.type}:${c.max}`).join(',')}`;
-  return { table: RAW_TABLE, fileName, rows, columns, fingerprint };
+  return { table: table, fileName, rows, columns, fingerprint };
 }
 
 /** The cleaning query, on this engine (engine/cleaning.ts). */

@@ -11,6 +11,11 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Discussion.** A Data Product and each of its charts can have threads, with replies, in Explore, Build and Brief. A thread started on a draft is only for who may open that draft. The Tools are `discussion.open` and `discussion.comment`; only a person can use them. A comment never verifies anything.
+- **Chart cards.** A comment can carry a chart: a live one, stamped with the product, version, filters, and Verified or Draft. It stays on its version when a newer one is published, and says so if the version is withdrawn. A card keeps the chart's settings and filters, never its rows, and opens with the reader's own access.
+- **@mentions** of the people in your workspace.
+- **A notification bell** for mentions, replies, drafts promoted to Build and new versions, which updates without a reload.
+- **Who is viewing now**, in the header of a published Data Product. Only the workspace's members see it, and it isn't recorded.
 - **Shared measures.** An Engineer defines a number once for the workspace, such as a late rate, in Build under **Review**, and any dashboard can use it: as a headline number, in charts and in questions. DataPier names the Data Products that use a measure before anyone changes or deletes it. Each version keeps the measure as it was, so a published number never changes by itself.
 - **Data contracts.** An Engineer says in Build what a Data Product's data has to be like: its columns and their kinds, how much may be missing, the key that is different on every row, the least and most rows, and how new it is. DataPier suggests one from the data. It is checked on every refresh, on submitting and again on publishing, and each break is an error under **Flags**.
 - **Refresh data.** On a published Data Product, an Engineer clicks **Refresh data…** to read its link or ClickHouse query again, after seeing it, or gives a new file. DataPier makes a draft of the next version with the same charts, questions and definitions, runs the checks, the data contract and the reviewed questions, and shows what differs from the published version. A missing column stops it, and nothing is stored. A person still publishes it. The Tool is `product.refresh`.

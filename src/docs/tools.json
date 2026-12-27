@@ -4637,6 +4637,127 @@
           }
         }
       }
+    },
+    {
+      "id": "discussion.open",
+      "group": "discussion",
+      "summary": "Show the threads of the open Data Product, beside it. With `chart`, a new thread is about that chart.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "chart": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "discussion.comment",
+      "group": "discussion",
+      "summary": "Start a thread on the open Data Product or one of its charts, or reply in one. `attach` adds a chart as a card: its settings and filters, never its rows. It verifies nothing.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "thread": {
+            "type": "string"
+          },
+          "chart": {
+            "type": "string"
+          },
+          "attach": {
+            "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "discussion.openCard",
+      "group": "discussion",
+      "summary": "Open a chart card's version, with its filters and its chart.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "thread",
+          "comment"
+        ],
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "notification.open",
+      "group": "discussion",
+      "summary": "Go to what a notification is about, and mark it read.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "notification"
+        ],
+        "properties": {
+          "notification": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "notification.markRead",
+      "group": "discussion",
+      "summary": "Mark one of your notifications as read, or all of them.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "notification": {
+            "type": "string"
+          }
+        }
+      }
     }
   ]
 }

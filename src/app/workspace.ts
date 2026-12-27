@@ -7,6 +7,7 @@ import { cloudStores, Unreachable } from './cloudStores';
 import { DEMO } from './demo';
 import { logStart } from './log';
 import { useAccount, useWorkspace, type Space } from './person';
+import { cloudLive, localLive, type Live } from './live';
 
 /** @guide workspace 0 Sign in
  * You sign in with GitHub or Google, in a small window. The first time, you name a **workspace**, which is your team: its people, and later the Data Products they publish. If someone invited you, you join theirs instead.
@@ -33,6 +34,8 @@ const online = cloudStores(cloud, (title) => {
 });
 /** What the workspace keeps, as the person signed in may see it. */
 export const stores = (): Stores => (local ? local.as(TEST_ACCOUNT) : online);
+/** What arrives by itself from the workspace. */
+export const live: Live = local ? localLive(local.watch) : cloudLive(cloud);
 /** Goes with each action, so that one can be found in the audit log. */
 export const asked = (): Ask => ({ requestId: crypto.randomUUID() });
 
