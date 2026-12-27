@@ -16,6 +16,7 @@ import { FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
 import { narrowedBy, staysHere } from '../core/questionSpec';
 import { FilteredBadge } from './FilteredBadge';
+import { ChartThreads, useDiscussable } from './Discussion';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
 import { roleIn, seesBuild, useWorkspace } from '../app/person';
@@ -250,6 +251,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     return () => window.removeEventListener('keydown', onKey);
   }, [presenting, stops]);
 
+  const discussable = useDiscussable();
   if (!built) return null;
 
   const tileById = new Map(tiles.map((t) => [t.id, t]));
@@ -301,13 +303,16 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           const ask = (then: () => void) => () => { useFullView.getState().close(); if (!isSelected) selectTile(t.id); then(); };
           const chart = t.source.kind === 'brief' || t.source.kind === 'chart';
           const what = part && <span data-part-name className="max-w-40 truncate px-1.5 text-[12px] font-medium text-select" title="Selected on this chart. Esc lets go">{partWords(part)}</span>;
+          // A thread on this chart, for a product that has them.
+          const discuss = discussable && chart && !isFull && <IconButton icon="callout" label="Discuss this chart" onClick={() => void run('discussion.open', { chart: t.id })} />;
           const menu = presenting ? null : reading ? (
-            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{expand}</>
+            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{discuss}{expand}</>
           ) : (
             <>
               {what}
               <IconButton icon="ask" label="Ask about this" onClick={ask(focusPrompt)} />
               {!isFull && <EditButton on={inspected === t.id} onClick={() => (inspected === t.id ? letGo() : inspect(t.id))} />}
+              {discuss}
               {expand}
               <SuggestionBadge tile={t.id} list={suggestions.get(t.id) ?? []} />
               <CardMenu tile={t.id} takeaway={!!t.takeaway} changed={isChanged(t)} onTakeaway={() => setSaying(t.id)} onSpec={chart ? () => setAsSpec(t.id) : undefined} />
@@ -339,6 +344,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
               <FilteredBadge by={narrowedBy(t, undefined, narrowed)} />
+              <ChartThreads tile={t.id} />
               {(used === 0 || tileRows[t.id] === 0) && <p className="mt-2 text-[12px] text-ink-2">No rows match the filters.</p>}
               {takeaways.note(t.id) && <p data-caveat className="mt-2 text-[12px] leading-[1.4] text-muted">{takeaways.note(t.id)}</p>}
               {!!specs.get(t.id)?.filter?.length && (

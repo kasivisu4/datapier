@@ -1,8 +1,9 @@
 // A stand-in for Supabase on this machine: enough of its addresses for DataPier to sign in, keep a workspace, and share.
 // Workspaces run on the real access rules, from supabase/migrations, in a Postgres in memory (src/app/__fixtures__).
-// Share links are checked on the app's side only.
+// Share links are checked on the app's side only. Realtime is in fake-realtime.mjs.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { fakeRealtime } from './fake-realtime.mjs';
 import { localDatabase } from '../../../src/app/__fixtures__/localDatabase.ts';
 
 const b64 = (x) => Buffer.from(JSON.stringify(x)).toString('base64url');
@@ -37,7 +38,8 @@ export async function fakeCloud() {
     if (error) throw new Error(`${fn} for ${name}: ${error.message}`);
     return data;
   }
-  const act = (name, fn, args) => rpc(name, fn, { request_id: randomUUID(), acted_by: 'person', ...args });
+  /** Asks for a change as this person, and tells the app as Realtime would. */
+  const act = async (name, fn, args) => { const data = await rpc(name, fn, { request_id: randomUUID(), acted_by: 'person', ...args }); told(fn); return data; };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -84,7 +86,9 @@ export async function fakeCloud() {
       return send(200, s ? [{ title: s.title, file_name: s.file_name, doc: s.doc, path: `${s.owner}/${s.id}.csv.gz`, created_at: s.created_at }] : []);
     }
     if (path.startsWith('/rest/v1/rpc/')) {
-      const { data, error } = await local.client(user).rpc(path.slice('/rest/v1/rpc/'.length), json());
+      const fn = path.slice('/rest/v1/rpc/'.length);
+      const { data, error } = await local.client(user).rpc(fn, json());
+      if (!error) told(fn);
       if (!error) return data === null || data === undefined ? send(200, null) : send(200, data);
       return send(/^PT\d{3}$/.test(error.code) ? Number(error.code.slice(2)) : error.code === '42501' ? 403 : 400, error);
     }
@@ -112,11 +116,17 @@ export async function fakeCloud() {
     }
     return send(404, { message: `The stand-in has no ${req.method} ${path}` });
   });
+  const realtime = fakeRealtime(server);
+  /** What a write may have changed, of the tables the app listens to. */
+  function told(fn) {
+    if (/^(add_comment|mark_notifications)$/.test(fn)) realtime.changed('comments');
+    if (/^(add_comment|mark_notifications|promote|publish_draft)/.test(fn)) realtime.changed('notifications');
+  }
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   return {
-    url: `http://localhost:${server.address().port}`, providers, shares, files, snapshots: local.files, requests, state, account, rpc, act, db: local.db,
+    url: `http://localhost:${server.address().port}`, providers, shares, files, snapshots: local.files, requests, state, account, rpc, act, realtime, db: local.db,
     /** In the page, before it loads: this person signed in earlier. */
     signedIn: async (name) => `localStorage.setItem('datapier.account', ${JSON.stringify(JSON.stringify((await account(name)).session))})`,
-    close: () => { server.closeAllConnections(); server.close(); void local.db.close(); },
+    close: () => { realtime.close(); server.closeAllConnections(); server.close(); void local.db.close(); },
   };
 }

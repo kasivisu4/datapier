@@ -39,6 +39,7 @@ import { Icon } from './icons';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
 import { startDiscussion } from '../app/discussion';
+import { DiscussionDrawer } from './Discussion';
 import { Welcome } from './Welcome';
 
 /** @guide home 0 Your data, with the working shown
@@ -198,6 +199,7 @@ function Inside() {
                 {/* A chart's options go here, beside the page that scrolls (ChartInspector). */}
                 <div ref={setDock} className="contents" />
                 {!reading && <ErrorBoundary label="Conversation"><HistoryDrawer /></ErrorBoundary>}
+                <ErrorBoundary label="Discussion"><DiscussionDrawer /></ErrorBoundary>
               </div>
             )}
           </div>

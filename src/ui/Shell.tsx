@@ -18,6 +18,8 @@ import { countFlags, useFlags, warnedWords } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
 import { ProductsNav } from './Product';
+import { Bell } from './Bell';
+import { DiscussButton } from './Discussion';
 import { ViewingNow } from './Presence';
 import { AccountLine } from './Workspace';
 
@@ -72,6 +74,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
           <ProductsNav wide={wide} onGo={onClose} />
         </div>
         <div className="mt-auto space-y-0.5 pt-6">
+          <Bell wide={wide} item={cx(ITEM, QUIET)} onGo={onClose} />
           <SettingsNav wide={wide} onGo={onClose} />
           <button className={cx(ITEM, QUIET)} onClick={() => setTheme(next.id)} aria-label={`Theme: ${THEMES.find((t) => t.id === theme)!.label}. Change to ${next.label}`} title={`Change to ${next.label}`}>
             <Icon name="theme" />{wide && <>Theme <span className="ml-auto text-[12px] text-muted">{THEMES.find((t) => t.id === theme)!.label}</span></>}
@@ -150,6 +153,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <ViewingNow />
+        <DiscussButton className={ACTION} />
         {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
         {workspace === 'explore' && built && !product && iMay('draft.create') && (
           <button onClick={() => useApp.setState({ promoteOpen: true })} title="Make a draft of a Data Product from this dashboard" className={cx(ACTION, 'font-medium text-ink')}><Icon name="products" size={14} />Promote</button>
