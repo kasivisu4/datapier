@@ -87,3 +87,32 @@ export function settledKpis<R>(reading: KpiReading<R> | null, now: { view: strin
   if (!ok) return { row: null, says: [], filtered: now.view !== all, pending: true };
   return { row: ok.row, says: ok.says, filtered: ok.view !== all, pending: ok.view !== now.view };
 }
+
+const nextMonth = (month: string) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7); };
+
+/** The last month that can be judged and the month right before it: what an unfiltered number's change is over. */
+export function latestChange(points: readonly TrendPoint[]): { last: TrendPoint; before: TrendPoint; change: number } | null {
+  const ok = points.filter((p) => !p.open), last = ok.at(-1), before = ok.at(-2);
+  return last && before && nextMonth(before.month) === last.month ? { last, before, change: last.value - before.value } : null;
+}
+
+const DAY = 86_400_000;
+const at = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * The period of the same length just before a date filter's. Whole months stay whole months, so a year is compared
+ * with a year. `end`: the data's last day, for a filter with no end; `first`: its first. Null when the data doesn't
+ * reach back over the whole of that period, as half a period would look like a fall.
+ */
+export function priorRange(range: { min?: unknown; max?: unknown }, first: string, end: string, monthly = false): { min: string; max: string } | null {
+  const from = at(String(range.min ?? ''));
+  let to = at(String(range.max ?? end));
+  if (monthly) { const d = new Date(to); to = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0); }
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
+  const a = new Date(from), after = new Date(to + DAY);
+  const months = (after.getUTCFullYear() - a.getUTCFullYear()) * 12 + after.getUTCMonth() - a.getUTCMonth();
+  const whole = a.getUTCDate() === 1 && after.getUTCDate() === 1;
+  const min = whole ? Date.UTC(a.getUTCFullYear(), a.getUTCMonth() - months, 1) : from - (to - from + DAY);
+  return min < at(first) ? null : { min: iso(min), max: iso(from - DAY) };
+}

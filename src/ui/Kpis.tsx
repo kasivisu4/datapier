@@ -2,12 +2,12 @@
 // how that compares with all rows, then its line and details, and its controls at the bottom.
 import { KpiChange } from './KpiChange';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { brief as currentBrief, narrowing, useApp } from '../app/store';
+import { brief as currentBrief, fieldTypes, narrowing, useApp } from '../app/store';
 import { optionLabel } from '../core/brief';
 import { dateCastSql, dateTextSql, truncSql } from '../core/dialect';
-import { andWhere } from '../core/filter';
+import { andWhere, checkFilter, filterColumn, filterCondition, filterWhere } from '../core/filter';
 import { dataThrough, dateColumn } from '../core/freshness';
-import { detailOf, knownDetail, KPI_DETAILS, settledKpis, stepDetail, trendFacts, trendOf, type KpiDetail, type KpiReading, type TrendPoint } from '../core/kpis';
+import { detailOf, knownDetail, KPI_DETAILS, latestChange, priorRange, settledKpis, stepDetail, trendFacts, trendOf, type KpiDetail, type KpiReading, type TrendPoint } from '../core/kpis';
 import { readable } from '../core/number';
 import { quoteIdent, type DomainPack, type Kpi } from '../core/pack';
 import { clauseWords, kpiContext } from '../core/selectionWords';
@@ -32,7 +32,7 @@ export const selectedSql = (live = false, keep: (c: (typeof dashboardFilter.clau
   const parts = clauses(live).filter(keep).map((c) => c.predicate).filter((x) => x != null && (x as unknown) !== true && (x as unknown) !== '').map(predicateSql);
   return parts.map((x) => `(${x})`).join(' AND ');
 };
-const filterWhere = (live = false): string => { const sql = selectedSql(live); return sql && `WHERE ${sql}`; };
+const selectedWhere = (live = false): string => { const sql = selectedSql(live); return sql && `WHERE ${sql}`; };
 /** Each part of the selection in words: the column it narrows and what was picked. */
 export const selectionWords = () => clauses(false).map((c) => clauseWords(String(c.predicate), c.value));
 
@@ -50,7 +50,7 @@ function useMonths(on: boolean, version: number, kpis: Kpi[], view: string) {
     if (!column) { setRows([]); return; }
     let alive = true;
     const read = async () => {
-      const month = truncSql('month', dateCastSql(quoteIdent(column))), where = filterWhere(true);
+      const month = truncSql('month', dateCastSql(quoteIdent(column))), where = selectedWhere(true);
       const r = await query(`SELECT ${dateTextSql(month, '%Y-%m')} AS m, ${kpis.map((k, i) => `${k.sql} AS k${i}`).join(', ')} FROM "${view}" ${where ? `${where} AND` : 'WHERE'} ${quoteIdent(column)} IS NOT NULL GROUP BY 1 ORDER BY 1`, 'KPIs by month');
       if (alive) setRows(r);
     };
@@ -61,6 +61,34 @@ function useMonths(on: boolean, version: number, kpis: Kpi[], view: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [column, version, key, view]);
   return { rows, asOf: column ? String(profile?.columns.find((c) => c.name === column)?.max ?? '') || null : null };
+}
+
+/**
+ * Under a filter on the date, each number over the period of the same length just before it, with every other filter
+ * the same. Nothing while a chart is zoomed, or when the data doesn't reach back that far.
+ */
+function usePrior(kpis: Kpi[], all: string, version: number) {
+  const brief = useApp((s) => s.history.present.brief), profile = useApp((s) => s.profile);
+  const filters = useApp((s) => s.history.present.layout.filters);
+  const column = dateColumn(brief, profile), info = column ? profile?.columns.find((c) => c.name === column) : undefined;
+  const fields = fieldTypes();
+  const on = filters?.find((f) => { try { return filterColumn(f, brief) === column && f.min !== undefined; } catch { return false; } });
+  const range = on && info ? priorRange(on, String(info.min ?? ''), String(info.max ?? ''), column ? fields[column]?.grain === 'month' : false) : null;
+  // Zooms add to what the filters keep: then the two periods wouldn't be over the same rows.
+  // A filter that no longer fits the data narrows nothing anywhere else, so it doesn't here either.
+  const fit = (filters ?? []).filter((f) => { try { checkFilter(f, { brief, fields }); return true; } catch { return false; } });
+  const zoomed = range ? narrowing().where !== filterWhere(fit, { brief, fields }) : false;
+  const where = range && column && !zoomed ? andWhere(filterWhere(fit.filter((f) => f !== on), { brief, fields }), filterCondition({ field: column, ...range }, { brief, fields })) : '';
+  const [got, setGot] = useState<{ where: string; row: Record<string, unknown> } | null>(null);
+  const key = JSON.stringify(kpis);
+  useEffect(() => {
+    if (!where) return;
+    let alive = true;
+    void query(`SELECT ${kpis.map((k, i) => `${k.sql} AS k${i}`).join(', ')}, count(*) AS n FROM "${all}" ${where}`, 'KPIs (period before)').then((r) => { if (alive) setGot({ where, row: r[0] }); }, () => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [where, key, version, all]);
+  return where && got?.where === where && Number(got.row.n) > 0 ? { row: got.row, range: range! } : null;
 }
 
 /** What a model chose, asked once per data and set of numbers. */
@@ -98,6 +126,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, 
    */
   const [picked, setPicked] = useState<{ view: string; row: Record<string, unknown>; words: string; gone?: true } | null>(null);
   const key = JSON.stringify(kpis);
+  const prior = usePrior(kpis, pack.viewName, version);
   const select = [...kpis.map((k, i) => `${k.sql} AS k${i}`), 'count(*) AS n'].join(', ');
   useEffect(() => {
     let alive = true;
@@ -107,7 +136,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, 
     if (filtered) void query(`SELECT ${select} FROM "${view}"`, 'KPIs (filtered)').then((r) => { if (alive) keep(r[0]); }, () => { if (alive) keep({}); }); // Unread: a dash, not a shimmer that never ends.
     let last = 0;
     const read = async () => {
-      const where = filterWhere(true), at = ++last;
+      const where = selectedWhere(true), at = ++last;
       useApp.setState({ filterActive: !!selectedSql() });
       if (!where) { setPicked((p) => (p && !p.words ? { ...p, gone: true } : null)); return; }
       const [row] = await query(`SELECT ${select} FROM "${view}" ${where}`, 'KPIs (selected)');
@@ -131,7 +160,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, 
   useEffect(() => {
     onRows(kept);
     // A filter being dragged narrows the numbers, but selects nothing.
-    onPick(sel?.words && rows != null && kept ? { rows, all: kept, words: sel.words, where: filterWhere() } : null);
+    onPick(sel?.words && rows != null && kept ? { rows, all: kept, words: sel.words, where: selectedWhere() } : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, rows, kept]);
 
@@ -153,7 +182,7 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, 
           return (
             <KpiCard
               key={k.id} kpi={k} detail={details[i]} points={points} reading={reading} tight={room < 260 && columns === across || columns < across && width < 540} ready={!!now} right={i % columns >= columns / 2}
-              value={now?.[`k${i}`]} base={narrowed ? base?.[`k${i}`] : undefined} narrowed={narrowed} caveat={mat?.note} after={mat?.after}
+              value={now?.[`k${i}`]} base={narrowed ? base?.[`k${i}`] : undefined} narrowed={narrowed} before={prior && !sel ? { value: prior.row[`k${i}`], ...prior.range } : undefined} caveat={mat?.note} after={mat?.after}
               scope={[scope, ...says].filter(Boolean).join(' · ')} through={through} from={pack.viewName}
             />
           );
@@ -172,11 +201,11 @@ export function Kpis({ version, pack, kpis, view, reading, lead, tail, filters, 
 
 interface CardProps {
   kpi: Kpi; detail: ReturnType<typeof detailOf>; points: TrendPoint[]; reading: boolean; /** In Explore: too narrow for the comparison beside the number, so it has a line under it. */ tight: boolean; ready: boolean; /** Near the right edge, so its help opens leftwards. */ right: boolean;
-  value: unknown; /** The number over all rows, while it is narrowed. */ base: unknown; narrowed: boolean; caveat?: string; after?: number;
+  value: unknown; /** The number over all rows, while it is narrowed. */ base: unknown; narrowed: boolean; /** The same number over the period before the date filter's. */ before?: { value: unknown; min: string; max: string }; caveat?: string; after?: number;
   scope: string; through: string | null; from: string;
 }
 
-function KpiCard({ kpi: k, detail, points, reading, tight, ready, value, base, narrowed, ...help }: CardProps) {
+function KpiCard({ kpi: k, detail, points, reading, tight, ready, value, base, narrowed, before, ...help }: CardProps) {
   const context = narrowed ? kpiContext(k.sql, value == null ? null : Number(value), base == null ? null : Number(base)) : null;
   const line = points.filter((p) => !p.open).length >= 2 && points.length >= 3;
   const facts = detail.as === 'detailed' ? trendFacts(points) : null;
@@ -184,10 +213,15 @@ function KpiCard({ kpi: k, detail, points, reading, tight, ready, value, base, n
   const less = stepDetail(detail.as, -1), more = stepDetail(detail.as, 1);
   const set = (to: KpiDetail | 'auto') => void run('layout.kpis', { kpi: k.id, detail: to });
   const step = 'flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[14px] leading-none text-ink-2 hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent';
-  const compared = !ready ? null : !context ? (narrowed ? <span className="text-muted">Nothing to compare with</span> : null)
-          : 'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}`
-            : Math.abs(context.change) < 1e-9 ? 'Same as all rows'
-              : <KpiChange change={context.change} amount={k.format === 'pct' ? `${Math.abs(context.change).toFixed(2)} pts` : formatKpi(Math.abs(context.change), k.format)} base={formatKpi(base, k.format)} />;
+  // What it is compared with: the period before a date filter, else all rows under any other filter, else the month before.
+  const moved = (change: number, against: string, same: string) => (Math.abs(change) < 1e-9 ? <span data-change="none">No change vs {same}</span>
+    : <KpiChange change={change} amount={k.format === 'pct' ? `${Math.abs(change).toFixed(2)} pts` : formatKpi(Math.abs(change), k.format)} base={against} />);
+  const latest = narrowed ? null : latestChange(points);
+  const compared = !ready ? null
+    : before && value != null && before.value != null ? <span data-compared="period" title={`Compared with ${before.min} to ${before.max}`}>{moved(Number(value) - Number(before.value), `${formatKpi(before.value, k.format)} period before`, 'the period before')}</span>
+      : context ? <span data-compared="all">{'share' in context ? `${pct(context.share, 1)} of ${formatKpi(base, k.format)}` : moved(context.change, formatKpi(base, k.format), 'all rows')}</span>
+        : latest ? <span data-compared="month" title={`${monthName(latest.last.month)}: ${formatKpi(latest.last.value, k.format)}. ${monthName(latest.before.month)}: ${formatKpi(latest.before.value, k.format)}.`}>{monthName(latest.last.month)} {moved(latest.change, monthName(latest.before.month), monthName(latest.before.month))}</span>
+          : narrowed ? <span className="text-muted">Nothing to compare with</span> : null;
   const steps = (
     <span className="kpi-steps flex shrink-0 items-center gap-0.5">
       {detail.by === 'person' && <button className="mr-1 h-5 cursor-pointer whitespace-nowrap rounded px-1 text-[11px] text-ink-2 hover:bg-wash hover:text-ink" title="Let the model choose how much this says" onClick={() => set('auto')}>Reset to AI</button>}

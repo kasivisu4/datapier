@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseOne, detailOf, settledKpis, stepDetail, tooNew, trendFacts, trendOf } from './kpis';
+import { chooseOne, detailOf, latestChange, priorRange, settledKpis, stepDetail, tooNew, trendFacts, trendOf } from './kpis';
 
 describe('how much a headline number says', () => {
   it('is what a person chose for it, then for all, then the model, then Compact', () => {
@@ -72,5 +72,25 @@ describe('headline numbers while a filter changes', () => {
   it('show nothing from a reading of other numbers', () => {
     expect(settledKpis({ ...unfiltered, key: 'other' }, { view: all, key }, all)).toMatchObject({ row: null, pending: true });
     expect(settledKpis(null, { view: all, key }, all)).toMatchObject({ row: null, says: [], pending: true });
+  });
+});
+
+describe('what a headline number is compared with', () => {
+  const month = (m: string, value: number, open = false) => ({ month: m, value, open });
+  it('is the month before the last one that can be judged', () => {
+    expect(latestChange([month('2024-11', 5), month('2024-12', 7), month('2025-01', 6), month('2025-02', 1, true)])).toMatchObject({ last: { month: '2025-01' }, before: { month: '2024-12' }, change: -1 });
+  });
+  it('is nothing when the months do not follow on', () => {
+    expect(latestChange([month('2025-01', 6), month('2025-03', 7)])).toBeNull();
+    expect(latestChange([month('2025-01', 6)])).toBeNull();
+  });
+  it('is the same length of time just before a date filter', () => {
+    expect(priorRange({ min: '2025-01-01', max: '2025-12-31' }, '2020-01-01', '2025-12-31')).toEqual({ min: '2024-01-01', max: '2024-12-31' });
+    expect(priorRange({ min: '2025-10-01' }, '2020-01-01', '2025-12-01', true)).toEqual({ min: '2025-07-01', max: '2025-09-30' });
+    expect(priorRange({ min: '2025-03-11', max: '2025-03-20' }, '2025-01-01', '2025-12-31')).toEqual({ min: '2025-03-01', max: '2025-03-10' });
+  });
+  it('is nothing when the data does not reach back that far', () => {
+    expect(priorRange({ min: '2025-01-01' }, '2024-06-01', '2025-12-31')).toBeNull();
+    expect(priorRange({ max: '2025-01-01' }, '2020-01-01', '2025-12-31')).toBeNull();
   });
 });

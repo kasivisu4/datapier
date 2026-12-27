@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Headline numbers say what they moved from.** Under a filter on the date, each is compared with the period of the same length just before. With no filter, the latest month that can be judged is compared with the month before. Under other filters it is compared with all rows, as before.
 - **Filters in the address.** The page address holds the dashboard's filters, so a link reopens the same view, for another reader of a published Data Product too. It holds the filters only, never rows. Filters on columns that may say who someone is, or that hold IDs, stay out, and the page says so.
 - **Discussion.** A Data Product and each of its charts can have threads, with replies, in Explore, Build and Brief. A thread started on a draft is only for who may open that draft. The Tools are `discussion.open` and `discussion.comment`; only a person can use them. A comment never verifies anything.
 - **Chart cards.** A comment can carry a chart: a live one, stamped with the product, version, filters, and Verified or Draft. It stays on its version when a newer one is published, and says so if the version is withdrawn. A card keeps the chart's settings and filters, never its rows, and opens with the reader's own access.
