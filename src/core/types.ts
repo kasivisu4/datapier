@@ -1,4 +1,5 @@
 // Pure domain types. No DOM, no I/O: this folder can be lifted into any runtime.
+import type { UsedMeasure } from './sharedMeasures';
 
 export type FieldStatus = 'open' | 'assumed' | 'confirmed';
 
@@ -53,6 +54,8 @@ export interface Brief {
   groupings?: SavedGrouping[];
   /** The cleaning query: SQL that runs on the file before the definitions (core/silver.ts). Left out: none. */
   silver?: string;
+  /** The shared measures of the workspace it uses, each as it was when it was taken (core/sharedMeasures.ts). Left out: none. */
+  measures?: UsedMeasure[];
 }
 
 export type QuestionMode = 'hybrid' | 'auto' | 'grill';

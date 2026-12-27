@@ -4012,6 +4012,241 @@
       }
     },
     {
+      "id": "measure.define",
+      "group": "product",
+      "summary": "Define a measure for every Data Product of the workspace, or with `id` change one. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "unit",
+              "formula"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "count",
+                  "%"
+                ]
+              },
+              "formula": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "top"
+                ],
+                "properties": {
+                  "top": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "per": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.delete",
+      "group": "product",
+      "summary": "Take a measure off the workspace's list. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.use",
+      "group": "product",
+      "summary": "Use a shared measure on the dashboard that is open: among its headline numbers, and in charts and questions. When it has an older one, take the newer.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.drop",
+      "group": "product",
+      "summary": "Stop using a shared measure on the dashboard that is open. Refused while a chart or question needs it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "flag.suggest",
       "group": "flag",
       "summary": "Flag something in the open draft for the person who checks it: a definition by its ID, or \"draft\" for anything else. It is only a suggestion and never stops a version. Say what to look at in words and counts. Never put a row or a value of the data in it.",

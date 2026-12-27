@@ -4,6 +4,7 @@ import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from 
 import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
+import { MAX_MEASURES, MeasureError, notWarnedOf, readMeasure, sameName, type MeasureSpec, type MeasureUse, type SharedMeasure } from './sharedMeasures';
 import { noteOf, readSql, readSubmission, type ReviewArtifact } from './reviewArtifact';
 import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewItems, reviewsThatHold, sha256, StoreError, uncheckedQuestions, type Ask, type DraftAt, type DraftVersion, type Invite, type ListedConnection, type Member, type MetadataStore, type Person, type ProductContent, type ProductLine, type PublishedVersion, type SavedWork, type SignOff, type SnapshotStore, type Stores, type VersionLine } from './stores';
 
@@ -12,7 +13,7 @@ interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: 
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
 interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
 interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; /** The newest version each person has seen. */ seen: Record<string, number> }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
   /** The stores as this person sees them. */
@@ -85,7 +86,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
-    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError ? new StoreError('invalid', e.message) : e; } };
+    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof MeasureError ? new StoreError('invalid', e.message) : e; } };
     function storable(given: ProductMetadata): ProductMetadata {
       return stored(() => readMetadata(structuredClone(given)));
     }
@@ -146,11 +147,34 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     const keepAnOwner = (w: HeldWorkspace, who: string, role: Role | null) => { if (leavesNoOwner(w.members, who, role)) throw new StoreError('refused', 'A workspace always has an Owner. Make someone else an Owner first.'); };
     const knownRole = (role: unknown) => { if (!isRole(role)) throw new StoreError('invalid', "This role isn't one of the four."); };
 
+    const titleOf = ({ metadata: m }: ProductContent) => m.layout.header?.title || m.datasets[0].name;
+    /** The Data Products that use a measure: in what readers have, or in a draft this person may read. */
+    const usesOf = (w: HeldWorkspace, id: string): MeasureUse[] => w.products.flatMap((p): MeasureUse[] => {
+      const has = (v: { version: number; metadata: ProductMetadata } | null | undefined) => { const m = v?.metadata.measures?.find((x) => x.id === id); return v && m ? { version: v.version, revision: m.revision } : null; };
+      const v = newest(p), d = p.draft && may(roleIn(w), 'draft.read', { own: own(p.draft) }) ? p.draft : null, published = has(v), draft = has(d);
+      return published || draft ? [{ productId: p.id, title: titleOf((v ?? d)!), ...(published ? { published } : {}), ...(draft ? { draft } : {}) }] : [];
+    });
+    /** A measure to change or remove, once the person was told of every Data Product that uses it. */
+    function measureAt(ask: Ask, workspaceId: string, { id, revision }: { id: string; revision: number }, warned: string[]) {
+      const { w, role } = open(workspaceId), m = w.measures.find((x) => x.id === id);
+      allow(role, 'measure.manage', ask);
+      if (!m) throw missing('This measure');
+      if (m.revision !== revision) throw new StoreError('conflict', 'Someone changed this measure after you opened it. Look at it again.');
+      const uses = usesOf(w, id), left = notWarnedOf(uses, warned);
+      if (left.length) throw new StoreError('conflict', `Data Products use this measure: ${left.slice(0, 5).map((u) => `"${u.title}"`).join(', ')}. Look at them first.`);
+      return { w, products: uses.length };
+    }
+    function nameable(w: HeldWorkspace, given: MeasureSpec, id?: string): MeasureSpec {
+      const spec = stored(() => readMeasure(structuredClone(given)));
+      if (w.measures.some((m) => m.id !== id && sameName(m.name, spec.name))) throw new StoreError('conflict', 'There is a shared measure of this name already.');
+      return spec;
+    }
+
     const metadata: MetadataStore = {
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], products: [], audit: [], files: new Map() };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], measures: [], products: [], audit: [], files: new Map() };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
         return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
@@ -168,7 +192,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'workspace.delete', ask);
         act(ask, w, 'workspace.delete', (next) => {
           const details = { members: next.members.length, products: next.products.length, files: next.files.size };
-          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], products: [], files: new Map() });
+          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], measures: [], products: [], files: new Map() });
           return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
         });
       },
@@ -267,6 +291,26 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'connection.list', ask);
         if (!w.connections.some((c) => c.id === connectionId)) throw missing('This connection');
         act(ask, w, 'connection.remove', (next) => { next.connections = next.connections.filter((c) => c.id !== connectionId); return { target: { kind: 'connection', id: connectionId }, details: {}, result: undefined }; });
+      },
+
+      async listMeasures(workspaceId) {
+        const { w } = open(workspaceId);
+        return structuredClone(w.measures.map((m): SharedMeasure => ({ ...m, usedBy: usesOf(w, m.id) })).sort((a, b) => a.name.localeCompare(b.name)));
+      },
+      async addMeasure(ask, workspaceId, given) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'measure.manage', ask);
+        const spec = nameable(w, given), id = newId();
+        if (w.measures.length >= MAX_MEASURES) throw new StoreError('conflict', `A workspace holds up to ${MAX_MEASURES} shared measures. Remove one first.`);
+        return act(ask, w, 'measure.add', (next) => { next.measures.push({ ...spec, id, revision: 1, by: me, at: now().toISOString() }); return { target: { kind: 'measure', id }, details: {}, result: { id } }; });
+      },
+      async updateMeasure(ask, workspaceId, at, given, warned) {
+        const { w, products } = measureAt(ask, workspaceId, at, warned), spec = nameable(w, given, at.id), revision = at.revision + 1;
+        return act(ask, w, 'measure.change', (next) => { next.measures = next.measures.map((m) => (m.id === at.id ? { ...spec, id: at.id, revision, by: me, at: now().toISOString() } : m)); return { target: { kind: 'measure', id: at.id }, details: { revision, products }, result: { revision } }; });
+      },
+      async removeMeasure(ask, workspaceId, at, warned) {
+        const { w, products } = measureAt(ask, workspaceId, at, warned);
+        act(ask, w, 'measure.remove', (next) => { next.measures = next.measures.filter((m) => m.id !== at.id); return { target: { kind: 'measure', id: at.id }, details: { products }, result: undefined }; });
       },
 
       async listProducts(workspaceId) {

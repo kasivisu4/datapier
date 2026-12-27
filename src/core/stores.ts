@@ -8,6 +8,7 @@ import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
 import type { QuestionSpec } from './questionSpec';
 import type { ActorKind, Role } from './roles';
+import type { MeasureSpec, SharedMeasure } from './sharedMeasures';
 
 /**
  * Why an action was refused. `missing`: it isn't there, or isn't yours to see, and which of the two is not said.
@@ -158,6 +159,13 @@ export interface MetadataStore {
   addConnection(ask: Ask, workspaceId: string, connection: Omit<ListedConnection, 'id'>): Promise<{ id: string }>;
   removeConnection(ask: Ask, workspaceId: string, connectionId: string): Promise<void>;
 
+  /** The shared measures, by name, each with the Data Products that use it, as far as you may see them. */
+  listMeasures(workspaceId: string): Promise<SharedMeasure[]>;
+  addMeasure(ask: Ask, workspaceId: string, measure: MeasureSpec): Promise<{ id: string }>;
+  /** `warned`: the Data Products you know use it. Refused, naming them, while there are others. Drafts and versions keep the one they have. */
+  updateMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, measure: MeasureSpec, warned: string[]): Promise<{ revision: number }>;
+  removeMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, warned: string[]): Promise<void>;
+
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
@@ -258,7 +266,7 @@ function seen({ metadata: m, snapshots }: ProductContent, { kind, item }: Review
   if (kind === 'definition') return JSON.stringify([m.brief.find((f) => f.id === item) ?? null, data]);
   const it = kind === 'question' ? m.questions.find((q) => q.id === item) : item === 'header' ? m.layout.header : m.layout.tiles.find((t) => t.id === item);
   // Its numbers follow the definitions, and words about a dashboard follow its filters.
-  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null]);
+  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null, m.measures ?? null]);
 }
 
 /** The checks that still hold after a change. */

@@ -43,6 +43,8 @@ export const MAY = {
   'question.send': { least: 'viewer', personOnly: true },
   'question.answer': { least: 'engineer', personOnly: true },
   'connection.list': { least: 'engineer', personOnly: true },
+  /** Defines, changes and removes the workspace's shared measures. */
+  'measure.manage': { least: 'engineer', personOnly: true },
   'version.publish': { least: 'engineer', personOnly: true },
   'version.withdraw': { least: 'owner', personOnly: true },
   'version.purge': { least: 'owner', personOnly: true },

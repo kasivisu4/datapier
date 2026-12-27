@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Shared measures.** An Engineer defines a number once for the workspace, such as a late rate, in Build under **Review**, and any dashboard can use it: as a headline number, in charts and in questions. DataPier names the Data Products that use a measure before anyone changes or deletes it. Each version keeps the measure as it was, so a published number never changes by itself.
 - **Flags.** An open error keeps a draft from being published. DataPier raises them itself for rows left out that no confirmed definition explains (over 5% is an error, less is a warning), rows the cleaning query repeats (over 1% is an error), a column that misses 10 points more than in the last version, and a reviewed question that no longer runs. An Engineer can raise one too. A model can suggest flags, marked as such, and those never stop a version.
 - **Override, with a note.** An Owner can publish over an error by writing why. Readers see the note with the version, and the audit log records that it was done.
 - **A cleaning query**, if you want one, in Build under **Review**: a `SELECT` over the file whose rows the charts then use. DataPier shows how many rows are left after each step, and **Show the rows left out** opens them in SQL.

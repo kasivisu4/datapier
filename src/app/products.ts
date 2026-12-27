@@ -406,7 +406,7 @@ export async function publishDraft() {
 
 // ---------- Reading a version ----------
 
-const definitionsOf = (b: Brief) => JSON.stringify([b.order.map((id) => [id, b.fields[id].value]), b.groupings ?? [], b.silver ?? null]);
+const definitionsOf = (b: Brief) => JSON.stringify([b.order.map((id) => [id, b.fields[id].value]), b.groupings ?? [], b.silver ?? null, b.measures ?? null]);
 /** What a reader can't change and still see what was published. Filters and zooms only narrow it, and say so themselves. */
 const dashboardOf = ({ layout: { filters: _f, rail: _r, controls: _c, presets: _p, ...rest } }: Doc) =>
   JSON.stringify({ ...rest, tiles: rest.tiles.map((t) => ({ ...t, patch: { ...t.patch, drill: undefined } })) });

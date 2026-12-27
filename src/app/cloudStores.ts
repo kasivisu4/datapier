@@ -70,6 +70,11 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     addConnection: (ask, workspace, { name, url }) => act('add_connection', ask, { workspace, name, url }),
     removeConnection: (ask, workspace, connection) => act('remove_connection', ask, { workspace, connection }),
 
+    listMeasures: (workspace) => rpc('list_measures', { workspace }),
+    addMeasure: (ask, workspace, measure) => act('add_measure', ask, { workspace, measure }),
+    updateMeasure: (ask, workspace, { id, revision }, measure, warned) => act('update_measure', ask, { workspace, id, revision, measure, warned }),
+    removeMeasure: (ask, workspace, { id, revision }, warned) => act('remove_measure', ask, { workspace, id, revision, warned }),
+
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {
       const made = await act<{ productId: string; revision: number; version: number }>('create_draft', ask, { workspace, ...content(given), ...(product ? { product } : {}) });

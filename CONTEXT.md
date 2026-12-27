@@ -64,6 +64,10 @@ _Avoid_: Widget, card, visual
 A governed number a Domain pack publishes (later also the Brief's Definitions), such as a rate or a total: a name, an aggregate SQL expression over the view, and the Brief fields it rests on. Charts, answers and the model refer to it by name instead of rewriting its formula.
 _Avoid_: Metric, KPI formula
 
+**Shared measure**:
+A Measure an Engineer defines once for a Workspace: a name, a unit, and a formula that is a small structure naming columns, never SQL. A dashboard that uses one, and each Version, holds its own copy, so changing it on the list never changes a published number.
+_Avoid_: Global metric, semantic layer
+
 **Chart spec**:
 What a Tile shows, in DataPier's own small chart language: a mark, which fields go to which channel (x, y, color, facet) with their aggregate, binning or time grain, and any filters. The model and the person write Chart specs; a compiler turns them into a Mosaic spec, choosing axes and readable defaults. Pack charts are Chart specs too.
 _Avoid_: Encoding, chart config, Vega-Lite spec

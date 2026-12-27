@@ -1,3 +1,4 @@
+import type { UsedMeasure } from './sharedMeasures';
 import type { Brief, BriefField, Impact, SavedGrouping, Source } from './types';
 
 /** @guide brief 0
@@ -20,6 +21,8 @@ export type BriefAction =
   | { type: 'groupings'; groupings: SavedGrouping[]; by: 'user' }
   /** Set the cleaning query that runs before the definitions, or take it away. */
   | { type: 'silver'; sql: string | null; by: 'user' }
+  /** The shared measures it uses. */
+  | { type: 'measures'; measures: UsedMeasure[]; by: 'user' }
   | { type: 'impact'; id: string; impact: Impact }
   /** The data changed: confirmed fields go back to assumed until re-confirmed. */
   | { type: 'dataChanged'; fingerprint: string };
@@ -87,6 +90,11 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
       if ((was ?? null) === action.sql) return brief;
       return { ...rest, version: brief.version + 1, ...(action.sql ? { silver: action.sql } : {}) };
     }
+    case 'measures': {
+      const { measures: was = [], ...rest } = brief;
+      if (JSON.stringify(was) === JSON.stringify(action.measures)) return brief;
+      return { ...rest, version: brief.version + 1, ...(action.measures.length ? { measures: action.measures } : {}) };
+    }
     case 'impact':
       return {
         ...brief,
@@ -111,7 +119,7 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
 }
 
 /** Whether going from one to the other changes the rows or what they mean, so that the view is made again. */
-export const changesView = (a: Brief, b: Brief) => a.fields !== b.fields || a.silver !== b.silver;
+export const changesView = (a: Brief, b: Brief) => a.fields !== b.fields || a.silver !== b.silver || a.measures !== b.measures;
 
 export const valueOf = (brief: Brief, id: string): string | null => brief.fields[id]?.value ?? null;
 
