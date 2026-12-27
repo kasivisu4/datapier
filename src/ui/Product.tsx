@@ -10,6 +10,7 @@ import { useConnection } from '../app/connection';
 import { isReturned, isReworked, type DraftVersion, type ProductLine } from '../core/stores';
 import { isExpired } from '../core/expiry';
 import { useExpiry } from '../app/expiry';
+import { askRefresh } from '../app/refresh';
 import { run } from '../tools';
 import { expiredWords } from './Expiry';
 import { day, useTrust } from './Trust';
@@ -160,6 +161,7 @@ function PublishedBar() {
         <span className="flex flex-wrap items-center gap-2">
           {changed && <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.open', { product: at.productId, version: at.version }))}>Show it as published</Button>}
           {!gone && !LOCAL && <Button size="sm" variant="ghost" title="It opens for the people who may read this" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>}
+          {ours && !gone && iMay('review.record') && (!line?.draft || line.draft.returned) && <Button size="sm" disabled={busy} title="Read the data again, or give a new file, as a draft of the next version" onClick={() => askRefresh(at.productId)}>Refresh data…</Button>}
           {ours && iMay('draft.create') && (line?.draft
             ? <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: at.productId }))}>Open the draft of v{line.draft.version}</Button>
             : <Button size="sm" disabled={busy} title="Readers see no change until it is published" onClick={() => void act(() => run('product.nextVersion', {}))}>{busy ? 'Starting it…' : 'Edit in a new version'}</Button>)}

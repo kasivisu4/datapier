@@ -17,6 +17,7 @@ import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../c
 import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
 import { contractSchema, type Contract } from '../core/contract';
 import { setExpiry } from '../app/expiry';
+import { refreshProduct } from '../app/refresh';
 import { saveContract, useContract } from '../app/contracts';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
@@ -1444,10 +1445,17 @@ const product = {
   }),
   'product.newData': defineTool<{ product: string }, ToolContext>({
     id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
-    keywords: ['refresh', 'new data', 'next month'],
+    keywords: ['new data', 'next month'],
     summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.',
     args: () => s.object({ product: s.oneOf(promotable()) }),
     run: ({ product: sameAs }) => promoteNow({ sameAs }),
+  }),
+  'product.refresh': defineTool<{ product: string; from: 'source' | 'file' }, ToolContext>({
+    id: 'product.refresh', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['refresh', 'one click refresh', 'pull the data again', 'drop a new file'],
+    summary: 'Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), from: s.oneOf(['source', 'file'] as const) }),
+    run: ({ product: id, from }) => refreshProduct(id, from),
   }),
   'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
     id: 'product.nextVersion', ...person, effect: 'meaning', needs: 'draft.create',

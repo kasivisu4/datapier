@@ -94,7 +94,7 @@ export function DraftChecks() {
         ))}</ul>
       </Card>
       {origin && (origin.address || origin.query || origin.notes) && (
-        <Card title="Where the data came from" says="Only for the people who make and check drafts. Nothing runs this query.">
+        <Card title="Where the data came from" says="Only for the people who make and check drafts. It runs again only if an Engineer refreshes the data.">
           <div className="space-y-2 text-[13px]">
             {origin.address && <p className="break-all font-mono text-[12px]">{origin.address}</p>}
             {origin.query && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-wash px-2.5 py-2 font-mono text-[12px]">{origin.query}</pre>}

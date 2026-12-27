@@ -75,7 +75,7 @@ export function madeFromThis({ metadata: { datasets: [d] } }: Pick<DraftVersion,
 }
 
 /** The draft of this product that promoting again takes the place of: your own, once a checker sent it back. None when it has no draft. */
-async function draftToReplace(product?: string): Promise<DraftVersion | undefined> {
+export async function draftToReplace(product?: string): Promise<DraftVersion | undefined> {
   if (!product || !useProducts.getState().lines.find((l) => l.id === product)?.draft) return undefined;
   const at = await stores().metadata.getDraft(product);
   if (!isReturned(at) || at.author.userId !== myId()) throw new PromoteError('This Data Product has a draft that was not sent back to you. Open the draft to change it.');
@@ -84,7 +84,7 @@ async function draftToReplace(product?: string): Promise<DraftVersion | undefine
 }
 
 /** Whether the cleaning query says the same on the columns that go in as on the whole file. It runs again for every reader. */
-async function silverFits(silver: string | undefined, names: string[], own: boolean) {
+export async function silverFits(silver: string | undefined, names: string[], own: boolean) {
   if (!silver) return;
   if (isLive()) throw new PromoteError("The last version has a cleaning query, which can't run on a Live dataset. Copy the rows into DataPier first.");
   const rows = await cleanedRows(silver, names).catch((e: unknown) => { throw new PromoteError(`The cleaning query can't run on ${own ? 'the columns you chose' : 'this data'}. ${said(e)}`); });
@@ -129,10 +129,15 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
 
 /** Uploads it as a draft: a new product, the next version of `productId`, or in place of its draft when that was sent back. */
 export async function promoteNow(wanted: Wanted, productId = targetOf(wanted)) {
-  const workspace = here(), { metadata: store, snapshots } = stores();
+  const workspace = here();
   // What was shown is what is sent, over the draft as it was then: a change someone saved since is refused, not overwritten.
   const shown = ready?.for === keyOf(wanted, useApp.getState(), productId) && ready.doc === useApp.getState().history.present ? ready.prepared : null;
-  const { metadata, file, origin, replaces } = shown ?? await prepare(wanted, undefined, productId);
+  return upload(workspace, shown ?? await prepare(wanted, undefined, productId), productId);
+}
+
+/** Sends a prepared file and its metadata as a draft. */
+export async function upload(workspace: string, { metadata, file, origin, replaces }: Pick<Prepared, 'metadata' | 'file' | 'origin' | 'replaces'>, productId?: string) {
+  const { metadata: store, snapshots } = stores();
   const saved = await snapshots.save(workspace, file);
   const content: ProductContent = { metadata, snapshots: [{ datasetId: 'main', ...saved }], origin };
   try {
@@ -270,7 +275,7 @@ export function chartTitle(t: Tile): string {
 const runs = (sql: string, what: string) => query(`SELECT count(*) AS n FROM (\n${sql}\n) AS q`, `Review: ${what}`).then(([r]) => Number(r?.n) > 0, () => false);
 /** The version readers have now, or none. */
 const publishedNow = (productId: string) => stores().metadata.getPublished(productId).catch((e: unknown) => { if (e instanceof StoreError && e.problem === 'missing') return undefined; throw e; });
-const agreedIn = (v: PublishedVersion) => ({ brief: v.metadata.brief, reviews: v.reviews });
+export const agreedIn = (v: PublishedVersion) => ({ brief: v.metadata.brief, reviews: v.reviews });
 
 /** The version before the open draft, to compare its definitions with. It is read once for each draft that is opened. */
 export const useLast = create<{ of: string | null; last: PublishedVersion | null | undefined }>(() => ({ of: null, last: undefined }));

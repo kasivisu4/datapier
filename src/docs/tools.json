@@ -3723,6 +3723,35 @@
       }
     },
     {
+      "id": "product.refresh",
+      "group": "product",
+      "summary": "Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "from"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "source",
+              "file"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "product.nextVersion",
       "group": "product",
       "summary": "Start a draft of the next version from the published one that is open. Readers see no change until it is published.",

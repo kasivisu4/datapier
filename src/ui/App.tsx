@@ -29,6 +29,7 @@ import { ConnectionDialog } from './Connection';
 import { BriefHome } from './BriefHome';
 import { PromoteDialog } from './Promote';
 import { ProductBar, SentBack } from './Product';
+import { RefreshDialog } from './Refresh';
 import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
@@ -203,6 +204,7 @@ function Inside() {
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
+      <ErrorBoundary label="Refresh"><RefreshDialog /></ErrorBoundary>
       <LeaveDemoDialog />
     </div>
   );

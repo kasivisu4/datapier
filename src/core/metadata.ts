@@ -24,7 +24,7 @@ export interface MadeWith { format: number; compiler: number; pack: { id: string
 export const PULLED_FROM = ['file', 'link', 'clickhouse', 'share', 'product'] as const;
 export interface Pulled { from: (typeof PULLED_FROM)[number]; /** When its rows were read. */ at: string; /** How many rows there were, when only the first ones were taken. */ totalRows?: number }
 
-/** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and nothing runs the query. */
+/** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and the query runs again only when an Engineer refreshes the product, after seeing it. */
 export interface Origin { address?: string; query?: string; notes?: string; /** The columns someone left out, for who checks it: never a value or a type. */ leftOut?: LeftOutColumn[] }
 /** `personal`: it may say who someone is. */
 export interface LeftOutColumn { name: string; personal?: true }
