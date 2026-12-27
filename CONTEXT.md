@@ -214,3 +214,8 @@ _Avoid_: Subtitle, caption, insight
 **Focus mode**:
 Only the charts or the conversation, with every menu and bar away. Trust labels stay.
 _Avoid_: Presentation mode, full screen
+
+## Process and review
+
+- [Software Development Lifecycle](docs/sdlc.md): who does what, from a problem to the live app.
+- [Persona-critic charter](docs/persona-critics-charter.md): how the live app is reviewed blind after each deploy.
