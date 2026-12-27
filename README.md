@@ -89,7 +89,10 @@ Don't write pages. Each section is a comment above the code it explains, and the
 
 1. Add the version and today's date at the top of `CHANGELOG.md`, and say what changed. The rules for choosing the number are at the top of that file.
 2. Set the same number in `package.json`, then run `pnpm catalog`. `pnpm test` fails if the three disagree.
-3. Push to `main`, then tag the commit: `git tag v0.2.1 && git push origin v0.2.1`.
+3. Get both into `dev` with a PR. Merging into `dev` deploys nothing.
+4. Have a local build of `dev` pass the blind desktop review. [The SDLC](docs/sdlc.md#4-blind-desktop-review-before-the-release) says how.
+5. Open a `dev -> main` release PR. Merge it only when Kasi explicitly approves; the merge deploys GitHub Pages.
+6. Tag the merge commit on `main`: `git switch main && git pull`, then `git tag v0.2.1 && git push origin v0.2.1`.
 
 ## Add a Domain pack
 

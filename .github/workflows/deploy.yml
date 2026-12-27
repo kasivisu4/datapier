@@ -57,25 +57,3 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
-
-      # The review is blind: it gets which commit is live and where, never what changed (docs/sdlc.md, stage 5).
-      # "sha" is "commit_sha" under its first name.
-      - name: Trigger post-deploy QA bot
-        if: ${{ env.WEBHOOK_URL != '' && env.WEBHOOK_KEY != '' }}
-        env:
-          WEBHOOK_URL: ${{ secrets.DATAPIER_QA_WEBHOOK_URL }}
-          WEBHOOK_KEY: ${{ secrets.DATAPIER_QA_WEBHOOK_KEY }}
-          SHA: ${{ github.sha }}
-          BRANCH: ${{ github.ref_name }}
-          LIVE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          set -o pipefail
-          jq -n \
-            --arg sha "$SHA" \
-            --arg branch "$BRANCH" \
-            --arg live_url "$LIVE_URL" \
-            '{commit_sha: $sha, sha: $sha, branch: $branch, live_url: $live_url}' |
-            curl -fsS -X POST "$WEBHOOK_URL" \
-              -H "Authorization: Bearer $WEBHOOK_KEY" \
-              -H "Content-Type: application/json" \
-              --data-binary @-
