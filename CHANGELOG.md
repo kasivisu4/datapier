@@ -69,6 +69,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **The first dashboard is about what the data is about.** With no model connected, the main measure is money, a duration or another amount that is filled in, such as `mrr_usd` or `resolution_hours`, before a score only some rows have, such as `nps_score`.
 - After adding a chart, the reply no longer says that the same chart was already on the dashboard, or that the new one has to be checked.
 - **Settings** says **Model: none connected** under **Where your data goes** when there is none, not the address it looked at.
 - An answer pinned to the dashboard says **Filtered** and by what while the dashboard's filters narrow it, in Brief too.

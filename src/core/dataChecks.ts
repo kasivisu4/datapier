@@ -7,7 +7,7 @@ import type { Brief, ColumnProfile, DatasetProfile } from './types';
 export const EXAMPLES = 5;
 
 /** The words in a column's name: "firstResponseMins" and "first_response_mins" have the same ones. */
-const wordsIn = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+export const wordsIn = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
 /** What is normally zero or more: money taken or spent, how many, how long, how big. */
 const AMOUNT = new Set(('amount amt revenue sales price cost costs fee fees mrr arr income spend spent salary wage wages total subtotal paid payment '
   + 'duration latency elapsed age ms sec secs second seconds min mins minute minutes hour hours hr hrs day days '
