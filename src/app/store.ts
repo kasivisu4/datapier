@@ -16,6 +16,7 @@ import { factsQuery, parseFacts, type TileFacts } from '../core/tileFacts';
 import { pickQuestions } from '../core/questions';
 import type { SelectedPart } from '../core/chartParts';
 import { goTo, showAnswers, showPanel, showSettings, startPlace, stepBack, type PanelId, type Place, type SettingsId, type WorkspaceId } from '../core/workspaces';
+import { checksOf, EXAMPLES } from '../core/dataChecks';
 import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { answerKind, questionTile, type QuestionChart, type QuestionSpec } from '../core/questionSpec';
@@ -1070,14 +1071,18 @@ async function countKept() {
 }
 
 export async function runChecks() {
-  const specs = pack().checks(brief());
+  const specs = checksOf(pack(), brief(), get().profile);
   void countKept();
   set({ checks: specs.map((c) => ({ id: c.id, label: c.label, status: 'unchecked' })) });
   const results: CheckResult[] = [];
   for (const c of specs) {
     try {
       const [row] = await query(c.sql, `Check: ${c.label}`);
-      results.push({ id: c.id, label: c.label, ...c.evaluate(row ?? {}) });
+      const result = c.evaluate(row ?? {});
+      // Without its examples a result still stands.
+      const rows = result.status !== 'passed' && c.rows ? await query(`${c.rows.sql}\nLIMIT ${EXAMPLES}`, `Examples: ${c.label}`).catch(() => []) : [];
+      const examples = rows.length ? c.rows!.say(rows) : '';
+      results.push({ id: c.id, label: c.label, ...result, ...(examples ? { examples } : {}) });
     } catch (e) {
       results.push({ id: c.id, label: c.label, status: 'failed', detail: `The check could not run: ${(e as Error).message}` });
     }

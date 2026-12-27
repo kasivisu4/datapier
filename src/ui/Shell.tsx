@@ -14,7 +14,7 @@ import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
 import { Icon } from './icons';
 import { Mark, Wordmark } from './People';
-import { useFlags } from './Review';
+import { countFlags, useFlags, warnedWords } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
 import { ProductsNav } from './Product';
@@ -175,8 +175,8 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
 export function StatePill() {
   const product = useApp((s) => s.product), is = product?.kind === 'published' ? 'Published' : product?.at.submitted ? 'In review' : 'Draft';
   const checked = useApp((s) => s.checks.length > 0);
-  const failed = useFlags().filter((f) => f.failed).length;
-  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
+  const { failed, warned } = countFlags(useFlags());
+  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : warned ? ` · ${warnedWords(warned)}` : ' · checks passed')}</span>;
 }
 
 /** Build's tabs, over the page they change. */

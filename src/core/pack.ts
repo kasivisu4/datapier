@@ -49,6 +49,10 @@ export interface DerivedColumn {
 /** @guide checks 0
  * Checks look for problems in the data each time the dashboard is built. They are fixed queries, not an AI's opinion. The result is at the top of the dashboard, and [[Review]], in Build, has the details.
  *
+ * On any data, DataPier looks for rows that are there twice, and for a few negative values in a column that is normally zero or more by its name, such as a price, a count or a duration. Those are only **worth a look**: a refund can be right. A column where many values are negative is left alone.
+ *
+ * Under a result that needs a look are a few of its rows. [[Open in SQL]] shows them all. These examples are only shared with a model or agent that may see values.
+ *
  * A check that passes is no proof that a number is right: it only means that this problem wasn't found.
  */
 
@@ -57,7 +61,11 @@ export interface CheckSpec {
   label: string;
   /** Returns one row. */
   sql: string;
-  evaluate: (row: Record<string, unknown>) => Omit<CheckResult, 'id' | 'label'>;
+  evaluate: (row: Record<string, unknown>) => Omit<CheckResult, 'id' | 'label' | 'examples'>;
+  /** The rows that don't pass: every one, for the SQL tab, and how the first few are written beside the result. */
+  rows?: { sql: string; say: (rows: Record<string, unknown>[]) => string };
+  /** The column whose negative values it already looks at. */
+  looksBelowZero?: string;
 }
 
 /**

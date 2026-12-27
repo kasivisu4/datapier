@@ -98,7 +98,7 @@ const data = {
   'data.runChecks': defineTool({
     id: 'data.runChecks', group: 'data', effect: 'read', model: true,
     keywords: ['checks', 'check', 'validate', 'passed', 'failed', 'recheck'],
-    summary: 'Run the Checks again and list which passed or failed.',
+    summary: 'Run the Checks again and list which passed, failed or are worth a look (warning).',
     args: noArgs,
     run: async () => {
       await runChecks();

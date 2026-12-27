@@ -104,6 +104,7 @@ export function forModel(tool: string, result: unknown, share: boolean, most: nu
     const { name, type, nullPct, distinct } = r as Record<string, unknown>;
     r = { name, type, nullPct, distinct };
   }
+  if (!share && tool === 'data.runChecks' && Array.isArray(r)) r = r.map(({ examples: _, ...c }) => c);
   if (!share && tool === 'data.tileFacts' && Array.isArray(r)) {
     // What kind of data it is, without the values it holds: no example, range or dates.
     r = r.map(({ facts: f, ...t }) => ({

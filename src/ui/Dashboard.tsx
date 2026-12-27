@@ -258,6 +258,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const product = useApp((s) => s.product);
   const unsettled = brief.order.map((id) => brief.fields[id]).filter((f) => isAssumed(f, isChecked(product, f.id)));
   const failed = checks.filter((c) => c.status === 'failed').length;
+  const warned = checks.filter((c) => c.status === 'warning').length;
   const unchecked = checks.filter((c) => c.status === 'unchecked').length;
 
   // The rows of the grid where a chart has a takeaway: the charts beside it keep the same room.
@@ -395,7 +396,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const failures = failed > 0 ? `${failed} of ${checks.length} checks failed` : '';
   const trust = <TrustStatus
     assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}
-    failed={failures} checks={checks.length === 0 || unchecked > 0 ? 'Checks running…' : failures || `${checks.length} checks passed`}
+    failed={failures} checks={checks.length === 0 || unchecked > 0 ? 'Checks running…' : failures || (warned ? `${checks.length} checks, ${warned} worth a look` : `${checks.length} checks passed`)}
   />;
   const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
   return (
