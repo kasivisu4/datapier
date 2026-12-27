@@ -15,9 +15,9 @@ Much of what the doc describes on screen exists in some form. What doesn't exist
 | 1. Shell and chat-first Brief | The new look and the executive's screen, on your own data | Phase 1 |
 | 2. Publish and read | An engineer publishes v1; an executive opens it and gets reviewed answers | Part of phase 3 |
 | 2.5. Usability fixes | The nine places where today's screens break the UX principles | New |
-| 3. Review | Row-count funnel, definitions diff, flags that block publishing; shared measures, data contracts and refresh; then lookup tables joined in Silver, and discussion threads | Rest of phase 3; measures, contracts, refresh, joins and discussion are new |
+| 3. Review | Row-count funnel, definitions diff, flags that block publishing; shared measures, data contracts and refresh; then discussion threads | Rest of phase 3; measures, contracts, refresh and discussion are new |
 | 4. Full dashboard | Headline numbers with trends, control bar, filter rail, links that keep filters, "What's running" | Phase 2 |
-| 5. Forecasts, then acceptance | Published forecasts; all eight criteria checked | End of phase 3 |
+| 5. Forecasts, then acceptance | Published forecasts; lookup tables joined in Silver; all eight criteria checked | End of phase 3; joins are new |
 
 **Why publish before the dashboard work:** the trust footer needs a real reviewer, version and date. Until phase 2 it can only truthfully say "Draft — not verified".
 
@@ -120,8 +120,8 @@ Walking each persona through the design doc turned up steps it leaves out. They 
 | Engineer | The same measure is defined again in every product | Measures the team defines once and reuses | 3 |
 | Engineer | Nothing says what a product's data must look like | A data contract per product, checked on every new version | 3 |
 | Executive | Old numbers look current | An expiry date, and one-click refresh for the engineer | 3 |
-| Everyone | Talk about a number happens elsewhere, over screenshots with no version | Threads on products and charts, with live chart cards and a notification bell | 3c |
-| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Join lookup tables in Silver, with declared keys and checks (decision 11) | 3b |
+| Everyone | Talk about a number happens elsewhere, over screenshots with no version | Threads on products and charts, with live chart cards and a notification bell | 3b |
+| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Join lookup tables in Silver, with declared keys and checks (decision 11) | 5 |
 
 These parts of the project change with it:
 
@@ -161,7 +161,7 @@ The rail isn't drawn here. It is the same as in Build.
 
 1. Opens Brief and the full dashboard as an executive will see them, from the exact data about to be published.
 2. Unavailable while an error is open in any dataset. Warnings don't block.
-3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The lookup table arrives in phase 3b.
+3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The lookup table arrives in phase 5.
 4. Rows at each step, with the unexplained drop called out.
 5. Only changed definitions ask for a decision.
 6. Checks, AI suggestions and readers' questions in one list, each saying where it came from.
@@ -272,7 +272,7 @@ A reader gets the whole snapshot, so access is per product, not per row. Anythin
 
 ### 5. What is Silver?
 
-**Recommended:** one optional step between `raw` and the Brief's view, made of a cleaning query and any declared joins (decision 11). With neither, the funnel shows two bars. No multi-step pipelines in the MVP.
+**Recommended:** one optional step between `raw` and the Brief's view, made of a cleaning query and any declared joins (decision 11, deferred to phase 5). With neither, the funnel shows two bars. No multi-step pipelines in the MVP.
 
 ### 6. Which row drops raise a flag?
 
@@ -299,6 +299,8 @@ The doc doesn't say. **Locked on 25 December:** yes, since small teams have no s
 [kasivisu4/datapier#32](https://github.com/kasivisu4/datapier/pull/32) is a different redesign of the same screens and conflicts with `main`. **Recommended:** close it once this plan is agreed.
 
 ### 11. How far do multi-table joins go?
+
+**Deferred to phase 5 on 27 December 2026.** The rules below are unchanged; the work is under [phase 5](#joins-in-silver-moved-from-phase-3b).
 
 Most real questions need a second table, such as applications plus branches. But a wrong join silently repeats rows and inflates every total, so a join has to be declared and checked, not just written.
 
@@ -363,8 +365,8 @@ Every new action in phases 1–5 is a Tool in `src/tools/`, called through `invo
 | --- | --- |
 | 1 | Switch between Explore, Build and Brief, Focus mode, open and close the full dashboard, set the dashboard's title and takeaway, add or edit a heading, text or note (`block.heading`, `block.text`), set a chart's takeaway |
 | 2 | Promote, verify and publish, withdraw, publish to public, invite, set a role |
-| 3 | Confirm or flag a definition in review, resolve or override a flag, refresh, declare a join, post a comment or chart card, react |
-| 4–5 | Add a headline number or control bar (`block.number`, `block.controls`), set filters from the rail, export, add a forecast to a version |
+| 3 | Confirm or flag a definition in review, resolve or override a flag, refresh, post a comment or chart card, react |
+| 4–5 | Add a headline number or control bar (`block.number`, `block.controls`), set filters from the rail, export, add a forecast to a version, declare a join |
 
 - **Roles:** each Tool names the role it needs, and is refused without it. The database rules check again, because the browser can't be trusted alone.
 - **Person-only Tools stay person-only.** Confirming, promoting, verifying, publishing, publishing to public, withdrawing, overriding and inviting are Tools with `model: false`, which `invoke` already refuses to an agent. They are listed in the docs, but never offered to a model. An agent may draft a comment; a person posts it.
@@ -396,7 +398,7 @@ For dashboards that read like a report, as the [style guidelines](./style-guidel
 
 - [x] **(new)** Dashboard header: title, one-line takeaway, how fresh the data is, and its buttons. Each button appears in the phase that builds it
 - [x] **(new)** Heading and text blocks on the grid, beside charts. People and AI add them with the same Tools
-- [ ] **(new)** Complete chart cards: optional takeaway, ⓘ with the plain-English definition, direct labels, clearer tooltips, and quiet actions on hover. Comment appears in phase 3c *(Built: takeaway, ⓘ, quiet actions, source line. Still open: direct labels and clearer tooltips.)*
+- [ ] **(new)** Complete chart cards: optional takeaway, ⓘ with the plain-English definition, direct labels, clearer tooltips, and quiet actions on hover. Comment appears in phase 3b *(Built: takeaway, ⓘ, quiet actions, source line. Still open: direct labels and clearer tooltips.)*
 
 For brainstorming and sharing a screen on a call:
 
@@ -498,7 +500,7 @@ For: all four (G1, G2, G4). The decisions are in [ADR 0004](./adr/0004-phase-2-p
 - [x] **(new)** Autosave of the work's metadata to the person's account. Its data stays in the browser
 - [x] SHA-256 of each snapshot
 - [x] Versions never change once published. Editing one starts a draft of the next
-- [x] **(new)** A version holds a list, `datasets[]`, and every chart and reviewed question names its `datasetId`. The MVP allows one main dataset, plus its lookup tables from phase 3b
+- [x] **(new)** A version holds a list, `datasets[]`, and every chart and reviewed question names its `datasetId`. The MVP allows one main dataset, plus its lookup tables from phase 5
 - [x] **(new)** The source badge in Explore reads the chart's `datasetId`, and names the product and version when the data came from the workspace
 - [x] **(new)** "Preview as executive" in Build: Brief and the full dashboard on the exact snapshot to be published, with a viewer's permissions and the "Draft — not verified" footer
 - [x] "Promote to Data Product" in Explore, for Analysts and above; the draft is saved to the workspace and appears in Build
@@ -606,24 +608,11 @@ Then the data layer, in this order:
 
 **Done when:** a 6% unexplained drop blocks publishing, a 3.6% one warns, and an override shows its note. A question sent by a reader comes back to them answered. Two products share one measure, a refresh with a missing column is blocked, and an expired product says so to its readers.
 
-#### Phase 3b: Joins in Silver
+<a id="phase-3c-discussion"></a>
 
-Starts once the funnel, flags, measures and contracts above work, because joins build on them. It can ship on its own, and slip without holding up phase 3.
+#### Phase 3b: Discussion
 
-- [ ] **(new)** Load up to three lookup tables beside `raw`. Files and copied ClickHouse queries only, not Live datasets
-- [ ] **(new)** Domain packs read Silver instead of `raw`. Today `raw` is named directly in the packs, engine, store and prompts, so this is the largest piece
-- [ ] **(new)** Declare a join in Build: lookup table, keys, many-to-one or one-to-one. It starts assumed until a person confirms it
-- [ ] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count and examples
-- [ ] **(new)** The funnel shows each join, with rows in, rows out and share matched
-- [ ] **(new)** The definitions comparison includes joins, so a changed key shows up in review
-- [ ] **(new)** A version records each lookup table's source and SHA-256
-- [ ] **(new)** Refresh pulls the lookup tables too
-
-**Done when:** loans joined to branches keep the same row count and total amount. One repeated branch ID blocks publishing and is shown. A branch ID with no match warns.
-
-#### Phase 3c: Discussion
-
-People can talk about the numbers where the numbers are. It needs only the products and roles from phase 2, so it can ship before or after the joins.
+People can talk about the numbers where the numbers are. It needs only the products and roles from phase 2, so it doesn't wait for the rest of phase 3.
 
 - [ ] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the workspace's members. The same thread shows in Explore, Build and Brief
 - [ ] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
@@ -664,6 +653,27 @@ For: everyone (G1–G4).
 
 **Done when:** all eight pass, or each exception is written here.
 
+#### Joins in Silver (moved from Phase 3b)
+
+Moved here from phase 3 by Kasi's decision on 27 December 2026. The rules are in [decision 11](#11-how-far-do-multi-table-joins-go).
+
+Starts once the funnel, flags, measures and contracts from [phase 3](#phase-3-review) work, because joins build on them. It can ship on its own, and slip without holding up the rest of phase 5.
+
+- [ ] **(new)** Load up to three lookup tables beside `raw`. Files and copied ClickHouse queries only, not Live datasets
+- [ ] **(new)** Domain packs read Silver instead of `raw`. Today `raw` is named directly in the packs, engine, store and prompts, so this is the largest piece
+- [ ] **(new)** Declare a join in Build: lookup table, keys, many-to-one or one-to-one. It starts assumed until a person confirms it
+- [ ] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count and examples
+- [ ] **(new)** The funnel shows each join, with rows in, rows out and share matched
+- [ ] **(new)** The definitions comparison includes joins, so a changed key shows up in review
+- [ ] **(new)** A version records each lookup table's source and SHA-256
+- [ ] **(new)** Refresh pulls the lookup tables too
+
+**Done when:** loans joined to branches keep the same row count and total amount. One repeated branch ID blocks publishing and is shown. A branch ID with no match warns.
+
+#### Parked in phase 5
+
+Custom MCP servers and editable `.md` tool and skill files are parked here (27 December 2026). They aren't designed yet.
+
 ## First after the MVP: dashboards with several sources
 
 Charts on one dashboard can come from different main datasets. The `datasets[]` list from phase 2 means published versions need no rewrite; the cap is lifted.
@@ -678,7 +688,7 @@ It waits because the app opens one dataset at a time today, and lookup tables al
 
 - Dashboards with several main datasets (the milestone above)
 - Figma-style live cursors and co-editing. They can be added later over Supabase Realtime by sending the same Tool calls to everyone on the canvas; two people changing the same thing at once still needs its own rules
-- Slack-like channels, direct messages, and alerts sent to Slack or email. Phase 3c keeps to threads and an in-app bell, which these can build on later
+- Slack-like channels, direct messages, and alerts sent to Slack or email. Phase 3b keeps to threads and an in-app bell, which these can build on later
 - Live ClickHouse products for readers, and the server that would hold credentials
 - Different rows for different readers of one product. That needs queries run in the warehouse, or a snapshot cut per group
 - Metadata stored in a customer's own database. Decision 12 leaves room for it, with Postgres first
