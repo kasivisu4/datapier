@@ -1,4 +1,5 @@
 import { isChecked } from '../app/products';
+import { useFilterLink } from '../app/filterLink';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -7,12 +8,13 @@ import { partWords } from '../core/chartParts';
 import { isAssumed, optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, filterColumn, filterSays, filterValues, type Filter } from '../core/filter';
-import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
+import { blockWords, isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
-import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
+import { BlockTile, DownloadMenu, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
-import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
-import { FilterRail, FilterStrip, FilterTab } from './Filters';
+import { ReadingFoot, ReadingTitle, SuggestedMark } from './Reading';
+import { WhatsRunning } from './Running';
+import { ControlBar, FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
 import { narrowedBy, staysHere } from '../core/questionSpec';
 import { FilteredBadge } from './FilteredBadge';
@@ -33,6 +35,7 @@ import { ChartWords, type Words } from './ChartWords';
 import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
+import { ShareTable } from './ShareTable';
 import { Kpis, selectedSql, selectionWords, type Picked } from './Kpis';
 import { partName, zoomable, zoomsOf, zoomStep, type Part, type Zoom } from '../core/drill';
 import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
@@ -289,7 +292,9 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           const isFull = full === t.id;
           // At full screen nothing moves or resizes, and the chart is drawn for the window.
           const tile: CardTile = isFull ? { id: t.id, place: placeOf(cell.box), full: true } : reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), head: cell.head, edges: arranging.edges(t.id, { height: !isBlock(t) }) };
-          if (isBlock(t)) return <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
+          if (isBlock(t)) return t.source.kind === 'controls'
+            ? <ControlBar key={t.id} tile={t.id} source={t.source} card={tile} className={ring} />
+            : <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
           const at: Cell = isFull ? { ...cell, ...fullFrame(view, chrome[t.id] ?? CHROME, cell.frame, fullInset(view.width)) } : cell;
           const expand = (
             <button
@@ -306,7 +311,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           // A thread on this chart, for a product that has them.
           const discuss = discussable && chart && !isFull && <IconButton icon="callout" label="Discuss this chart" onClick={() => void run('discussion.open', { chart: t.id })} />;
           const menu = presenting ? null : reading ? (
-            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{discuss}{expand}</>
+            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{discuss}{chart && <DownloadMenu tile={t.id} />}{expand}</>
           ) : (
             <>
               {what}
@@ -332,9 +337,11 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               info={<ChartInfo title={c.title} fields={uses} />} takeaway={says} actions={menu}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
-              {c.query ? (
+              {c.shares && tileData[t.id]?.sql === c.query && !tileData[t.id].error ? (
+                <DrawnRows tile={t.id} height={at.frame.height}><ShareTable shares={c.shares} /></DrawnRows>
+              ) : c.query ? (
                 // Number and table charts are drawn from rows, not a Mosaic plot.
-                !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
+                !tileData[t.id] || (c.shares && tileData[t.id].sql !== c.query) ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>
                     : <DrawnRows tile={t.id} height={at.frame.height}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={at.width} frame={at.frame} /></DrawnRows>
               ) : c.list ? (
@@ -382,6 +389,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           {zooms.length > 0 && <div className="flex flex-wrap gap-2">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={titleFor(z.tile)} />)}</div>}
           {grid}
         </div>
+        {!presenting && <AddressNote />}
         {!presenting && <WhatsRunning tiles={visible} titleOf={titleFor} rows={used} />}
         <ReadingFoot assumed={unsettled.map((f) => ({ label: f.label, value: optionLabel(f) }))} failed={failed} selection={picked} />
       </div>
@@ -404,7 +412,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}
     failed={failures} checks={checks.length === 0 || unchecked > 0 ? 'Checks running…' : failures || (warned ? `${checks.length} checks, ${warned} worth a look` : `${checks.length} checks passed`)}
   />;
-  const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
+  const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onControls={tiles.some((t) => t.source.kind === 'controls') ? undefined : () => void run('block.controls', shownIds[0] ? { above: shownIds[0] } : {})} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
   return (
     // Close to Brief's rhythm between the parts of the page; the charts keep the grid's own gap.
     <div className="space-y-6">
@@ -440,18 +448,28 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
       )}
       {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}
 
+      <AddressNote />
+      {!focus && <WhatsRunning tiles={visible} titleOf={titleFor} rows={used} />}
+
       {hidden.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted">Hidden:</span>
           {hidden.map((t) => (
             <Button key={t.id} size="sm" variant="ghost" title="Show this tile again" onClick={() => void run('tile.hide', { tile: t.id, hidden: 'no' })}>
-              {isBlock(t) ? shortWords(t.source.text) : settings(t).title || titles.get(t.id) || 'Tile'} ↺
+              {isBlock(t) ? shortWords(blockWords(t.source)) : settings(t).title || titles.get(t.id) || 'Tile'} ↺
             </Button>
           ))}
         </div>
       )}
     </div>
   );
+}
+
+/** Says when the address leaves a filter out, so nobody sends a link that shows more than they see. */
+function AddressNote() {
+  const n = useFilterLink((s) => s.leftOut);
+  if (!n) return null;
+  return <p data-address-note className="text-[12px] text-muted">{n === 1 ? 'One filter is' : `${n} filters are`} not in the page address, so a link to this view shows more rows. Columns that may say who someone is, IDs and very long lists stay out.</p>;
 }
 
 /** How many questions are worth asking now. Which ones matter is known only once each has been tried on the data. */

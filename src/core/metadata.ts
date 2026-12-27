@@ -69,6 +69,7 @@ const looks = { id: text(), patch, takeaway };
 const KINDS: Record<string, Schema<unknown>> = {
   brief: s.object({ ...looks, source: specSources[0], datasetId: text() }, ['takeaway']),
   chart: s.object({ ...looks, source: specSources[1], datasetId: text() }, ['takeaway']),
+  controls: s.object({ ...looks, source: s.object({ kind: only('controls'), date: text(1000), segment: text(1000) }, ['date', 'segment']) }, ['takeaway']),
   heading: s.object({ ...looks, source: s.object({ kind: only('heading'), text: text() }) }, ['takeaway']),
   text: s.object({ ...looks, source: s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES.filter((x) => x !== 'note')), suggested: only(true) }, ['suggested']) }, ['takeaway']),
 };

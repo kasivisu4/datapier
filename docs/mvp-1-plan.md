@@ -632,14 +632,14 @@ A comment never verifies anything. A question sent from Brief still goes to Buil
 
 For: Executive and Analyst (G1, G3).
 
-- [ ] Headline number blocks: big number, change, what it is compared with, and a small trend line
-- [ ] **(new)** Control bar block: date range buttons, segment pills and Reset. It sets the same filters as the rail
+- [x] Headline number blocks: big number, change, what it is compared with, and a small trend line
+- [x] **(new)** Control bar block: date range buttons, segment pills and Reset. It sets the same filters as the rail
 - [x] Filter rail with search, counts and share bars. The model or a person chooses its columns; no fixed rule does
-- [ ] Filters in the address, so a link reopens the same view
-- [ ] Table with share bars and a "<50% measured" badge
-- [ ] "What's running" drawer: each chart's query and time, raw and rollup rows
-- [ ] PNG and CSV export
-- [ ] Measure cross-filtering on 1 and 10 million rows against the 100 ms target
+- [x] Filters in the address, so a link reopens the same view
+- [x] Table with share bars and a "<50% measured" badge
+- [x] "What's running" drawer: each chart's query and time, raw and rollup rows
+- [x] PNG and CSV export
+- [x] Measure cross-filtering on 1 and 10 million rows against the 100 ms target ([timings](reports/2026-12-27-crossfilter-benchmark.md): mostly not met)
 
 **Done when:** a filtered link opens the same view for another reader, and the timings are written down, met or not.
 

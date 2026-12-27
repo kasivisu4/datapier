@@ -167,6 +167,7 @@ const source = either<TileSource>(
   ...specSources,
   s.object({ kind: only('sql'), sql }),
   s.object({ kind: only('answer'), sql, question: text(4000), uses: s.array(text(), { maxItems: 100 }) }),
+  s.object({ kind: only('controls'), date: text(1000), segment: text(1000) }, ['date', 'segment']),
   s.object({ kind: only('heading'), text: text() }),
   s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES), suggested: only(true) }, ['suggested']),
 );
@@ -260,14 +261,16 @@ export const shareLink = (appUrl: string, id: string) => `${appUrl}#share=${id}`
 
 /** Where a Data Product is read. The address opens nothing by itself: who may read it is decided when it is asked for. */
 export const productLink = (appUrl: string, id: string) => `${appUrl}#product=${id}`;
+/** What an address opens. Filters may follow it, after a & (core/filterLink.ts). */
+const opened = (hash: string, key: string) => (hash.startsWith(key) ? hash.slice(key.length).split('&')[0] : null);
 export function productIdIn(hash: string): string | null {
-  const id = hash.startsWith('#product=') ? hash.slice('#product='.length) : '';
+  const id = opened(hash, '#product=') ?? '';
   return ID.test(id) ? id.toLowerCase() : null;
 }
 
 /** The share a page address asks for: its id, null when it asks for none, or 'bad' when the id is cut short. */
 export function shareIdIn(hash: string): string | null {
-  if (!hash.startsWith('#share=')) return null;
-  const id = hash.slice('#share='.length);
+  const id = opened(hash, '#share=');
+  if (id === null) return null;
   return ID.test(id) ? id.toLowerCase() : 'bad';
 }

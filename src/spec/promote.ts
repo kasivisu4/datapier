@@ -5,7 +5,7 @@ import { columnOf } from '../core/chartEdit';
 import type { Channel, ChartSpec } from '../core/chartSpec';
 import type { Doc } from '../core/edit';
 import { filterColumn, type Filter } from '../core/filter';
-import { isBlock, isNote, type Layout, type Tile } from '../core/layout';
+import { blockWords, isBlock, isNote, type Layout, type Tile } from '../core/layout';
 import { readMetadata, toMetadata, type LeftOut, type MadeWith, type MetaDataset, type ProductMetadata, type Pulled } from '../core/metadata';
 import type { DomainPack } from '../core/pack';
 import { mayIdentify } from '../core/personal';
@@ -94,7 +94,7 @@ export function offerOf({ pack, profile, doc, tiles, questions }: Dashboard): Of
     }),
     parts: [
       ...tiles.map((t): OfferedPart => {
-        if (isBlock(t)) return { id: t.id, kind: isNote(t) ? 'note' : 'words', title: t.source.text, needs: [] };
+        if (isBlock(t)) return { id: t.id, kind: isNote(t) ? 'note' : 'words', title: blockWords(t.source), needs: [] };
         const spec = specFor(t, pack, brief), stays = staysHere(t), base = { id: t.id, kind: 'chart' as const, title: spec.title || (stays ? '' : autoTitle(spec, ctx)) || 'Untitled chart' };
         if (stays) return { ...base, needs: [], stays };
         const wrote = written(spec, ctx);
@@ -115,7 +115,7 @@ export const firstChoice = (offer: Offer): Pick<Chosen, 'columns' | 'parts'> => 
 });
 
 /** The notes someone sends along to the engineers. */
-export const notesSent = (tiles: readonly Tile[], parts: readonly string[]) => tiles.flatMap((t) => (isBlock(t) && isNote(t) && parts.includes(t.id) ? [t.source.text] : [])).join('\n\n');
+export const notesSent = (tiles: readonly Tile[], parts: readonly string[]) => tiles.flatMap((t) => (isBlock(t) && isNote(t) && parts.includes(t.id) ? [blockWords(t.source)] : [])).join('\n\n');
 
 /** The columns a part still needs. */
 export const missingFor = (part: Pick<OfferedPart, 'needs'>, columns: readonly string[]) => part.needs.filter((c) => !columns.includes(c));

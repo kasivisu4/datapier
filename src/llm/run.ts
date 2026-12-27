@@ -137,6 +137,7 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
   const tileLines = currentTiles().map((t) => {
     const mine = before && !before.has(t.id) ? ' | NEW: you just added this one, it was not there before' : '';
     // Words on the page. A person's own notes can hold anything, so a model that may not see values is told only that they are there.
+    if (t.source.kind === 'controls') return `- ${t.id} | control bar${t.patch.look?.hidden ? ' | hidden' : ''}${mine}`;
     if (isBlock(t)) return `- ${t.id} | ${t.source.kind === 'heading' ? 'heading' : t.source.style === 'note' ? 'scratch note' : 'text'} | ${share || t.source.kind === 'heading' ? `"${t.source.text.replace(/\s+/g, ' ').slice(0, 200)}"` : '(you may not see it)'}${t.patch.look?.hidden ? ' | hidden' : ''}${mine}`;
     const spec = tileSpec(t);
     const set = settingsOf(spec);

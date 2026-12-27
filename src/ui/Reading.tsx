@@ -1,17 +1,15 @@
 // The dashboard as Brief shows it: a page for reading. Filters in one line, the charts under them, what ran folded at
 // the end, and one line on how far to trust it. Changing the dashboard happens in Explore.
 import { useState } from 'react';
-import { sqlBehind, useApp } from '../app/store';
+import { useApp } from '../app/store';
 import { assumedWords } from '../core/brief';
 import { dataThrough } from '../core/freshness';
-import { isBlock, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
 import { roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { COMPUTED } from './Blocks';
 import { dashboardFilter } from './Charts';
 import { cx, useDismiss } from './primitives';
-import { SqlBlock } from './SqlBlock';
 import { ExpiredNotice } from './Expiry';
 import { TrustLine, useTrust, VerifiedBy } from './Trust';
 import { int } from './format';
@@ -19,7 +17,7 @@ import { int } from './format';
 /** @guide start 34 Read the dashboard
  * [[Brief]] is for reading and for showing others: the same dashboard in larger type, with what each chart says beside a rule under its title, where someone wrote it. The [filters](filters) are in one line over the charts. Clicking or dragging on a chart narrows the others too, and your next question is then about just those rows.
  *
- * [[What's running]] at the bottom shows how many rows were kept, and the query behind each chart. To move, edit or add charts, go to **Explore**.
+ * [[What's running]] at the bottom shows how many rows were kept, and each chart's query and time. To move, edit or add charts, go to **Explore**.
  */
 
 /** A file's name as a title: "store_sales.csv" is "Store sales". */
@@ -39,24 +37,6 @@ export function ReadingTitle({ takeaway }: { /** As it reads now (ui/takeaways.t
   );
 }
 export const SuggestedMark = ({ computed }: { computed?: boolean }) => <span className="ml-1.5 rounded bg-wash px-1.5 py-px text-[11px] font-medium text-ink-2" title={computed ? COMPUTED : 'An AI wrote this, and nobody has accepted it yet.'}>Suggested</span>;
-
-/** How many rows were kept, and the query behind each chart. Folded, because most readers never need it. */
-export function WhatsRunning({ tiles, titleOf, rows }: { tiles: Tile[]; titleOf: (id: string) => string; rows: number | null }) {
-  const profile = useApp((s) => s.profile);
-  const fileName = useApp((s) => s.fileName);
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="card group/run" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] hover:text-ink"><span aria-hidden className="text-muted transition-transform duration-150 group-open/run:rotate-90">▸</span>What's running</summary>
-      {open && (
-        <div className="space-y-4 border-t border-line px-4 py-4">
-          {profile && <p className="text-[13px] text-ink-2">{fileName} has {int(profile.rows)} rows.{rows != null && (rows === profile.rows ? ' All of them are used.' : ` ${int(rows)} are used, after the definitions and filters.`)}</p>}
-          {tiles.filter((t) => !isBlock(t)).map((t) => { const sql = sqlBehind(t); return <div key={t.id}><p className="mb-1 text-[12px] font-medium">{titleOf(t.id)}</p>{sql ? <SqlBlock sql={sql} /> : <p className="text-[12px] text-muted">No query to show for this one.</p>}</div>; })}
-        </div>
-      )}
-    </details>
-  );
-}
 
 /**
  * At the end of the page: how far to trust it, and what is selected. "Draft" stays whatever else it says. In the flow,

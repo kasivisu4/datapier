@@ -162,6 +162,7 @@ function describeCall(c: CallEdits, before: Doc): string {
     case 'layout.kpis': return `${a.kpi ? 'One headline number' : 'Headline numbers'}: ${a.detail === 'auto' ? 'Auto' : KPI_DETAILS.find((d) => d.id === a.detail)?.label ?? String(a.detail)}`;
     case 'layout.header': return `Dashboard: ${[a.title !== undefined && (a.title ? `title "${a.title}"` : 'no title'), a.takeaway !== undefined && (a.takeaway ? `takeaway "${a.takeaway}"` : 'no takeaway')].filter(Boolean).join(', ') || 'no change'}`;
     case 'chart.takeaway': return `${tile}: ${a.text ? `takeaway "${a.text}"` : 'no takeaway'}`;
+    case 'block.controls': return a.block ? 'Change the control bar' : 'Add a control bar';
     case 'block.heading': return `${a.block ? 'Change a heading to' : 'Add the heading'} "${String(a.text)}"`;
     case 'block.text': return `${a.block ? 'Change a' : 'Add a'} ${a.style === 'note' ? 'note' : 'text'}: "${shortWords(String(a.text))}"`;
     default: return `${c.tool} ${JSON.stringify(a)}`;

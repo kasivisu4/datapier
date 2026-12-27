@@ -32,7 +32,7 @@ export interface Takeaways {
 }
 
 /** What the other charts select, as this chart sees it: its own selection doesn't narrow it. */
-const selectedElsewhere = (tile: string) => {
+export const selectedElsewhere = (tile: string) => {
   const plot = drawnFrom(tile), list = listSource(tile);
   return selectedSql(false, (c) => {
     const source = c.source as { mark?: { plot?: unknown } } | undefined;

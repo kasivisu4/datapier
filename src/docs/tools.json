@@ -2882,6 +2882,46 @@
       }
     },
     {
+      "id": "block.controls",
+      "group": "block",
+      "summary": "Add a control bar, or change it: date range buttons, segment pills and Reset in one row on the dashboard. It sets the same filters as the ones beside the charts. Leave out date and segment to use the columns offered there.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "add a control bar with region buttons",
+          "args": {
+            "segment": "region"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "date": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "a date column or a Brief role"
+          },
+          "segment": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "a column with a few values, or a Brief role"
+          },
+          "block": {
+            "type": "string",
+            "description": "Leave out: there is none to change yet"
+          },
+          "above": {
+            "type": "string",
+            "description": "Put it above this tile. Leave out to add it at the end. One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "block.accept",
       "group": "block",
       "summary": "Accept words an AI wrote: a takeaway or a text block. They no longer say \"Suggested\".",
@@ -3038,6 +3078,46 @@
           "column": {
             "type": "string",
             "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "id": "export.png",
+      "group": "export",
+      "summary": "Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "export.csv",
+      "group": "export",
+      "summary": "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
           }
         }
       }

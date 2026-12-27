@@ -24,8 +24,10 @@ export type TextStyle = (typeof TEXT_STYLES)[number];
 /** The most characters a text block or note holds. */
 export const MAX_TEXT = 4000;
 
-/** Words on the grid, between the charts. */
+/** Words and controls on the grid, between the charts. */
 export type BlockSource =
+  /** Date range buttons, segment pills and Reset, in one row. A column left out follows the filters offered beside the charts. */
+  | { kind: 'controls'; date?: string; segment?: string }
   | { kind: 'heading'; text: string }
   | { kind: 'text'; text: string; style: TextStyle; /** Written by AI, and nobody has accepted it yet. */ suggested?: true };
 
@@ -90,7 +92,9 @@ export type LayoutOp =
   | { type: 'presets'; presets: SavedPresets }
   | { type: 'kpis'; kpis: KpiChoices };
 
-export const isBlock = (t: Tile): t is Tile & { source: BlockSource } => t.source.kind === 'heading' || t.source.kind === 'text';
+export const isBlock = (t: Tile): t is Tile & { source: BlockSource } => t.source.kind === 'heading' || t.source.kind === 'text' || t.source.kind === 'controls';
+/** What a block says. A control bar says nothing, so it goes by its name. */
+export const blockWords = (s: BlockSource) => (s.kind === 'controls' ? 'Control bar' : s.text);
 export const isNote = (t: Tile) => t.source.kind === 'text' && t.source.style === 'note';
 
 /** Whether a Tile differs from what its Domain pack draws, apart from where it sits. */

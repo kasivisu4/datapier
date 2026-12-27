@@ -33,7 +33,8 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
+import { exportChartCsv, exportPng, exportRows } from '../app/exporting';
+import { blockWords, isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
 import { blockHeight, DEFAULT_TOP, drawFactsOf, runsSideways } from '../spec/buildSpec';
@@ -737,6 +738,27 @@ const block = {
       return writeBlock({ kind: 'text', text: text.trim(), style: look, ...(suggested ? { suggested: true as const } : {}) }, id, above, look === 'note' ? 33 : 100);
     },
   }),
+  'block.controls': defineTool<{ date?: string; segment?: string; block?: string; above?: string }, ToolContext>({
+    id: 'block.controls', group: 'block', effect: 'view', model: true,
+    keywords: ['control bar', 'filter bar on the dashboard', 'date range buttons', 'segment pills', 'reset button', 'quick filters'],
+    summary: 'Add a control bar, or change it: date range buttons, segment pills and Reset in one row on the dashboard. It sets the same filters as the ones beside the charts. Leave out date and segment to use the columns offered there.',
+    examples: [{ prompt: 'add a control bar with region buttons', args: { segment: 'region' } }],
+    args: () => s.object({ date: s.string({ maxLength: 200, description: 'a date column or a Brief role' }), segment: s.string({ maxLength: 200, description: 'a column with a few values, or a Brief role' }), block: blockChoice('controls'), above: aboveChoice() }, ['date', 'segment', 'block', 'above']),
+    run: ({ date, segment, block: id, above }) => {
+      const fields = fieldTypes();
+      const columnFor = (name: string | undefined, kind: 'dates' | 'chips', what: string) => {
+        if (!name) return undefined;
+        const column = filterColumn(filterTarget(name), currentBrief());
+        if (!controlsFor(fields[column]).includes(kind)) throw new Error(`"${column}" can't be ${what}.`);
+        return column;
+      };
+      const was = tiles().find((t) => t.id === (id ?? blocksOf('controls')[0]))?.source;
+      const columns = { date: columnFor(date, 'dates', 'the date range buttons: it has no dates'), segment: columnFor(segment, 'chips', 'segment pills: it has too many values, or only one') };
+      // One control bar: asked again, the one there is changed.
+      const next: BlockSource = { ...(was?.kind === 'controls' ? was : { kind: 'controls' }), ...JSON.parse(JSON.stringify(columns)) };
+      return writeBlock(next, id ?? blocksOf('controls')[0], above, 100);
+    },
+  }),
   'block.accept': defineTool<{ on: string }, ToolContext>({
     // Person only: "Suggested" says that nobody has read it yet.
     id: 'block.accept', group: 'block', effect: 'view', model: false,
@@ -1251,6 +1273,27 @@ const filters = {
   }),
 };
 
+// ---------- export ----------
+
+/** A file saved on the person's computer, so only a person asks for it. */
+const saved = { group: 'export', effect: 'read', model: false } as const;
+const exports = {
+  'export.png': defineTool<{ tile: string }, ToolContext>({
+    ...saved, id: 'export.png',
+    keywords: ['png', 'picture', 'image', 'download chart', 'save chart', 'screenshot'],
+    summary: 'Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.',
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }),
+    run: ({ tile }) => exportPng(tile, titleOf(tile)),
+  }),
+  'export.csv': defineTool<{ tile?: string }, ToolContext>({
+    ...saved, id: 'export.csv',
+    keywords: ['csv', 'download', 'export', 'spreadsheet', 'excel', 'save rows', 'take the data'],
+    summary: "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }, ['tile']),
+    run: ({ tile }) => (tile ? exportChartCsv(tile, titleOf(tile)) : exportRows(pack())),
+  }),
+};
+
 // ---------- sql explorer ----------
 
 const sql = {
@@ -1718,7 +1761,7 @@ const discussion = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...exports, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -1812,7 +1855,7 @@ export function ruleTiles(): RuleTile[] {
 
 export const titleOf = (id: string) => {
   const words = tiles().find((t) => t.id === id);
-  if (words && isBlock(words)) return shortWords(words.source.text);
+  if (words && isBlock(words)) return shortWords(blockWords(words.source));
   return ruleTiles().find((t) => t.id === id)?.title ?? id;
 };
 /** The first words of a block, to name it by. */
