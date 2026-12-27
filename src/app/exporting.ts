@@ -80,7 +80,7 @@ export async function exportRows(pack: DomainPack): Promise<{ file: string; rows
     return type === 'VARCHAR' ? `CASE WHEN regexp_matches(${c}, '${FORMULA_START}') THEN '''' || ${c} ELSE ${c} END AS ${c}` : c;
   });
   const [{ n }] = await query(`SELECT count(*) AS n FROM ${quoteIdent(view)} ${where}`, 'Export CSV');
-  const body = await exportCsv(`SELECT ${select.join(', ')} FROM ${quoteIdent(view)} ${where}`, 'Export CSV');
+  const body = await exportCsv(`SELECT ${select.join(', ')} FROM ${quoteIdent(view)} ${where}`, 'Export CSV', '');
   const file = fileNameOf(`${s.fileName.replace(/\.[a-z0-9]+$/i, '')}${where || narrowing().where ? '-filtered' : ''}`, 'csv');
   save(new Blob([toCsv(columns.map((c) => c.name), []), body], { type: 'text/csv;charset=utf-8' }), file);
   return { file, rows: Number(n), leftOut: all.filter((c) => personal.has(c.name)).map((c) => c.name) };

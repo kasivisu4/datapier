@@ -61,16 +61,23 @@ async function png(tile: string, title: string, note: string): Promise<Blob> {
   canvas.height = (origin.height + pad * 2 + head) * scale;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(scale, scale);
-  const root = getComputedStyle(document.documentElement);
+  // A canvas can't read `light-dark()`, so each colour is read as the page works it out.
+  const color = (name: string) => {
+    const probe = body.appendChild(document.createElement('i'));
+    probe.style.color = `var(${name})`;
+    const worked = getComputedStyle(probe).color;
+    probe.remove();
+    return worked;
+  };
   const surface = getComputedStyle(card).backgroundColor;
-  ctx.fillStyle = surface === 'rgba(0, 0, 0, 0)' ? root.getPropertyValue('--color-panel') : surface;
+  ctx.fillStyle = surface === 'rgba(0, 0, 0, 0)' ? color('--color-panel') : surface;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   const font = getComputedStyle(body).fontFamily;
   ctx.textBaseline = 'top';
-  ctx.fillStyle = root.getPropertyValue('--color-ink');
+  ctx.fillStyle = color('--color-ink');
   ctx.font = `600 14px ${font}`;
   ctx.fillText(title, pad, pad, origin.width);
-  if (note) { ctx.fillStyle = root.getPropertyValue('--color-muted'); ctx.font = `12px ${font}`; ctx.fillText(note, pad, pad + 20, origin.width); }
+  if (note) { ctx.fillStyle = color('--color-muted'); ctx.font = `12px ${font}`; ctx.fillText(note, pad, pad + 20, origin.width); }
   ctx.translate(pad, pad + head);
   await draw(body, ctx, origin);
   return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('The picture could not be made.'))), 'image/png'));
