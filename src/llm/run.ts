@@ -131,11 +131,13 @@ function filterColumnLabel(f: Filter): string {
   return vals.length > 3 || f.label ? `${col} [${vals.join(', ')}]` : col;
 }
 
-function stateText(target: string | undefined, loaded: string[], share: boolean, mentions: string[] = [], prompt = ''): string {
+/** `before`: the Tiles there were when the run began. The others are its own work, or a model takes them for something it found. */
+function stateText(target: string | undefined, loaded: string[], share: boolean, mentions: string[] = [], prompt = '', before?: ReadonlySet<string>): string {
   const said = (x?: Takeaway) => (x ? ` | takeaway: "${x.text}"` : '');
   const tileLines = currentTiles().map((t) => {
+    const mine = before && !before.has(t.id) ? ' | NEW: you just added this one, it was not there before' : '';
     // Words on the page. A person's own notes can hold anything, so a model that may not see values is told only that they are there.
-    if (isBlock(t)) return `- ${t.id} | ${t.source.kind === 'heading' ? 'heading' : t.source.style === 'note' ? 'scratch note' : 'text'} | ${share || t.source.kind === 'heading' ? `"${t.source.text.replace(/\s+/g, ' ').slice(0, 200)}"` : '(you may not see it)'}${t.patch.look?.hidden ? ' | hidden' : ''}`;
+    if (isBlock(t)) return `- ${t.id} | ${t.source.kind === 'heading' ? 'heading' : t.source.style === 'note' ? 'scratch note' : 'text'} | ${share || t.source.kind === 'heading' ? `"${t.source.text.replace(/\s+/g, ' ').slice(0, 200)}"` : '(you may not see it)'}${t.patch.look?.hidden ? ' | hidden' : ''}${mine}`;
     const spec = tileSpec(t);
     const set = settingsOf(spec);
     const title = set.title || (t.source.kind === 'sql' ? 'SQL tile' : 'Answer');
@@ -147,7 +149,7 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
       set.top !== undefined && `top=${set.top === 0 ? 'all' : set.top}`, set.sort && `sort=${set.sort}`, set.hidden && 'hidden'].filter(Boolean).join(' ');
     const own = (spec.filter ?? []).map((f) => filterText(f, share)).join('; ');
     const zoom = spec.drill?.length ? (share ? ` | zoomed in: ${partName(spec.drill.at(-1)!)}` : ' | zoomed in') + (set.hidden ? '' : ' (so is the whole dashboard)') : '';
-    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}${share ? said(t.takeaway) : ''}`;
+    return `- ${t.id} | ${title} | ${shows} | ${view}${own ? ` | filtered: ${own}` : ''}${zoom}${share ? said(t.takeaway) : ''}${mine}`;
   });
   const b = currentBrief();
   // With brief.set loaded, the model needs each field's choices; otherwise one short line is enough.
@@ -311,6 +313,13 @@ function stepSchema(loaded: string[], wordsOnly: boolean) {
   };
 }
 
+/** What a run did, when all it did was add charts: said without the model. Null when it did anything else. */
+function onlyAdded(calls: RunCall[]): string | null {
+  const done = calls.filter((c) => c.ok && c.tool !== SEARCH);
+  if (!done.length || done.some((c) => c.tool !== 'chart.create')) return null;
+  return `I added ${done.map((c) => `"${String(c.args.title)}"`).join(' and ')} to the dashboard.`;
+}
+
 /** Pin the newest use to the end; drop the least recently used past the limit, never ones used this step. */
 function load(loaded: string[], ids: string[], keep: ReadonlySet<string> = new Set()): string[] {
   let next = [...loaded.filter((id) => !ids.includes(id)), ...ids.filter((id, i) => ids.lastIndexOf(id) === i)];
@@ -354,6 +363,7 @@ export async function runModel(
   // Nor does every question sound like one the data can answer ("is it rising?" finds only the forecast), so a question
   // always has the Tool that answers from the data. Last, so it is the last to be unloaded.
   let loaded = load([], [...found, ...scoped, ...(reading || asksOnly(text) ? ['answer.show'] : [])]);
+  const before = new Set(currentTiles().map((t) => t.id));
   const history: { step: number; calls: RunCall[] }[] = [];
   const all: RunCall[] = [];
   /** Whether the model already had a step to read query results; once is enough. */
@@ -377,7 +387,7 @@ export async function runModel(
       loaded = loaded.slice(1);
       ({ tools, names } = toolsText(loaded));
     }
-    let state = stateText(target, loaded, share, mentions, text);
+    let state = stateText(target, loaded, share, mentions, text, before);
     if (approxTokens(state) > BUDGET.state) state = `${state.slice(0, BUDGET.state * 4)}\n… (state cut to fit)`;
     const results = resultsText(history);
     const earlier = earlierText(turns);
@@ -488,7 +498,10 @@ export async function runModel(
           history.push({ step, calls: [{ tool: 'answer.show', args: {}, ok: false, result: `You named ${guessed.slice(0, 5).join(', ')} without a query, so that is a guess. Call answer.show now, then answer from its rows. What you already changed stays: don't change it again.` }] });
           continue;
         }
-        if (guessed.length) message += ' I did not run a query for this, so check it before you use it.';
+        // The chart is there and has the numbers: what is certain is said instead of a guess with a warning under it.
+        const added = guessed.length ? onlyAdded(all) : null;
+        if (added) message = added;
+        else if (guessed.length) message += ' I did not run a query for this, so check it before you use it.';
       }
       return { calls: all, message, steps: step, next: nextQuestions(reply.next, [text, ...turns.map((t) => t.prompt)]) };
     }

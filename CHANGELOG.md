@@ -69,6 +69,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- After adding a chart, the reply no longer says that the same chart was already on the dashboard, or that the new one has to be checked.
 - **Settings** says **Model: none connected** under **Where your data goes** when there is none, not the address it looked at.
 - An answer pinned to the dashboard says **Filtered** and by what while the dashboard's filters narrow it, in Brief too.
 - **"Failed to fetch" says what to try.** When DataPier's site can't reach a model server on your own computer, the model settings now say where Chrome lets you allow it (**Local network** or **Apps on device**), and that Chrome managed by a company may block it altogether.
