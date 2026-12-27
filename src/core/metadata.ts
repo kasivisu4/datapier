@@ -1,12 +1,20 @@
 // What a Data Product keeps besides its data: specs, layout, words and definitions. The schema below lists every field
 // allowed in, and an unknown one is refused, not dropped. There is no place in it for rows, results, a column's
-// statistics or SQL (ADR 0004). Values can still be named, by a filter, a group or a takeaway. Pure: no DOM, no I/O.
+// statistics or SQL, but for the one cleaning query (ADR 0004). Values can still be named, by a filter, a group or a takeaway. Pure: no DOM, no I/O.
 import type { Doc } from './edit';
 import { isBlock, isNote, MAX_TEXT, TEXT_STYLES, type BlockSource, type Layout, type Tile, type TileSource } from './layout';
 import { QUESTION_MARKS, staysHere, type QuestionSpec } from './questionSpec';
 import { s, type Schema } from './schema';
 import { channel, choices, choicesOf, columnType, filter, groupings, layoutOf, only, patch, sharedColumns, specSources, takeaway, text, type SharedColumn, type SharedField } from './share';
+import { MAX_SILVER } from './silver';
 import type { SavedGrouping } from './types';
+
+/** A question as a spec: what is asked and how the answer reads, never its SQL or its result. */
+const asked = {
+  question: text(4000), title: text(), explanation: text(1000),
+  chart: s.object({ mark: s.oneOf(QUESTION_MARKS), x: channel, y: channel, color: channel, filter: s.array(filter, { maxItems: 50 }) }, ['x', 'y', 'color', 'filter']),
+};
+export const questionSpec = s.object(asked);
 
 /** What made the numbers (spec/versions.ts). A pack is part of it: packs write the SQL behind definitions and measures. */
 export interface MadeWith { format: number; compiler: number; pack: { id: string; version: number } }
@@ -39,6 +47,8 @@ export interface ProductMetadata {
   datasets: MetaDataset[];
   brief: SharedField[];
   groupings?: SavedGrouping[];
+  /** The cleaning query between the data and the Brief's view. The one SQL kept here: a reader's browser runs it on the published data, after the same guard as any typed SQL (ADR 0004). */
+  silver?: string;
   layout: Omit<Layout, 'tiles'> & { tiles: MetaTile[] };
   questions: MetaQuestion[];
 }
@@ -71,10 +81,7 @@ const tile: Schema<MetaTile> = {
   },
 };
 
-const question = s.object({
-  id: text(), datasetId: text(), question: text(4000), title: text(), explanation: text(1000),
-  chart: s.object({ mark: s.oneOf(QUESTION_MARKS), x: channel, y: channel, color: channel, filter: s.array(filter, { maxItems: 50 }) }, ['x', 'y', 'color', 'filter']),
-});
+const question = s.object({ id: text(), datasetId: text(), ...asked });
 
 const metadata = s.object({
   v: s.int(),
@@ -85,9 +92,10 @@ const metadata = s.object({
   }, ['pulled']), { maxItems: MAX_DATASETS }),
   brief: choices,
   groupings,
+  silver: s.string({ minLength: 1, maxLength: MAX_SILVER }),
   layout: layoutOf(tile),
   questions: s.array(question, { maxItems: 200 }),
-}, ['groupings']);
+}, ['groupings', 'silver']);
 
 /** The same schema as JSON, for the database to check by (supabase/migrations). */
 export const METADATA_SCHEMA = metadata.json;
@@ -148,6 +156,7 @@ export function toMetadata({ made, dataset, doc, tiles, questions = [] }: { made
     }],
     brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
+    ...(doc.brief.silver ? { silver: doc.brief.silver } : {}),
     layout: { ...doc.layout, tiles: kept },
     questions: questions.map(({ id, question, title, chart, explanation }) => ({ id, datasetId: dataset.id, question, title, chart, explanation })),
   };

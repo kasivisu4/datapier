@@ -8,7 +8,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'audit_events'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -53,7 +53,7 @@ describe('What the database lets anyone touch', () => {
   it('a guest may call nothing, and the inner functions can\'t be called', async () => {
     const { rows } = await local.db.query<{ s: string; n: string; anon: boolean; person: boolean }>(`select pronamespace::regnamespace::text as s, proname as n, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as person from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace)`);
     expect(rows.filter((r) => r.anon).map((r) => r.n).sort()).toEqual([]);
-    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
+    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_see_flag', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
   });
   it('every function that runs with more rights has a fixed search path', async () => {
     const { rows } = await local.db.query(`select proname from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace) and prosecdef and not coalesce(proconfig @> array['search_path=""'], false)`);
@@ -130,6 +130,47 @@ describe('Going around the app', () => {
     for (const text of [`delete from public.sign_offs where product_id = '${t.product}'`, `update public.submissions set artifact = null, sql_sha256 = null where product_id = '${t.product}'`, `insert into public.sql_evidence values ('${t.product}', 1, '[]')`]) await expect(local.db.exec(text)).rejects.toThrow(/never changes/);
     expect((await act(t.owner, 'delete_workspace', { workspace: t.ws })).error).toBeNull();
     for (const x of REVIEW) expect((await local.db.query(`select 1 from public.${x} where product_id = $1`, [t.product])).rows).toEqual([]);
+  });
+  it('nobody writes a flag or a visit directly, a reader reads only their own questions, and a published version\'s flags stay', async () => {
+    const t = await team(), found = [{ kind: 'rows_dropped', item: 'silver', severity: 'warning', title: 'Left out 3 rows' }], { sql: evidence, flags: _, ...rest } = review({ metadata: doc(), snapshots: t.files });
+    await act(t.analyst, 'submit_draft', { ...t.at, ...rest, evidence, flags: found });
+    expect((await sql(t.viewer, 'select * from public.flags')).rows).toEqual([]);
+    expect((await sql(t.analyst, 'select title from public.flags')).rows).toEqual([{ title: 'Left out 3 rows' }]);
+    await t.publish();
+    const asks = async (who: SignedIn, question: string) => (await act(who, 'send_question', { product: t.product, version: 1, question })).data.id as string;
+    const mine = await asks(t.viewer, 'Who buys most?'), theirs = await asks(t.engineer, 'Why?');
+    expect((await sql(t.viewer, 'select id, title from public.flags')).rows).toEqual([{ id: mine, title: 'Who buys most?' }]);
+    await call(t.viewer, 'mark_seen', { product: t.product, version: 1 });
+    expect((await sql(t.viewer, 'select version from public.visits')).rows).toEqual([{ version: 1 }]);
+    for (const who of [t.owner, t.engineer, t.outsider, t.guest]) expect((await sql(who, 'select * from public.visits')).rows).toEqual([]);
+    for (const text of [`update public.flags set status = 'resolved'`, 'delete from public.flags', `insert into public.visits values ('${t.product}', '${t.ws}', '${t.owner.userId}', 1)`, `select private.take_found('${t.product}', 1, '[]')`, `update public.workspaces set four_eyes = false`]) for (const who of [t.owner, t.viewer]) expect((await sql(who, text)).code, text).toBe('42501');
+    for (const role of ['service_role', 'postgres']) for (const text of [`update public.flags set title = 'x' where product_id = '${t.product}' and source = 'check'`, `delete from public.flags where product_id = '${t.product}'`, `update public.flags set source = 'check', by_id = null where id = '${mine}'`,
+      `insert into public.flags (product_id, version, source, kind, severity, title) values ('${t.product}', 1, 'check', 'fan_out', 'info', 'x')`]) await expect(local.db.transaction(async (tx) => { await tx.exec(`set local role ${role}`); await tx.exec(text); }), `${role}: ${text}`).rejects.toThrow(/never changes|permission denied/);
+    // Someone removed reads not even their own.
+    await act(t.owner, 'remove_member', { workspace: t.ws, person: t.viewer.userId });
+    for (const table of ['flags', 'visits']) expect((await sql(t.viewer, `select * from public.${table}`)).rows).toEqual([]);
+    expect(theirs).not.toBe(mine);
+    expect((await act(t.owner, 'delete_workspace', { workspace: t.ws })).error).toBeNull();
+    for (const table of ['flags', 'visits']) expect((await local.db.query(`select 1 from public.${table} where product_id = $1`, [t.product])).rows).toEqual([]);
+  });
+  it('an error blocks a version, and a different reviewer is required, whoever goes around the app', async () => {
+    const t = await team(), { sql: evidence, flags: _, ...rest } = review({ metadata: doc(), snapshots: t.files }), found = [{ kind: 'fan_out', item: 'silver', severity: 'error', title: 'More rows' }];
+    // An app from before there were checks can't leave them out.
+    expect((await act(t.engineer, 'submit_draft', { ...t.at, ...rest, evidence })).error).toMatchObject({ code: 'PT422', message: expect.stringMatching(/Reload/) });
+    expect((await act(t.engineer, 'submit_draft', { ...t.at, ...rest, evidence, flags: found })).error).toBeNull();
+    await act(t.engineer, 'record_review', { ...t.at, kind: 'question', item: 'q1', ok: true });
+    expect((await act(t.engineer, 'publish_draft', t.at)).error).toMatchObject({ code: 'PT422' });
+    const [{ id }] = (await call(t.owner, 'list_flags', { product: t.product })).data;
+    expect((await act(t.engineer, 'override_flag', { flag: id, note: 'x' })).error!.code).toBe('PT403');
+    expect((await act(t.owner, 'override_flag', { flag: id, note: null })).error!.code).toBe('PT422');
+    await act(t.owner, 'override_flag', { flag: id, note: 'Known' });
+    await act(t.owner, 'set_four_eyes', { workspace: t.ws, different_reviewer: true });
+    expect((await act(t.engineer, 'publish_draft', t.at)).error!.code).toBe('PT403');
+    expect((await act(t.owner, 'publish_draft', t.at)).error).toBeNull();
+    // A public version says why it was let through, to anyone who may read it.
+    await act(t.owner, 'set_public', { product: t.product, is_public: true });
+    expect((await call(t.outsider, 'get_published', { product: t.product })).data.overrides).toMatchObject([{ note: 'Known' }]);
+    expect((await act(t.outsider, 'send_question', { product: t.product, version: 1, question: 'Why?' })).error!.code).toBe('PT404');
   });
   it('nobody can say they are the system, or an agent that publishes', async () => {
     const t = await team();

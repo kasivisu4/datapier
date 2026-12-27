@@ -3,8 +3,10 @@
 // nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
+import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
+import type { QuestionSpec } from './questionSpec';
 import type { ActorKind, Role } from './roles';
 
 /**
@@ -107,6 +109,8 @@ export interface PublishedVersion extends ProductContent {
   /** The person who verified it had also written some of it. */
   ownWork: boolean;
   reviews: Review[];
+  /** The errors an Owner let it be published with, and why. */
+  overrides?: Override[];
 }
 
 /** A line of a version's history: it stays when the version can't be read any more. */
@@ -120,12 +124,15 @@ export interface ProductLine {
   versions: VersionLine[];
   /** Its draft, when you may read it. */
   draft?: { version: number; revision: number; submitted: boolean; /** A checker asked for changes, and it wasn't submitted again. */ returned: boolean; author: Person };
+  /** How many readers wait for an answer, for who may answer them. Left out: none. */
+  questions?: number;
 }
 
 export interface MetadataStore {
   createWorkspace(ask: Ask, name: string): Promise<{ id: string }>;
   /** The workspaces you are in. */
-  listWorkspaces(): Promise<{ id: string; name: string; role: Role }[]>;
+  listWorkspaces(): Promise<{ id: string; name: string; role: Role; /** "Require a different reviewer": nobody approves a draft they submitted or wrote part of. */ fourEyes: boolean }[]>;
+  setFourEyes(ask: Ask, workspaceId: string, on: boolean): Promise<void>;
   /** Its audit log is kept, closed. */
   deleteWorkspace(ask: Ask, workspaceId: string): Promise<void>;
 
@@ -167,7 +174,25 @@ export interface MetadataStore {
   /** A product that was never published goes with its draft. */
   deleteDraft(ask: Ask, at: DraftAt): Promise<void>;
 
-  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked. */
+  /** The flags of a product. Who may read its drafts sees all of them, and anyone else the questions they sent. Oldest first. */
+  listFlags(productId: string): Promise<Flag[]>;
+  /** Raises a flag on a draft. One an agent raises is always a suggestion. A check that is there already isn't raised twice. */
+  raiseFlag(ask: Ask, at: DraftAt, flag: FoundFlag & { source: 'check' | 'ai' | 'person' }): Promise<{ id: string }>;
+  /** Settles a flag of a draft. An error a check found goes when it is fixed, or an Owner overrides it. */
+  resolveFlag(ask: Ask, flagId: string, note?: string): Promise<void>;
+  /** An Owner lets a version be published with an error, and says why. Readers see the note. */
+  overrideFlag(ask: Ask, flagId: string, note: string): Promise<void>;
+  /** A reader's question about the version they read, for its Engineers. */
+  sendQuestion(ask: Ask, productId: string, version: number, question: string): Promise<{ id: string }>;
+  /** The answer, which the reader who asked sees. With a question spec, it is worked out again on every version. */
+  answerQuestion(ask: Ask, flagId: string, answer: { text: string; question?: QuestionSpec }): Promise<void>;
+
+  /** The newest version you have seen of a product, or null. Only you can ask, and it isn't in the audit log. */
+  lastSeen(productId: string): Promise<number | null>;
+  /** You have seen this version. It never goes back. */
+  markSeen(productId: string, version: number): Promise<void>;
+
+  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. */
   publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
   /** The newest version that can be read, or this one. */
   getPublished(productId: string, version?: number): Promise<PublishedVersion>;
@@ -229,7 +254,7 @@ export function reviewItems({ metadata: m }: Pick<ProductContent, 'metadata'>): 
 
 /** What someone looked at when they checked it. If any of this changes, they haven't checked what is there now. */
 function seen({ metadata: m, snapshots }: ProductContent, { kind, item }: ReviewItem): string {
-  const data = [m.made, m.datasets, snapshots, m.groupings ?? null];
+  const data = [m.made, m.datasets, snapshots, m.groupings ?? null, m.silver ?? null];
   if (kind === 'definition') return JSON.stringify([m.brief.find((f) => f.id === item) ?? null, data]);
   const it = kind === 'question' ? m.questions.find((q) => q.id === item) : item === 'header' ? m.layout.header : m.layout.tiles.find((t) => t.id === item);
   // Its numbers follow the definitions, and words about a dashboard follow its filters.

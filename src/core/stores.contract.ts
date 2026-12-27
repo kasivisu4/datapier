@@ -1,5 +1,6 @@
 // What every version of the stores must do, whatever it keeps things in. Each one's own test file calls this.
 import { describe, expect, it } from 'vitest';
+import type { FoundFlag } from './flags';
 import type { ProductMetadata } from './metadata';
 import type { Role } from './roles';
 import { makeReview, readSql, type Submission } from './reviewArtifact';
@@ -38,12 +39,12 @@ const doc = (change: (m: ProductMetadata) => void = () => {}): ProductMetadata =
 };
 
 /** What the app sends when someone submits this draft. */
-export const review = ({ metadata, snapshots }: Pick<ProductContent, 'metadata' | 'snapshots'>, releaseNote?: string): Submission => ({
+export const review = ({ metadata, snapshots }: Pick<ProductContent, 'metadata' | 'snapshots'>, releaseNote?: string, flags: FoundFlag[] = []): Submission => ({
   ...makeReview({
     metadata, sha256: snapshots[0].sha256, rows: 1, nullPct: {}, assumed: [], checks: [], otherRows: new Set(), readAgain: new Set(), titleOf: (x) => x.id, labelOf: (id) => id,
     leftOut: [{ name: 'email', personal: true }], views: [{ id: 'data', sql: 'SELECT * FROM "raw"' }],
     parts: [...metadata.layout.tiles.filter((x) => x.datasetId).map((x) => ({ kind: 'chart' as const, id: x.id, title: x.id, sql: 'SELECT "region", count(*) FROM "data" GROUP BY 1', works: true })), ...metadata.questions.map((q) => ({ kind: 'question' as const, id: q.id, title: q.question, sql: 'SELECT count(*) FROM "data"', works: true }))],
-  }), ...(releaseNote === undefined ? {} : { releaseNote }),
+  }), flags, ...(releaseNote === undefined ? {} : { releaseNote }),
 });
 
 const fails = async (doing: Promise<unknown>, problem: StoreProblem) => {
@@ -182,7 +183,7 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await m.setRole(ask(), t.ws, t.userId('engineer'), 'owner');
       await m.setRole(ask(), t.ws, me, 'viewer');
       await fails(t.engineer.metadata.removeMember(ask(), t.ws, t.userId('engineer')), 'refused');
-      expect(await m.listWorkspaces()).toEqual([{ id: t.ws, name: 'Sales team', role: 'viewer' }]);
+      expect(await m.listWorkspaces()).toEqual([{ id: t.ws, name: 'Sales team', role: 'viewer', fourEyes: false }]);
     });
     it('join when they are invited by their address, under their own name', async () => {
       const t = await team(make), m = t.owner.metadata, out = t.outsider.metadata;
@@ -391,7 +392,7 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       const got = await m.getReview(at.productId, 1);
       expect(got).toEqual({ artifact: good.artifact, sql: readSql(good.sql), sqlSha256: await sha256(bytes(good.sql)), signOff: null });
       expect(await m.getDraft(at.productId)).toMatchObject({ submitted: true, submission: { by: t.whom('analyst'), releaseNote: 'Now by region.' } });
-      expect((await t.events()).at(-1)).toMatchObject({ action: 'draft.submit', details: { revision: 1, releaseNote: true } });
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'draft.submit', details: { revision: 1, releaseNote: true, errors: 0, warnings: 0 } });
       expect(await m.publish(ask(), at)).toEqual({ version: 1 });
     });
     it('a checker asks for changes with a note, which the maker reads, and it is submitted again', async () => {
@@ -565,6 +566,200 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await fails(out.metadata.withdraw(ask(), id, 2), 'missing');
       await m.setPublic(ask(), id, false);
       await fails(out.metadata.getPublished(id), 'missing');
+    });
+  });
+
+  describe(`${name}: flags`, () => {
+    const drop = (over: Partial<FoundFlag> = {}): FoundFlag => ({ kind: 'rows_dropped', item: 'category', severity: 'error', title: 'The charts leave out 60 rows (6.0%)', detail: 'Nobody has confirmed it.', ...over });
+    const few = (over: Partial<FoundFlag> = {}) => drop({ item: 'silver', severity: 'warning', title: 'The cleaning query leaves out 36 rows (3.6%)', ...over });
+    const submitWith = async (t: Awaited<ReturnType<typeof team>>, at: DraftAt, flags: FoundFlag[], by = t.analyst) => by.metadata.submitForReview(ask(), at, review(await by.metadata.getDraft(at.productId), undefined, flags));
+    const checkQuestion = (t: Awaited<ReturnType<typeof team>>, at: DraftAt) => t.engineer.metadata.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true);
+
+    it('of the fixed checks come with a submission: an error blocks publishing, a warning doesn\'t', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      await submitWith(t, at, [drop(), few()]);
+      await checkQuestion(t, at);
+      const flags = await m.listFlags(at.productId);
+      expect(flags.map(({ id: _, at: _a, ...f }) => f)).toEqual(expect.arrayContaining([{ ...drop(), version: 1, source: 'check', status: 'open', by: null }, { ...few(), version: 1, source: 'check', status: 'open', by: null }]));
+      expect((await t.events()).filter((e) => e.action === 'draft.submit')).toMatchObject([{ details: { errors: 1, warnings: 1 } }]);
+      await expect(m.publish(ask(), at)).rejects.toMatchObject({ problem: 'invalid', message: expect.stringContaining('6.0%') });
+      expect(await t.viewer.metadata.listProducts(t.ws)).toEqual([]);
+      const error = flags.find((f) => f.severity === 'error')!, warning = flags.find((f) => f.severity === 'warning')!;
+      // Only fixing it, or an Owner, settles an error a check found.
+      await fails(m.resolveFlag(ask(), error.id), 'refused');
+      await m.resolveFlag(ask(), warning.id, ' Test orders. ');
+      expect((await m.listFlags(at.productId)).find((f) => f.id === warning.id)).toMatchObject({ status: 'resolved', resolved: { how: 'person', by: t.whom('engineer'), note: 'Test orders.' } });
+      await fails(m.resolveFlag(ask(), warning.id), 'conflict');
+    });
+    it('are overridden by an Owner only, with a note, which readers get and the log doesn\'t', async () => {
+      const t = await team(make), at = await t.draft(), m = t.owner.metadata;
+      await submitWith(t, at, [drop(), few()]);
+      await checkQuestion(t, at);
+      const flags = await m.listFlags(at.productId), id = flags.find((f) => f.severity === 'error')!.id;
+      for (const who of [t.engineer, t.analyst]) await fails(who.metadata.overrideFlag(ask(), id, 'Fine'), 'refused');
+      for (const who of [t.viewer, t.other, t.outsider]) await fails(who.metadata.overrideFlag(ask(), id, 'Fine'), 'missing');
+      await fails(m.overrideFlag(ask('agent'), id, 'Fine'), 'refused');
+      for (const note of ['  ', 'x'.repeat(2001)]) await fails(m.overrideFlag(ask(), id, note), 'invalid');
+      await fails(m.overrideFlag(ask(), flags.find((f) => f.severity === 'warning')!.id, 'Fine'), 'invalid');
+      await m.overrideFlag(ask(), id, ' Those stores closed in May. ');
+      await fails(m.overrideFlag(ask(), id, 'Again'), 'conflict');
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'flag.override', target: { kind: 'version', id: at.productId, version: 1 }, details: { flag: id, kind: 'rows_dropped' } });
+      expect(JSON.stringify(await t.events())).not.toMatch(/closed in May|6\.0%/);
+      await t.engineer.metadata.publish(ask(), at);
+      expect((await t.events()).at(-1)!.details).toMatchObject({ overrides: 1 });
+      expect((await t.viewer.metadata.getPublished(at.productId)).overrides).toEqual([{ title: drop().title, note: 'Those stores closed in May.', by: t.whom('owner'), at: expect.any(String) }]);
+      // From then on they are part of the version.
+      for (const f of flags) { await fails(m.resolveFlag(ask(), f.id), 'conflict'); await fails(m.overrideFlag(ask(), f.id, 'x'), 'conflict'); }
+      expect(await t.viewer.metadata.listFlags(at.productId)).toEqual([]);
+    });
+    it('are worked out again with each submission: what is fixed is settled, and an override is only of what it said', async () => {
+      const t = await team(make), at = await t.draft(), m = t.owner.metadata, id = at.productId;
+      await submitWith(t, at, [drop(), few()]);
+      const [error] = (await m.listFlags(id)).filter((f) => f.severity === 'error');
+      await m.overrideFlag(ask(), error.id, 'Known');
+      const again = async (from: DraftAt, title: string, flags: FoundFlag[]) => { const now = await t.analyst.metadata.saveDraft(ask(), from, await t.content(doc((d) => { d.layout.header = { title }; }))); await submitWith(t, now, flags); return now; };
+      let now = await again(at, 'B', [drop()]);
+      expect((await m.listFlags(id)).map((f) => [f.item, f.status, f.resolved?.how])).toEqual(expect.arrayContaining([['category', 'overridden', undefined], ['silver', 'resolved', 'gone']]));
+      now = await again(now, 'C', [drop({ title: 'The charts leave out 90 rows (9.0%)' })]);
+      const [grown] = (await m.listFlags(id)).filter((f) => f.item === 'category');
+      expect(grown).toMatchObject({ id: error.id, status: 'open', title: 'The charts leave out 90 rows (9.0%)' });
+      expect(grown.override).toBeUndefined();
+      await checkQuestion(t, now);
+      await fails(m.publish(ask(), now), 'invalid');
+      now = await again(now, 'D', []);
+      await checkQuestion(t, now);
+      expect(await m.publish(ask(), now)).toEqual({ version: 1 });
+      expect((await m.getPublished(id)).overrides).toBeUndefined();
+    });
+    it('about a definition are settled by checking it, and come back when the check is taken back', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata, item = { kind: 'definition' as const, item: 'category' };
+      await submitWith(t, at, [drop(), few()]);
+      const states = async () => Object.fromEntries((await m.listFlags(at.productId)).map((f) => [f.item, f.status]));
+      await m.recordReview(ask(), at, item, true);
+      expect(await states()).toEqual({ category: 'resolved', silver: 'open' });
+      await m.recordReview(ask(), at, item, false);
+      expect(await states()).toEqual({ category: 'open', silver: 'open' });
+    });
+    it('from a person can block, and from a model or an agent never do', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata, one = (over: Partial<FoundFlag> = {}): FoundFlag => ({ kind: 'suggestion', severity: 'error', title: 'The south looks low', ...over });
+      await t.submit(at);
+      await checkQuestion(t, at);
+      await fails(t.viewer.metadata.raiseFlag(ask(), at, { ...one(), source: 'person' }), 'missing');
+      await fails(m.raiseFlag(ask('agent'), at, { ...one(), source: 'person' }), 'refused');
+      await fails(m.raiseFlag(ask('agent'), at, { ...one(), source: 'check' }), 'refused');
+      const { id: hint } = await m.raiseFlag(ask('agent'), at, { ...one(), source: 'ai' });
+      await fails(m.raiseFlag(ask(), at, { ...one(), source: 'ai' }), 'conflict');
+      await fails(t.owner.metadata.overrideFlag(ask(), hint, 'x'), 'invalid');
+      const { id: said } = await m.raiseFlag(ask(), at, { ...one({ kind: 'definition', item: 'category' }), source: 'person' });
+      expect((await m.listFlags(at.productId)).find((f) => f.id === said)).toMatchObject({ by: t.whom('engineer'), source: 'person', item: 'category' });
+      await fails(m.publish(ask(), at), 'invalid');
+      await m.resolveFlag(ask(), said);
+      expect(await m.publish(ask(), at)).toEqual({ version: 1 });
+      expect((await t.events()).filter((e) => e.action === 'flag.raise').map((e) => [e.actor.kind, e.details.source])).toEqual([['agent', 'ai'], ['person', 'person']]);
+    });
+    it('hold only what the schema lists: no rows, results or SQL', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      const wrong = [{ ...few(), rows: [['north', 4]] }, { ...few(), sql: 'SELECT 1' }, { ...few(), severity: 'fatal' }, { ...few(), kind: 'mood' }, { ...few(), title: '' }, { ...few(), detail: 'x'.repeat(2001) }] as unknown as FoundFlag[];
+      for (const w of wrong) { await fails(submitWith(t, at, [w]), 'invalid'); await fails(m.raiseFlag(ask(), at, { ...w, source: 'person' }), 'invalid'); }
+      await fails(m.raiseFlag(ask(), at, { ...few({ kind: 'question' }), source: 'person' }), 'invalid');
+      await fails(m.raiseFlag(ask(), at, { ...few(), source: 'reader_question' as 'ai' }), 'invalid');
+      expect([(await m.getDraft(at.productId)).submitted, await m.listFlags(at.productId)]).toEqual([false, []]);
+    });
+    it('go with their draft, and are read by who may read it', async () => {
+      const t = await team(make), first = await t.draft();
+      await t.publish(first);
+      const at = await t.draft(undefined, t.analyst, first.productId);
+      await submitWith(t, at, [few()]);
+      expect(await t.analyst.metadata.listFlags(at.productId)).toHaveLength(1);
+      for (const who of [t.viewer, t.other]) expect(await who.metadata.listFlags(at.productId)).toEqual([]);
+      await fails(t.outsider.metadata.listFlags(at.productId), 'missing');
+      await t.analyst.metadata.deleteDraft(ask(), at);
+      expect(await t.engineer.metadata.listFlags(at.productId)).toEqual([]);
+    });
+  });
+
+  describe(`${name}: readers' questions`, () => {
+    it('arrive as flags, and the answer goes to the reader who asked', async () => {
+      const t = await team(make), at = await t.draft(), id = at.productId, m = t.engineer.metadata;
+      await fails(t.viewer.metadata.sendQuestion(ask(), id, 1, 'How many?'), 'missing');
+      await t.publish(at);
+      const { id: flag } = await t.viewer.metadata.sendQuestion(ask(), id, 1, '  Who buys most? ');
+      expect(await t.viewer.metadata.listFlags(id)).toEqual([{ id: flag, version: 1, source: 'reader_question', kind: 'question', severity: 'info', status: 'open', title: 'Who buys most?', by: t.whom('viewer'), at: expect.any(String) }]);
+      expect(await t.other.metadata.listFlags(id)).toEqual([]);
+      expect([(await m.listProducts(t.ws))[0].questions, (await t.viewer.metadata.listProducts(t.ws))[0].questions]).toEqual([1, undefined]);
+      await fails(t.viewer.metadata.sendQuestion(ask(), id, 1, 'Who buys most?'), 'conflict');
+      for (const text of [' ', 'x'.repeat(1001)]) await fails(t.viewer.metadata.sendQuestion(ask(), id, 1, text), 'invalid');
+      await fails(t.viewer.metadata.sendQuestion(ask('agent'), id, 1, 'And next?'), 'refused');
+      await fails(t.viewer.metadata.sendQuestion(ask(), id, 2, 'And next?'), 'missing');
+      await fails(t.outsider.metadata.sendQuestion(ask(), id, 1, 'And next?'), 'missing');
+
+      const { id: _i, datasetId: _d, ...spec } = question('x', 'By region');
+      for (const who of [t.viewer, t.analyst]) await fails(who.metadata.answerQuestion(ask(), flag, { text: 'The north.' }), 'refused');
+      await fails(m.resolveFlag(ask(), flag), 'invalid');
+      await fails(m.answerQuestion(ask(), flag, { text: '  ' }), 'invalid');
+      for (const bad of [{ ...spec, rows: [[1]] }, { ...spec, sql: 'SELECT 1' }, { ...spec, chart: { mark: 'pie' } }]) await fails(m.answerQuestion(ask(), flag, { text: 'x', question: bad as unknown as typeof spec }), 'invalid');
+      await m.answerQuestion(ask(), flag, { text: ' The north. ', question: spec });
+      expect((await t.viewer.metadata.listFlags(id))[0]).toMatchObject({ status: 'resolved', reply: { by: t.whom('engineer'), text: 'The north.', question: spec } });
+      expect((await m.listProducts(t.ws))[0].questions).toBeUndefined();
+      const log = await t.events();
+      expect(log.slice(-2)).toMatchObject([{ action: 'question.send', details: { flag } }, { action: 'question.answer', details: { flag, chart: true } }]);
+      expect(JSON.stringify(log)).not.toMatch(/buys|The north/);
+    });
+    it('don\'t keep the next version from being published, and stay when it is', async () => {
+      const t = await team(make), first = await t.draft(), id = first.productId;
+      await t.publish(first);
+      await t.viewer.metadata.sendQuestion(ask(), id, 1, 'Who buys most?');
+      await t.publish(await t.draft(undefined, t.analyst, id));
+      expect(await t.viewer.metadata.listFlags(id)).toHaveLength(1);
+      expect((await t.engineer.metadata.listProducts(t.ws))[0].questions).toBe(1);
+    });
+  });
+
+  describe(`${name}: the version someone saw last`, () => {
+    it('is their own, only goes up, and isn\'t in the log', async () => {
+      const t = await team(make), first = await t.draft(), id = first.productId, m = t.viewer.metadata;
+      await fails(m.markSeen(id, 1), 'missing');
+      await t.publish(first);
+      expect(await m.lastSeen(id)).toBeNull();
+      const before = (await t.events()).length;
+      await m.markSeen(id, 1);
+      await t.publish(await t.draft(undefined, t.analyst, id));
+      expect([await m.lastSeen(id), await t.other.metadata.lastSeen(id)]).toEqual([1, null]);
+      await m.markSeen(id, 2); await m.markSeen(id, 1);
+      expect(await m.lastSeen(id)).toBe(2);
+      await fails(m.markSeen(id, 3), 'missing');
+      for (const doing of [t.outsider.metadata.lastSeen(id), t.outsider.metadata.markSeen(id, 2)]) await fails(doing, 'missing');
+      expect((await t.events()).slice(before).map((e) => e.action)).not.toContain('version.read');
+      expect((await t.events()).length).toBe(before + 4);
+      // It goes with the person.
+      await t.owner.metadata.removeMember(ask(), t.ws, t.userId('viewer'));
+      const { id: invite } = await t.owner.metadata.invite(ask(), t.ws, { email: t.mail('viewer'), role: 'viewer' });
+      await m.join(ask(), invite);
+      expect(await m.lastSeen(id)).toBeNull();
+    });
+  });
+
+  describe(`${name}: a different reviewer`, () => {
+    it('is required once an Owner says so, of whoever submitted or changed the draft, Owners too', async () => {
+      const t = await team(make), four = async () => (await t.viewer.metadata.listWorkspaces())[0].fourEyes;
+      for (const who of [t.engineer, t.viewer]) await fails(who.metadata.setFourEyes(ask(), t.ws, true), 'refused');
+      await fails(t.owner.metadata.setFourEyes(ask('agent'), t.ws, true), 'refused');
+      await fails(t.outsider.metadata.setFourEyes(ask(), t.ws, true), 'missing');
+      await t.owner.metadata.setFourEyes(ask(), t.ws, true);
+      await fails(t.owner.metadata.setFourEyes(ask(), t.ws, true), 'conflict');
+      expect(await four()).toBe(true);
+      expect((await t.events()).at(-1)).toMatchObject({ action: 'workspace.settings', details: { fourEyes: true } });
+      const mine = await t.draft(await t.content(doc(), 'region\nnorth', t.engineer), t.engineer);
+      await fails(t.publish(mine), 'refused');
+      // Someone else wrote it, and the checker submitted it.
+      const theirs = await t.draft();
+      await t.submit(theirs, t.owner);
+      await fails(t.publish(theirs, t.owner), 'refused');
+      expect(await t.publish(theirs)).toEqual({ version: 1 });
+      expect(await t.owner.metadata.publish(ask(), mine)).toEqual({ version: 1 });
+      expect((await t.owner.metadata.getReview(mine.productId, 1)).signOff!.selfVerified).toBe(false);
+      await t.owner.metadata.setFourEyes(ask(), t.ws, false);
+      expect(await t.publish(await t.draft(await t.content(doc(), 'region\nnorth', t.engineer), t.engineer))).toEqual({ version: 1 });
     });
   });
 
