@@ -46,6 +46,27 @@ export function SchemaPanel() {
   );
 }
 
+/** Which model is connected, where it runs and what it sees. The address in the settings is only where one was looked for. */
+export function ModelLines() {
+  const llm = useApp((s) => s.llm), status = useApp((s) => s.llmStatus), trust = trustOf(llm);
+  if (status !== 'ok' || !llm.model) return <li>Model: <b className="text-ink">{status === 'checking' ? 'looking for one…' : 'none connected'}</b></li>;
+  return (
+    <>
+      <li>
+        Model: <b className="text-ink">{llm.model}</b> at <code className="rounded bg-wash px-1">{llm.baseUrl}</code>{' '}
+        <Tag tone={trust === 'local' ? 'accent' : 'warn'}>{trust === 'local' ? 'Local' : 'Cloud'}</Tag>
+      </li>
+      <li>
+        {trust === 'local'
+          ? 'A local model sees column names, types, statistics and top values, and up to 20 rows of a query it runs.'
+          : llm.shareValues
+            ? 'You allowed this cloud model to see statistics and top values, and up to 20 rows of a query it runs.'
+            : 'This cloud model sees column names and types, and counts of rows and missing or distinct values. It sees no values.'}
+      </li>
+    </>
+  );
+}
+
 /** `folded`: in the settings, what a model sees word for word is one click away. */
 export function PrivacyPanel({ folded = false }: { folded?: boolean }) {
   const llm = useApp((s) => s.llm);
@@ -63,17 +84,7 @@ export function PrivacyPanel({ folded = false }: { folded?: boolean }) {
       <Card title="Where your data goes">
         <ul className="space-y-1.5 text-xs text-ink-2">
           <li>The file is read by DuckDB inside this tab. It is uploaded only if you promote it, with the columns you tick and for your workspace, or make a share link, with all of it and for anyone who has the link. Both store a copy with Supabase, an online database service, where the owner of this site can see it too.</li>
-          <li>
-            Model: <b className="text-ink">{llm.model || 'none'}</b> at <code className="rounded bg-wash px-1">{llm.baseUrl}</code>{' '}
-            <Tag tone={trust === 'local' ? 'accent' : 'warn'}>{trust === 'local' ? 'Local' : 'Cloud'}</Tag>
-          </li>
-          <li>
-            {trust === 'local'
-              ? 'A local model sees column names, types, statistics and top values, and up to 20 rows of a query it runs.'
-              : llm.shareValues
-                ? 'You allowed this cloud model to see statistics and top values, and up to 20 rows of a query it runs.'
-                : 'This cloud model sees column names and types, and counts of rows and missing or distinct values. It sees no values.'}
-          </li>
+          <ModelLines />
           {agents.on && <li>AI agents: <b className="text-ink">{Object.values(agents.connected).join(', ') || 'none connected'}</b>. {agents.share ? 'You let them see values from your data, including rows their queries return.' : 'They see column names, types and counts, but no values.'} Most agents send what they see to a company’s servers.</li>}
         </ul>
       </Card>

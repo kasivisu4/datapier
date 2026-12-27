@@ -30,6 +30,13 @@ export const answerKind = (c: QuestionChart): 'line' | 'bar' | 'table' | 'number
 export const SQL_STAYS = "Written as SQL, so it can't be part of a Data Product.";
 
 /**
+ * The dashboard's filters a pinned answer was narrowed by, to say on it: it was asked about other rows, perhaps. Empty
+ * for a chart that isn't an answer, and for one whose SQL reads around the filters (`where` is what was applied to it).
+ */
+export const narrowedBy = (t: Tile, where: string | undefined, says: string[]): string[] =>
+  (t.source.kind === 'answer' && where) || (t.source.kind === 'chart' && t.source.asked) ? says : [];
+
+/**
  * Why a Tile can't be part of a Data Product, or null when it can. Its SQL was written by hand or by a model, so
  * nothing says which definitions it follows, and only specs are published.
  */

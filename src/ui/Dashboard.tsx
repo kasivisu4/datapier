@@ -2,7 +2,7 @@ import { isChecked } from '../app/products';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswers, selectTile, sourceShownFor, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
+import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, narrowing, openAnswers, selectTile, sourceShownFor, tileShape, tileSpec, useApp, usePack, useTiles, viewFor, type TileData } from '../app/store';
 import { partWords } from '../core/chartParts';
 import { isAssumed, optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
@@ -14,7 +14,8 @@ import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
 import { FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
-import { staysHere } from '../core/questionSpec';
+import { narrowedBy, staysHere } from '../core/questionSpec';
+import { FilteredBadge } from './FilteredBadge';
 import { drawnSpec, settingsOf, valueChannel, type ChartSpec, type Note } from '../core/chartSpec';
 import { goalsOf } from '../core/setup';
 import { roleIn, seesBuild, useWorkspace } from '../app/person';
@@ -151,6 +152,9 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
   const suggestions = useMemo(() => new Map(tiles.map((t) => [t.id, suggestionsFor(t)])), [tiles, tileFacts]);
   const fixable = [...suggestions.entries()].filter(([id, list]) => list.some((x) => x.patch) && !specs.get(id)?.look?.hidden).length;
   const filterActive = useApp((s) => s.filterActive);
+  /** The dashboard's filters in words. They are read from the store, so the tiles stand for the Doc they came from. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const narrowed = useMemo(() => narrowing().says, [tiles, brief]);
   const zooms = useMemo(() => zoomsOf([...specs].map(([id, spec]) => ({ id, spec })), { brief, fields: fieldTypes() }), [specs, brief]);
   const pack = usePack();
   // The filters beside the charts, open or folded in the same place (rail.ts).
@@ -309,7 +313,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
             </>
           );
           const says = reading ? <ReadingTakeaway takeaway={takeaways.of(t.id)} room={levels.has(cell.box.y)} /> : <ChartTakeaway tile={t.id} takeaway={takeaways.of(t.id)} room={levels.has(cell.box.y)} editing={saying === t.id} onClose={() => setSaying(null)} />;
-          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
+          if (t.source.kind === 'sql' || t.source.kind === 'answer') return <DataTile key={t.id} tile={t} card={tile} data={tileData[t.id]} narrowed={narrowed} cell={at} filterActive={filterActive} reading={reading} menu={menu} takeaway={says} className={ring} parts={parts} />;
           const broken = failedById.get(t.id);
           if (broken) return <FailedTile key={t.id} card={tile} failure={broken} className={ring} menu={menu} />;
           const c = chartById.get(t.id);
@@ -333,6 +337,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
                 <ZoomChart parts={parts} quiet={reading} tile={t.id} of={specs.get(t.id)!} words={specs.get(t.id)?.mark === 'histogram' ? histogramWords(saidOfX(c.spec.xLabel) ?? nameOfX(specs.get(t.id)!), tileFacts[t.id], filterActive) : undefined} ctx={editContext} spec={isFull ? { ...c.spec, width: at.width, height: at.frame.height } : c.spec} version={version} wait={measuring && !tileFacts[t.id]} width={at.width} frame={at.frame} />
               )}
               <LineLegend parts={parts} spec={drawnSpec(specs.get(t.id)!)} overall={overalls[t.id]} per={tileShape(t)?.overall?.per} unit={tileShape(t)?.overall?.percent ? { after: '%' } : tileShape(t)?.overall?.written} />
+              <FilteredBadge by={narrowedBy(t, undefined, narrowed)} />
               {(used === 0 || tileRows[t.id] === 0) && <p className="mt-2 text-[12px] text-ink-2">No rows match the filters.</p>}
               {takeaways.note(t.id) && <p data-caveat className="mt-2 text-[12px] leading-[1.4] text-muted">{takeaways.note(t.id)}</p>}
               {!!specs.get(t.id)?.filter?.length && (
@@ -522,7 +527,7 @@ function SuggestionBadge({ tile, list }: { tile: string; list: Suggestion[] }) {
   );
 }
 
-function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeaway, className, parts }: { parts: PartHands; reading: boolean; tile: Tile; card: CardTile; data?: TileData; cell: Cell; filterActive: boolean; menu: ReactNode; takeaway: ReactNode; className?: string }) {
+function DataTile({ tile, card, data, narrowed, cell, filterActive, reading, menu, takeaway, className, parts }: { parts: PartHands; reading: boolean; tile: Tile; card: CardTile; data?: TileData; narrowed: string[]; cell: Cell; filterActive: boolean; menu: ReactNode; takeaway: ReactNode; className?: string }) {
   const sqlTile = tile.source.kind === 'sql';
   const dashboardFiltered = useApp((s) => !!s.views?.shown);
   const unfiltered = dashboardFiltered && (sqlTile || !data?.where);
@@ -534,6 +539,7 @@ function DataTile({ tile, card, data, cell, filterActive, reading, menu, takeawa
       right={!reading && <>{sqlTile ? <CheckBadge status="nobrief" /> : <Tag tone="accent">From Q&A</Tag>}</>} takeaway={takeaway} actions={menu}
     >
       {!data ? <p className="text-xs text-muted">Running…</p> : data.error ? <p className="text-xs text-bad">{data.error}</p> : <DrawnRows tile={tile.id} height={cell.frame.height}><AutoChart rows={data.rows} columns={data.columns} kind={tableKind(tile.patch.mark)} width={cell.width} frame={cell.frame} /></DrawnRows>}
+      <FilteredBadge by={narrowedBy(tile, data?.where, narrowed)} />
       {!sqlTile && 'sql' in tile.source && <Maturing sql={tile.source.sql} rows={data?.rows} columns={data?.columns} />}
       {<p aria-hidden={!filterActive} className={cx('mt-2 text-[11px] text-warn', !filterActive && 'invisible')}>A selection on a chart does not apply to this tile.</p>}
       {unfiltered && <p className="mt-2 text-[11px] text-warn">{sqlTile ? 'Dashboard filters do not apply to your SQL tile.' : 'Not filtered: this answer reads the raw table.'}</p>}
