@@ -26,6 +26,7 @@ import { checkEditor } from './edit.mjs';
 import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
 import { checkDatasets } from './datasets.mjs';
+import { checkDashboard } from './dashboard.mjs';
 import { checkSmooth } from './smooth.mjs';
 import { checkPalettes } from './palettes.mjs';
 import { checkAgents } from './agents.mjs';
@@ -883,6 +884,18 @@ const commands = {
     await withApp(async ({ page, out }) => {
       try {
         await checkLoading({ page, out, model, csv: CSV }, { until, clickOn, button, sleep, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** Headline comparisons, the control bar, filter links, the share table, What's running and export. The checks are in dashboard.mjs. */
+  async dashboard() {
+    await withApp(async ({ page, out, url }) => {
+      try {
+        await checkDashboard({ page, out, url, csv: CSV }, { until, clickOn, button, sleep, IN_PAGE, loadSample, loadFile });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

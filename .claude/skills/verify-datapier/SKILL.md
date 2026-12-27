@@ -37,6 +37,7 @@ node .claude/skills/verify-datapier/drive.mjs matrix
 node .claude/skills/verify-datapier/drive.mjs matrix --chart grade
 node .claude/skills/verify-datapier/drive.mjs files
 node .claude/skills/verify-datapier/drive.mjs datasets
+node .claude/skills/verify-datapier/drive.mjs dashboard
 node .claude/skills/verify-datapier/drive.mjs loading
 node .claude/skills/verify-datapier/drive.mjs palettes
 node .claude/skills/verify-datapier/drive.mjs people
