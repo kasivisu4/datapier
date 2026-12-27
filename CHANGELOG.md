@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Checks look for an ID that is nearly one per row**, such as a `ticket_id` with 175 different ones in 180 rows, and mark it as worth a look with up to five that repeat. IDs of something else, such as a `customer_id` on many rows, are left alone.
 - **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
 - **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept, and signing in always asks before the demo ends.

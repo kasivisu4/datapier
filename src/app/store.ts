@@ -1084,7 +1084,7 @@ export async function runChecks() {
       const [row] = await query(c.sql, `Check: ${c.label}`);
       const result = c.evaluate(row ?? {});
       // Without its examples a result still stands.
-      const rows = result.status !== 'passed' && c.rows ? await query(`${c.rows.sql}\nLIMIT ${EXAMPLES}`, `Examples: ${c.label}`).catch(() => []) : [];
+      const rows = result.status !== 'passed' && c.rows ? await query(`${c.rows.few ?? c.rows.sql}\nLIMIT ${EXAMPLES}`, `Examples: ${c.label}`).catch(() => []) : [];
       const examples = rows.length ? c.rows!.say(rows) : '';
       results.push({ id: c.id, label: c.label, ...result, ...(examples ? { examples } : {}) });
     } catch (e) {

@@ -13,6 +13,8 @@ vi.mock('../engine/duckdb', async (real) => { Object.assign(node, await (await i
 const { useApp, closeData, loadDataset, runChecks } = await import('../app/store');
 const { checksOf, normallyPositive } = await import('./dataChecks');
 const { genericPack } = await import('../domain/generic');
+const { lendingPack } = await import('../domain/lending');
+const { makeReview } = await import('./reviewArtifact');
 const { forModel } = await import('../llm/run');
 const { ReviewPanel } = await import('../ui/Review');
 const { StatePill } = await import('../ui/Shell');
@@ -77,6 +79,64 @@ describe('A few negative values', () => {
 it('tells what is normally positive by its name', () => {
   for (const c of ['mrr_usd', 'Amount', 'unitPrice', 'first_response_mins', 'wait hours', 'load_ms', 'run_secs', 'seats', 'order_count', 'total_revenue', 'duration_min']) expect(normallyPositive(c), c).toBe(true);
   for (const c of ['price_change', 'net_revenue', 'cost_delta', 'temperature', 'min_temp', 'min_value', 'latitude', 'profit', 'balance', 'amount_diff', 'country', 'discount_code', 'comments']) expect(normallyPositive(c), c).toBe(false);
+});
+
+describe('An ID that is nearly one per row', () => {
+  /** 180 tickets, 5 of them on two rows that differ. Each customer has a few, and one agent has many. */
+  const REOPENED = ['ticket_id,opened_on,customer_id,agentId,resolution_hours', ...Array.from({ length: 180 }, (_, i) => [`T-${i < 175 ? 1000 + i : 1000 + (i - 175) * 10}`, `2025-03-${String((i % 28) + 1).padStart(2, '0')}`, `C-${i % 70}`, i % 6, i].join())].join('\n');
+  const repeats = () => useApp.getState().checks.filter((c) => c.id.startsWith('repeats:'));
+  it('is worth a look when a few repeat, with five of them', async () => {
+    await open(REOPENED, 'support_tickets.csv');
+    expect(check('duplicates').status).toBe('passed');
+    expect(check('repeats:ticket_id')).toEqual({
+      id: 'repeats:ticket_id', label: 'Each ticket_id is on one row', status: 'warning', examples: 'ticket_id T-1000, T-1010, T-1020, T-1030, T-1040',
+      detail: '180 rows have only 175 different ones. If a row should be one ticket, some are counted more than once.',
+    });
+    const page = drawn(ReviewPanel);
+    expect(page).toContain('Worth a look');
+    expect(page).toContain('For example: ticket_id T-1000, T-1010');
+  });
+  it('names at most five, and opens every row of them in SQL', async () => {
+    const nine = ['id,n', ...Array.from({ length: 200 }, (_, i) => `${i < 191 ? i : i - 191},${i}`)].join('\n');
+    await open(nine, 'nine.csv');
+    expect(check('repeats:id').examples).toBe('id 0, 1, 2, 3, 4');
+    const { profile, history } = useApp.getState();
+    const { rows } = checksOf(genericPack, history.present.brief, profile).find((c) => c.id === 'repeats:id');
+    expect(node.run(rows.sql)).toHaveLength(18);
+  });
+  it('is not another table\'s, which repeats as it should', async () => {
+    await open(REOPENED, 'support_tickets.csv');
+    expect(repeats().map((c) => c.id)).toEqual(['repeats:ticket_id']);
+    // Exactly nine in ten: not nearly one each.
+    const orders = ['order_id,account_id,total', ...Array.from({ length: 100 }, (_, i) => `O-${i},A-${i % 90},${i}`)].join('\n');
+    await open(orders, 'orders.csv');
+    expect(repeats().map((c) => [c.id, c.status])).toEqual([['repeats:order_id', 'passed'], ['repeats:account_id', 'passed']]);
+  });
+  it('is fine when only exact copies repeat it, which have their own check, or when it is empty', async () => {
+    await open(INVOICES, 'saas_subscriptions.csv');
+    expect(check('duplicates').status).toBe('failed');
+    expect(check('repeats:invoice_id')).toMatchObject({ status: 'passed', detail: 'No two different rows share one.' });
+    await open(['id,n', ...Array.from({ length: 50 }, (_, i) => `${i < 30 ? i : ''},${i}`)].join('\n'), 'gaps.csv');
+    expect(check('repeats:id').status).toBe('passed');
+  });
+  it('is looked at once in loans, which have their own check', () => {
+    const profile = { rows: 100, columns: [{ name: 'loan_id', type: 'VARCHAR', nullPct: 0, distinct: 99 }, { name: 'borrower_id', type: 'VARCHAR', nullPct: 0, distinct: 99 }] };
+    const brief = { order: ['loan_id'], fields: { loan_id: { id: 'loan_id', kind: 'role', value: 'loan_id', options: [] } } };
+    expect(checksOf(lendingPack, brief, profile).map((c) => c.id).filter((id) => /unique|repeats/.test(id))).toEqual(['unique_id', 'repeats:borrower_id']);
+  });
+  it('keeps its examples from a model that may not see values, and from the review', async () => {
+    await open(REOPENED, 'support_tickets.csv');
+    const { checks } = useApp.getState(), hidden = forModel('data.runChecks', checks, false, 5000);
+    expect(forModel('data.runChecks', checks, true, 5000)).toContain('T-1000');
+    expect(hidden).toContain('only 175 different ones');
+    expect(hidden).not.toContain('T-1000');
+    const { artifact } = makeReview({
+      metadata: { made: {}, datasets: [{ id: 'main', name: 'support_tickets.csv', columns: [{ name: 'ticket_id', type: 'VARCHAR' }] }], brief: [], questions: [], layout: { tiles: [] } },
+      sha256: 'a'.repeat(64), rows: 180, nullPct: {}, assumed: [], checks, otherRows: new Set(), readAgain: new Set(), parts: [], views: [], titleOf: (t) => t.id, labelOf: (id) => id,
+    });
+    expect(JSON.stringify(artifact)).toContain('Each ticket_id is on one row');
+    expect(JSON.stringify(artifact)).not.toContain('T-10');
+  });
 });
 
 describe('Rows written twice', () => {
