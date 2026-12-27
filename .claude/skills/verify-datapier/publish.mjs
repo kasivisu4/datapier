@@ -25,16 +25,21 @@ export async function checkPublishing(app, driver) {
   // ---------- A draft with a question ----------
   await loadSample(page);
   await click('Promote');
+  // A chart left out stays out, and the review is still of what is in the draft.
+  await clickOn(page, 'the tick of a chart', `[...document.querySelectorAll('dialog[open] label')].find((l) => l.innerText.includes('Default rate by grade'))?.querySelector('input')`);
   await inDialog('Continue');
   await see('Check what leaves this browser', 20_000);
   await inDialog('Upload and make the draft');
   await see('is a draft', 20_000);
   await inDialog('Open the draft in Build');
   await see('Draft of version 1 by you', 20_000);
+  must('the chart left out is not in Build', !(await says('Default rate by grade')));
   const product = (await cloud.rpc('owner', 'list_products', { workspace: ws }))[0].id;
   await refused('a Viewer can\'t open the draft', cloud.rpc('vera', 'get_draft', { product }));
   await clickOn(page, 'Brief', labelled('Brief'));
   await page.eval(IN_PAGE);
+  await see('Default rate by month', 20_000);
+  must('nor in Brief', !(await says('Default rate by grade')));
   // What a model does when it answers.
   await page.eval(`import('/src/tools/index.ts').then(({ runById }) => runById('answer.show', { question: 'Which state has the most loans?', title: 'Loans by state', explanation: 'Loans counted by state.', spec: { filter: [], mark: 'bar', x: { field: 'addr_state' }, y: { measure: 'loans' } } }, 'model')).then((r) => { if (!r.ok) throw new Error(r.error); })`);
   await page.eval(`import('/src/app/store.ts').then((s) => { const c = s.useApp.getState().chat; s.useApp.setState({ chat: [{ kind: 'user', talk: 'brief', id: 'q', text: 'Which state has the most loans?' }, ...c], answersOpen: true }); })`);
