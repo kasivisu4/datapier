@@ -1,7 +1,7 @@
 // Flags in Build: what the fixed checks, a model or a reviewer found in a version, how each was settled, and the questions
 // readers sent. The rules are in core/flags.ts; the database holds everyone to them.
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { useFlagList } from '../app/governance';
+import { answersToGive, useFlagList } from '../app/governance';
 import { prompt } from '../app/prompt';
 import { iMay, roleIn, useWorkspace } from '../app/person';
 import { useApp } from '../app/store';
@@ -33,6 +33,13 @@ import { Problem, useAct } from './Welcome';
  * An Engineer can also raise one: click [[Flag]] beside a definition, or [[Raise a flag]]. [[Ask AI to look]] lets the connected model suggest some. What a model suggests never stops a version. [[Resolve]] settles any flag but an error a check found.
  */
 
+/** @guide products 65 Readers' questions
+ * When Brief can't answer a question, a reader clicks [[Send to Build]] under it. It reaches the Engineers and Owners of the workspace under **Questions from readers** in [[Build]], and the menu says how many wait.
+ *
+ * Write the answer there. To add a chart, keep the question with the draft or ask it in [[Brief]] first, then choose it under **Show with it**. DataPier keeps how the chart is worked out and never its numbers.
+ *
+ * The reader sees the answer in [[Brief]], under **Your questions**. Its chart is worked out on the version they have open. It runs again before every new version, and one that no longer works raises a flag.
+ */
 
 const SOURCE = { check: 'Fixed check', ai: 'AI suggestion', person: 'Reviewer', reader_question: 'Reader' } as const;
 const TONE: Record<Severity, string> = { error: 'border-l-bad!', warning: 'border-l-warn!', info: 'border-l-edge!' };
@@ -119,5 +126,53 @@ export function VersionFlags() {
       </div>}
       {raising && <RaiseFlag about="draft" onDone={() => setRaising(false)} />}
     </div>
+  );
+}
+
+// ---------- What readers ask ----------
+
+const Row = ({ children }: { children: ReactNode }) => <li className="py-3 first:pt-0 last:pb-0">{children}</li>;
+
+/** For those who may read drafts: the questions readers sent, and a place to answer them. */
+export function ReaderQuestions() {
+  const { flags } = useFlagList(), product = useApp((s) => s.product);
+  useWorkspace(roleIn);
+  const [answering, setAnswering] = useState<string | null>(null), all = flags.filter((f) => f.source === 'reader_question'), waiting = all.filter((f) => f.status === 'open'), answered = all.filter((f) => f.status !== 'open');
+  if (!product || !all.length) return null;
+  return (
+    <section aria-label="Questions from readers" className="card px-4 py-3.5">
+      <h2 className="text-[13px] font-semibold">Questions from readers</h2>
+      <p className="mt-0.5 text-[12px] text-muted">{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'waits' : 'wait'} for an answer.` : 'Every one is answered.'}</p>
+      <ul className="mt-3 divide-y divide-line">
+        {waiting.map((f) => <Row key={f.id}>
+          <div className="flex items-start gap-4"><div className="min-w-0 flex-1"><p className="whitespace-pre-wrap break-words text-[13px]">{f.title}</p><p className="text-[12px] text-muted">{f.by?.name} · reading version {f.version} · {day(f.at)}</p></div>
+            {answering !== f.id && iMay('question.answer') && <Button size="sm" aria-label={`Answer "${f.title}"`} onClick={() => setAnswering(f.id)}>Answer</Button>}</div>
+          {answering === f.id && <Answer flag={f} onDone={() => setAnswering(null)} />}
+        </Row>)}
+      </ul>
+      {!!answered.length && <details className={cx(!!waiting.length && 'mt-3')}><summary className="inline-block cursor-pointer list-none text-[12px] text-muted hover:text-ink"><span className="text-good">✓</span> {answered.length} answered <span aria-hidden>▾</span></summary>
+        <ul className="mt-2 divide-y divide-line">{answered.map((f) => <Row key={f.id}><p className="break-words text-[13px]">{f.title}</p>{f.reply && <p className="whitespace-pre-wrap break-words text-[12px] text-ink-2">{f.reply.by.name}: {f.reply.text}{f.reply.question && ` With “${f.reply.question.title || f.reply.question.question}”.`}</p>}</Row>)}</ul></details>}
+    </section>
+  );
+}
+
+function Answer({ flag, onDone }: { flag: Flag; onDone: () => void }) {
+  const [text, setText] = useState(''), [show, setShow] = useState(''), { busy, error, act } = useAct();
+  useApp((s) => s.answers); useApp((s) => s.reviewed);
+  const choices = answersToGive();
+  const send = async (e: FormEvent) => { e.preventDefault(); if (await act(() => run('flag.answer', { flag: flag.id, text: text.trim(), ...(show ? { answer: show } : {}) }))) onDone(); };
+  return (
+    <form className="mt-2" onSubmit={(e) => void send(e)}>
+      <label className="block text-[12px] font-medium">Your answer to {flag.by?.name}<textarea autoFocus value={text} maxLength={MAX_NOTE} rows={3} onChange={(e) => setText(e.target.value)} className={cx(field, 'mt-1 h-20! py-1.5 font-normal')} /></label>
+      <label className="mt-2 block text-[12px] font-medium">Show with it
+        <select value={show} onChange={(e) => setShow(e.target.value)} className={cx(field, 'mt-1 cursor-pointer font-normal')}>
+          <option value="">Only the words</option>
+          {choices.map((c) => <option key={c.id} value={c.id}>{c.spec.question}</option>)}
+        </select>
+      </label>
+      <p className="mt-1 text-[12px] text-muted">{choices.length ? 'How the chart is worked out is kept, not its numbers. It runs again on every version.' : 'To add a chart, ask the question in Brief first.'}</p>
+      {error && <Problem>{error}</Problem>}
+      <div className="mt-2 flex gap-2"><Button size="sm" type="submit" variant="primary" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send the answer'}</Button><Button size="sm" type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
+    </form>
   );
 }

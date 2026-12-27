@@ -12,7 +12,7 @@ import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
 import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
-import { overrideFlag, raiseFlag, resolveFlag, useFlagList } from '../app/governance';
+import { answerQuestion, answersToGive, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, showReply, useFlagList } from '../app/governance';
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
 import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
@@ -1479,6 +1479,13 @@ const product = {
     args: () => s.object({}) as never,
     run: () => publishDraft(),
   }),
+  'product.seen': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.seen', ...person, effect: 'view', needs: 'version.read',
+    keywords: ['since your last visit', 'dismiss'],
+    summary: 'Say that you have read what is new in the published version that is open.',
+    args: () => s.object({}) as never,
+    run: () => markSeen(),
+  }),
   'product.withdraw': defineTool<{ product: string; version: number }, ToolContext>({
     id: 'product.withdraw', ...person, effect: 'meaning', needs: 'version.withdraw',
     keywords: ['withdraw a version', 'unpublish'],
@@ -1555,6 +1562,27 @@ const flag = {
     summary: 'As an Owner, let the draft be published with an error, and say why. Readers see your note and your name.',
     args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.severity === 'error').map((f) => f.id)), note: s.string({ minLength: 1, maxLength: MAX_NOTE }) }),
     run: ({ flag: id, note: said }) => overrideFlag(id, said),
+  }),
+  'flag.ask': defineTool<{ question: string }, ToolContext>({
+    id: 'flag.ask', group: 'flag', effect: 'meaning', model: false, needs: 'question.send',
+    keywords: ['send to build', 'ask an engineer'],
+    summary: 'Send a question about the published version that is open to its Engineers. Their answer shows here, in Brief.',
+    args: () => s.object({ question: s.string({ minLength: 1, maxLength: MAX_FLAG_TITLE }) }),
+    run: ({ question }) => sendQuestion(question),
+  }),
+  'flag.answer': defineTool<{ flag: string; text: string; answer?: string }, ToolContext>({
+    id: 'flag.answer', group: 'flag', effect: 'meaning', model: false, needs: 'question.answer',
+    keywords: ['answer a reader'],
+    summary: "Answer a reader's question, for the reader who asked. `answer` adds a chart: a question kept here or one just answered. How it is worked out is kept, never its result, and it runs again on every version.",
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.source === 'reader_question').map((f) => f.id)), text: s.string({ minLength: 1, maxLength: MAX_NOTE }), answer: s.oneOf(answersToGive().map((a) => a.id)) }, ['answer']),
+    run: ({ flag: id, text, answer: with_ }) => answerQuestion(id, text, with_),
+  }),
+  'flag.showAnswer': defineTool<{ flag: string }, ToolContext>({
+    id: 'flag.showAnswer', group: 'flag', effect: 'read', model: false,
+    keywords: ['show the answer'],
+    summary: "Work an Engineer's answer to your question out on the version that is open.",
+    args: () => s.object({ flag: s.oneOf(useFlagList.getState().flags.filter((f) => f.reply?.question).map((f) => f.id)) }),
+    run: ({ flag: id }) => showReply(id),
   }),
 };
 

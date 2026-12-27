@@ -9,7 +9,7 @@ import { checksOf } from '../core/dataChecks';
 import type { BriefField } from '../core/types';
 import { isChecked, stateOf, useLast } from '../app/products';
 import type { DefinitionState } from '../core/flags';
-import { RaiseFlag, VersionFlags } from './Flags';
+import { RaiseFlag, ReaderQuestions, VersionFlags } from './Flags';
 import { openInSql } from './openInSql';
 import { RowsKept } from './RowsKept';
 import { assumedWords, isAssumed } from '../core/brief';
@@ -108,6 +108,7 @@ export function ReviewPanel() {
           </details>
         )}
       </Section>
+      <ReaderQuestions />
       <DraftChecks />
     </div>
   );

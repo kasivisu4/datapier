@@ -14,7 +14,7 @@ const { useApp, closeData, loadDataset, undo } = await import('./store');
 const { useWorkspace } = await import('./person');
 const { startWorkspaces, stores } = await import('./workspace');
 const { countSteps, offerNow, reviewNow, stateOf, useLast, useProducts } = await import('./products');
-const { useFlagList } = await import('./governance');
+const { answersToGive, useFlagList, useSince } = await import('./governance');
 const { firstChoice } = await import('../spec/promote');
 const { query } = await import('../engine/duckdb');
 const { run, runById, toolsFor, TOOLS } = await import('../tools');
@@ -138,7 +138,7 @@ describe('Flags', () => {
     expect(await suggest()).toMatchObject({ ok: true });
     expect(flags()).toMatchObject([{ source: 'ai', severity: 'warning', status: 'open' }]);
     await does('flag.resolve', { flag: flags()[0].id });
-    const human = Object.keys(TOOLS).filter((id) => id.startsWith('flag.') && id !== 'flag.suggest').concat('brief.clean');
+    const human = Object.keys(TOOLS).filter((id) => id.startsWith('flag.') && id !== 'flag.suggest').concat('brief.clean', 'product.seen');
     const offered = toolsFor('model').map((t) => t.id);
     for (const id of human) expect(offered, id).not.toContain(id);
     for (const id of human) expect(await runById(id, {}, 'model'), id).toMatchObject({ ok: false });
@@ -161,5 +161,48 @@ describe('Definitions in the next version', () => {
     await does('brief.set', { field, value: 'region' });
     expect(state(field)).toBe('changed');
     expect(at().productId).toBe(product);
+  });
+});
+
+describe('A reader', () => {
+  it('sends a question to Build, and gets the answer with its chart, which is worked out again on every version', async () => {
+    const product = await draft();
+    await publish();
+    await does('flag.ask', { question: ' Which plan has most rows? ' });
+    const [q] = flags();
+    expect(q).toMatchObject({ source: 'reader_question', status: 'open', title: 'Which plan has most rows?' });
+    expect(useProducts.getState().lines.find((l) => l.id === product)?.questions ?? 1).toBe(1);
+    // An answer that was worked out from a spec on screen.
+    const { showAnswer } = await import('./store');
+    await showAnswer('Rows by plan?', 'Rows by plan', 'Counts the rows.', { spec: { mark: 'bar', x: { field: 'plan_tier' }, y: { measure: 'rows' } } });
+    const [given] = answersToGive().slice(-1);
+    await does('flag.answer', { flag: q.id, text: 'Starter.', answer: given.id });
+    expect(flags()[0]).toMatchObject({ status: 'resolved', reply: { text: 'Starter.', question: { question: 'Rows by plan?' } } });
+    expect(JSON.stringify(flags()[0].reply.question)).not.toMatch(/rows":\[|example/);
+    await does('flag.showAnswer', { flag: q.id });
+    expect(Object.values(useApp.getState().answers).at(-1)).toMatchObject({ status: 'done', question: 'Rows by plan?' });
+    // The next version has no such column, so the answer would be wrong.
+    await open();
+    const first = firstChoice(offerNow());
+    await draft(product, { columns: first.columns.filter((c) => c !== 'plan_tier'), parts: [] });
+    await does('product.submit');
+    expect((await settled()).filter((f) => f.kind === 'question_failed')).toMatchObject([{ severity: 'error', item: q.id, version: 2 }]);
+    expect(await run('product.publish', {})).toMatchObject({ ok: false });
+  });
+  it('is told what is new since the version they read last, until they say so', async () => {
+    const product = await draft();
+    await publish();
+    await expect.poll(() => stores().metadata.lastSeen(product)).toBe(1);
+    expect(useSince.getState().of).toBeNull();
+    await open(SUBSCRIPTIONS.split('\n').slice(0, 200).join('\n'));
+    await draft(product);
+    await publish();
+    await expect.poll(() => useSince.getState().of).not.toBeNull();
+    expect(useSince.getState()).toMatchObject({ seen: 1, since: { version: 1, newData: true } });
+    await does('product.close');
+    await does('product.open', { product });
+    await expect.poll(() => useSince.getState().seen).toBe(1);
+    await does('product.seen');
+    expect([useSince.getState().of, await stores().metadata.lastSeen(product)]).toEqual([null, 2]);
   });
 });

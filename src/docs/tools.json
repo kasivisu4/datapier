@@ -3827,6 +3827,20 @@
       }
     },
     {
+      "id": "product.seen",
+      "group": "product",
+      "summary": "Say that you have read what is new in the published version that is open.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
       "id": "product.withdraw",
       "group": "product",
       "summary": "Take a published version away from readers. They get the one before, if there is one.",
@@ -4090,6 +4104,80 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.ask",
+      "group": "flag",
+      "summary": "Send a question about the published version that is open to its Engineers. Their answer shows here, in Brief.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.answer",
+      "group": "flag",
+      "summary": "Answer a reader's question, for the reader who asked. `answer` adds a chart: a question kept here or one just answered. How it is worked out is kept, never its result, and it runs again on every version.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "text"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.showAnswer",
+      "group": "flag",
+      "summary": "Work an Engineer's answer to your question out on the version that is open.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
           }
         }
       }

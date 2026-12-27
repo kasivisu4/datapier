@@ -1,9 +1,13 @@
-// What stands between a draft and its readers besides the checks: its flags. The rules are in core/flags.ts, and the stores hold everyone to them.
+// What stands between a draft and its readers besides the checks: its flags, what readers ask and are answered, and what is
+// new since someone last read it. The rules are in core/flags.ts, and the stores hold everyone to them.
 import { create } from 'zustand';
-import { blocking, type Flag, type FoundFlag } from '../core/flags';
+import { blocking, MAX_FLAG_TITLE, type Flag, type FoundFlag } from '../core/flags';
+import { questionFields, type QuestionSpec } from '../core/questionSpec';
+import { changesSince, type Since } from '../core/reviewArtifact';
+import type { Tile } from '../core/layout';
 import { useWorkspace } from './person';
-import { draftNow } from './products';
-import { useApp, type OpenProduct } from './store';
+import { chartTitle, draftNow, loadProducts } from './products';
+import { addChat, newId, openAnswers, showAnswer, useApp, type OpenProduct } from './store';
 import { asked, stores } from './workspace';
 
 const saidOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -24,7 +28,7 @@ export async function loadFlags() {
   // Another one may be open by now.
   if (useFlagList.getState().of === product) useFlagList.setState(got);
 }
-useApp.subscribe?.((s, was) => { if (s.product !== was.product) { void loadFlags(); } });
+useApp.subscribe?.((s, was) => { if (s.product !== was.product) { void loadFlags(); void lookSince(); } });
 
 const flagIn = (id: string) => { const f = useFlagList.getState().flags.find((x) => x.id === id); if (!f) throw new Error("This flag isn't in what is open."); return f; };
 
@@ -39,3 +43,67 @@ export async function overrideFlag(id: string, note: string) { flagIn(id); await
 
 /** What keeps the open draft from being published now. */
 export const blockersOf = (flags: Flag[], product: OpenProduct | null) => (product?.kind === 'draft' ? blocking(flags, product.at.version) : []);
+
+// ---------- Readers' questions ----------
+
+/** Sends what a reader typed in Brief to the Engineers of the version they are reading. */
+export async function sendQuestion(question: string) {
+  const { product } = useApp.getState();
+  if (product?.kind !== 'published' || !ours(product)) throw new Error("Open a published version of your workspace first.");
+  const text = question.trim();
+  if (text.length > MAX_FLAG_TITLE) throw new Error(`A question can be ${MAX_FLAG_TITLE.toLocaleString('en-US')} characters long.`);
+  await stores().metadata.sendQuestion(asked(), product.at.productId, product.at.version, text);
+  await loadFlags();
+}
+
+/** The questions on screen that can go with an answer: the ones kept with the product, and what was asked here and worked out from a spec. */
+export function answersToGive(): { id: string; spec: QuestionSpec }[] {
+  const s = useApp.getState();
+  const kept = s.reviewed.map((q) => ({ id: q.id, spec: questionFields(q) }));
+  return [...kept, ...Object.values(s.answers).filter((a) => a.status === 'done' && a.spec && !a.keptAs && !a.forecast && !kept.some((k) => k.id === a.id)).map((a) => ({ id: a.id, spec: questionFields(a.spec!) }))];
+}
+/** `answer`: which of `answersToGive` shows it. Only how it is worked out is kept, never its result. */
+export async function answerQuestion(id: string, text: string, answer?: string) {
+  flagIn(id);
+  const spec = answer ? answersToGive().find((a) => a.id === answer)?.spec : undefined;
+  if (answer && !spec) throw new Error("This answer isn't on screen any more.");
+  await stores().metadata.answerQuestion(asked(), id, { text, ...(spec ? { question: spec } : {}) });
+  await Promise.all([loadFlags(), loadProducts()]);
+}
+/** Works an engineer's answer out on the version that is open. */
+export async function showReply(id: string) {
+  const q = flagIn(id).reply?.question;
+  if (!q) throw new Error('This answer has no chart.');
+  addChat({ kind: 'user', id: newId(), text: flagIn(id).title }, 'brief');
+  openAnswers(true);
+  await showAnswer(q.question, q.title, q.explanation, { spec: q.chart }, { talk: 'brief' });
+}
+
+// ---------- Since your last visit ----------
+
+/** What is new to this person in the version that is open. `since` is null when the version they saw can't be read any more. */
+export const useSince = create<{ of: OpenProduct | null; seen: number; since: Since | null }>(() => ({ of: null, seen: 0, since: null }));
+async function lookSince() {
+  const { product } = useApp.getState();
+  useSince.setState({ of: null, seen: 0, since: null });
+  if (product?.kind !== 'published' || !ours(product)) return;
+  const { at } = product, { metadata } = stores();
+  try {
+    const seen = await metadata.lastSeen(at.productId);
+    // The first visit has nothing to compare with.
+    if (seen === null) return await metadata.markSeen(at.productId, at.version);
+    if (seen >= at.version) return;
+    const last = await metadata.getPublished(at.productId, seen).catch(() => null);
+    if (useApp.getState().product !== product) return;
+    const { fields } = useApp.getState().history.present.brief;
+    const since = last && changesSince({ version: seen, metadata: last.metadata, sha256: last.snapshots[0].sha256 }, { metadata: at.metadata, sha256: at.snapshots[0].sha256, titleOf: (t) => chartTitle(t as Tile), labelOf: (id) => fields[id]?.label ?? id });
+    useSince.setState({ of: product, seen, since });
+  } catch { /* It is asked again next time. Reading goes on without it. */ }
+}
+/** They have read what is new. */
+export async function markSeen() {
+  const { product } = useApp.getState();
+  if (product?.kind !== 'published') throw new Error('Open a published version first.');
+  await stores().metadata.markSeen(product.at.productId, product.at.version);
+  useSince.setState({ of: null, seen: 0, since: null });
+}
