@@ -260,14 +260,16 @@ export const shareLink = (appUrl: string, id: string) => `${appUrl}#share=${id}`
 
 /** Where a Data Product is read. The address opens nothing by itself: who may read it is decided when it is asked for. */
 export const productLink = (appUrl: string, id: string) => `${appUrl}#product=${id}`;
+/** What an address opens. Filters may follow it, after a & (core/filterLink.ts). */
+const opened = (hash: string, key: string) => (hash.startsWith(key) ? hash.slice(key.length).split('&')[0] : null);
 export function productIdIn(hash: string): string | null {
-  const id = hash.startsWith('#product=') ? hash.slice('#product='.length) : '';
+  const id = opened(hash, '#product=') ?? '';
   return ID.test(id) ? id.toLowerCase() : null;
 }
 
 /** The share a page address asks for: its id, null when it asks for none, or 'bad' when the id is cut short. */
 export function shareIdIn(hash: string): string | null {
-  if (!hash.startsWith('#share=')) return null;
-  const id = hash.slice('#share='.length);
+  const id = opened(hash, '#share=');
+  if (id === null) return null;
   return ID.test(id) ? id.toLowerCase() : 'bad';
 }

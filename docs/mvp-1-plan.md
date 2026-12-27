@@ -635,7 +635,7 @@ For: Executive and Analyst (G1, G3).
 - [ ] Headline number blocks: big number, change, what it is compared with, and a small trend line
 - [ ] **(new)** Control bar block: date range buttons, segment pills and Reset. It sets the same filters as the rail
 - [x] Filter rail with search, counts and share bars. The model or a person chooses its columns; no fixed rule does
-- [ ] Filters in the address, so a link reopens the same view
+- [x] Filters in the address, so a link reopens the same view
 - [ ] Table with share bars and a "<50% measured" badge
 - [ ] "What's running" drawer: each chart's query and time, raw and rollup rows
 - [ ] PNG and CSV export

@@ -1,4 +1,5 @@
 import { isChecked } from '../app/products';
+import { useFilterLink } from '../app/filterLink';
 import type * as React from 'react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -382,6 +383,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           {zooms.length > 0 && <div className="flex flex-wrap gap-2">{zooms.map((z) => <ZoomChip key={z.tile} zoom={z} title={titleFor(z.tile)} />)}</div>}
           {grid}
         </div>
+        {!presenting && <AddressNote />}
         {!presenting && <WhatsRunning tiles={visible} titleOf={titleFor} rows={used} />}
         <ReadingFoot assumed={unsettled.map((f) => ({ label: f.label, value: optionLabel(f) }))} failed={failed} selection={picked} />
       </div>
@@ -440,6 +442,8 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
       )}
       {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}
 
+      <AddressNote />
+
       {hidden.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted">Hidden:</span>
@@ -452,6 +456,13 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
       )}
     </div>
   );
+}
+
+/** Says when the address leaves a filter out, so nobody sends a link that shows more than they see. */
+function AddressNote() {
+  const n = useFilterLink((s) => s.leftOut);
+  if (!n) return null;
+  return <p data-address-note className="text-[12px] text-muted">{n === 1 ? 'One filter is' : `${n} filters are`} not in the page address, so a link to this view shows more rows. Columns that may say who someone is, IDs and very long lists stay out.</p>;
 }
 
 /** How many questions are worth asking now. Which ones matter is known only once each has been tried on the data. */
