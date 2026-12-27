@@ -37,7 +37,7 @@ export async function checkPublishing(app, driver) {
   await page.eval(IN_PAGE);
   // What a model does when it answers.
   await page.eval(`import('/src/tools/index.ts').then(({ runById }) => runById('answer.show', { question: 'Which state has the most loans?', title: 'Loans by state', explanation: 'Loans counted by state.', spec: { filter: [], mark: 'bar', x: { field: 'addr_state' }, y: { measure: 'loans' } } }, 'model')).then((r) => { if (!r.ok) throw new Error(r.error); })`);
-  await page.eval(`import('/src/app/store.ts').then((s) => { const c = s.useApp.getState().chat; s.useApp.setState({ chat: [{ kind: 'user', id: 'q', text: 'Which state has the most loans?' }, ...c], answersOpen: true }); })`);
+  await page.eval(`import('/src/app/store.ts').then((s) => { const c = s.useApp.getState().chat; s.useApp.setState({ chat: [{ kind: 'user', talk: 'brief', id: 'q', text: 'Which state has the most loans?' }, ...c], answersOpen: true }); })`);
   await click('Keep for readers');
   await see('Kept for readers');
   await click('Save changes');

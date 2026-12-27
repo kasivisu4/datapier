@@ -67,6 +67,8 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **Brief's questions and answers are its own.** They no longer show what was asked in Explore, nor does the model see it. "Break that down by region" is about the last answer in Brief, and keeps its number. What an AI agent does still shows in both.
+- **A question in Brief no longer filters the whole dashboard.** The rows it names narrow only its answer, which says **Only in this answer**. Asked to filter the dashboard itself, DataPier says it changes every chart and number, and waits for your click.
 - **A chart left out of a Data Product stays out.** Charts unticked in **Promote**, and charts that need a column that was left out, came back when the draft was opened, in Build and in Brief. The review then listed charts the draft doesn't have, so **Submit for review** always said "the review isn't of what is in the draft". Drafts that were stuck on this can be submitted now.
 - Build, Brief and the line on trust count the same assumed definitions. Before, each left out some that another counted.
 - A published version says Published in Build, never Draft, and nothing in it can be changed until you click **Edit in a new version**.

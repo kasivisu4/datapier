@@ -47,6 +47,7 @@ import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
   compileContext,
+  type Talk,
 } from '../app/store';
 
 export interface ToolContext {
@@ -1118,7 +1119,7 @@ async function checkFilterValues(col: string, values: string[]): Promise<{ found
 }
 
 /** One filter as a model or the page writes it: the column by any of its names, and every value as text. */
-interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
+export interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
 
 const FILTER_KEYS = ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label'] as const;
 const filterArgs = () => ({
@@ -1132,7 +1133,7 @@ const filterArgs = () => ({
 });
 
 /** The Filter those arguments mean, checked against the data. `missing`: the values it named that the data doesn't have. */
-async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
+export async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
   const target = filterTarget(column);
   const col = filterColumn(target, currentBrief());
   const type = fieldTypes()[col]?.type;
@@ -1590,10 +1591,10 @@ export const titleOf = (id: string) => {
 export const shortWords = (text: string) => { const w = plainWords(text); return w.length > 40 ? `${w.slice(0, 39).trimEnd()}…` : w; };
 
 /** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
-export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
+export async function runRuleCalls(calls: RuleCall[], understood: string[], talk?: Talk) {
   const errors: string[] = [];
   const fix = calls.length === 1 && calls[0].tool === 'tile.applySuggestions' ? calls[0].args.tile : undefined;
-  if (typeof fix === 'string' && !withSuggestions(true).includes(fix)) return note(`"${titleOf(fix)}" needs no fixes: DataPier found nothing that makes it hard to read.`);
+  if (typeof fix === 'string' && !withSuggestions(true).includes(fix)) return note(`"${titleOf(fix)}" needs no fixes: DataPier found nothing that makes it hard to read.`, talk);
   const start = useApp.getState().history.present;
   await inOneStep(async () => {
     for (const c of calls) {
@@ -1602,9 +1603,9 @@ export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
     }
   });
   const where = [...new Set(calls.map((c) => c.args.tile).filter((t): t is string => typeof t === 'string'))].map((t) => `"${titleOf(t)}"`);
-  if (errors.length) return note(`I tried to ${understood.join(' and ')}, but: ${errors.join(' ')}`);
+  if (errors.length) return note(`I tried to ${understood.join(' and ')}, but: ${errors.join(' ')}`, talk);
   const id = newId();
-  addChat({ kind: 'note', id, text: `Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.` });
+  addChat({ kind: 'note', id, text: `Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.` }, talk);
   creditChange(id, start);
 }
 

@@ -154,6 +154,13 @@ export function describeFilter(f: Filter, columnLabel: string, as: RangeWords = 
   return `${columnLabel}: ${f.label ? `${f.label} (${range})` : range}`;
 }
 
+/** The same, with the name the Brief has for the column, as people read it. */
+export function filterSays(f: Filter, brief: Brief, fields: Record<string, FieldInfo>): string {
+  let col: string;
+  try { col = filterColumn(f, brief); } catch { col = 'role' in f ? f.role : f.field; }
+  return describeFilter(f, ('role' in f ? brief.fields[f.role]?.label : undefined) ?? col, fields[col]?.grain === 'year' ? 'year' : 'grouped');
+}
+
 /** A short, stable hash of filters, for view names: Mosaic caches by SQL text, so new filters need a new name. */
 export function filterHash(text: string): string {
   let h = 5381;

@@ -6,7 +6,7 @@ import { brief as currentBrief, fieldTypes, inOneStep, inspect, letGo, openAnswe
 import { partWords } from '../core/chartParts';
 import { isAssumed, optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
-import { checkFilter, describeFilter, filterColumn, filterValues, type Filter } from '../core/filter';
+import { checkFilter, filterColumn, filterSays, filterValues, type Filter } from '../core/filter';
 import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
 import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
@@ -700,7 +700,7 @@ function FilterChip({ on, filter }: { on: string; filter: Filter }) {
   const hover = problem ? `Not applied: ${problem}` : `${col}${how ? ` · ${how}: ${values.join(', ')}` : ''}`;
   return (
     <span title={hover} className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]', problem ? 'border-warn text-warn line-through' : 'border-line bg-panel text-ink')}>
-      {describeFilter(filter, filterLabel(filter), fieldTypes()[col]?.grain === 'year' ? 'year' : 'grouped')}
+      {filterSays(filter, currentBrief(), fieldTypes())}
       <button
         aria-label="Remove this filter" title="Remove this filter"
         className="cursor-pointer text-muted hover:text-ink"

@@ -18,7 +18,7 @@ import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { iMay, useWorkspace } from './person';
-import { addChat, canDraw, compileContext, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State } from './store';
+import { addChat, canDraw, compileContext, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
 import type { Doc } from '../core/edit';
@@ -309,16 +309,17 @@ export const isChecked = (product: OpenProduct | null, field: string) => !!produ
 const plain = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The kept question someone typed word for word. */
 export const keptQuestion = (text: string) => useApp.getState().reviewed.find((q) => plain(q.question) === plain(text));
-export async function showKept(id: string) {
+export async function showKept(id: string, talk?: Talk) {
   const q = useApp.getState().reviewed.find((x) => x.id === id);
   if (!q) throw new Error("This question isn't in what is open.");
-  await showAnswer(q.question, q.title, q.explanation, { spec: q.chart }, { keptAs: id });
+  await showAnswer(q.question, q.title, q.explanation, { spec: q.chart }, { keptAs: id, talk });
 }
 export async function askKept(id: string) {
   const q = useApp.getState().reviewed.find((x) => x.id === id);
-  addChat({ kind: 'user', id: newId(), text: q?.question ?? '' });
+  // The answers are beside the dashboard in Brief.
+  addChat({ kind: 'user', id: newId(), text: q?.question ?? '' }, 'brief');
   openAnswers(true);
-  await showKept(id);
+  await showKept(id, 'brief');
 }
 
 let previewed: { doc: unknown; chat: unknown } | null = null;

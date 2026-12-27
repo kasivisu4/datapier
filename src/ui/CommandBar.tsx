@@ -1,7 +1,7 @@
 // The prompt bar at the bottom of the canvas. Replies to the latest prompt pop up above it; the whole
 // conversation opens on demand. Clicking a chart aims the bar at that chart.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { letGo, stopWork, tileShape, tileSpec, usePack, useApp, useTiles } from '../app/store';
+import { inTalk, isWorking, letGo, stopWork, tileShape, tileSpec, usePack, useApp, useTalk, useTiles } from '../app/store';
 import type { ShapeType } from '../core/chartShape';
 import { DRAW_OPTIONS } from '../spec/compile';
 import { prompt } from '../app/prompt';
@@ -19,9 +19,12 @@ import { cx } from './primitives';
  * - Press [[Undo]] to take back anything.
  */
 
-/** The last reply that was on screen in Brief. */
-let readInBrief: string | null = null;
-export const markRead = () => { readInBrief = useApp.getState().chat.at(-1)?.id ?? null; };
+/** The last reply here that was read, here or in Brief, where what agents did shows too. */
+let read: string | null = null;
+export const markRead = () => {
+  const last = inTalk(useApp.getState().chat, 'brief').at(-1);
+  if (last && inTalk([last], 'explore').length) read = last.id;
+};
 
 /** The charts @ can name. */
 export function useChartNames() {
@@ -51,7 +54,8 @@ function ideasFor(tile: Tile): string[] {
 }
 
 export function CommandBar() {
-  const chat = useApp((s) => s.chat);
+  const chat = useTalk('explore');
+  const working = useApp(isWorking);
   const workspace = useApp((s) => s.workspace);
   const selected = useApp((s) => s.selectedTile);
   const llmStatus = useApp((s) => s.llmStatus);
@@ -65,8 +69,9 @@ export function CommandBar() {
   const questions = useMemo(() => pack.suggestedQuestions(brief), [pack, brief]);
 
   const [idle, setIdle] = useState(false);
-  // A reply already read in Brief doesn't cover the dashboard.
-  const [hiddenFor, setHiddenFor] = useState<string | null>(() => readInBrief);
+  // A reply already read doesn't cover the dashboard again.
+  const [hiddenFor, setHiddenFor] = useState<string | null>(() => read);
+  const hide = (id: string | null) => { read = id; setHiddenFor(id); };
   const replies = useRef<HTMLDivElement>(null);
 
   // The current exchange: everything after the last thing you typed, or what AI agents did if you typed nothing.
@@ -83,7 +88,7 @@ export function CommandBar() {
   const charts = useChartNames();
   // Build has no prompt box: only what is running or waits for an answer shows there.
   const quiet = workspace === 'build';
-  const showIdeas = idle && !busy && !showReplies;
+  const showIdeas = idle && !working && !showReplies;
 
   // Keep the newest reply in view: an answer card arrives after the message and would sit below the fold.
   useEffect(() => {
@@ -103,7 +108,7 @@ export function CommandBar() {
         {showReplies && (
           <div ref={replies} className={cx('relative mb-2 max-h-[45vh] space-y-3 overflow-y-auto menu p-4', current[0]?.kind !== 'user' && !busy && !waiting && 'pl-11')}>
             {!busy && !waiting && (
-              <button className="absolute left-3 top-3 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-xs text-muted hover:bg-wash hover:text-ink" aria-label="Hide reply" onClick={() => setHiddenFor(lastId ?? null)}>✕</button>
+              <button className="absolute left-3 top-3 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-xs text-muted hover:bg-wash hover:text-ink" aria-label="Hide reply" onClick={() => hide(lastId ?? null)}>✕</button>
             )}
             {current.map((c) => <ChatItemView key={c.id} item={c} compact said={said} />)}
           </div>
@@ -119,7 +124,7 @@ export function CommandBar() {
           </div>
         )}
         {!quiet && <PromptBox
-          onSend={send} onStop={busy ? stopWork : undefined} busy={busy} charts={charts} onIdle={setIdle}
+          onSend={send} onStop={working ? stopWork : undefined} busy={working} charts={charts} onIdle={setIdle}
           placeholder={targetTitle ? 'Change this chart: "top 10", "log scale"…' : llmStatus === 'ok' ? 'Ask, or change a chart…' : 'Change a chart: "top 10", "as a line"…'}
           start={targetTitle && <AimedAt title={targetTitle} />}
           end={workspace === 'explore' && chat.some((c) => c.kind !== 'note') && (
