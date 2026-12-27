@@ -7,6 +7,7 @@ import { dataThrough } from '../core/freshness';
 import { MAX_TEXT, type BlockSource, type TextStyle, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
 import type { BriefField } from '../core/types';
+import { create } from 'zustand';
 import type { CardTile } from './primitives';
 import { Icon, type IconName } from './icons';
 import { KpiDetailPicker } from './Kpis';
@@ -246,6 +247,41 @@ export function SourceDetails({ fileName, facts, fields, sql, asked }: { fileNam
   );
 }
 
+/** What the last download did, said at the foot of the screen for a few seconds. */
+const useSaid = create<{ words: string; bad?: boolean; at: number }>(() => ({ words: '', at: 0 }));
+export async function download(tool: 'export.png' | 'export.csv', tile?: string) {
+  const r = await run(tool, (tile ? { tile } : {}) as { tile: string });
+  const got = r.ok ? (r.result as { file: string; rows?: number; leftOut?: string[] }) : null;
+  const words = !got ? (r as { error: string }).error
+    : `Saved ${got.file}${got.rows === undefined ? '' : ` · ${int(got.rows)} rows`}${got.leftOut?.length ? ` · without ${got.leftOut.join(', ')}, which may say who someone is` : ''}`;
+  useSaid.setState({ words, bad: !got, at: Date.now() });
+}
+export function DownloadSaid() {
+  const { words, bad, at } = useSaid();
+  useEffect(() => {
+    if (!at) return;
+    const wait = setTimeout(() => useSaid.setState({ words: '', at: 0 }), 6000);
+    return () => clearTimeout(wait);
+  }, [at]);
+  return <div role="status" data-download-said className={cx('menu fixed bottom-24 left-1/2 z-50 max-w-[calc(100vw-32px)] -translate-x-1/2 px-3 py-2 text-[12px]', bad ? 'text-bad' : 'text-ink', !words && 'hidden')}>{words}</div>;
+}
+
+/** In Brief, where there is no ⋯ menu: the chart as a picture or a table. */
+export function DownloadMenu({ tile }: { tile: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  return (
+    <div ref={box} className="relative">
+      <IconButton icon="download" label="Download this chart" expanded={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <div className="menu absolute right-0 top-7 z-30 min-w-36 p-1">
+          {(['png', 'csv'] as const).map((as) => <button key={as} className="block w-full cursor-pointer whitespace-nowrap rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-wash" onClick={() => { setOpen(false); void download(`export.${as}`, tile); }}>Download {as.toUpperCase()}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A chart's own menu: what is used less often than Ask and Edit. */
 export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile: string; takeaway: boolean; changed: boolean; onTakeaway?: () => void; onSpec?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -259,6 +295,8 @@ export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile
         <div className="menu absolute right-0 top-7 z-30 min-w-44 p-1">
           {onTakeaway && <button className={item} onClick={pick(onTakeaway)}>{takeaway ? 'Edit the takeaway' : 'Add a takeaway'}</button>}
           {onSpec && <button className={item} onClick={pick(onSpec)}>Edit as spec…</button>}
+          <button className={item} onClick={pick(() => void download('export.png', tile))}>Download PNG</button>
+          <button className={item} onClick={pick(() => void download('export.csv', tile))}>Download CSV</button>
           <button className={item} onClick={pick(() => void run('tile.hide', { tile, hidden: 'yes' }))}>Hide this chart</button>
           {changed && <button className={item} onClick={pick(() => void run('tile.reset', { tile }))}>Reset to default</button>}
         </div>
@@ -337,6 +375,7 @@ export function DashboardMenu({ onAdd, onChart, onControls, onLine, onPredict, l
   ].map((x) => ({ ...x, name: `Add ${x.label.toLowerCase()}` }));
   const rest: Item[] = [
     ...(onPredict ? [{ label: 'Predict…', about: live ? 'Copy the rows into this browser first' : 'A model that predicts something for each row', go: onPredict, off: live }] : []),
+    ...(live ? [] : [{ label: 'Download rows (CSV)', about: 'What the filters leave', go: () => void download('export.csv') }]),
     ...(fixes ? [{ label: 'Apply suggested fixes', about: `Makes ${fixes} ${fixes === 1 ? 'chart' : 'charts'} easier to read`, go: () => void run('tile.applySuggestions', {}) }] : []),
   ];
   const row = (x: Item) => (

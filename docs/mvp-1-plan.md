@@ -638,7 +638,7 @@ For: Executive and Analyst (G1, G3).
 - [x] Filters in the address, so a link reopens the same view
 - [x] Table with share bars and a "<50% measured" badge
 - [x] "What's running" drawer: each chart's query and time, raw and rollup rows
-- [ ] PNG and CSV export
+- [x] PNG and CSV export
 - [ ] Measure cross-filtering on 1 and 10 million rows against the 100 ms target
 
 **Done when:** a filtered link opens the same view for another reader, and the timings are written down, met or not.

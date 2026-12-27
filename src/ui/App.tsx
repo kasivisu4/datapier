@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { connectModel, goBack, isGuest, letGo, loadDataset, openShared, openWorkspace, useApp } from '../app/store';
 import { fetchShare } from '../app/cloud';
 import { startFilterLink } from '../app/filterLink';
+import './exportScreen';
+import { DownloadSaid } from './Blocks';
 import { startAutosave } from '../app/autosave';
 import { DEMO } from '../app/demo';
 import { PACKS } from '../domain';
@@ -214,6 +216,7 @@ function Inside() {
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
       <ErrorBoundary label="Refresh"><RefreshDialog /></ErrorBoundary>
       <LeaveDemoDialog />
+      <DownloadSaid />
     </div>
   );
 }

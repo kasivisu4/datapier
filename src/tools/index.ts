@@ -33,6 +33,7 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
+import { exportChartCsv, exportPng, exportRows } from '../app/exporting';
 import { blockWords, isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
@@ -1272,6 +1273,27 @@ const filters = {
   }),
 };
 
+// ---------- export ----------
+
+/** A file saved on the person's computer, so only a person asks for it. */
+const saved = { group: 'export', effect: 'read', model: false } as const;
+const exports = {
+  'export.png': defineTool<{ tile: string }, ToolContext>({
+    ...saved, id: 'export.png',
+    keywords: ['png', 'picture', 'image', 'download chart', 'save chart', 'screenshot'],
+    summary: 'Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.',
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }),
+    run: ({ tile }) => exportPng(tile, titleOf(tile)),
+  }),
+  'export.csv': defineTool<{ tile?: string }, ToolContext>({
+    ...saved, id: 'export.csv',
+    keywords: ['csv', 'download', 'export', 'spreadsheet', 'excel', 'save rows', 'take the data'],
+    summary: "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }, ['tile']),
+    run: ({ tile }) => (tile ? exportChartCsv(tile, titleOf(tile)) : exportRows(pack())),
+  }),
+};
+
 // ---------- sql explorer ----------
 
 const sql = {
@@ -1739,7 +1761,7 @@ const discussion = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...exports, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

@@ -3083,6 +3083,46 @@
       }
     },
     {
+      "id": "export.png",
+      "group": "export",
+      "summary": "Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "export.csv",
+      "group": "export",
+      "summary": "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "tile.hide",
       "group": "tile",
       "summary": "Hide a tile from the dashboard, or show it again.",

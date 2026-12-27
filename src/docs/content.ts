@@ -8,6 +8,7 @@ export const GROUPS: Record<string, { title: string; about: string }> = {
   model: { title: 'Models', about: 'Predict something for each row. An AI can prepare a model; only you can start training it.' },
   chart: { title: 'Charts', about: 'Add charts and change what they show or how they look.' },
   block: { title: 'Headings, text and notes', about: 'Put words between the charts, so a dashboard reads like a short report.' },
+  export: { title: 'Downloads', about: 'A chart as a picture, and tables and rows as CSV.' },
   filter: { title: 'Filters', about: 'Narrow the rows behind one chart or the whole dashboard.' },
   tile: { title: 'Tiles', about: 'Hide, move, reset and tidy what is on the dashboard.' },
   layout: { title: 'Layout', about: 'Arrange the dashboard, name it, and choose what is on screen.' },

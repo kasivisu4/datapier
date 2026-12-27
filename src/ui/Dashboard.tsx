@@ -10,7 +10,7 @@ import type { BriefField } from '../core/types';
 import { checkFilter, filterColumn, filterSays, filterValues, type Filter } from '../core/filter';
 import { blockWords, isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
-import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
+import { BlockTile, DownloadMenu, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark } from './Reading';
 import { WhatsRunning } from './Running';
@@ -311,7 +311,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           // A thread on this chart, for a product that has them.
           const discuss = discussable && chart && !isFull && <IconButton icon="callout" label="Discuss this chart" onClick={() => void run('discussion.open', { chart: t.id })} />;
           const menu = presenting ? null : reading ? (
-            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{discuss}{expand}</>
+            <>{what}<IconButton icon="ask" label="Ask about this" onClick={ask(() => { openAnswers(true); requestAnimationFrame(focusPrompt); })} />{discuss}{chart && <DownloadMenu tile={t.id} />}{expand}</>
           ) : (
             <>
               {what}
