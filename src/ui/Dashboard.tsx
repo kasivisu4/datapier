@@ -12,7 +12,8 @@ import { blockWords, isBlock, isChanged, reduceLayout, type Tile } from '../core
 import type { ShownTakeaway } from '../core/takeaway';
 import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
-import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
+import { ReadingFoot, ReadingTitle, SuggestedMark } from './Reading';
+import { WhatsRunning } from './Running';
 import { ControlBar, FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
 import { narrowedBy, staysHere } from '../core/questionSpec';
@@ -448,6 +449,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
       {asSpec && tileById.has(asSpec) && <SpecDialog tile={tileById.get(asSpec)!} title={titleFor(asSpec)} close={() => setAsSpec(null)} />}
 
       <AddressNote />
+      {!focus && <WhatsRunning tiles={visible} titleOf={titleFor} rows={used} />}
 
       {hidden.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
