@@ -1,27 +1,22 @@
 // Build's first tab: is this data ready to stand behind? The dataset and what it feeds, the rows kept, what each
 // number means, and what needs a look. They share a page because each explains the others.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useApp, usePack, useTiles } from '../app/store';
 import { run } from '../tools';
 import { isBlock } from '../core/layout';
 import { optionLabel } from '../core/brief';
 import { checksOf } from '../core/dataChecks';
-import { leftOutSql, quoteIdent } from '../core/pack';
 import type { BriefField } from '../core/types';
-import { query } from '../engine/duckdb';
-import { isChecked } from '../app/products';
+import { isChecked, stateOf, useLast } from '../app/products';
+import type { DefinitionState } from '../core/flags';
+import { RaiseFlag, VersionFlags } from './Flags';
+import { openInSql } from './openInSql';
+import { RowsKept } from './RowsKept';
 import { assumedWords, isAssumed } from '../core/brief';
 import { CheckIt, DraftChecks, useChecks } from './Checking';
 import { ReviewOfVersion } from './VersionReview';
 import { Button, cx } from './primitives';
 import { int } from './format';
-
-/** Put a query in the SQL tab and run it there. */
-async function openInSql(sql: string) {
-  await run('sql.setText', { sql });
-  await run('layout.openPanel', { panel: 'sql' });
-  await run('sql.run', { sql });
-}
 
 /** What a person should look at before anyone relies on the numbers: Checks that failed or warn, and charts the definitions don't cover. */
 export function useFlags() {
@@ -47,15 +42,18 @@ export function ReviewPanel() {
   const brief = useApp((s) => s.history.present.brief);
   const tiles = useTiles();
   const flags = useFlags();
-  const checking = useChecks(), product = useApp((s) => s.product);
+  const checking = useChecks(), product = useApp((s) => s.product), last = useLast((s) => s.last);
   if (!profile) return null;
   const charts = tiles.filter((t) => !isBlock(t)).length;
   const { failed, warned } = countFlags(flags);
   const passed = checks.filter((c) => c.status === 'passed');
   const fields = brief.order.map((id) => brief.fields[id]);
   const definitions = fields.filter((f) => f.kind !== 'role');
-  const assumed = fields.filter((f) => isAssumed(f, isChecked(product, f.id))), columns = assumed.filter((f) => f.kind === 'role').length;
-  const waiting = checking ? fields.filter((f) => f.value !== null && !isChecked(product, f.id)).length : 0;
+  const assumed = fields.filter((f) => isAssumed(f, isChecked(product, f.id) || stateOf(f, last) === 'unchanged')), columns = assumed.filter((f) => f.kind === 'role').length;
+  const states = new Map(fields.map((f) => [f.id, stateOf(f, last)])), same = fields.filter((f) => f.value !== null && states.get(f.id) === 'unchanged').length;
+  const waiting = checking ? fields.filter((f) => f.value !== null && states.get(f.id) !== 'unchanged' && !isChecked(product, f.id)).length : 0;
+  // What is new or changed is asked about, so it comes first.
+  const shown = [...definitions].sort((a, b) => Number(states.get(a.id) === 'unchanged') - Number(states.get(b.id) === 'unchanged'));
 
   return (
     <div className="space-y-4">
@@ -78,15 +76,17 @@ export function ReviewPanel() {
       <div className="grid gap-4 lg:grid-cols-2">
         <RowsKept />
         <Section title="2. Definitions">
-          <div className="[&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">{definitions.map((f) => <DefinitionRow key={f.id} field={f} />)}</div>
+          <div className="[&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">{shown.map((f) => <DefinitionRow key={f.id} field={f} />)}</div>
           <p className={cx('text-[12px] text-muted', definitions.length > 0 && 'border-t border-line pt-3')}>
-            <span data-assumed>{assumed.length ? `${assumedWords(assumed.length)}${columns ? `, ${columns === assumed.length ? '' : `${columns} of them `}${columns === 1 ? 'a column match' : 'column matches'}` : ''}. ` : 'Nothing is assumed. '}</span>{waiting > 0 && `${waiting} still to check. `}
+            <span data-assumed>{assumed.length ? `${assumedWords(assumed.length)}${columns ? `, ${columns === assumed.length ? '' : `${columns} of them `}${columns === 1 ? 'a column match' : 'column matches'}` : ''}. ` : 'Nothing is assumed. '}</span>{waiting > 0 && `${waiting} still to confirm. `}{last && product?.kind === 'draft' && <span data-same>{same} the same as in version {last.version}. </span>}
             <button className="cursor-pointer text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => void run('layout.openPanel', { panel: 'profile' })}>Open Schema</button>
           </p>
         </Section>
       </div>
 
       <Section title="3. Flags">
+        {product && <div className="mb-3"><VersionFlags /></div>}
+        {product && checks.length > 0 && <h3 className="mb-2 border-t border-line pt-3 text-[12px] font-medium text-ink-2">Checks of the data</h3>}
         {!checks.length ? <p className="text-[12px] text-muted">Checks run when the dashboard is built.</p> : !flags.length && <p className="text-[12px] text-muted">Nothing to look at. Passing is not proof.</p>}
         {flags.length > 0 && (
           <ul className="space-y-2">
@@ -125,54 +125,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="card px-4 py-3.5"><h2 className="mb-3 text-[13px] font-semibold">{title}</h2>{children}</section>;
 }
 
-/** The file's rows beside the rows the charts use, and which definition leaves the others out. */
-function RowsKept() {
-  const pack = usePack();
-  const profile = useApp((s) => s.profile)!;
-  const brief = useApp((s) => s.history.present.brief);
-  const version = useApp((s) => s.viewVersion);
-  const [kept, setKept] = useState<number | null>(null);
-  const [failed, setFailed] = useState('');
-  useEffect(() => {
-    let alive = true;
-    void query(`SELECT count(*) AS n FROM ${quoteIdent(pack.viewName)}`, 'Count the rows the charts use')
-      .then(([r]) => { if (alive) { setKept(Number(r?.n ?? 0)); setFailed(''); } })
-      .catch((e: Error) => alive && setFailed(e.message));
-    return () => { alive = false; };
-  }, [pack, version]);
-  const raw = profile.rows, out = kept == null ? 0 : raw - kept;
-  const share = raw ? (out / raw) * 100 : 0;
-  const by = pack.viewFilters.map((id) => brief.fields[id]).filter(Boolean);
-  const bars = [{ label: 'In the file', n: raw }, { label: 'In the charts', n: kept }];
-  return (
-    <Section title="1. Rows kept at each step">
-      <dl className="space-y-3 text-[13px]">
-        {bars.map((b) => (
-          <div key={b.label} className="flex items-center gap-3">
-            <dt className="w-24 shrink-0">{b.label}</dt>
-            <span aria-hidden className="h-5 min-w-0 flex-1"><span className="block h-full rounded bg-edge" style={{ width: `${b.n == null || !raw ? 0 : (b.n / raw) * 100}%` }} /></span>
-            <dd className="w-20 shrink-0 text-right tabular-nums">{b.n == null ? '…' : int(b.n)}</dd>
-          </div>
-        ))}
-      </dl>
-      {failed ? <p role="alert" className="mt-4 text-[12px] text-bad">The rows could not be counted: {failed}</p> : kept != null && (
-        <div className="mt-4 text-[12px]">
-          {out <= 0 ? <p className="text-muted">Every row is used.</p> : by.length
-            ? <p className="text-ink-2">{int(out)} rows left out ({share.toFixed(1)}%) by “{by.map((f) => f.label).join('”, “')}”</p>
-            : <p className="text-warn">{int(out)} rows left out ({share.toFixed(1)}%), no definition explains it</p>}
-          {out > 0 && !profile.live && <button className="mt-1.5 cursor-pointer font-medium text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => void openInSql(leftOutSql(pack.viewName, profile.columns.map((c) => c.name)))}>Show the rows left out</button>}
-        </div>
-      )}
-    </Section>
-  );
-}
-
-/** A definition or a column match: what it is, the choice, where the choice came from, and Confirm while it is only assumed. In a published version it is only read. */
+const STATE: Record<DefinitionState, (v: number) => string> = { new: () => 'New in this version', changed: (v) => `Changed since version ${v}`, unchanged: (v) => `The same as in version ${v}, where it was confirmed`, unconfirmed: (v) => `The same as in version ${v}, where nobody confirmed it` };
+/** A definition or a column match: what it is, the choice, where the choice came from, and Confirm while it is only assumed. A checker is asked only about what is new or changed. In a published version it is only read. */
 export function DefinitionRow({ field: f }: { field: BriefField }) {
-  const checks = useChecks(), published = useApp((s) => s.product?.kind === 'published'), checked = useApp((s) => isChecked(s.product, f.id));
+  const checks = useChecks(), published = useApp((s) => s.product?.kind === 'published'), checked = useApp((s) => isChecked(s.product, f.id)), draft = useApp((s) => s.product?.kind === 'draft'), last = useLast((s) => s.last), state = draft ? stateOf(f, last) : null;
+  const [flagging, setFlagging] = useState(false);
   const from = f.source === 'model' ? 'Model' : f.source === 'rule' ? 'Rule' : 'You';
   return (
-    <div className="flex items-start gap-3 border-t border-line py-2.5">
+    <div data-definition={state ?? undefined} className="flex flex-wrap items-start gap-3 border-t border-line py-2.5">
       <div className="min-w-0 flex-1">
         <p className="text-[13px]">{f.label}</p>
         {published ? <p className="mt-0.5 py-0.5 text-[12px] text-muted">{f.value == null ? 'Not set' : optionLabel(f)}</p> : <select
@@ -183,11 +143,13 @@ export function DefinitionRow({ field: f }: { field: BriefField }) {
           {f.value == null && <option value="">Not set</option>}
           {f.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>}
+        {state && last && f.value !== null && <p className={cx('mt-0.5 text-[12px]', state === 'changed' ? 'text-warn' : 'text-muted')}>{STATE[state](last.version)}</p>}
         {f.note && <p className="mt-1 text-[12px] text-warn">{f.note}</p>}
       </div>
       {published ? <span data-state className={cx('flex h-7 items-center text-[12px]', checked || f.status === 'confirmed' ? 'text-good' : 'text-muted')}>{checked ? '✓ Checked' : f.status === 'confirmed' ? '✓ Confirmed' : f.value == null ? 'Not set' : 'Assumed'}</span>
-        : checks ? <CheckIt kind="definition" item={f.id} label={f.label} /> : f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
+        : checks ? <span className="flex items-start gap-1.5">{f.value !== null && <>{state === 'unchanged' && !checked ? <span className="flex h-7 items-center text-[12px] text-good">✓ Confirmed</span> : <CheckIt kind="definition" item={f.id} label={f.label} />}{!flagging && <Button size="sm" variant="ghost" aria-label={`Flag ${f.label}`} onClick={() => setFlagging(true)}>Flag</Button>}</>}</span> : f.status === 'assumed' ? <Button size="sm" aria-label={`Confirm ${f.label}`} onClick={() => void run('brief.confirm', { field: f.id })}>Confirm</Button>
         : <span className={cx('flex h-7 items-center text-[12px]', f.status === 'confirmed' ? 'text-good' : 'text-muted')}>{f.status === 'confirmed' ? '✓ Confirmed' : 'Not set'}</span>}
+      {flagging && <RaiseFlag about={f.id} onDone={() => setFlagging(false)} />}
     </div>
   );
 }

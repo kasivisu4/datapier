@@ -11,6 +11,10 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Flags.** An open error keeps a draft from being published. DataPier raises them itself for rows left out that no confirmed definition explains (over 5% is an error, less is a warning), rows the cleaning query repeats (over 1% is an error), a column that misses 10 points more than in the last version, and a reviewed question that no longer runs. An Engineer can raise one too. A model can suggest flags, marked as such, and those never stop a version.
+- **Override, with a note.** An Owner can publish over an error by writing why. Readers see the note with the version, and the audit log records that it was done.
+- **A cleaning query**, if you want one, in Build under **Review**: a `SELECT` over the file whose rows the charts then use. DataPier shows how many rows are left after each step, and **Show the rows left out** opens them in SQL.
+- **Definitions are compared with the last published version.** One that was confirmed and hasn't changed stays confirmed. Only new and changed ones ask you to **Confirm** or **Flag**.
 - **Request changes sends a draft back to Explore.** Who made it sees the note over their own dashboard, and either opens the draft there, or fixes the dashboard or its data and clicks **Promote again…**. That takes the place of the draft, so it stays the same Data Product. If someone else changed the draft meanwhile, it isn't overwritten.
 - **Checks look for an ID that is nearly one per row**, such as a `ticket_id` with 175 different ones in 180 rows, and mark it as worth a look with up to five that repeat. IDs of something else, such as a `customer_id` on many rows, are left alone.
 - **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.
@@ -34,6 +38,8 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
+- **Some drafts that could be published before are now stopped**: one with over 5% of its rows left out by nothing anyone confirmed, and one with a reviewed question that doesn't run. Confirm the definition, fix it, or have an Owner override it.
+- In Build, a definition's **Check** is now **Confirm**.
 - The webhook that starts the review after a deploy sends only the commit, the branch and the live address, no longer the commit message and the changed files.
 - Opening a share link needs signing in, with any account. Links made before still open.
 - **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.

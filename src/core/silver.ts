@@ -3,6 +3,17 @@
 import { SILVER_VIEW } from './pack';
 import type { SharedColumn } from './share';
 
+/** @guide checks 30 Clean the data first
+ * Some files need a fix before any definition applies: test orders, repeated rows, a region written two ways. In [[Build]], under **Rows kept at each step**, [[Add a cleaning query]] takes one SQL query that reads `raw` and gives back the same columns.
+ *
+ * ```sql
+ * SELECT DISTINCT * FROM raw WHERE status <> 'test'
+ * ```
+ *
+ * The charts and the [checks](checks) then read what it gives, and the rows are counted at three steps: in the file, after cleaning, and in the charts. [[Show the rows left out]] opens the ones that went in the [[SQL]] tab, on this computer. The query can only read the open file, like any other [SQL](sql) you write here. [[Undo]] takes it back.
+ *
+ * It isn't for a Live ClickHouse dataset, whose own query can do the same.
+ */
 
 export const MAX_SILVER = 20_000;
 

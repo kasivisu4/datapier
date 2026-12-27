@@ -12,6 +12,9 @@ import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
 import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
+import { overrideFlag, raiseFlag, resolveFlag, useFlagList } from '../app/governance';
+import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
+import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -45,7 +48,7 @@ import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDT
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setSilver, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
   compileContext,
   type Talk,
   addSqlChart,
@@ -220,6 +223,14 @@ const brief = {
     summary: 'Accept the current value of a Brief field.',
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
+  }),
+  'brief.clean': defineTool<{ sql?: string }, ToolContext>({
+    // Person only: it decides which rows count at all.
+    id: 'brief.clean', group: 'brief', effect: 'meaning', model: false,
+    keywords: ['cleaning query', 'clean the data', 'silver', 'drop test rows', 'remove duplicates'],
+    summary: 'Run one read-only SELECT on the file before the definitions, such as to drop test rows. It gives back the same columns, and every chart then reads what it gives. Without `sql`, take it away.',
+    args: () => s.object({ sql: s.string({ minLength: 1, maxLength: MAX_SILVER }) }, ['sql']),
+    run: ({ sql }) => setSilver(sql ?? null),
   }),
   'brief.groupings': defineTool<{ groupings: SavedGrouping[] }, ToolContext>({
     // Person only: what belongs together is for someone who knows the data to say.
@@ -1422,7 +1433,7 @@ const product = {
   'product.newData': defineTool<{ product: string }, ToolContext>({
     id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
     keywords: ['refresh', 'new data', 'next month'],
-    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.',
+    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.',
     args: () => s.object({ product: s.oneOf(promotable()) }),
     run: ({ product: sameAs }) => promoteNow({ sameAs }),
   }),
@@ -1505,7 +1516,49 @@ const product = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product };
+// ---------- flag: what is worth a look before a version is published, and what readers ask ----------
+
+const openFlags = () => useFlagList.getState().flags.filter((f) => f.status === 'open');
+/** What of a draft a flag can be about. Empty without one, so the Tool can't be used then. */
+const flaggable = (c: ToolContext) => (c.state.product?.kind === 'draft' ? ['draft', ...fieldIds(c)] : []);
+const about = (item: string) => (item === 'draft' ? { kind: 'suggestion' as const } : { kind: 'definition' as const, item });
+const flagWords = { title: s.string({ minLength: 1, maxLength: MAX_FLAG_TITLE }), detail: s.string({ maxLength: MAX_FLAG_DETAIL }) };
+type FlagArgs = { about: string; severity: Severity; title: string; detail?: string };
+const flagged = ({ about: item, severity, title, detail }: FlagArgs) => ({ ...about(item), severity, title: title.trim(), ...(detail?.trim() ? { detail: detail.trim() } : {}) });
+
+const flag = {
+  'flag.suggest': defineTool<FlagArgs, ToolContext>({
+    id: 'flag.suggest', group: 'flag', effect: 'read', model: true,
+    keywords: ['flag', 'review the draft', 'look for problems', 'anything wrong with this draft', 'suspicious', 'worth a look'],
+    summary: 'Flag something in the open draft for the person who checks it: a definition by its ID, or "draft" for anything else. It is only a suggestion and never stops a version. Say what to look at in words and counts. Never put a row or a value of the data in it.',
+    examples: [{ prompt: 'look for problems in this draft', args: { about: 'draft', severity: 'warning', title: 'Two charts count the same rows twice', detail: 'Compare their filters.' } }],
+    args: (c) => s.object({ about: s.oneOf(flaggable(c)), severity: s.oneOf(['warning', 'info'] as const), ...flagWords }, ['detail']) as never,
+    run: (args) => raiseFlag(flagged(args), true),
+  }),
+  'flag.raise': defineTool<FlagArgs, ToolContext>({
+    id: 'flag.raise', group: 'flag', effect: 'meaning', model: false, needs: 'flag.resolve',
+    keywords: ['flag a definition', 'raise a flag'],
+    summary: 'Flag a definition of the open draft, or the draft. An error keeps it from being published until it is resolved or an Owner overrides it.',
+    args: (c) => s.object({ about: s.oneOf(flaggable(c)), severity: s.oneOf(SEVERITIES), ...flagWords }, ['detail']) as never,
+    run: (args) => raiseFlag(flagged(args)),
+  }),
+  'flag.resolve': defineTool<{ flag: string; note?: string }, ToolContext>({
+    id: 'flag.resolve', group: 'flag', effect: 'meaning', model: false, needs: 'flag.resolve',
+    keywords: ['resolve a flag', 'dismiss'],
+    summary: 'Settle an open flag of the draft, with a note if you like. An error a check found is settled by fixing it, not here.',
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.source !== 'reader_question').map((f) => f.id)), note: s.string({ maxLength: MAX_NOTE }) }, ['note']),
+    run: ({ flag: id, note: said }) => resolveFlag(id, said),
+  }),
+  'flag.override': defineTool<{ flag: string; note: string }, ToolContext>({
+    id: 'flag.override', group: 'flag', effect: 'meaning', model: false, needs: 'error.override',
+    keywords: ['override an error', 'publish anyway'],
+    summary: 'As an Owner, let the draft be published with an error, and say why. Readers see your note and your name.',
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.severity === 'error').map((f) => f.id)), note: s.string({ minLength: 1, maxLength: MAX_NOTE }) }),
+    run: ({ flag: id, note: said }) => overrideFlag(id, said),
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...flag };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -1517,7 +1570,7 @@ export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<u
  * Groups a prompt's run may use. `questions` stays out: the prompt box only appears once the dashboard
  * is built, and skipping or building changes no record a Proposal could hold back.
  */
-export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'block', 'filter', 'tile', 'layout', 'sql', 'theme'] as const;
+export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'block', 'filter', 'tile', 'layout', 'sql', 'theme', 'flag'] as const;
 /**
  * One-setting Tools that chart.update covers. They stay for the tile menu and the prompt rules (both
  * write spec patches through them), but the model gets one way to change a chart: chart.update.
