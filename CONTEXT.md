@@ -185,7 +185,7 @@ _Avoid_: Author and approver (as Roles), Admin
 
 **Review artifact**:
 What DataPier writes down about a Version for its Checker, frozen with it: the data and PII manifest, every spec with its compiled SQL, and the Pre-flight checks. It is evidence: numbers are never run from it.
-_Avoid_: Compliance packet (a phase 3 export of it), report, review (a single check)
+_Avoid_: Compliance packet (an export that holds it), report, review (a single check)
 
 **Pre-flight check**:
 One line of a Review artifact that says pass, warn or fail: unconfirmed definitions, columns with many missing values, broken charts or stale takeaways.
@@ -194,6 +194,22 @@ _Avoid_: Check (which tests numbers against the data or the Brief)
 **Sign-off**:
 The record of one publication, which never changes: Maker, Checker, time, whether they checked their own work, release note, and the hashes of the Snapshot and the compiled SQL.
 _Avoid_: Audit event (which holds no free text), approval
+
+**Flag**:
+Something about a Version that a person should look at, with a severity: error, warning or info. A fixed check, a person, a model or a reader's question raises it. An open error from a check or a person keeps the Version from being published; a model's never does. It holds names, counts and words, never rows.
+_Avoid_: Issue, alert, comment
+
+**Override**:
+An Owner's decision to publish over an error, with a note that readers see. The Flag stays, marked as overridden.
+_Avoid_: Resolve (the reason is gone), dismiss, ignore
+
+**Cleaning query**:
+An optional `SELECT` over the file, written by an engineer, that gives the rows the Brief's view is made from (the Silver step). It keeps the file's columns. Without one, the Brief's view reads the file.
+_Avoid_: Transformation, pipeline, model
+
+**Compliance packet**:
+One Version's Review artifact, definitions, Flags, Overrides and Sign-off, exported as JSON or as a page to print.
+_Avoid_: Report, audit log
 
 **Audit event**:
 The record of one action in a Workspace: who did it (a person, an agent or the system), their Role then, what it was done to, and when. It is written with the action, and never changed or deleted afterwards. It holds no rows, SQL or secrets.

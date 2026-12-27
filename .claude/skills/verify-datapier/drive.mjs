@@ -14,6 +14,7 @@ import { checkPeople } from './people.mjs';
 import { checkProducts } from './products.mjs';
 import { checkPublishing } from './publish.mjs';
 import { checkReading } from './read.mjs';
+import { checkGovernance } from './govern.mjs';
 import { checkOwning } from './own.mjs';
 import { checkStory, readerModel } from './story.mjs';
 import { checkDemo } from './demo.mjs';
@@ -729,6 +730,18 @@ const commands = {
     await withApp(async ({ page, out, url, cloud }) => {
       try {
         await checkReading({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
+  /** The cleaning query, flags, overrides, readers' questions and the packet. The checks are in govern.mjs. */
+  async govern() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkGovernance({ page, out, url, cloud }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
         console.log(`\nPassed. Evidence: ${out}`);
       } catch (e) {
         writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

@@ -106,8 +106,8 @@ export async function checkPublishing(app, driver) {
   await inDialog('Cancel');
   await clickOn(page, 'the check of the question', `document.querySelector('[aria-label^="Check \\\\"Which state"]')`);
   await until('it to be checked', () => page.eval(`${card('4. Questions')}.innerText.includes('✓ Checked')`));
-  await clickOn(page, 'the check of a definition', `document.querySelector('[aria-label="Check What counts as a default"]')`);
-  await until('it to be checked', () => page.eval(`${card('2. Definitions')}.innerText.includes('✓ Checked')`));
+  await clickOn(page, 'the check of a definition', `document.querySelector('[aria-label="Confirm What counts as a default"]')`);
+  await until('it to be confirmed', () => page.eval(`${card('2. Definitions')}.innerText.includes('✓ Confirmed')`));
 
   // ---------- As a Viewer ----------
   await click('Preview');
@@ -142,7 +142,7 @@ export async function checkPublishing(app, driver) {
   await until('the review', () => page.eval(`!!document.querySelector('[data-read-only]')`));
   const line = await page.eval(`document.querySelector('[data-workspace-line]').innerText.replace(/\\s+/g, ' ')`);
   must(`the line at the top says Published (${line})`, /Published/.test(line) && !/Draft/.test(line));
-  must('nothing in Build changes it', await page.eval(`![...document.querySelectorAll('main button')].some((b) => /^(Confirm|Check|Remove)$/.test(b.textContent)) && !document.querySelector('main section select')`));
+  must('nothing in Build changes it', await page.eval(`![...document.querySelectorAll('main button')].some((b) => /^(Confirm|Flag|Check|Remove|Resolve|Override…)$/.test(b.textContent)) && !document.querySelector('main section select')`));
   const build = await page.eval(`document.querySelector('[data-assumed]').innerText.match(/(\\d+) assumed/)?.[1]`);
   must(`Build, Brief and the trust line count the same (${build}, ${foot}, ${behind})`, +build > 0 && build === foot && foot === behind);
   await shot('5b-build');
@@ -173,7 +173,7 @@ export async function checkPublishing(app, driver) {
   await inDialog('Upload and make the draft');
   await see('is a draft', 20_000);
   const v2 = await cloud.rpc('owner', 'get_draft', { product });
-  must('version 2 has the question, and nothing in it is confirmed', v2.version === 2 && v2.metadata.questions.length === 1 && v2.metadata.brief.every((f) => !f.confirmed) && v2.reviews.length === 0);
+  must('version 2 has the question, with nothing checked, and only what was confirmed in version 1 stays confirmed', v2.version === 2 && v2.metadata.questions.length === 1 && JSON.stringify(v2.metadata.brief.filter((f) => f.confirmed).map((f) => f.id)) === JSON.stringify(v1.reviews.filter((r) => r.kind === 'definition').map((r) => r.item)) && v2.reviews.length === 0);
   await inDialog('Stay in Explore');
 
   const bad = page.errors.filter((e) => !/favicon/.test(e));

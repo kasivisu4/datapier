@@ -119,7 +119,7 @@ export async function checkStory(app, driver) {
   await refused('Priya can\'t publish it before it is submitted', cloud.act('priya', 'publish_draft', { product, revision: 1 }));
   const second = { ...before.metadata, questions: [] }, tiles = second.layout.tiles.filter((t) => t.datasetId);
   const { artifact, sql } = await page.eval(`import('/src/core/reviewArtifact.ts').then(({ makeReview }) => makeReview({ metadata: ${JSON.stringify(second)}, sha256: ${JSON.stringify(before.snapshots[0].sha256)}, rows: 57282, nullPct: {}, parts: ${JSON.stringify(tiles.map((t) => ({ kind: 'chart', id: t.id, title: t.id, sql: 'SELECT 1', works: true })))}, views: [], checks: [], assumed: [], otherRows: new Set(), readAgain: new Set(), titleOf: (t) => t.id, labelOf: (id) => id }))`);
-  await cloud.act('ana', 'submit_draft', { product, revision: 1, artifact, evidence: sql });
+  await cloud.act('ana', 'submit_draft', { product, revision: 1, artifact, evidence: sql, flags: [] });
   await cloud.act('priya', 'publish_draft', { product, revision: 1 });
   must('publishing it does', (await cloud.rpc('vera', 'get_published', { product })).version === 2);
 
