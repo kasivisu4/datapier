@@ -12,6 +12,8 @@ import { Problem, useAct } from './Welcome';
 /** @guide products 50 Read what is published
  * [[Brief]] lists what your workspace has published. Open a dashboard to read it: under its title is who verified it, and its version.
  *
+ * When the data you have open was published, [[Brief]] opens the published version, not your own copy. [[Close]] goes back to your own work.
+ *
  * The questions beside it were checked by an Engineer, and need no model: click one for its answer. To ask your own, [connect a model](models). It only says what to look up, and DataPier works the number out from the published data.
  *
  * You can filter and zoom, or change charts in [[Explore]]: that stays on your screen, and nobody else sees it.

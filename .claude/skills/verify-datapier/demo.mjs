@@ -46,6 +46,14 @@ export async function checkDemo(app, driver) {
   await ready();
   must('closing it brings the dashboard back', !(await says('Verified by You')));
 
+  // Their own data is open again, unverified. Brief is for what was published from it.
+  await clickOn(page, 'Brief', `document.querySelector('nav[aria-label="Workspaces"] button[aria-label="Brief"]')`);
+  await until('the published version in Brief', () => page.eval(`!!document.querySelector('[data-verified-by]')`), 25_000);
+  await see('Version 1');
+  await shot('3b-brief');
+  await click('Close');
+  await ready();
+
   // Leaving loses it, so it is asked about: from the menu, and from the settings.
   await click('Sign in');
   await see('Leave the demo?');

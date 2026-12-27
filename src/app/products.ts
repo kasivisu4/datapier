@@ -18,7 +18,7 @@ import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { iMay, useWorkspace } from './person';
-import { addChat, canDraw, compileContext, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
+import { addChat, canDraw, compileContext, isGuest, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
 import type { Doc } from '../core/edit';
@@ -125,6 +125,42 @@ const nameOf = (id: string) => useProducts.getState().lines.find((l) => l.id ===
 
 export const openDraft = (id: string) => openIt(nameOf(id), async () => { const at = await stores().metadata.getDraft(id); return { kind: 'draft', at, title: titleIn(at.metadata) }; });
 export const openPublished = (id: string, version?: number) => openIt(nameOf(id), async () => { const at = await stores().metadata.getPublished(id, version); return { kind: 'published', at, title: titleIn(at.metadata) }; });
+
+/** The data each published version was made from. A version never changes, so it is asked for once. */
+const madeFrom = new Map<string, { name: string; columns: string[] }>();
+/** The published Data Product made from the person's own data that is open: the same name, with every column it has. The newest, if there are several. */
+async function publishedOfMine(): Promise<string | null> {
+  const s = useApp.getState();
+  if (isGuest(s) || !s.profile) return null;
+  if (!useProducts.getState().loaded) await loadProducts();
+  const own = new Set(s.profile.columns.map((c) => c.name));
+  const ready = useProducts.getState().lines.flatMap(({ id, versions }) => { const v = versions.find((x) => x.state === 'published'); return v ? [{ id, ...v }] : []; });
+  const fits = await Promise.all(ready.map(async ({ id, version }) => {
+    const key = `${id} ${version}`;
+    if (!madeFrom.has(key)) {
+      const from = await stores().metadata.getPublished(id, version).then(({ metadata: { datasets: [d] } }) => ({ name: d.name, columns: d.columns.map((c) => c.name) }), () => null);
+      if (!from) return false;
+      madeFrom.set(key, from);
+    }
+    const { name, columns } = madeFrom.get(key)!;
+    return name === s.fileName && columns.every((c) => own.has(c));
+  }));
+  return ready.filter((_, i) => fits[i]).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0]?.id ?? null;
+}
+
+let looking = false;
+/** Brief, from the menu: what was published from the data that is open, when anything was. Otherwise the data as it is. */
+export async function openBrief() {
+  if (looking) return;
+  looking = true;
+  try {
+    const was = useApp.getState(), id = await publishedOfMine(), s = useApp.getState();
+    // They went elsewhere while it was looked up.
+    if (s.profile !== was.profile || s.product !== was.product || s.workspace !== was.workspace || s.settings !== was.settings || s.phase !== was.phase) return;
+    // One that can't be opened leaves their own data open, and the conversation says why.
+    if (!id || !(await openPublished(id).then(() => true, () => false))) openWorkspace('brief');
+  } finally { looking = false; }
+}
 // While the newest version is open the address is its own, so a reload comes back to it. An older one has none.
 useApp.subscribe?.((s, was) => {
   if (s.product === was.product || typeof location === 'undefined') return;

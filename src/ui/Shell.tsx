@@ -8,6 +8,7 @@ import { useAutosave } from '../app/autosave';
 import { DEMO } from '../app/demo';
 import { askToLeaveDemo } from '../app/leavingDemo';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
+import { openBrief } from '../app/products';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
@@ -57,7 +58,8 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
               onClick={() => {
                 onClose();
                 if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
-                if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
+                if (w.id === 'brief') void openBrief();
+                else if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
               }}
               className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
             >
