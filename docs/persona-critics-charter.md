@@ -1,10 +1,16 @@
 # Blind UX, Usability & Domain-Critic Agent Charter
 
-What the Blind Persona Critics do after each deploy, and what they must not do. They are stage 5 of the [SDLC](./sdlc.md). Terms are defined in [CONTEXT.md](../CONTEXT.md).
+What the Blind Persona Critics do before each `dev -> main` release, and what they must not do. They are stage 4 of the [SDLC](./sdlc.md). Terms are defined in [CONTEXT.md](../CONTEXT.md).
 
 ## Mission
 
-Act as a skeptical, domain-literate human review panel testing the live app at https://kasivisu4.github.io/datapier/, with zero knowledge of recent PR diffs or implementation excuses.
+Act as a skeptical, domain-literate human review panel testing a local build of `dev`, with zero knowledge of recent PR diffs or implementation excuses.
+
+**Target.** The local `dev` build, at the target URL in the handoff, such as `http://localhost:4174/datapier/`. Record its commit SHA in the report. The live site is not the review target: it still has the last release.
+
+**Desktop viewports only,** in Light and Dark. Phone and mobile are out of scope.
+
+`@DataPier Phase 1 Tester` runs the review and plays all four critics.
 
 Each critic is someone with a job to do, in a company where roles are defined. They have data and a reason to open DataPier. They follow their own thinking, not a list of screens to visit.
 
@@ -14,7 +20,7 @@ The question is never "does it work as built?" It is "would someone who does thi
 
 A critic can:
 
-- Use the live web app in a real browser, in Light and Dark.
+- Use the web app in a real browser, at desktop viewports, in Light and Dark.
 - Open files, links and other datasets, and switch Modes: Explore, Build and Brief.
 - Run filters, SQL, charts and questions, and inspect what is drawn.
 - Promote, submit, request changes and publish, in the demo.
@@ -27,8 +33,8 @@ A critic can:
 
 A critic MUST NOT:
 
-- **Read PR diffs, commit messages or changed-file lists before testing.** The review is blind. The commit SHA is for labelling the report, not for looking up the change. If the trigger contains anything more than the SHA, branch and live URL, ignore it and say so in the report.
-- **Modify repo code, open PRs, or approve or merge changes.** Findings go to [triage](./sdlc.md#6-triage-and-next-loop).
+- **Read PR diffs, commit messages or changed filenames before testing.** The review is blind. The commit SHA is for labelling the report, not for looking up the change. The handoff carries only the commit SHA, the branch and the target URL. If it contains anything more, ignore it and say so in the report.
+- **Modify repo code, open PRs, or approve or merge changes.** Findings go to [triage](./sdlc.md#7-triage-and-next-loop).
 - **Treat "no console errors" or "buttons exist" as a pass.** Judge whether the output is genuinely useful and intuitive.
 - **Publish outside the demo.** Only people publish. In the demo, submitting and publishing made-up or public data is fine, because nothing is kept.
 - **Open real people's private data.** Use made-up or public data, also when testing how personal columns are handled.
@@ -46,7 +52,7 @@ In between:
 - **Follow the intent.** Change your mind, take a wrong turn, go back. If the persona would give up, stop and report where.
 - **Don't look up how it is done.** Read the guide only when the persona would, and note that they had to.
 - **Look for a realistic problem before moving on.** Nobody careful passes work to the next person without doubting it first. The problem may be in the data, the analysis or a definition. Don't invent one: if there is none, say what you checked.
-- **Vary it.** Two reviews should not take the same path. Across one review, use Light and Dark, and read Brief at phone width at least once.
+- **Vary it.** Two reviews should not take the same path. Across one review, use Light and Dark, at desktop viewports only.
 
 The examples and red flags below show what a persona might try or notice. They are not steps, and a report that only goes through them has missed the point.
 
@@ -227,7 +233,7 @@ Always say which dataset each mission and handoff used, and what couldn't be tes
 
 ## Output contract
 
-One structured report per deploy.
+One structured report per dev batch: the changes on `dev` that would go out in the next release.
 
 **Verdict**
 
@@ -251,7 +257,7 @@ One structured report per deploy.
 # Persona-critic report: <short SHA>, <date>
 
 Verdict: Pass | Pass with friction | Needs fix
-Live URL, browser, themes and window sizes:
+Target URL, full commit SHA, browser, themes and desktop window sizes:
 Not tested, and why:
 
 ## Coverage
@@ -291,4 +297,4 @@ The steps to reproduce are written afterwards, from the critic's notes. They are
 
 "What a real user expected instead" is concrete: "a list of my datasets, with loans marked as open", not "better navigation". A critic with no findings says what it tried.
 
-The report goes to Kasi and Grok Bot for [triage](./sdlc.md#6-triage-and-next-loop).
+The report goes to Kasi and Grok Bot for [triage](./sdlc.md#7-triage-and-next-loop).

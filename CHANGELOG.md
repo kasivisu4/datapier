@@ -44,7 +44,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 - **Some drafts that could be published before are now stopped**: one with over 5% of its rows left out by nothing anyone confirmed, and one with a reviewed question that doesn't run. Confirm the definition, fix it, or have an Owner override it.
 - In Build, a definition's **Check** is now **Confirm**.
-- The webhook that starts the review after a deploy sends only the commit, the branch and the live address, no longer the commit message and the changed files.
+- A deploy no longer calls a webhook to start a review. The review now happens on `dev`, before a release.
 - Opening a share link needs signing in, with any account. Links made before still open.
 - **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.
 - A chart spec can show a count or a sum as a **share of the total**: `share: "total"` on the value. "What share of defaulted loans is grade E?" uses it.

@@ -234,4 +234,4 @@ _Avoid_: Presentation mode, full screen
 ## Process and review
 
 - [Software Development Lifecycle](docs/sdlc.md): who does what, from a problem to the live app.
-- [Persona-critic charter](docs/persona-critics-charter.md): how the live app is reviewed blind after each deploy.
+- [Persona-critic charter](docs/persona-critics-charter.md): how a local build of `dev` is reviewed blind before each release.
