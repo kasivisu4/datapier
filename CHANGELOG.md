@@ -67,6 +67,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **"Failed to fetch" says what to try.** When DataPier's site can't reach a model server on your own computer, the model settings now say where Chrome lets you allow it (**Local network** or **Apps on device**), and that Chrome managed by a company may block it altogether.
 - **Charts of a rate.** "A bar chart comparing churn rate by plan tier" works: the average of a true/false column is how often it is true, as a percent, and its total is how many are true. Rows where it isn't known are left out. Both are in a chart's options too. For a ratio no column holds, a model or an agent can give `chart.create` `sql` instead of `spec`. When a chart can't be drawn, the reason is in plainer words.
 - **Brief's questions and answers are its own.** They no longer show what was asked in Explore, nor does the model see it. "Break that down by region" is about the last answer in Brief, and keeps its number. What an AI agent does still shows in both.
 - **A question in Brief no longer filters the whole dashboard.** The rows it names narrow only its answer, which says **Only in this answer**. Asked to filter the dashboard itself, DataPier says it changes every chart and number, and waits for your click.
