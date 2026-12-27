@@ -67,6 +67,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **A chart left out of a Data Product stays out.** Charts unticked in **Promote**, and charts that need a column that was left out, came back when the draft was opened, in Build and in Brief. The review then listed charts the draft doesn't have, so **Submit for review** always said "the review isn't of what is in the draft". Drafts that were stuck on this can be submitted now.
 - Build, Brief and the line on trust count the same assumed definitions. Before, each left out some that another counted.
 - A published version says Published in Build, never Draft, and nothing in it can be changed until you click **Edit in a new version**.
 - Promote no longer says your data goes to Supabase in a copy of DataPier that isn't connected to one. There, the draft stays in the tab.

@@ -260,15 +260,32 @@ const get = useApp.getState;
 export const note = (text: string) => set((s) => ({ chat: [...s.chat, { kind: 'note', id: uid(), text }] }));
 
 export const brief = () => get().history.present.brief;
+const NONE: ReadonlySet<string> = new Set();
+const leftOutOf = new WeakMap<OpenProduct['at'], ReadonlySet<string>>();
+/**
+ * The pack's charts the open Data Product was made without: its own definitions build them, and it doesn't list
+ * them. They stay out, or the draft on screen would never be the draft that is stored.
+ */
+function leftOut({ product, profile, packId }: Pick<State, 'product' | 'profile' | 'packId'>): ReadonlySet<string> {
+  if (!product || !profile || product.at.metadata.made.pack.id !== packId) return NONE;
+  let out = leftOutOf.get(product.at);
+  if (!out) {
+    const { metadata: m } = product.at, listed = new Set(m.layout.tiles.map((t) => t.id)), from = packById(packId);
+    out = new Set(from.charts(briefFrom(m, from, profile)).map((c) => c.id).filter((id) => !listed.has(id)));
+    leftOutOf.set(product.at, out);
+  }
+  return out;
+}
+
 /** The Tiles a Doc shows: its Layout over the charts the pack builds from its Brief. */
-const resolveDoc = (doc: Doc): Tile[] => resolveTiles(doc.layout, pack().charts(doc.brief).map((c) => c.id));
+const resolveDoc = (doc: Doc): Tile[] => resolveTiles(doc.layout, pack().charts(doc.brief).map((c) => c.id), leftOut(get()));
 export const tiles = () => resolveDoc(get().history.present);
 /** React hook for the Tiles the dashboard shows. */
 export const useTiles = (): Tile[] => {
   const doc = useApp((s) => s.history.present);
-  const packId = useApp((s) => s.packId);
+  const packId = useApp((s) => s.packId), product = useApp((s) => s.product);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => resolveDoc(doc), [doc, packId]);
+  return useMemo(() => resolveDoc(doc), [doc, packId, product]);
 };
 export const pack = (): DomainPack => packById(get().packId);
 /** React hook for the Domain pack in use. */
