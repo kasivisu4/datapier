@@ -24,11 +24,15 @@ export interface FieldInfo {
   distinct?: number;
   /** A flag stored as a number, such as 0 and 1, so it can be added up. Other flags can't. */
   numeric?: true;
+  /** True or false, whatever its values are: how often it is true is a rate. */
+  bool?: true;
   /** A date with a time of day. */
   clock?: true;
   /** A date already cut to the start of a period, or a number that is a year: which. */
   grain?: TimeUnit;
 }
+
+const isBool = (sqlType: string) => /^(Nullable\()?BOOL/i.test(sqlType);
 
 function fromSqlType(sqlType: string): 'time' | 'number' | 'text' {
   const t = sqlType.toUpperCase();
@@ -48,11 +52,11 @@ export function semanticTypes(profile: DatasetProfile, derived: DerivedColumn[] 
     else if (base === 'number') type = 'number';
     else if (profile.rows > 20 && c.distinct >= profile.rows * 0.95) type = 'id';
     else type = 'category';
-    out[c.name] = { name: c.name, type, distinct: c.distinct, ...(type === 'flag' && base === 'number' ? { numeric: true as const } : {}), ...(base === 'time' && !c.grain && /TIMESTAMP|DATETIME/i.test(c.type) ? { clock: true as const } : {}), ...(c.grain && base !== 'text' ? { grain: c.grain } : {}) };
+    out[c.name] = { name: c.name, type, distinct: c.distinct, ...(type === 'flag' && base === 'number' ? { numeric: true as const } : {}), ...(isBool(c.type) ? { bool: true as const } : {}), ...(base === 'time' && !c.grain && /TIMESTAMP|DATETIME/i.test(c.type) ? { clock: true as const } : {}), ...(c.grain && base !== 'text' ? { grain: c.grain } : {}) };
   }
   for (const d of derived) {
     const base = fromSqlType(d.type);
-    out[d.name] = { name: d.name, type: base === 'text' ? 'category' : base, ...(d.grain ? { grain: coarser(d.grain, d.from.map((r) => out[brief?.fields[r]?.value ?? '']?.grain).find(Boolean)) } : {}) };
+    out[d.name] = { name: d.name, type: base === 'text' ? 'category' : base, ...(isBool(d.type) ? { bool: true as const } : {}), ...(d.grain ? { grain: coarser(d.grain, d.from.map((r) => out[brief?.fields[r]?.value ?? '']?.grain).find(Boolean)) } : {}) };
   }
   return out;
 }

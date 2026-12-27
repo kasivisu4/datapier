@@ -39,6 +39,9 @@ type Resolved =
   | { kind: 'dim'; expr: Dim; column: string; info?: FieldInfo; label: string; uses: string[]; period?: Period }
   | { kind: 'value'; sql: string; label: string; count: boolean; uses: string[]; perCategory?: boolean; /** Its parts add up to the whole. */ adds?: boolean; percent?: true; written?: Overall['written']; relative?: boolean; overall?: Overall };
 
+/** What can stand for a number on a chart. */
+const NUMBERS = 'a measure, or a column with an aggregate (such as "count", "sum" or "mean")';
+
 class SpecError extends Error {
   constructor(message: string, public missing?: string) { super(message); }
 }
@@ -58,8 +61,15 @@ const AGG_SQL: Record<Aggregate, (col: string) => string> = {
  */
 export const changesMeasure = (measureSql: string, aggregate: Aggregate) => !measureSql.replace(/^\(+/, '').startsWith(AGG_SQL[aggregate]('').split('(')[0] + '(');
 
-/** Whether a channel's values are percentages: a share, or a measure that is a rate. */
-export const isPercent = (ch: Channel, ctx: CompileContext) => !!ch.share || ('measure' in ch && ctx.measures.find((m) => m.id === ch.measure)?.unit === '%');
+/** The mean of a true/false column is how often it is true. Rows where it isn't known are left out, not counted as false. */
+const rateSql = (col: string) => `100.0 * avg(CASE WHEN ${col} THEN 1.0 WHEN NOT ${col} THEN 0.0 END)`;
+const isRate = (ch: Channel, ctx: CompileContext) => ch.aggregate === 'mean' && !('measure' in ch) && !!ctx.fields['role' in ch ? ctx.brief.fields[ch.role]?.value ?? '' : ch.field]?.bool;
+
+/** Whether a channel's values are percentages: a share, a measure that is a rate, or how often a column is true. */
+export const isPercent = (ch: Channel, ctx: CompileContext) => !!ch.share || isRate(ch, ctx) || ('measure' in ch && ctx.measures.find((m) => m.id === ch.measure)?.unit === '%');
+
+/** What a column holds, in words. */
+const HOLDS: Record<FieldInfo['type'], string> = { time: 'dates', number: 'numbers', category: 'names, not numbers', id: 'a different value in nearly every row', flag: 'two values' };
 
 /** Over every row these give a total or an extreme, so every category would sit on one side of it. */
 const PER_CATEGORY = new Set<Aggregate>(['count', 'sum', 'distinct', 'min', 'max']);
@@ -71,7 +81,7 @@ function resolve(ch: Channel, ctx: CompileContext, where: string, spec: ChartSpe
   const plain = resolveRef(ch, ctx, where);
   const r = ch.share ? shareOf(plain, ch, ctx, where, spec) : plain;
   if (r.kind !== 'value') {
-    if (ch.relative) throw new SpecError(`${where}: relative works on a value (a measure, or a column with an aggregate), not on a category.`);
+    if (ch.relative) throw new SpecError(`${where}: only a number can be compared with the average, and this is a group. Put relative on the number.`);
     return r;
   }
   // The same SQL over the whole view is the overall value. A sum or count compares with its average per
@@ -144,9 +154,11 @@ function resolveRef(ch: Channel, ctx: CompileContext, where: string): Resolved {
   if (known && !info) throw new SpecError(`${where} uses "${column}", which this data doesn't have.`, column);
 
   if (ch.aggregate) {
+    if (info?.bool && ch.aggregate === 'mean') return { kind: 'value', sql: rateSql(quoteIdent(column)), label: ch.label ?? `${column} rate (%)`, count: false, percent: true, uses };
+    if (info?.bool && ch.aggregate === 'sum') return { kind: 'value', sql: `count(*) FILTER (WHERE ${quoteIdent(column)})`, label: ch.label ?? `Total ${column}`, count: true, perCategory: true, adds: true, uses };
     const numeric = !info || isNumeric(info);
     if (!numeric && !['count', 'distinct', 'min', 'max'].includes(ch.aggregate)) {
-      throw new SpecError(`${where}: "${column}" is a ${info!.type === 'flag' ? 'yes/no column' : info!.type}, so it can't be ${ch.aggregate === 'mean' ? 'averaged' : ch.aggregate === 'median' ? 'given a median' : 'summed'}. Use count or distinct, or a number column.`);
+      throw new SpecError(`${where}: "${column}" holds ${HOLDS[info!.type]}, so it can't be ${ch.aggregate === 'mean' ? 'averaged' : ch.aggregate === 'median' ? 'given a median' : 'summed'}. Use "count" for how many rows, "distinct" for how many different values, or a number column.`);
     }
     return { kind: 'value', sql: AGG_SQL[ch.aggregate](quoteIdent(column)), label: ch.label ?? `${AGG_LABEL[ch.aggregate]} ${column}`, count: ch.aggregate === 'count' || ch.aggregate === 'distinct', perCategory: PER_CATEGORY.has(ch.aggregate), adds: ch.aggregate === 'count' || ch.aggregate === 'sum', uses };
   }
@@ -260,14 +272,14 @@ function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
     const uses = [...new Set([...(x?.uses ?? []), ...(y?.uses ?? []), ...(c?.uses ?? [])])];
     switch (spec.mark) {
       case 'histogram': {
-        if (!x || x.kind !== 'dim' || typeof x.expr !== 'string') throw new SpecError('A histogram needs one column on x, such as a number column, with no aggregate.');
-        if (x.info && x.info.type !== 'number') throw new SpecError(`A histogram needs a number on x; "${x.column}" is a ${x.info.type}. Use mark "bar" to count each ${x.info.type}.`);
+        if (!x || x.kind !== 'dim' || typeof x.expr !== 'string') throw new SpecError('A histogram shows how one number is spread: put a number column on x, with no aggregate.');
+        if (x.info && x.info.type !== 'number') throw new SpecError(`A histogram needs numbers on x, and "${x.column}" holds ${HOLDS[x.info.type]}. Use mark "bar" to count the rows for each value.`);
         return { ok: true, shape: { ...{ type: 'histogram', x: x.expr, xLabel: x.label, ...(typeof spec.x?.bin === 'number' ? { bins: spec.x.bin } : {}) }, ...group }, look: shapeLook(spec), uses };
       }
       case 'line': {
-        if (!x || x.kind !== 'dim') throw new SpecError('A line needs a date on x.');
-        if (x.info && x.info.type !== 'time') throw new SpecError(`A line needs a date on x; "${x.column}" is a ${x.info.type}. Use mark "bar".`);
-        if (!y || y.kind !== 'value') throw new SpecError('A line needs a measure, or a field with an aggregate, on y.');
+        if (!x || x.kind !== 'dim') throw new SpecError('A line runs over time, so it needs a date on x.');
+        if (x.info && x.info.type !== 'time') throw new SpecError(`A line needs a date on x, and "${x.column}" holds ${HOLDS[x.info.type]}. Use mark "bar".`);
+        if (!y || y.kind !== 'value') throw new SpecError(`A line needs a number on y that can be worked out for each date: ${NUMBERS}.`);
         return { ok: true, shape: { ...{ type: 'line-over-time', x: x.expr, y: y.sql, yLabel: y.label }, ...group, ...ov }, look: shapeLook(spec), uses };
       }
       case 'bar': {
@@ -302,18 +314,22 @@ function compileBase(spec: ChartSpec, ctx: CompileContext): Compiled {
  * one is a number that needs an aggregate, and a published measure may already be that number.
  */
 function barFix(spec: ChartSpec, x: Resolved | undefined, y: Resolved | undefined, ctx: CompileContext): string {
-  const base = 'A bar chart needs one category (no aggregate) and one value (a measure, or a column with an aggregate).';
+  const base = 'A bar chart compares groups by a number: it needs a column to group by, and a number for each group.';
   if (x?.kind === 'dim' && y?.kind === 'dim') {
+    const flag = y.info?.bool ? (['y', y] as const) : x.info?.bool ? (['x', x] as const) : null;
+    if (flag) return `${base} "${flag[1].column}" is true or false: for how often it is true, use ${flag[0]}: ${JSON.stringify({ ...spec[flag[0]]!, aggregate: 'mean' })}.`;
     const [k, r] = y.info?.type === 'number' ? (['y', y] as const) : x.info?.type === 'number' ? (['x', x] as const) : [null, null];
     if (k && r) {
       const ch = spec[k]!;
       const ref = JSON.stringify({ ...ch, aggregate: 'mean' });
       const measures = ctx.measures.filter((m) => m.sql.includes(`"${r.column}"`)).map((m) => `{"measure":"${m.id}"} (${m.label})`);
-      return `${base} "${r.column}" on ${k} is a number with no aggregate: use ${k}: ${ref}${measures.length ? `, or ${k}: ${measures.join(' or ')}` : ''}.`;
+      return `${base} "${r.column}" on ${k} doesn't say how to combine its rows. For the average, use ${k}: ${ref}${measures.length ? `, or ${k}: ${measures.join(' or ')}` : ''}.`;
     }
+    return `${base} "${x.column}" and "${y.column}" are both groups. Keep one of them, and on the other put ${NUMBERS}.`;
   }
-  if (x?.kind === 'value' && y?.kind === 'value') return `${base} Both x and y are values: put a category (a role or field with no aggregate) on one of them.`;
-  return base;
+  if (x?.kind === 'value' && y?.kind === 'value') return `${base} Both x and y are numbers here: put the column to group by on one of them, with no aggregate.`;
+  const has = x ?? y;
+  return has ? `${base} It has only ${has.kind === 'dim' ? `the groups: add ${NUMBERS}` : 'the number: add the column to group by, with no aggregate'}.` : base;
 }
 
 const roleName = (brief: Brief, role: string) => { const f = brief.fields[role]; return (f?.anyColumn && f.value) || f?.label || role; };
@@ -326,6 +342,7 @@ export function channelName(ch: Channel | undefined, ctx: CompileContext): strin
   const cut = 'field' in ch ? ctx.fields[ch.field]?.grain : undefined;
   // A pack's own month column is just "month" to a reader.
   const base = 'role' in ch ? roleName(ctx.brief, ch.role) : cut ?? ch.field;
+  if (isRate(ch, ctx)) return `${base} rate`;
   const grain = ch.time && ch.time !== cut ? ` (${ch.time})` : '';
   return ch.aggregate ? `${AGG_LABEL[ch.aggregate]} ${base}` : `${base}${grain}`;
 }
@@ -342,11 +359,11 @@ export function autoTitle(spec: ChartSpec, ctx: CompileContext): string | undefi
 
 function colorGroup(c: Resolved, mark: ChartSpec['mark']): ColorGroup {
   if (c.kind !== 'dim') {
-    if (mark !== 'bar' && mark !== 'point') throw new SpecError('Only bars and dots can be colored by a number. On this chart, color needs a category (a column with no aggregate), to split it into groups.');
+    if (mark !== 'bar' && mark !== 'point') throw new SpecError('Only bars and dots can be colored by a number. On this chart, color splits it into groups: give it a column of names, with no aggregate.');
     if (c.relative) throw new SpecError('color shows a value as it is: leave out relative there.');
     return { shade: c.sql, colorLabel: c.label };
   }
-  if (c.info && c.info.type !== 'category' && c.info.type !== 'flag') throw new SpecError(`color needs a category; "${c.column}" is a ${c.info.type}.`);
+  if (c.info && c.info.type !== 'category' && c.info.type !== 'flag') throw new SpecError(`color needs a column with a few names to tell apart, and "${c.column}" holds ${HOLDS[c.info.type]}.`);
   if (c.info?.distinct && c.info.distinct > MAX_COLORS) {
     throw new SpecError(`color can show at most ${MAX_COLORS} groups; "${c.column}" has ${c.info.distinct}. Put it on x or y instead, or color by a column with fewer values.`);
   }
@@ -377,7 +394,7 @@ export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string,
     const uses = [...new Set(parts.flatMap((p) => p.r.uses))];
     const col = (sql: string, label: string) => `${sql} AS ${quoteIdent(label)}`;
     if (spec.mark === 'number') {
-      if (dims.length || values.length !== 1) throw new SpecError('A number shows one value: a measure, or a column with an aggregate, and nothing to group by.');
+      if (dims.length || values.length !== 1) throw new SpecError(`A single number needs one thing to show and nothing to group by: ${NUMBERS}.`);
       const v = values[0].r as Extract<Resolved, { kind: 'value' }>;
       return { ok: true, sql: `SELECT ${col(v.sql, v.label)} FROM ${quoteIdent(view)}`, uses };
     }

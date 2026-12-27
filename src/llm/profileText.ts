@@ -22,14 +22,16 @@ const num = (v: string | number | undefined) => {
 };
 const day = (v?: string) => (v ? v.slice(0, 10) : '');
 
+const typeOf = (f: FieldInfo) => (f.bool ? 'true/false' : f.type);
+
 /** The short form: what kind of thing a column is, and how many values it has. */
 function shortLine(f: FieldInfo, derived?: string): string {
-  return `${f.name} (${f.type}${f.distinct ? ` · ${f.distinct}` : ''}${derived ? `: ${derived}` : ''})`;
+  return `${f.name} (${typeOf(f)}${f.distinct ? ` · ${f.distinct}` : ''}${derived ? `: ${derived}` : ''})`;
 }
 
 /** The detailed form: the short form plus values (top values, a range) and how much is missing. */
 function detailLine(f: FieldInfo, c: DatasetProfile['columns'][number] | undefined, share: boolean, derived?: string): string {
-  const parts = [f.type + (f.distinct ? ` · ${f.distinct}` : '')];
+  const parts = [typeOf(f) + (f.distinct ? ` · ${f.distinct}` : '')];
   if (c && share) {
     if ((f.type === 'category' || f.type === 'flag') && c.top?.length) {
       parts.push(`${c.top.slice(0, f.distinct && f.distinct <= 8 ? 8 : 6).map((t) => t.value).join(', ')}${f.distinct && f.distinct > 6 ? ' …' : ''}`);

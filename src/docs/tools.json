@@ -2116,7 +2116,7 @@
     {
       "id": "chart.create",
       "group": "chart",
-      "summary": "Add a new chart to the dashboard from a Chart spec. Checked before it is added.",
+      "summary": "Add a new chart to the dashboard from a Chart spec, or from sql when the number is a ratio no column or measure holds. Checked before it is added.",
       "effect": "view",
       "who": "model",
       "examples": [
@@ -2138,13 +2138,17 @@
           }
         },
         {
-          "prompt": "add the total as a single number",
+          "prompt": "chart the return rate by region",
           "args": {
-            "title": "Total",
+            "title": "Return rate by region",
             "spec": {
-              "mark": "number",
+              "mark": "bar",
+              "x": {
+                "field": "region"
+              },
               "y": {
-                "measure": "total"
+                "field": "returned",
+                "aggregate": "mean"
               }
             }
           }
@@ -2154,8 +2158,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "title",
-          "spec"
+          "title"
         ],
         "properties": {
           "title": {
@@ -2620,6 +2623,21 @@
                 }
               }
             }
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Instead of spec: one DuckDB SELECT over the view. The first column is the group, the last the number. Write a rate as 100.0 * the ratio, so that it reads as a percent"
+          },
+          "chart": {
+            "type": "string",
+            "enum": [
+              "line",
+              "bar",
+              "table",
+              "number"
+            ],
+            "description": "With sql: how to draw it"
           }
         }
       }

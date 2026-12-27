@@ -1174,6 +1174,19 @@ export async function pinAnswer(answerId: string) {
   });
 }
 
+/** Add a chart of what one SELECT returns, for a number no spec can say. It follows the dashboard's filters, as an answer does. Returns its id. */
+export async function addSqlChart(title: string, sql: string, chart: ChartKind): Promise<{ id: string; rows: number }> {
+  const scope = answerScope(sql), run = await guardedQuery(sql, readableTables(), `Chart: ${title}`, 1000, scope.wrap);
+  if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
+  const drawn = run.columns.some((c) => run.rows.some((r) => typeof r[c] === 'number'));
+  if (!run.rows.length) throw new Error('The SQL returned no rows, so there is nothing to draw.');
+  if ((chart === 'bar' || chart === 'line') && (run.columns.length < 2 || !drawn)) throw new Error(`A ${chart} chart needs two columns from the SQL: first what to group by, then the number.`);
+  const id = `chart_${uid()}`;
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: run.rows, columns: run.columns, sql, where: scope.where } } }));
+  await editLayout({ type: 'add', tile: { id, source: { kind: 'answer', sql, question: title, uses: fieldsUsedBy(sql, brief(), pack()) }, patch: { title, mark: chart } } });
+  return { id, rows: run.rows.length };
+}
+
 /** Show a prediction as a card in the chat. `sql` is what read the past values. */
 export function showForecast(question: string, { title, sql, explanation, forecast, filtered }: { title: string; sql: string; explanation: string; forecast: Forecast; filtered?: Answer['filtered'] }): string {
   const id = uid();

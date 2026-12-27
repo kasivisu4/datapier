@@ -530,7 +530,7 @@ Twelve Tools, namespaced by the record they act on. Each has a description writt
 | `data.describe` | One look at a column, a chart's Tile facts, the Checks, or the whole dataset | read |
 | `data.query` | A private check with SQL; never shown to the person | read |
 | `answer.show` | Answer a question from a Question spec; SQL only for what a spec can't say | read |
-| `chart.create` | Add a chart from a Chart spec | view |
+| `chart.create` | Add a chart from a Chart spec, or from SQL for a ratio no column or measure holds (an `answer` tile, which follows the filters and can't go in a Data Product) | view |
 | `chart.update` | Change a chart: a patch to its Chart spec, covering fields, aggregate, filters, look and title | view, or meaning with `split` |
 | `chart.fix` | Apply its suggested readability fixes | view |
 | `data.derive` | Create or replace a derived view (guarded SQL) | view, labelled outside the Brief |

@@ -237,6 +237,7 @@ const SPEC_SHEET = [
   'A channel names exactly one of role (follows the Brief), field (a column) or measure (a governed number),',
   '  plus optional aggregate (count|sum|mean|median|min|max|distinct), time (year|quarter|month|week|day), sort (value|label), top (N; 0 = all), label.',
   'bar: one category (no aggregate) and one value (a measure, or a field with an aggregate); category on y gives sideways bars.',
+  'A rate ("return rate") is the mean of its true/false column: {field: "returned", aggregate: "mean"}, shown as a percent. A ratio no column or measure holds, such as one total over another, needs sql instead of spec.',
   'point: a dot plot of the same: an axis zoomed to the data and a line at the overall value. Best when values sit close together.',
   'relative: "average" on a value shows each category\'s difference from the overall value, or from the average per category for sums and counts (bars around zero).',
   'share: "total" on a count or sum shows each category as a percent of the total: use it for "what share" or "what percent of", over every category, never a plain count.',
