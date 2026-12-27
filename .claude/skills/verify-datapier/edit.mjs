@@ -44,7 +44,7 @@ export async function checkEditor({ page, out }, drive) {
   const points = () => page.eval(`[...${card()}.querySelectorAll('g[aria-label="line"] path')].map((p) => p.getAttribute('d').split(/[ML]/).filter(Boolean).length).join()`);
   /** A table's rows, sorted by name, against the numbers worked out here. */
   const table = async (what, want) => {
-    const now = () => page.eval(`[...${card()}.querySelectorAll('table tr')].slice(1).map((r) => [...r.cells].map((c) => c.textContent.trim()).join(' | ')).sort()`);
+    const now = () => page.eval(`[...${card()}.querySelectorAll('table tr')].slice(1).map((r) => [...r.cells].slice(0, 2).map((c) => (c.querySelector("[data-share-bar]")?.parentElement.previousElementSibling ?? c).textContent.trim()).join(" | ")).sort()`);
     const right = want.map((r) => r.join(' | ')).sort();
     await until(what, async () => (await now()).join('\n') === right.join('\n'), 8000).catch(async () => { throw new Error(`${what}: expected ${JSON.stringify(right)}, saw ${JSON.stringify(await now())}`); });
     console.log(`ok  ${what}`);

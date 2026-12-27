@@ -337,11 +337,11 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               info={<ChartInfo title={c.title} fields={uses} />} takeaway={says} actions={menu}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
-              {c.shares ? (
+              {c.shares && tileData[t.id]?.sql === c.query && !tileData[t.id].error ? (
                 <DrawnRows tile={t.id} height={at.frame.height}><ShareTable shares={c.shares} /></DrawnRows>
               ) : c.query ? (
                 // Number and table charts are drawn from rows, not a Mosaic plot.
-                !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
+                !tileData[t.id] || (c.shares && tileData[t.id].sql !== c.query) ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>
                     : <DrawnRows tile={t.id} height={at.frame.height}><AutoChart rows={tileData[t.id].rows} columns={tileData[t.id].columns} kind={tableKind(specs.get(t.id)?.mark)} width={at.width} frame={at.frame} /></DrawnRows>
               ) : c.list ? (
