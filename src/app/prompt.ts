@@ -16,7 +16,7 @@ import { SETTINGS } from '../core/workspaces';
 import { PALETTES } from './theme';
 import { keptQuestion, showKept } from './products';
 import {
-  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, inTalk, loadLink, newId, note, recordEdits, resetHistory, startWork, talkHere, talkingIn, updateChat, useApp,
+  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, inTalk, isWorking, loadLink, modelProblem, newId, note, recordEdits, resetHistory, startWork, talkHere, talkingIn, updateChat, useApp,
   type Answer, type ChatItem, type ProposalItem, type Talk,
 } from './store';
 
@@ -287,7 +287,20 @@ function readingOnly(exec: ReturnType<typeof recording>['exec'], talk: Talk) {
   };
 }
 
-const runPrompt = (text: string, talk: Talk, target?: string, mentions: string[] = []) => inTurn(async () => {
+/** Prompts that failed, by run id, with what each had changed by then. In memory: after a reload the dashboard may have moved on. */
+const failures = new Map<string, { again: () => Promise<unknown>; start: DocHistory; left: Doc }>();
+
+/** Sends a prompt again that failed. What the failed run had already changed is put back first, so that nothing is done twice. */
+export async function retry(runId: string) {
+  const f = failures.get(runId);
+  if (!f || isWorking(useApp.getState())) return;
+  failures.delete(runId);
+  useApp.setState((s) => ({ chat: s.chat.filter((c) => c.id !== runId) }));
+  if (f.left !== f.start.present && historyNow().present === f.left) await inTurn(() => resetHistory(f.start));
+  await f.again();
+}
+
+const runPrompt = (text: string, talk: Talk, target?: string, mentions: string[] = []): Promise<void> => inTurn(async () => {
   const { llm, llmStatus, mode } = useApp.getState();
   const turns = earlierTurns(talk, trustOf(llm) === 'local' || llm.shareValues);
   if (llmStatus !== 'ok') {
@@ -322,7 +335,9 @@ const runPrompt = (text: string, talk: Talk, target?: string, mentions: string[]
     }
     // In Grill nothing may change without approval, even half a run.
     if (mode === 'grill' && historyNow().present !== start.present) await resetHistory(start);
-    updateChat(id, { status: 'error', draft: undefined, message: "The model couldn't finish this.", why: e instanceof Error ? e.message : String(e) });
+    const { says, why } = modelProblem(e);
+    failures.set(id, { again: () => runPrompt(text, talk, target, mentions), start, left: historyNow().present });
+    updateChat(id, { status: 'error', draft: undefined, message: says, why, retry: true });
   }
 });
 

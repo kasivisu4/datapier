@@ -2,11 +2,11 @@
 import { filterSays } from '../core/filter';
 import { readable } from '../core/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { answerTileId, ask, brief as currentBrief, fieldTypes, useApp, usePack, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
+import { answerTileId, ask, askAgain, brief as currentBrief, fieldTypes, inTalk, isWorking, useApp, usePack, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
 import type { Row } from '../engine/duckdb';
 import { maturingNote } from '../core/maturing';
 import { run } from '../tools';
-import { answerOpen, approve, choose, discard } from '../app/prompt';
+import { answerOpen, approve, choose, discard, retry } from '../app/prompt';
 import { pickQuestions } from '../core/questions';
 import type { BriefField } from '../core/types';
 import { AutoChart, ForecastChart, ImpactBars } from './Charts';
@@ -47,7 +47,7 @@ export function ChatItemView({ item: c, compact = false, said = false }: { item:
       </div>
     );
   }
-  return answers[c.answerId]?.status === 'done' && compact ? <CompactAnswer answer={answers[c.answerId]} said={said} /> : <AnswerCard answer={answers[c.answerId]} compact={compact} said={said} />;
+  return answers[c.answerId]?.status === 'done' && compact ? <CompactAnswer answer={answers[c.answerId]} said={said} /> : <AnswerCard answer={answers[c.answerId]} item={c.id} compact={compact} said={said} />;
 }
 
 /** Whether the model replied in words to the question this item came from. */
@@ -169,7 +169,7 @@ function CompactAnswer({ answer: a, said }: { answer: Answer; said: boolean }) {
   );
 }
 
-function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answer; compact?: boolean; said?: boolean }) {
+function AnswerCard({ answer: a, item, compact = false, said = false }: { answer: Answer; item?: string; compact?: boolean; said?: boolean }) {
   const tiles = useTiles();
   // A prediction's SQL only read the past, so its chart and method come first.
   const [showSql, setShowSql] = useState(!compact && !a?.forecast);
@@ -187,6 +187,7 @@ function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answ
     return (
       <div className="rounded-lg bg-bad-soft p-3 text-xs">
         <p className="text-bad">{a.error}</p>
+        {a.retry && item && <TryAgain item={item} onRetry={() => askAgain(a.id)} />}
         <Why text={a.why} />
         <Thoughts run={a.id} className="mt-1.5" />
         <SentPrompts run={a.id} className="mt-1.5" />
@@ -258,6 +259,19 @@ export function Why({ text }: { text?: string }) {
   );
 }
 
+/** After the model failed: ask the same again, or choose another model. Only under the newest reply, since asking again comes last. */
+export function TryAgain({ item, onRetry }: { /** The ID of its line in the conversation. */ item: string; onRetry: () => Promise<unknown> }) {
+  const newest = useApp((s) => { const c = s.chat.find((x) => x.id === item); return !!c && inTalk(s.chat, c.talk ?? 'explore').at(-1)?.id === item; });
+  const working = useApp(isWorking);
+  if (!newest) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <Button size="sm" disabled={working} onClick={() => void onRetry()}>Retry</Button>
+      <Button size="sm" variant="ghost" onClick={() => useApp.setState({ settingsOpen: true })}>Model settings</Button>
+    </div>
+  );
+}
+
 /** Under a result over time whose newest periods haven't had time to fill in. The app says it: a model may forget to. */
 export function Maturing({ sql, rows, columns, className }: { sql: string; rows?: Row[]; columns?: string[]; className?: string }) {
   const pack = usePack();
@@ -301,6 +315,7 @@ function RunCard({ item: c, compact = false }: { item: RunItem; /** Only the rep
           {c.undone ? withoutUndoHint(c.message ?? '') : c.message}{c.undone && <UndoneMark />}
         </p>
       )}
+      {c.retry && <TryAgain item={c.id} onRetry={() => retry(c.id)} />}
       {c.status !== 'running' && <Why text={c.why} />}
       {c.status !== 'running' && <Thoughts run={c.id} className="mt-1.5" />}
       {trail}

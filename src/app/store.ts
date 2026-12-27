@@ -28,6 +28,7 @@ import { startCopy, useConnection } from './connection';
 import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
 import { addFilteredView, applyView, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
+import { plainProblem } from '../llm/problems';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales, type SharedColumn } from '../core/share';
 import { layoutOfMetadata, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
@@ -60,6 +61,8 @@ export interface Answer {
   error?: string;
   /** The exact reason behind `error`, for the person to open. */
   why?: string;
+  /** The model failed, and the same question can be asked again. */
+  retry?: true;
   /** The dashboard Filters in force when it ran: `applied` false when its SQL reads around them. */
   filtered?: { applied: boolean; filters: string[] };
   /** Snapshot of the Brief fields the answer used, with their status at the time. */
@@ -95,7 +98,7 @@ export type ChatItem = { talk?: 'brief' } & (
   | { kind: 'user'; id: string; text: string }
   | { kind: 'answer'; id: string; answerId: string }
   /** A prompt the model worked on: what it called, what it said, and any Proposal waiting for approval. `by` names the MCP agent that made the change instead. */
-  | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; /** The exact reason it stopped, for the person to open. */ why?: string; /** The reply so far, while the model writes it. */ draft?: string; /** Questions the model suggests next. */ next?: string[]; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
+  | { kind: 'run'; id: string; by?: string; status: 'running' | 'done' | 'proposed' | 'applied' | 'discarded' | 'error'; step: number; calls: { tool: string; ok: boolean; note: string; label?: string; sql?: string }[]; message?: string; /** The exact reason it stopped, for the person to open. */ why?: string; /** It failed, and the same prompt can be sent again. */ retry?: true; /** The reply so far, while the model writes it. */ draft?: string; /** Questions the model suggests next. */ next?: string[]; proposal?: ProposalItem[]; applied?: string[]; undone?: boolean }
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string }
   /** A file an MCP agent opened from a link, or asks to open in place of this one. */
@@ -610,7 +613,8 @@ async function draftWithModel(chosen: DomainPack, profile: DatasetProfile, rules
   try {
     return await draftBriefWithModel(llm, chosen, profile, rules);
   } catch (e) {
-    note(`The model could not draft the Brief (${(e as Error).message}), so it was drafted from column names.`);
+    const { plain, why } = modelProblem(e);
+    note(`The model could not draft the Brief, so it was drafted from column names. ${plain ?? why}`);
     return null;
   }
 }
@@ -1092,6 +1096,20 @@ export async function runChecks() {
 
 // ---------- Q&A ----------
 
+/** A model's failure as a person reads it: what to do first, and the exact words behind it. */
+export function modelProblem(e: unknown): { says: string; /** Null when nothing plainer can be said. */ plain: string | null; why: string } {
+  const why = e instanceof Error ? e.message : String(e), plain = plainProblem(e, { server: get().llm.baseUrl, page: globalThis.location?.origin });
+  return { says: plain ?? "The model couldn't finish this.", plain, why };
+}
+
+/** Asks a question again whose answer failed. The new answer takes the place of the failed one. */
+export async function askAgain(answerId: string) {
+  const a = get().answers[answerId], at = get().chat.find((c) => c.kind === 'answer' && c.answerId === answerId);
+  if (!a?.retry || !at) return;
+  set((s) => ({ chat: s.chat.filter((c) => c !== at), answers: Object.fromEntries(Object.entries(s.answers).filter(([id]) => id !== answerId)) }));
+  await ask(a.question, { echo: false });
+}
+
 /** `echo: false` when the caller already showed the question in the chat. */
 export async function ask(question: string, opts: { noClarify?: boolean; echo?: boolean } = {}) {
   const id = uid();
@@ -1130,7 +1148,8 @@ export async function ask(question: string, opts: { noClarify?: boolean; echo?: 
     update({ ...finishAnswer(plan, b, run), filtered: scope.filtered });
   } catch (e) {
     if (signal.aborted) return update({ status: 'error', error: 'Stopped.' });
-    update({ status: 'error', error: "The model couldn't finish this.", why: e instanceof Error ? e.message : String(e) });
+    const { says, why } = modelProblem(e);
+    update({ status: 'error', error: says, why, retry: true });
   }
 }
 
