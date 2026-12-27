@@ -33,7 +33,7 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
+import { blockWords, isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
 import { blockHeight, DEFAULT_TOP, drawFactsOf, runsSideways } from '../spec/buildSpec';
@@ -735,6 +735,27 @@ const block = {
       // Changing only how it looks doesn't change who wrote it.
       const suggested = by === 'model' || (was?.kind === 'text' && was.suggested && was.text === text.trim());
       return writeBlock({ kind: 'text', text: text.trim(), style: look, ...(suggested ? { suggested: true as const } : {}) }, id, above, look === 'note' ? 33 : 100);
+    },
+  }),
+  'block.controls': defineTool<{ date?: string; segment?: string; block?: string; above?: string }, ToolContext>({
+    id: 'block.controls', group: 'block', effect: 'view', model: true,
+    keywords: ['control bar', 'filter bar on the dashboard', 'date range buttons', 'segment pills', 'reset button', 'quick filters'],
+    summary: 'Add a control bar, or change it: date range buttons, segment pills and Reset in one row on the dashboard. It sets the same filters as the ones beside the charts. Leave out date and segment to use the columns offered there.',
+    examples: [{ prompt: 'add a control bar with region buttons', args: { segment: 'region' } }],
+    args: () => s.object({ date: s.string({ maxLength: 200, description: 'a date column or a Brief role' }), segment: s.string({ maxLength: 200, description: 'a column with a few values, or a Brief role' }), block: blockChoice('controls'), above: aboveChoice() }, ['date', 'segment', 'block', 'above']),
+    run: ({ date, segment, block: id, above }) => {
+      const fields = fieldTypes();
+      const columnFor = (name: string | undefined, kind: 'dates' | 'chips', what: string) => {
+        if (!name) return undefined;
+        const column = filterColumn(filterTarget(name), currentBrief());
+        if (!controlsFor(fields[column]).includes(kind)) throw new Error(`"${column}" can't be ${what}.`);
+        return column;
+      };
+      const was = tiles().find((t) => t.id === (id ?? blocksOf('controls')[0]))?.source;
+      const columns = { date: columnFor(date, 'dates', 'the date range buttons: it has no dates'), segment: columnFor(segment, 'chips', 'segment pills: it has too many values, or only one') };
+      // One control bar: asked again, the one there is changed.
+      const next: BlockSource = { ...(was?.kind === 'controls' ? was : { kind: 'controls' }), ...JSON.parse(JSON.stringify(columns)) };
+      return writeBlock(next, id ?? blocksOf('controls')[0], above, 100);
     },
   }),
   'block.accept': defineTool<{ on: string }, ToolContext>({
@@ -1812,7 +1833,7 @@ export function ruleTiles(): RuleTile[] {
 
 export const titleOf = (id: string) => {
   const words = tiles().find((t) => t.id === id);
-  if (words && isBlock(words)) return shortWords(words.source.text);
+  if (words && isBlock(words)) return shortWords(blockWords(words.source));
   return ruleTiles().find((t) => t.id === id)?.title ?? id;
 };
 /** The first words of a block, to name it by. */

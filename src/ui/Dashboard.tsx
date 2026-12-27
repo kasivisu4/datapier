@@ -8,12 +8,12 @@ import { partWords } from '../core/chartParts';
 import { isAssumed, optionLabel } from '../core/brief';
 import type { BriefField } from '../core/types';
 import { checkFilter, filterColumn, filterSays, filterValues, type Filter } from '../core/filter';
-import { isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
+import { blockWords, isBlock, isChanged, reduceLayout, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
 import { BlockTile, CardMenu, ChartInfo, ChartTakeaway, DashboardMenu, DashboardTitle, TrustStatus, IconButton, NewBlock } from './Blocks';
 import { focusPrompt } from './PromptBox';
 import { ReadingFoot, ReadingTitle, SuggestedMark, WhatsRunning } from './Reading';
-import { FilterRail, FilterStrip, FilterTab } from './Filters';
+import { ControlBar, FilterRail, FilterStrip, FilterTab } from './Filters';
 import { crowded, FILTERS_KEY, railShown, railStart, toggleRail, type Rail } from './rail';
 import { narrowedBy, staysHere } from '../core/questionSpec';
 import { FilteredBadge } from './FilteredBadge';
@@ -290,7 +290,9 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           const isFull = full === t.id;
           // At full screen nothing moves or resizes, and the chart is drawn for the window.
           const tile: CardTile = isFull ? { id: t.id, place: placeOf(cell.box), full: true } : reading ? { id: t.id, place: placeOf(cell.box) } : { id: t.id, grab: arranging.grab(t.id), place: placeOf(cell.box), head: cell.head, edges: arranging.edges(t.id, { height: !isBlock(t) }) };
-          if (isBlock(t)) return <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
+          if (isBlock(t)) return t.source.kind === 'controls'
+            ? <ControlBar key={t.id} tile={t.id} source={t.source} card={tile} className={ring} />
+            : <BlockTile key={t.id} tile={t} source={t.source} card={tile} className={ring} />;
           const at: Cell = isFull ? { ...cell, ...fullFrame(view, chrome[t.id] ?? CHROME, cell.frame, fullInset(view.width)) } : cell;
           const expand = (
             <button
@@ -406,7 +408,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
     assumed={unsettled.length} onDefinitions={onDefinitions} questions={questions} asking={asking} onQuestions={() => setAsking(!asking)} onChecks={seeChecks}
     failed={failures} checks={checks.length === 0 || unchecked > 0 ? 'Checks running…' : failures || (warned ? `${checks.length} checks, ${warned} worth a look` : `${checks.length} checks passed`)}
   />;
-  const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
+  const menuOf = <DashboardMenu onAdd={setWriting} onChart={() => void addChart()} onControls={tiles.some((t) => t.source.kind === 'controls') ? undefined : () => void run('block.controls', shownIds[0] ? { above: shownIds[0] } : {})} onLine={setLine} live={live} fixes={fixable} onPredict={firstGoal ? () => void run('model.propose', { target: firstGoal }) : undefined} />;
   return (
     // Close to Brief's rhythm between the parts of the page; the charts keep the grid's own gap.
     <div className="space-y-6">
@@ -449,7 +451,7 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
           <span className="text-muted">Hidden:</span>
           {hidden.map((t) => (
             <Button key={t.id} size="sm" variant="ghost" title="Show this tile again" onClick={() => void run('tile.hide', { tile: t.id, hidden: 'no' })}>
-              {isBlock(t) ? shortWords(t.source.text) : settings(t).title || titles.get(t.id) || 'Tile'} ↺
+              {isBlock(t) ? shortWords(blockWords(t.source)) : settings(t).title || titles.get(t.id) || 'Tile'} ↺
             </Button>
           ))}
         </div>

@@ -15,6 +15,10 @@ import { cx, useDismiss, keptIn } from './primitives';
 import { Words } from './Words';
 import { int } from './format';
 
+/** @guide arrange 42 A control bar
+ * In the ⋯ menu, [[Add]] a **Control bar**: date range buttons, segment pills and [[Reset]] in one row, for the few filters people use most. It sets the same filters as the ones beside the charts, so every chart and number follows. It is moved and removed like a chart.
+ */
+
 /** @guide arrange 40 Make it read like a report
  * - **Title and takeaway.** Open the ⋯ at the top right of the dashboard. Under [[Add]], a **Title** names it, and a **Takeaway** is one line under that: what someone should remember.
  * - **Headings and text.** The same menu puts a heading or a text between the charts. Text takes simple Markdown: lists, **bold**, links.
@@ -31,7 +35,9 @@ import { int } from './format';
 
 const LABEL = { heading: 'Heading', plain: 'Text', callout: 'Callout', note: 'Note' } as const;
 type Kind = keyof typeof LABEL;
-const kindOf = (s: BlockSource): Kind => (s.kind === 'heading' ? 'heading' : s.style);
+/** The blocks that hold words. A control bar is drawn by Filters.tsx. */
+export type WordsSource = Exclude<BlockSource, { kind: 'controls' }>;
+const kindOf = (s: WordsSource): Kind => (s.kind === 'heading' ? 'heading' : s.style);
 
 export const IconButton = ({ icon, label, onClick, expanded }: { icon: IconName; label: string; onClick: () => void; expanded?: boolean }) => (
   <button type="button" aria-label={label} title={label} aria-expanded={expanded} onClick={onClick} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink"><Icon name={icon} size={14} /></button>
@@ -91,7 +97,7 @@ export function NewBlock({ kind, above, close }: { kind: Kind; above?: string; c
 }
 
 /** A heading, text or note on the grid. */
-export function BlockTile({ tile, source, card, className }: { tile: Tile; source: BlockSource; card: CardTile; className?: string }) {
+export function BlockTile({ tile, source, card, className }: { tile: Tile; source: WordsSource; card: CardTile; className?: string }) {
   const [editing, setEditing] = useState(false);
   const kind = kindOf(source);
   const suggested = source.kind === 'text' && source.suggested;
@@ -315,13 +321,14 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
  */
 
 /** What is used now and then, in one menu: add something, predict something, or put the menus away. */
-export function DashboardMenu({ onAdd, onChart, onLine, onPredict, live, fixes }: { onAdd: (kind: Kind) => void; onChart: () => void; onLine: (line: 'title' | 'takeaway') => void; onPredict?: () => void; live: boolean; /** How many charts have a readability fix waiting. */ fixes: number }) {
+export function DashboardMenu({ onAdd, onChart, onControls, onLine, onPredict, live, fixes }: { onAdd: (kind: Kind) => void; onChart: () => void; /** Left out when there is one already. */ onControls?: () => void; onLine: (line: 'title' | 'takeaway') => void; onPredict?: () => void; live: boolean; /** How many charts have a readability fix waiting. */ fixes: number }) {
   const header = useApp((s) => s.history.present.layout.header);
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   type Item = { label: string; about: string; go: () => void; name?: string; off?: boolean };
   const add: Item[] = [
     { label: 'Chart', about: 'Then choose what it shows', go: onChart },
+    ...(onControls ? [{ label: 'Control bar', about: 'Dates, segments and Reset', go: onControls }] : []),
     { label: 'Heading', about: 'Starts a section', go: () => onAdd('heading') },
     { label: 'Text', about: 'Explains, for everyone', go: () => onAdd('plain') },
     { label: 'Note', about: 'Only for you, never shared', go: () => onAdd('note') },

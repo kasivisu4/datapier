@@ -167,6 +167,7 @@ const source = either<TileSource>(
   ...specSources,
   s.object({ kind: only('sql'), sql }),
   s.object({ kind: only('answer'), sql, question: text(4000), uses: s.array(text(), { maxItems: 100 }) }),
+  s.object({ kind: only('controls'), date: text(1000), segment: text(1000) }, ['date', 'segment']),
   s.object({ kind: only('heading'), text: text() }),
   s.object({ kind: only('text'), text: text(MAX_TEXT), style: s.oneOf(TEXT_STYLES), suggested: only(true) }, ['suggested']),
 );

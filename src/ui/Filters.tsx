@@ -19,6 +19,10 @@ import { dashboardFilter } from './Charts';
 import { dragging } from './Kpis';
 import { filterTurns, type FilterChange } from './filterTurns';
 import { PresetReview, ReviewButton } from './PresetReview';
+import { IconButton } from './Blocks';
+import { dateColumn } from '../core/freshness';
+import type { BlockSource } from '../core/layout';
+import type { CardTile } from './primitives';
 import { rowsOf, usePresets, type Presets as PresetList } from './usePresets';
 import { liveRange, type LiveRange } from './liveRange';
 import { Icon } from './icons';
@@ -311,6 +315,53 @@ export function FilterStrip() {
         {(filters.length > 0 || selecting) && <button className={link} onClick={() => clearAll(filters)}>Clear</button>}
         <Choose of={of} />
       </span>
+    </div>
+  );
+}
+
+/**
+ * The control bar block: date range buttons, segment pills and Reset in one row. It sets the dashboard's filters, the
+ * same ones as beside the charts, so the two always agree. A column the block doesn't name is the first of its kind
+ * among the filters offered there.
+ */
+export function ControlBar({ tile, source, card, className }: { tile: string; source: Extract<BlockSource, { kind: 'controls' }>; card: CardTile; className?: string }) {
+  const filters = useFilters();
+  const selecting = useApp((s) => s.filterActive);
+  const brief = useApp((s) => s.history.present.brief), profile = useApp((s) => s.profile);
+  const of = useControls();
+  const offers = (kind: ControlKind) => of.list.find((c) => c.as === kind)?.column ?? of.offered.find((o) => o.controls[0] === kind)?.column;
+  const date = source.date ?? offers('dates') ?? dateColumn(brief, profile) ?? undefined;
+  const segment = source.segment ?? offers('chips') ?? offers('toggle');
+  const has = (column?: string): column is string => !!column && !!profile?.columns.some((c) => c.name === column);
+  return (
+    <section data-tile={tile} data-block="controls" aria-label="Control bar" style={card.place} className={cx('group/card relative min-w-0', className)} {...of.hold}>
+      <div data-body className="flex flex-wrap items-center gap-x-5 gap-y-2 pr-16">
+        {has(date) && <DateButtons column={date} />}
+        {has(segment) && <div data-control="chips" role="group" aria-label={nameOf(segment)} className="flex min-w-0 items-center gap-2"><span className="text-[12px] text-muted">{nameOf(segment)}</span><Control column={segment} as="chips" compact /></div>}
+        {!has(date) && !has(segment) && <p className="text-[12px] text-muted">This data has no dates or groups to filter by.</p>}
+        <button data-reset disabled={!filters.length && !selecting} className="h-6.5 cursor-pointer rounded-md border border-line px-2.5 text-[12px] text-ink-2 hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent" title="Show all rows again" onClick={() => clearAll(filters)}>Reset</button>
+      </div>
+      {card.grab && (
+        <div className="quiet">
+          <span data-grip onPointerDown={card.grab} title="Drag to move" className="flex h-6 w-5 cursor-grab touch-none items-center justify-center text-muted hover:text-ink"><Icon name="grip" size={14} /></span>
+          <IconButton icon="bin" label="Remove the control bar" onClick={() => void run('layout.removeTile', { tile })} />
+        </div>
+      )}
+      {card.edges}
+    </section>
+  );
+}
+
+/** A date column's spans as buttons, ending where the data ends. */
+function DateButtons({ column }: { column: string }) {
+  const own = useFilters().find((f) => columnIn(f) === column);
+  const spans = useSpans(column);
+  const now = spanOf(own, spans);
+  return (
+    <div data-control="dates" role="group" aria-label={nameOf(column)} className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-0.5 text-[12px] text-muted">{nameOf(column)}</span>
+      <Pill on={!own} label={`${nameOf(column)}: all`} onClick={() => own && clear(column)}>All</Pill>
+      {spans.map((s) => <Pill key={s.id} on={now === s} label={`${nameOf(column)}: ${s.label}`} title={`${s.min} to ${s.max ?? 'the end of the data'}`} onClick={() => set(column, { min: s.min, ...(s.max ? { max: s.max } : {}) })}>{s.label}</Pill>)}
     </div>
   );
 }

@@ -458,6 +458,7 @@ const tidy = (spec: Spec): Spec => JSON.parse(JSON.stringify(spec));
 
 /** How tall a block of words is before it has been measured, in pixels: enough for its lines at this share of the page. */
 export function blockHeight(source: BlockSource, width = 100): number {
+  if (source.kind === 'controls') return 32;
   if (source.kind === 'heading') return Math.ceil(source.text.length / 90) * 24;
   const line = Math.max(20, width * 1.5);
   const lines = source.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / line)), 0);

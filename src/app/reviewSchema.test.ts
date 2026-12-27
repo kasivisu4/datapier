@@ -9,7 +9,7 @@ import { LEFT_OUT_SCHEMA, METADATA_SCHEMA } from '../core/metadata';
 import { REVIEW_SCHEMAS } from '../core/reviewArtifact';
 import { MEASURE_SCHEMAS } from '../core/sharedMeasures';
 
-const FILE = 'supabase/migrations/20261227230000_discussion.sql';
+const FILE = 'supabase/migrations/20261228000000_control_bar.sql';
 const PART = /-- schemas: start\n[^]*?-- schemas: end\n/;
 const sql = `-- schemas: start
 insert into private.metadata_schemas (v, schema) values (1, $schema$${JSON.stringify(METADATA_SCHEMA)}$schema$)
