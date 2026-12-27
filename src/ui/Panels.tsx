@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAgents } from '../app/agents';
 import { useApp, usePack } from '../app/store';
+import { distinctWords } from '../core/distinct';
 import { describeForModel } from '../core/privacy';
 import { columnsFor, kindOf } from '../domain/shared';
 import { getLastSent, onSent, trustOf, type SentLog } from '../llm/client';
+import { PersonalNote, PiiBadge, usePersonal } from './Personal';
 import { Card, Tag } from './primitives';
 import { DefinitionRow } from './Review';
 import { int } from './format';
@@ -12,24 +14,25 @@ import { int } from './format';
 export function SchemaPanel() {
   const profile = useApp((s) => s.profile);
   const brief = useApp((s) => s.history.present.brief);
-  const pack = usePack();
+  const pack = usePack(), { here: personal } = usePersonal();
   if (!profile) return null;
   const roles = brief.order.map((id) => brief.fields[id]).filter((f) => f.kind === 'role');
-  const options = (id: string) => columnsFor(pack.roles.find((r) => r.id === id)?.kind ?? 'any', profile.columns).map((c) => ({ id: c.name, label: c.name, detail: kindOf(c.type) }));
+  const options = (id: string) => columnsFor(pack.roles.find((r) => r.id === id)?.kind ?? 'any', profile.columns).map((c) => ({ id: c.name, label: c.name, detail: kindOf(c.type) })).map((o) => (personal.has(o.id) ? { ...o, label: `${o.label} (PII)` } : o)).sort((a, b) => Number(personal.has(a.id)) - Number(personal.has(b.id)));
   return (
     <div className="space-y-4">
       <Card title={`${profile.fileName}: ${profile.totalRows ? `first ${int(profile.rows)} of ${int(profile.totalRows)}` : int(profile.rows)} rows, ${profile.columns.length} columns`}>
+        <PersonalNote className="mb-3" />
         <div className="overflow-x-auto">
           <table className="w-full text-xs tabular-nums [&_td]:py-2 [&_td]:pr-4 [&_th]:pr-4">
             <thead className="text-left text-muted"><tr><th className="py-1 font-medium">Column</th><th className="font-medium">Used as</th><th className="font-medium">Type</th><th className="text-right font-medium">Missing</th><th className="text-right font-medium">Distinct</th><th className="font-medium">Range or top values</th></tr></thead>
             <tbody>
               {profile.columns.map((c) => (
                 <tr key={c.name} className="border-t border-line align-top">
-                  <td className="font-mono">{c.name}</td>
+                  <td className="font-mono">{c.name}{personal.has(c.name) && <PiiBadge why={personal.get(c.name)!} />}</td>
                   <td>{roles.filter((f) => f.value === c.name).map((f) => f.label).join(', ')}</td>
                   <td className="text-ink-2">{c.type}</td>
                   <td className="text-right">{c.nullPct.toFixed(1)}%</td>
-                  <td className="text-right">{int(c.distinct)}</td>
+                  <td className="text-right"><span title={c.approx ? 'An estimate: counting every one takes too long on this many rows' : undefined}>{distinctWords(c)}</span></td>
                   <td className="text-ink-2">{c.top ? c.top.slice(0, 5).map((t) => `${t.value} (${int(t.n)})`).join(', ') : `${c.min} … ${c.max}`}</td>
                 </tr>
               ))}

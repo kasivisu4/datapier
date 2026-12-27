@@ -28,7 +28,7 @@ const artifact = s.object({
   columns: s.array(s.object({ name, personal: yes, missing: result }, ['personal']), { maxItems: 5000 }),
   /** Not there for a draft made before they were kept. */
   leftOut: s.array(s.object({ name, personal: yes }, ['personal']), { maxItems: 5000 }),
-  since: s.object({ version: s.int({ min: 1 }), newData: s.bool(), filters: s.bool(), columns: s.object({ added: names, removed: names }), definitions: titles, charts: changes, words: changes, questions: changes }),
+  since: s.object({ version: s.int({ min: 1 }), newData: s.bool(), filters: s.bool(), columns: s.object({ added: names, removed: names }), definitions: titles, measures: changes, charts: changes, words: changes, questions: changes }, ['measures']),
   specs: s.array(s.object({ kind: s.oneOf(['chart', 'question']), id: text(), title: text() }), { maxItems: 5000 }),
   preflight: s.array(s.object({ id: s.oneOf(PREFLIGHT), result, count, items: s.array(name, { maxItems: 100 }) }), { maxItems: PREFLIGHT.length }),
 }, ['leftOut', 'since', 'steps']);
@@ -132,10 +132,12 @@ const wordsOf = (m: ProductMetadata, titleOf: ArtifactFrom['titleOf']): (Said & 
 export function changesSince(last: NonNullable<ArtifactFrom['last']>, now: Pick<ArtifactFrom, 'metadata' | 'sha256' | 'titleOf' | 'labelOf'>): Since {
   const { metadata: a } = last, { metadata: b, titleOf, labelOf } = now, columns = (m: ProductMetadata) => m.datasets.flatMap((d) => d.columns.map((c) => c.name));
   const was = new Map(a.brief.map((f) => [f.id, f.value])), asked = (m: ProductMetadata): Said[] => m.questions.map((q) => ({ id: q.id, title: q.question, is: [q.question, q.title, q.explanation, q.chart] }));
+  const measured = (m: ProductMetadata): Said[] => (m.measures ?? []).map((x) => ({ id: x.id, title: x.name, is: [x.name, x.unit, x.formula] })), measures = compared(measured(a), measured(b));
   return {
     version: last.version, newData: last.sha256 !== now.sha256, filters: !same(a.layout.filters ?? [], b.layout.filters ?? []),
     columns: { added: columns(b).filter((c) => !columns(a).includes(c)), removed: columns(a).filter((c) => !columns(b).includes(c)) },
     definitions: b.brief.filter((f) => (was.get(f.id) ?? null) !== f.value).map((f) => short(labelOf(f.id))),
+    ...([measures.added, measures.removed, measures.changed].some((l) => l.length) ? { measures } : {}),
     charts: compared(chartsOf(a, titleOf), chartsOf(b, titleOf)), words: compared(wordsOf(a, titleOf), wordsOf(b, titleOf)), questions: compared(asked(a), asked(b)),
   };
 }
@@ -185,7 +187,7 @@ export const PREFLIGHT_WORDS: Record<PreflightId, { pass: string; found: (n: num
 export const preflightWords = (l: PreflightLine) => (l.result === 'pass' ? PREFLIGHT_WORDS[l.id].pass : PREFLIGHT_WORDS[l.id].found(l.count));
 
 /** Whether anything in it changed. */
-export const nothingNew = (x: Since) => !x.newData && !x.filters && ![x.columns.added, x.columns.removed, x.definitions, ...[x.charts, x.words, x.questions].flatMap((c) => [c.added, c.removed, c.changed])].some((l) => l.length);
+export const nothingNew = (x: Since) => !x.newData && !x.filters && ![x.columns.added, x.columns.removed, x.definitions, ...[x.charts, x.words, x.questions, ...(x.measures ? [x.measures] : [])].flatMap((c) => [c.added, c.removed, c.changed])].some((l) => l.length);
 
 /** The last thing said before it is published, in one line. */
 export function publishWords({ version, audience, artifact: a, questions }: { version: number; audience: string; artifact: Pick<ReviewArtifact, 'leftOut'>; questions: number }): string {

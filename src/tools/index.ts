@@ -14,6 +14,12 @@ import { iMay, useWorkspace } from '../app/person';
 import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
 import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, setFourEyes, showReply, useFlagList } from '../app/governance';
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
+import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
+import { contractSchema, type Contract } from '../core/contract';
+import { setExpiry } from '../app/expiry';
+import { refreshProduct } from '../app/refresh';
+import { saveContract, useContract } from '../app/contracts';
+import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
@@ -1439,10 +1445,17 @@ const product = {
   }),
   'product.newData': defineTool<{ product: string }, ToolContext>({
     id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
-    keywords: ['refresh', 'new data', 'next month'],
+    keywords: ['new data', 'next month'],
     summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.',
     args: () => s.object({ product: s.oneOf(promotable()) }),
     run: ({ product: sameAs }) => promoteNow({ sameAs }),
+  }),
+  'product.refresh': defineTool<{ product: string; from: 'source' | 'file' }, ToolContext>({
+    id: 'product.refresh', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['refresh', 'one click refresh', 'pull the data again', 'drop a new file'],
+    summary: 'Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), from: s.oneOf(['source', 'file'] as const) }),
+    run: ({ product: id, from }) => refreshProduct(id, from),
   }),
   'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
     id: 'product.nextVersion', ...person, effect: 'meaning', needs: 'draft.create',
@@ -1479,12 +1492,19 @@ const product = {
     args: () => s.object({ on: s.bool() }),
     run: ({ on }) => preview(on),
   }),
-  'product.publish': defineTool<Record<string, never>, ToolContext>({
+  'product.publish': defineTool<{ expiresOn?: string }, ToolContext>({
     id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
     keywords: ['approve and publish', 'verify and publish'],
-    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.',
-    args: () => s.object({}) as never,
-    run: () => publishDraft(),
+    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.',
+    args: () => s.object({ expiresOn: s.string({ maxLength: 10 }) }, ['expiresOn']),
+    run: ({ expiresOn }) => publishDraft(expiresOn),
+  }),
+  'product.expiry': defineTool<{ product: string; on?: string }, ToolContext>({
+    id: 'product.expiry', ...person, effect: 'meaning', needs: 'product.expiry',
+    keywords: ['expiry date', 'out of date', 'stale'],
+    summary: 'Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), on: s.string({ maxLength: 10 }) }, ['on']),
+    run: ({ product: id, on }) => setExpiry(id, on ?? null),
   }),
   'product.seen': defineTool<Record<string, never>, ToolContext>({
     id: 'product.seen', ...person, effect: 'view', needs: 'version.read',
@@ -1534,6 +1554,61 @@ const product = {
     summary: 'Take a server off the list. People who saved how to sign in to it keep that.',
     args: () => s.object({ connection: s.oneOf(useProducts.getState().connections.map((c) => c.id)) }),
     run: ({ connection }) => removeConnection(connection),
+  }),
+};
+
+// ---------- measure: the workspace's shared measures. Only a person defines or takes one ----------
+
+const listed = () => useMeasures.getState().list.map((m) => m.id);
+const usedMeasure = (c: ToolContext) => (c.state.history.present.brief.measures ?? []).map((m) => m.id);
+const warned = s.array(s.string({ maxLength: 100 }), { maxItems: 5000 });
+const measure = {
+  'measure.define': defineTool<{ measure: MeasureSpec; id?: string; warned?: string[] }, ToolContext>({
+    id: 'measure.define', ...person, effect: 'meaning', needs: 'measure.manage',
+    keywords: ['define a measure', 'shared measure', 'change a measure'],
+    summary: 'Define a measure for every Data Product of the workspace, or with `id` change one. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.',
+    args: () => s.object({ measure: measureSpec, id: s.string({ maxLength: 100 }), warned }, ['id', 'warned']),
+    run: ({ measure: spec, id, warned: told }) => defineMeasure(spec, id, told),
+  }),
+  'measure.delete': defineTool<{ measure: string; warned?: string[] }, ToolContext>({
+    id: 'measure.delete', ...person, effect: 'meaning', needs: 'measure.manage',
+    keywords: ['delete a shared measure'],
+    summary: 'Take a measure off the workspace\'s list. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.',
+    args: () => s.object({ measure: s.oneOf(listed()), warned }, ['warned']),
+    run: ({ measure: id, warned: told }) => deleteMeasure(id, told),
+  }),
+  'measure.use': defineTool<{ measure: string }, ToolContext>({
+    id: 'measure.use', ...person, effect: 'meaning',
+    keywords: ['use a shared measure', 'take the newer measure'],
+    summary: 'Use a shared measure on the dashboard that is open: among its headline numbers, and in charts and questions. When it has an older one, take the newer.',
+    args: () => s.object({ measure: s.oneOf(listed()) }),
+    run: ({ measure: id }) => takeMeasure(id),
+  }),
+  'measure.drop': defineTool<{ measure: string }, ToolContext>({
+    id: 'measure.drop', ...person, effect: 'meaning',
+    keywords: ['stop using a shared measure'],
+    summary: 'Stop using a shared measure on the dashboard that is open. Refused while a chart or question needs it.',
+    args: (c) => s.object({ measure: s.oneOf(usedMeasure(c)) }),
+    run: ({ measure: id }) => dropMeasure(id),
+  }),
+};
+
+// ---------- contract: what a Data Product's data has to be like. Only a person sets it ----------
+
+const contract = {
+  'contract.set': defineTool<{ contract: Contract }, ToolContext>({
+    id: 'contract.set', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['data contract', 'expectations', 'freshness', 'unique key'],
+    summary: 'Say what the data of the open Data Product has to be like, now and in every next version: its columns, key, missing values, rows and how new it is. Each break is an error that stops publishing.',
+    args: () => s.object({ contract: contractSchema }),
+    run: ({ contract: c }) => saveContract(c),
+  }),
+  'contract.remove': defineTool<Record<string, never>, ToolContext>({
+    id: 'contract.remove', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['remove the data contract'],
+    summary: 'Take the data contract of the open Data Product away. Its next versions are no longer checked against it.',
+    args: noArgs as never,
+    run: () => { if (!useContract.getState().held) throw new Error('This Data Product has no contract.'); return saveContract(null); },
   }),
 };
 
@@ -1600,7 +1675,7 @@ const flag = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...flag };
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

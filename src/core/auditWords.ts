@@ -25,6 +25,9 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'work.delete': () => 'deleted their saved work',
     'connection.add': () => 'listed a ClickHouse server',
     'connection.remove': () => 'took a ClickHouse server off the list',
+    'measure.add': () => 'defined a shared measure',
+    'measure.change': () => ['changed a shared measure', d.products ? `${count(d.products, 'Data Product')} used it` : ''],
+    'measure.remove': () => ['removed a shared measure', d.products ? `${count(d.products, 'Data Product')} used it` : ''],
     'draft.create': () => [`made a draft of ${version}`, holds()],
     'draft.save': () => [`saved the draft of ${version}`, [holds(), ...(d.checksDropped ? [`${count(d.checksDropped, 'check')} to do again`] : [])].join('. ')],
     'draft.submit': () => [`submitted the draft of ${version} for review`, [...(d.releaseNote ? ['With a release note'] : []), ...(d.errors ? [`${count(d.errors, 'error')} found`] : []), ...(d.warnings ? [`${count(d.warnings, 'warning')} found`] : [])].join('. ')],
@@ -36,9 +39,12 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'flag.override': () => [`overrode an error on ${version}`, 'Their note is shown to readers'],
     'question.send': () => `sent a question about ${version}`,
     'question.answer': () => [`answered a reader's question about ${version}`, d.chart ? 'With a chart' : ''],
-    'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : [])].join('. ')],
+    'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : []), ...(d.expires ? [`Expires on ${d.expires}`] : [])].join('. ')],
     'version.withdraw': () => `withdrew ${version}`,
     'version.purge': () => [`deleted the data of ${version}`, d.filesKept ? 'Another version still uses the same file, so it was kept' : ''],
+    'contract.set': () => [`set the data contract of ${product}`, count(d.columns, 'column')],
+    'contract.remove': () => `removed the data contract of ${product}`,
+    'product.expiry': () => (d.on ? `set ${product} to expire on ${d.on}` : `took the expiry date off ${product}`),
     'product.public': () => `made ${product} ${d.public ? 'public' : 'private'}`,
   };
   const said = say[e.action](), [what, more] = typeof said === 'string' ? [said, ''] : said;

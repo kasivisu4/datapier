@@ -8,7 +8,11 @@ import { useApp } from '../app/store';
 import { LOCAL } from '../app/workspace';
 import { useConnection } from '../app/connection';
 import { isReturned, isReworked, type DraftVersion, type ProductLine } from '../core/stores';
+import { isExpired } from '../core/expiry';
+import { useExpiry } from '../app/expiry';
+import { askRefresh } from '../app/refresh';
 import { run } from '../tools';
+import { expiredWords } from './Expiry';
 import { day, useTrust } from './Trust';
 import { productLink } from '../core/share';
 import { appUrl } from '../engine/duckdb';
@@ -40,12 +44,12 @@ export function useProductLines() {
   }, [workspace, role]);
 }
 
-interface Entry { key: string; id: string; title: string; says: string; draft: boolean }
+interface Entry { key: string; id: string; title: string; says: string; draft: boolean; /** Past its expiry date. */ past?: boolean }
 /** One line for what can be read, and one for a draft. */
 const entriesOf = (lines: ProductLine[], sentBack: DraftVersion[] = []): Entry[] => lines.flatMap((l) => {
   const live = l.versions.find((v) => v.state === 'published');
   return [
-    ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}${l.questions ? ` · ${l.questions} to answer` : ''}`, draft: false }] : []),
+    ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}${l.questions ? ` · ${l.questions} to answer` : ''}`, draft: false, past: isExpired(l.expiresOn) }] : []),
     ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : l.draft.returned ? (sentBack.some((d) => d.productId === l.id && isReworked(d)) ? 'To submit' : 'To change') : 'Draft', draft: true }] : []),
   ];
 });
@@ -77,7 +81,7 @@ export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void })
             <li key={e.key}>
               <button disabled={loading || leave.busy} aria-current={here || undefined} title={e.draft ? `Open the draft of ${e.title}` : `Open ${e.title}`} onClick={() => { if (here) return; onGo(); leave.open(e); }}
                 className={cx('flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-[13px] disabled:cursor-default disabled:opacity-50', here ? 'bg-panel font-medium text-ink' : 'text-ink-2 hover:bg-wash hover:text-ink')}>
-                <span className="min-w-0 flex-1 truncate">{e.title}</span><span className="shrink-0 text-[12px] font-normal text-muted">{e.says}</span>
+                <span className="min-w-0 flex-1 truncate">{e.title}</span><span className="shrink-0 text-[12px] font-normal text-muted">{e.past && <span data-out-of-date className="text-bad">Out of date · </span>}{e.says}</span>
               </button>
               {leave.to?.key === e.key && <div role="alert" className="px-2.5 pb-2 text-[12px] text-ink-2">Your changes to this draft aren't saved.<div className="mt-1 flex gap-1.5"><Button size="sm" variant="danger" onClick={() => leave.go(e)}>Discard them</Button><Button size="sm" variant="ghost" onClick={leave.cancel}>Stay</Button></div></div>}
             </li>
@@ -142,7 +146,7 @@ function PreviewBar() {
 function PublishedBar() {
   const product = useApp((s) => s.product)!, line = useProducts((s) => s.lines.find((l) => l.id === product.at.productId));
   useWorkspace(roleIn);
-  const { busy, error, act } = useAct(), trust = useTrust(), reading = useApp((s) => s.workspace === 'brief'), [copied, setCopied] = useState(false);
+  const { busy, error, act } = useAct(), trust = useTrust(), expiry = useExpiry(), reading = useApp((s) => s.workspace === 'brief'), [copied, setCopied] = useState(false);
   const team = useWorkspace((s) => s.current?.id);
   if (product.kind !== 'published') return null;
   // A public one of another workspace is only read.
@@ -153,10 +157,11 @@ function PublishedBar() {
   return (
     <section aria-label="Published version" className={BAR}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="min-w-0 flex-1 text-ink-2">{changed ? <><b className="font-medium text-ink">Changed on your screen</b> · Nobody else sees this</> : <><b className="font-medium text-ink">Version {at.version}</b>{reading ? ' · What you change stays on your screen' : <> · verified by {at.publishedBy.name} on {day(at.publishedAt)}</>}</>}{gone ? <span className="text-warn"> · Withdrawn: it can't be opened again</span> : live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}</p>
+        <p className="min-w-0 flex-1 text-ink-2">{changed ? <><b className="font-medium text-ink">Changed on your screen</b> · Nobody else sees this</> : <><b className="font-medium text-ink">Version {at.version}</b>{reading ? ' · What you change stays on your screen' : <> · verified by {at.publishedBy.name} on {day(at.publishedAt)}</>}</>}{gone ? <span className="text-warn"> · Withdrawn: it can't be opened again</span> : live && live !== at.version && <span className="text-warn"> · Version {live} is the newest</span>}{expiry.past && <span data-out-of-date className="text-bad"> · {expiredWords(expiry.on!)}</span>}</p>
         <span className="flex flex-wrap items-center gap-2">
           {changed && <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.open', { product: at.productId, version: at.version }))}>Show it as published</Button>}
           {!gone && !LOCAL && <Button size="sm" variant="ghost" title="It opens for the people who may read this" onClick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>}
+          {ours && !gone && iMay('review.record') && (!line?.draft || line.draft.returned) && <Button size="sm" disabled={busy} title="Read the data again, or give a new file, as a draft of the next version" onClick={() => askRefresh(at.productId)}>Refresh data…</Button>}
           {ours && iMay('draft.create') && (line?.draft
             ? <Button size="sm" disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: at.productId }))}>Open the draft of v{line.draft.version}</Button>
             : <Button size="sm" disabled={busy} title="Readers see no change until it is published" onClick={() => void act(() => run('product.nextVersion', {}))}>{busy ? 'Starting it…' : 'Edit in a new version'}</Button>)}
@@ -250,7 +255,7 @@ export function FromWorkspace() {
       {problem && <Problem>{problem}</Problem>}
       {!!(entries.length || connections.length) && (
         <ul className="card divide-y divide-line overflow-hidden">
-          {entries.map((e) => <li key={e.key}><button className={row} disabled={busy} onClick={() => void act(() => openEntry(e))}><span className="min-w-0 flex-1 truncate font-medium">{e.title}</span><span className="text-[12px] text-muted">Data Product · {e.says}</span></button></li>)}
+          {entries.map((e) => <li key={e.key}><button className={row} disabled={busy} onClick={() => void act(() => openEntry(e))}><span className="min-w-0 flex-1 truncate font-medium">{e.title}</span><span className="text-[12px] text-muted">{e.past && <span className="text-bad">Out of date · </span>}Data Product · {e.says}</span></button></li>)}
           {connections.map((c) => (
             <li key={c.id} className="flex items-center">
               {removing === c.id ? (

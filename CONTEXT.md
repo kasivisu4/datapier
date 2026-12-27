@@ -64,6 +64,10 @@ _Avoid_: Widget, card, visual
 A governed number a Domain pack publishes (later also the Brief's Definitions), such as a rate or a total: a name, an aggregate SQL expression over the view, and the Brief fields it rests on. Charts, answers and the model refer to it by name instead of rewriting its formula.
 _Avoid_: Metric, KPI formula
 
+**Shared measure**:
+A Measure an Engineer defines once for a Workspace: a name, a unit, and a formula that is a small structure naming columns, never SQL. A dashboard that uses one, and each Version, holds its own copy, so changing it on the list never changes a published number.
+_Avoid_: Global metric, semantic layer
+
 **Chart spec**:
 What a Tile shows, in DataPier's own small chart language: a mark, which fields go to which channel (x, y, color, facet) with their aggregate, binning or time grain, and any filters. The model and the person write Chart specs; a compiler turns them into a Mosaic spec, choosing axes and readable defaults. Pack charts are Chart specs too.
 _Avoid_: Encoding, chart config, Vega-Lite spec
@@ -202,6 +206,14 @@ _Avoid_: Issue, alert, comment
 **Override**:
 An Owner's decision to publish over an error, with a note that readers see. The Flag stays, marked as overridden.
 _Avoid_: Resolve (the reason is gone), dismiss, ignore
+
+**Data contract**:
+What an Engineer says a Data Product's data has to be like, in this Version and every next one: columns and kinds, missing values, a key, rows and freshness. It holds names and limits, never a value. A break is an error Flag.
+_Avoid_: Schema test, expectation suite, SLA
+
+**Expiry date**:
+The last day the published Version of a Data Product is current. From the next day on readers see it as out of date, and can still read it. Each new Version gets its own, or none.
+_Avoid_: Withdrawn (readers can't open it), TTL
 
 **Cleaning query**:
 An optional `SELECT` over the file, written by an engineer, that gives the rows the Brief's view is made from (the Silver step). It keeps the file's columns. Without one, the Brief's view reads the file.

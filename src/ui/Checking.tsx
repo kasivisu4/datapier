@@ -1,6 +1,6 @@
 // Checking a draft in Build before it is published: each question with its SQL, each piece of writing, and where the
 // data came from. Then the last look, and Approve & Publish.
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { hasChanges, loadProducts, useProducts } from '../app/products';
 import { iMay, useAccount, useWorkspace } from '../app/person';
 import { compileContext, showAnswer, useApp, usePack } from '../app/store';
@@ -13,6 +13,7 @@ import { Button, cx } from './primitives';
 import { blocking, flagsOf } from '../core/flags';
 import { useFlagList } from '../app/governance';
 import { AnswerSource } from './SqlBlock';
+import { ExpiryField } from './Expiry';
 import { useWidth } from './width';
 import { Dialog } from './Dialog';
 import { useReview } from './VersionReview';
@@ -93,7 +94,7 @@ export function DraftChecks() {
         ))}</ul>
       </Card>
       {origin && (origin.address || origin.query || origin.notes) && (
-        <Card title="Where the data came from" says="Only for the people who make and check drafts. Nothing runs this query.">
+        <Card title="Where the data came from" says="Only for the people who make and check drafts. It runs again only if an Engineer refreshes the data.">
           <div className="space-y-2 text-[13px]">
             {origin.address && <p className="break-all font-mono text-[12px]">{origin.address}</p>}
             {origin.query && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-wash px-2.5 py-2 font-mono text-[12px]">{origin.query}</pre>}
@@ -135,6 +136,7 @@ function Question({ id, checks }: { id: string; checks: boolean }) {
 
 export function PublishDialog({ onClose }: { onClose: () => void }) {
   const draft = useDraft()!, { review, problem } = useReview(draft.productId, draft.version, draft.submission?.at), open = useProducts((s) => !!s.lines.find((l) => l.id === draft.productId)?.public), team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, warned = checks.filter((c) => c.status === 'warning'), rows = useApp((s) => s.profile?.rows);
+  const [expires, setExpires] = useState('');
   const { busy, error, act } = useAct(), { flags } = useFlagList(), stops = blocking(flags, draft.version), overridden = flagsOf(flags, draft.version).filter((f) => f.status === 'overridden'), others = flagsOf(flags, draft.version).filter((f) => f.status === 'open' && !stops.includes(f));
   const fourEyes = useWorkspace((s) => !!s.current?.fourEyes), involved = mine(draft.author.userId) || (!!draft.submission && mine(draft.submission.by.userId)), other = fourEyes && involved;
   // An Owner may have made it public since.
@@ -153,7 +155,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={`Approve and publish version ${draft.version}?`} busy={busy} onClose={onClose} actions={<>
       <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={busy || !!waiting.length || !artifact || !!stops.length || other} onClick={() => void act(() => run('product.publish', {})).then((ok) => ok && onClose())}>{busy ? 'Publishing…' : 'Approve & Publish'}</Button>
+      <Button variant="primary" disabled={busy || !!waiting.length || !artifact || !!stops.length || other} onClick={() => void act(() => run('product.publish', expires ? { expiresOn: expires } : {})).then((ok) => ok && onClose())}>{busy ? 'Publishing…' : 'Approve & Publish'}</Button>
     </>}>
       {artifact && <p data-publishing className="mt-2 text-[13px] font-medium">{publishWords({ version: draft.version, audience: open ? 'to the public' : `to ${team}`, artifact, questions: done('question') })}</p>}
       {problem && <Problem>{problem}</Problem>}
@@ -169,6 +171,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
         {warned.map((c) => <li key={c.id} className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-warn">!</span><span className="min-w-0">{c.label}?<span className="block text-[12px] text-muted">{c.detail}</span></span></li>)}
         {wrong.map((l) => <li key={l.id} className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">✕</span><span className="min-w-0">{preflightWords(l)}<span className="block break-words text-[12px] text-muted">{l.items.join(', ')}</span></span></li>)}
       </ul>
+      <div data-expires className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3 text-[13px]"><span><b className="font-medium">Current until</b><span className="block text-[12px] text-muted">Optional. After this day, readers see that it is out of date.</span></span><ExpiryField value={expires} onChange={setExpires} /></div>
       <p className="mt-3 border-t border-line pt-3 text-[13px] leading-[1.55] text-ink-2">{open ? <><b className="font-medium text-ink">This goes to the public.</b> Anyone who signs in to DataPier and has the link</> : `Everyone in ${team}`} will be able to read all {int(rows)} rows of it, under your name. A published version never changes: a mistake is corrected in the next one.</p>
       {other ? null : mine(draft.author.userId) ? <p className="mt-2 text-[13px] text-warn">You made this draft yourself, and readers will be told so. Someone else may see what you missed.</p>
         : draft.submission && mine(draft.submission.by.userId) && <p className="mt-2 text-[13px] text-warn">You submitted this draft yourself, and the sign-off will say so.</p>}

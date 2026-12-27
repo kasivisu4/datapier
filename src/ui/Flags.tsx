@@ -25,6 +25,7 @@ import { Problem, useAct } from './Welcome';
  * | Rows a cleaning query makes twice | Any | A warning. An error over 1% of the rows |
  * | A column with many more missing values than in the last version | 10 percentage points or more | A warning |
  * | A reviewed question that no longer works | Any | An error |
+ * | Data that breaks the [data contract](products#the-data-contract) | Any break | An error |
  *
  * Rows that a confirmed definition leaves out are listed under **Rows kept at each step**, and are not flagged.
  *

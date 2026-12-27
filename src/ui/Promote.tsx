@@ -36,7 +36,7 @@ import { field, linkMuted } from './startStyle';
  */
 
 /** @guide products 5 What is kept with it
- * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them, and DataPier never runs them.
+ * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them. DataPier reads them again only when an Engineer [refreshes the data](products#refresh), after showing them what it will read.
  *
  * Rows from a live ClickHouse connection are copied, so the draft keeps the same numbers whatever happens on the server.
  */

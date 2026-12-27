@@ -817,7 +817,7 @@ export async function setSilver(sql: string | null) {
 }
 
 /** Any change to the Brief rebuilds the view, then everything that reads it. */
-async function refresh(newData = false) {
+export async function refresh(newData = false) {
   await applyBrief(newData);
   await syncViews();
   set((s) => ({ viewVersion: s.viewVersion + 1 }));

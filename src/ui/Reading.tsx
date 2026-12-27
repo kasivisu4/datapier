@@ -12,6 +12,7 @@ import { COMPUTED } from './Blocks';
 import { dashboardFilter } from './Charts';
 import { cx, useDismiss } from './primitives';
 import { SqlBlock } from './SqlBlock';
+import { ExpiredNotice } from './Expiry';
 import { TrustLine, useTrust, VerifiedBy } from './Trust';
 import { int } from './format';
 
@@ -33,6 +34,7 @@ export function ReadingTitle({ takeaway }: { /** As it reads now (ui/takeaways.t
       <h1 data-title className="text-balance font-semibold tracking-[-0.025em]">{header?.title || nameOfFile(fileName)}</h1>
       {takeaway && <p data-lead className="mt-2 text-pretty text-ink-2">{takeaway.text}{takeaway.suggested && <SuggestedMark computed={takeaway.computed} />}</p>}
       <VerifiedBy trust={trust} />
+      <ExpiredNotice />
     </header>
   );
 }

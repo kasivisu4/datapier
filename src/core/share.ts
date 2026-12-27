@@ -12,6 +12,7 @@ import { KPI_DETAIL_IDS } from './kpis';
 import { isNote, MAX_TEXT, TEXT_STYLES, type Layout, type Tile, type TileSource } from './layout';
 import { quoteIdent, type DomainPack } from './pack';
 import { s, type Schema } from './schema';
+import { measureProblem, usedMeasures, type UsedMeasure } from './sharedMeasures';
 import { columnOf } from './chartEdit';
 import { logScales } from './tileFacts';
 import type { Brief, BriefField, DatasetProfile, Source, SavedGrouping } from './types';
@@ -46,6 +47,8 @@ export interface SharedDoc {
   groupings?: SavedGrouping[];
   /** The cleaning query (core/silver.ts). It passes the same guard as any typed SQL before it runs. */
   silver?: string;
+  /** The shared measures it uses, whole, so that it opens without the workspace they are from. */
+  measures?: UsedMeasure[];
   layout: Layout;
 }
 
@@ -66,6 +69,7 @@ export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): Shar
     brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
     ...(doc.brief.silver ? { silver: doc.brief.silver } : {}),
+    ...(doc.brief.measures?.length ? { measures: doc.brief.measures } : {}),
     layout: { ...doc.layout, tiles: doc.layout.tiles.filter((t) => !isNote(t)) },
   };
 }
@@ -188,8 +192,9 @@ const shared = s.object({
   brief: choices,
   groupings,
   silver: s.string({ minLength: 1, maxLength: 20_000 }),
+  measures: usedMeasures,
   layout: layoutOf(tile),
-}, ['groupings', 'silver']);
+}, ['groupings', 'silver', 'measures']);
 
 export function readShare(json: unknown, packIds: readonly string[]): SharedDoc {
   const v = (json as { v?: unknown } | null)?.v;
@@ -206,7 +211,7 @@ export function readShare(json: unknown, packIds: readonly string[]): SharedDoc 
  * The Brief of a share, or of saved metadata, over its data: drafted from that data, then given the choices the
  * share made. A column or option the data doesn't offer is left as drafted.
  */
-export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'> & { silver?: string }, pack: DomainPack, profile: DatasetProfile): Brief {
+export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings' | 'measures'> & { silver?: string }, pack: DomainPack, profile: DatasetProfile): Brief {
   const columns = new Set(profile.columns.map((c) => c.name));
   const roleIds = new Set(pack.roles.map((r) => r.id));
   // A role's value becomes a column name in SQL, and the Brief takes any: only real columns get past here.
@@ -228,6 +233,8 @@ export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'> & { silv
   }
   const groupings = (share.groupings ?? []).filter((g) => columns.has(g.column));
   if (groupings.length) brief = reduceBrief(brief, { type: 'groupings', groupings, by: 'user' });
+  const measures = (share.measures ?? []).filter((m) => !measureProblem(m, profile.columns));
+  if (measures.length) brief = reduceBrief(brief, { type: 'measures', measures, by: 'user' });
   return share.silver ? reduceBrief(brief, { type: 'silver', sql: share.silver, by: 'user' }) : brief;
 }
 

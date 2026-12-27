@@ -8,7 +8,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'measures', 'contracts', 'audit_events'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -53,7 +53,7 @@ describe('What the database lets anyone touch', () => {
   it('a guest may call nothing, and the inner functions can\'t be called', async () => {
     const { rows } = await local.db.query<{ s: string; n: string; anon: boolean; person: boolean }>(`select pronamespace::regnamespace::text as s, proname as n, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as person from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace)`);
     expect(rows.filter((r) => r.anon).map((r) => r.n).sort()).toEqual([]);
-    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_see_flag', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
+    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_see_contract', 'may_see_flag', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
   });
   it('every function that runs with more rights has a fixed search path', async () => {
     const { rows } = await local.db.query(`select proname from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace) and prosecdef and not coalesce(proconfig @> array['search_path=""'], false)`);

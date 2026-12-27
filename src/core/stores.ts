@@ -3,11 +3,13 @@
 // nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
+import type { Contract, HeldContract } from './contract';
 import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
 import type { QuestionSpec } from './questionSpec';
 import type { ActorKind, Role } from './roles';
+import type { MeasureSpec, SharedMeasure } from './sharedMeasures';
 
 /**
  * Why an action was refused. `missing`: it isn't there, or isn't yours to see, and which of the two is not said.
@@ -111,6 +113,8 @@ export interface PublishedVersion extends ProductContent {
   reviews: Review[];
   /** The errors an Owner let it be published with, and why. */
   overrides?: Override[];
+  /** The last day the Data Product is current, as 2027-01-31 (core/expiry.ts). Left out: it doesn't expire. */
+  expiresOn?: string;
 }
 
 /** A line of a version's history: it stays when the version can't be read any more. */
@@ -126,6 +130,8 @@ export interface ProductLine {
   draft?: { version: number; revision: number; submitted: boolean; /** A checker asked for changes, and it wasn't submitted again. */ returned: boolean; author: Person };
   /** How many readers wait for an answer, for who may answer them. Left out: none. */
   questions?: number;
+  /** The last day what is published is current. */
+  expiresOn?: string;
 }
 
 export interface MetadataStore {
@@ -158,6 +164,13 @@ export interface MetadataStore {
   addConnection(ask: Ask, workspaceId: string, connection: Omit<ListedConnection, 'id'>): Promise<{ id: string }>;
   removeConnection(ask: Ask, workspaceId: string, connectionId: string): Promise<void>;
 
+  /** The shared measures, by name, each with the Data Products that use it, as far as you may see them. */
+  listMeasures(workspaceId: string): Promise<SharedMeasure[]>;
+  addMeasure(ask: Ask, workspaceId: string, measure: MeasureSpec): Promise<{ id: string }>;
+  /** `warned`: the Data Products you know use it. Refused, naming them, while there are others. Drafts and versions keep the one they have. */
+  updateMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, measure: MeasureSpec, warned: string[]): Promise<{ revision: number }>;
+  removeMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, warned: string[]): Promise<void>;
+
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
@@ -187,19 +200,26 @@ export interface MetadataStore {
   /** The answer, which the reader who asked sees. With a question spec, it is worked out again on every version. */
   answerQuestion(ask: Ask, flagId: string, answer: { text: string; question?: QuestionSpec }): Promise<void>;
 
+  /** What its data has to be like, or null. For who may read one of its drafts or versions as it was reviewed. */
+  getContract(productId: string): Promise<HeldContract | null>;
+  /** `seen`: the revision you last saw, 0 for none. Null takes the contract away. */
+  setContract(ask: Ask, productId: string, contract: Contract | null, seen: number): Promise<void>;
+
   /** The newest version you have seen of a product, or null. Only you can ask, and it isn't in the audit log. */
   lastSeen(productId: string): Promise<number | null>;
   /** You have seen this version. It never goes back. */
   markSeen(productId: string, version: number): Promise<void>;
 
-  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. */
-  publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
+  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. The day the last version expired on doesn't stay: `expiresOn` is this one's. */
+  publish(ask: Ask, at: DraftAt, expiresOn?: string): Promise<{ version: number }>;
   /** The newest version that can be read, or this one. */
   getPublished(productId: string, version?: number): Promise<PublishedVersion>;
   /** Readers get the one before, if there is one. */
   withdraw(ask: Ask, productId: string, version: number): Promise<void>;
   /** Deletes a version's data and its SQL for good. The sign-off and the hashes stay. A file another version uses is kept, and counted. */
   purge(ask: Ask, productId: string, version: number): Promise<{ files: number; filesKept: number }>;
+  /** The last day what is published is current, or null for no such day. */
+  setExpiry(ask: Ask, productId: string, on: string | null): Promise<void>;
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
 
@@ -258,7 +278,7 @@ function seen({ metadata: m, snapshots }: ProductContent, { kind, item }: Review
   if (kind === 'definition') return JSON.stringify([m.brief.find((f) => f.id === item) ?? null, data]);
   const it = kind === 'question' ? m.questions.find((q) => q.id === item) : item === 'header' ? m.layout.header : m.layout.tiles.find((t) => t.id === item);
   // Its numbers follow the definitions, and words about a dashboard follow its filters.
-  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null]);
+  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null, m.measures ?? null]);
 }
 
 /** The checks that still hold after a change. */

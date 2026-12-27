@@ -763,6 +763,136 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: shared measures`, () => {
+    const late = { name: 'Late rate', unit: '%' as const, formula: { top: { aggregate: 'count' as const, where: { column: 'region', is: ['north'] } }, per: { aggregate: 'count' as const } } };
+    const using = (id: string, revision = 1) => doc((m) => { m.measures = [{ ...late, id, revision }]; });
+
+    it('are defined by an engineer, and read by everyone in the workspace', async () => {
+      const t = await team(make);
+      await fails(t.analyst.metadata.addMeasure(ask(), t.ws, late), 'refused');
+      await fails(t.owner.metadata.addMeasure(ask('agent'), t.ws, late), 'refused');
+      const { id } = await t.engineer.metadata.addMeasure(ask(), t.ws, { ...late, name: '  Late rate ', about: ' ' });
+      expect(await t.viewer.metadata.listMeasures(t.ws)).toEqual([{ ...late, id, revision: 1, by: t.whom('engineer'), at: expect.any(String), usedBy: [] }]);
+      await fails(t.outsider.metadata.listMeasures(t.ws), 'missing');
+      await fails(t.outsider.metadata.addMeasure(ask(), t.ws, late), 'missing');
+      await fails(t.engineer.metadata.addMeasure(ask(), t.ws, { ...late, name: 'late RATE' }), 'conflict');
+    });
+    it('hold a formula that names columns, and never SQL or a half of one', async () => {
+      const t = await team(make), add = (m: object) => t.engineer.metadata.addMeasure(ask(), t.ws, { ...late, ...m });
+      await fails(add({ sql: 'select 1' }), 'invalid');
+      await fails(add({ name: ' ' }), 'invalid');
+      await fails(add({ formula: { top: { aggregate: 'count' } } }), 'invalid');
+      await fails(add({ unit: 'number', formula: { top: { aggregate: 'sum' } } }), 'invalid');
+      await fails(add({ unit: 'number', formula: { top: { aggregate: 'count', where: { column: 'region', is: [] } } } }), 'invalid');
+      expect(await t.engineer.metadata.listMeasures(t.ws)).toEqual([]);
+    });
+    it('are changed only once the person knows which Data Products use them, and those keep the one they have', async () => {
+      const t = await team(make), { id } = await t.engineer.metadata.addMeasure(ask(), t.ws, late), at = { id, revision: 1 }, next = { ...late, name: 'Delayed rate' };
+      const v1 = await t.draft(await t.content(using(id)));
+      await t.publish(v1);
+      await t.draft(await t.content(using(id), 'region\nsouth'), t.analyst, v1.productId);
+      const uses = (await t.engineer.metadata.listMeasures(t.ws))[0].usedBy;
+      expect(uses).toEqual([{ productId: v1.productId, title: 'Orders', published: { version: 1, revision: 1 }, draft: { version: 2, revision: 1 } }]);
+      // Someone who can't read the draft sees only what is published.
+      expect((await t.viewer.metadata.listMeasures(t.ws))[0].usedBy).toEqual([{ productId: v1.productId, title: 'Orders', published: { version: 1, revision: 1 } }]);
+      await fails(t.engineer.metadata.updateMeasure(ask(), t.ws, at, next, []), 'conflict');
+      await fails(t.engineer.metadata.removeMeasure(ask(), t.ws, at, []), 'conflict');
+      await fails(t.analyst.metadata.updateMeasure(ask(), t.ws, at, next, [v1.productId]), 'refused');
+      expect(await t.engineer.metadata.updateMeasure(ask(), t.ws, at, next, [v1.productId])).toEqual({ revision: 2 });
+      await fails(t.engineer.metadata.updateMeasure(ask(), t.ws, at, next, [v1.productId]), 'conflict');
+      expect((await t.viewer.metadata.listMeasures(t.ws))[0]).toMatchObject({ name: 'Delayed rate', revision: 2 });
+      expect((await t.viewer.metadata.getPublished(v1.productId)).metadata.measures).toEqual([{ ...late, id, revision: 1 }]);
+      await t.engineer.metadata.removeMeasure(ask(), t.ws, { id, revision: 2 }, [v1.productId]);
+      expect(await t.viewer.metadata.listMeasures(t.ws)).toEqual([]);
+      await fails(t.engineer.metadata.removeMeasure(ask(), t.ws, { id, revision: 2 }, []), 'missing');
+      expect((await t.events()).filter((e) => e.action.startsWith('measure.')).map((e) => [e.action, e.target.kind, e.details])).toEqual([['measure.add', 'measure', {}], ['measure.change', 'measure', { revision: 2, products: 1 }], ['measure.remove', 'measure', { products: 1 }]]);
+    });
+    it('in a draft drop the checks of its questions when they change, and not those of its definitions', async () => {
+      const t = await team(make), given = await t.content(using(uuid('m'))), at = await t.draft(given), m = t.engineer.metadata;
+      await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); await m.recordReview(ask(), at, { kind: 'definition', item: 'category' }, true);
+      await t.analyst.metadata.saveDraft(ask(), at, { ...given, metadata: using(uuid('m'), 2) });
+      expect((await m.getDraft(at.productId)).reviews.map((r) => r.kind)).toEqual(['definition']);
+    });
+  });
+
+  describe(`${name}: data contracts`, () => {
+    const contract = { columns: [{ name: 'region', kind: 'text' as const, missing: 0 }], key: ['region'], rows: { min: 1 }, fresh: { days: 30 } };
+
+    it('are set by an engineer, and read by who may read what was reviewed', async () => {
+      const t = await team(make), { productId } = await t.draft(), m = t.engineer.metadata;
+      expect(await m.getContract(productId)).toBeNull();
+      await fails(t.analyst.metadata.setContract(ask(), productId, contract, 0), 'refused');
+      await fails(t.owner.metadata.setContract(ask('agent'), productId, contract, 0), 'refused');
+      await m.setContract(ask(), productId, contract, 0);
+      const held = { contract, revision: 1, by: t.whom('engineer'), at: expect.any(String) };
+      expect(await m.getContract(productId)).toEqual(held);
+      expect(await t.analyst.metadata.getContract(productId)).toEqual(held);
+      for (const who of [t.viewer, t.other, t.outsider]) { await fails(who.metadata.getContract(productId), 'missing'); }
+      await fails(t.outsider.metadata.setContract(ask(), productId, contract, 1), 'missing');
+    });
+    it('are never written over unseen, and can be taken away', async () => {
+      const t = await team(make), { productId } = await t.draft(), m = t.engineer.metadata;
+      await m.setContract(ask(), productId, contract, 0);
+      await fails(t.owner.metadata.setContract(ask(), productId, contract, 0), 'conflict');
+      await m.setContract(ask(), productId, { columns: [], rows: { max: 9 } }, 1);
+      expect(await m.getContract(productId)).toMatchObject({ contract: { columns: [], rows: { max: 9 } }, revision: 2 });
+      await m.setContract(ask(), productId, null, 2);
+      expect(await m.getContract(productId)).toBeNull();
+      await fails(m.setContract(ask(), productId, null, 0), 'missing');
+      expect((await t.events()).filter((e) => e.action.startsWith('contract.')).map((e) => [e.action, e.target, e.details])).toEqual([
+        ['contract.set', { kind: 'product', id: productId }, { revision: 1, columns: 1 }], ['contract.set', { kind: 'product', id: productId }, { revision: 2, columns: 0 }], ['contract.remove', { kind: 'product', id: productId }, {}]]);
+    });
+    it('hold names and limits only, and don\'t contradict themselves', async () => {
+      const t = await team(make), { productId } = await t.draft();
+      for (const bad of [{ ...contract, rowsSeen: [['north']] }, { ...contract, key: ['other'] }, { ...contract, key: [] }, { ...contract, rows: {} }, { ...contract, rows: { min: 3, max: 2 } }, { ...contract, fresh: { days: 1, column: 'region' } }, { columns: [] }, { columns: [contract.columns[0], contract.columns[0]] }]) {
+        await fails(t.engineer.metadata.setContract(ask(), productId, bad as never, 0), 'invalid');
+      }
+      expect(await t.engineer.metadata.getContract(productId)).toBeNull();
+    });
+    it('raise errors that keep a version from being published, until an Owner overrides them', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      await t.analyst.metadata.submitForReview(ask(), at, review(await m.getDraft(at.productId), undefined, [{ kind: 'contract', item: 'rows', severity: 'error', title: 'Contract: the data has only 1 row' }]));
+      await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true);
+      await fails(m.publish(ask(), at), 'invalid');
+      const [f] = await m.listFlags(at.productId);
+      expect(f).toMatchObject({ source: 'check', kind: 'contract', item: 'rows' });
+      await t.owner.metadata.overrideFlag(ask(), f.id, 'It is a small month.');
+      expect(await m.publish(ask(), at)).toEqual({ version: 1 });
+    });
+  });
+
+  describe(`${name}: the expiry date`, () => {
+    it('is set by an engineer on what is published, and every reader sees it', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata, on = '2027-01-31';
+      await fails(m.setExpiry(ask(), at.productId, on), 'invalid');
+      await t.publish(at);
+      expect((await t.viewer.metadata.getPublished(at.productId)).expiresOn).toBeUndefined();
+      await fails(t.analyst.metadata.setExpiry(ask(), at.productId, on), 'refused');
+      await fails(t.owner.metadata.setExpiry(ask('agent'), at.productId, on), 'refused');
+      await fails(t.outsider.metadata.setExpiry(ask(), at.productId, on), 'missing');
+      for (const bad of ['2027-02-30', 'tomorrow', '1999-01-01', '2027-1-1']) await fails(m.setExpiry(ask(), at.productId, bad), 'invalid');
+      await m.setExpiry(ask(), at.productId, on);
+      await fails(m.setExpiry(ask(), at.productId, on), 'conflict');
+      expect((await t.viewer.metadata.getPublished(at.productId)).expiresOn).toBe(on);
+      expect((await t.viewer.metadata.listProducts(t.ws))[0].expiresOn).toBe(on);
+      await m.setExpiry(ask(), at.productId, null);
+      expect((await t.viewer.metadata.listProducts(t.ws))[0].expiresOn).toBeUndefined();
+      expect((await t.events()).filter((e) => e.action === 'product.expiry').map((e) => e.details)).toEqual([{ on }, {}]);
+    });
+    it('is of one version: the next is published with its own, or none', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      const publish = async (d: DraftAt, on?: string) => { await t.submit(d); await m.recordReview(ask(), d, { kind: 'question', item: 'q1' }, true); return m.publish(ask(), d, on); };
+      await fails(publish(at, '2027-02-30'), 'invalid');
+      expect(await m.publish(ask(), at, '2027-01-31')).toEqual({ version: 1 });
+      expect((await m.getPublished(at.productId)).expiresOn).toBe('2027-01-31');
+      const next = await t.draft(await t.content(doc(), 'region\nsouth'), t.analyst, at.productId);
+      expect((await m.listProducts(t.ws))[0].expiresOn).toBe('2027-01-31');
+      await publish(next);
+      expect((await m.getPublished(at.productId)).expiresOn).toBeUndefined();
+      expect((await t.events()).filter((e) => e.action === 'version.publish').map((e) => e.details.expires)).toEqual(['2027-01-31', undefined]);
+    });
+  });
+
   describe(`${name}: the audit log`, () => {
     it('has one event for each action, numbered without a gap, with who, their role then and the request', async () => {
       const t = await team(make), at = await t.draft();

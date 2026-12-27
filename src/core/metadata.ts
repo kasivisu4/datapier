@@ -6,6 +6,7 @@ import { isBlock, isNote, MAX_TEXT, TEXT_STYLES, type BlockSource, type Layout, 
 import { QUESTION_MARKS, staysHere, type QuestionSpec } from './questionSpec';
 import { s, type Schema } from './schema';
 import { channel, choices, choicesOf, columnType, filter, groupings, layoutOf, only, patch, sharedColumns, specSources, takeaway, text, type SharedColumn, type SharedField } from './share';
+import { usedMeasures, type UsedMeasure } from './sharedMeasures';
 import { MAX_SILVER } from './silver';
 import type { SavedGrouping } from './types';
 
@@ -23,7 +24,7 @@ export interface MadeWith { format: number; compiler: number; pack: { id: string
 export const PULLED_FROM = ['file', 'link', 'clickhouse', 'share', 'product'] as const;
 export interface Pulled { from: (typeof PULLED_FROM)[number]; /** When its rows were read. */ at: string; /** How many rows there were, when only the first ones were taken. */ totalRows?: number }
 
-/** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and nothing runs the query. */
+/** Where exactly the data came from, and notes someone sent along. For engineers: readers and the audit log never get it, and the query runs again only when an Engineer refreshes the product, after seeing it. */
 export interface Origin { address?: string; query?: string; notes?: string; /** The columns someone left out, for who checks it: never a value or a type. */ leftOut?: LeftOutColumn[] }
 /** `personal`: it may say who someone is. */
 export interface LeftOutColumn { name: string; personal?: true }
@@ -49,6 +50,8 @@ export interface ProductMetadata {
   groupings?: SavedGrouping[];
   /** The cleaning query between the data and the Brief's view. The one SQL kept here: a reader's browser runs it on the published data, after the same guard as any typed SQL (ADR 0004). */
   silver?: string;
+  /** The workspace's shared measures it uses, each as it was then: a change to one never reaches what is published. */
+  measures?: UsedMeasure[];
   layout: Omit<Layout, 'tiles'> & { tiles: MetaTile[] };
   questions: MetaQuestion[];
 }
@@ -93,9 +96,10 @@ const metadata = s.object({
   brief: choices,
   groupings,
   silver: s.string({ minLength: 1, maxLength: MAX_SILVER }),
+  measures: usedMeasures,
   layout: layoutOf(tile),
   questions: s.array(question, { maxItems: 200 }),
-}, ['groupings', 'silver']);
+}, ['groupings', 'silver', 'measures']);
 
 /** The same schema as JSON, for the database to check by (supabase/migrations). */
 export const METADATA_SCHEMA = metadata.json;
@@ -157,6 +161,7 @@ export function toMetadata({ made, dataset, doc, tiles, questions = [] }: { made
     brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
     ...(doc.brief.silver ? { silver: doc.brief.silver } : {}),
+    ...(doc.brief.measures?.length ? { measures: doc.brief.measures } : {}),
     layout: { ...doc.layout, tiles: kept },
     questions: questions.map(({ id, question, title, chart, explanation }) => ({ id, datasetId: dataset.id, question, title, chart, explanation })),
   };

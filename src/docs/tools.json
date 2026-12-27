@@ -3723,6 +3723,35 @@
       }
     },
     {
+      "id": "product.refresh",
+      "group": "product",
+      "summary": "Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "from"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "source",
+              "file"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "product.nextVersion",
       "group": "product",
       "summary": "Start a draft of the next version from the published one that is open. Readers see no change until it is published.",
@@ -3835,7 +3864,7 @@
     {
       "id": "product.publish",
       "group": "product",
-      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.",
+      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3843,7 +3872,37 @@
         "type": "object",
         "additionalProperties": false,
         "required": [],
-        "properties": {}
+        "properties": {
+          "expiresOn": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
+      }
+    },
+    {
+      "id": "product.expiry",
+      "group": "product",
+      "summary": "Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "on": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
       }
     },
     {
@@ -4009,6 +4068,359 @@
             "description": "One of those dashboard.read lists"
           }
         }
+      }
+    },
+    {
+      "id": "measure.define",
+      "group": "product",
+      "summary": "Define a measure for every Data Product of the workspace, or with `id` change one. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "unit",
+              "formula"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "count",
+                  "%"
+                ]
+              },
+              "formula": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "top"
+                ],
+                "properties": {
+                  "top": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "per": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.delete",
+      "group": "product",
+      "summary": "Take a measure off the workspace's list. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.use",
+      "group": "product",
+      "summary": "Use a shared measure on the dashboard that is open: among its headline numbers, and in charts and questions. When it has an older one, take the newer.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.drop",
+      "group": "product",
+      "summary": "Stop using a shared measure on the dashboard that is open. Refused while a chart or question needs it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "contract.set",
+      "group": "product",
+      "summary": "Say what the data of the open Data Product has to be like, now and in every next version: its columns, key, missing values, rows and how new it is. Each break is an error that stops publishing.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contract"
+        ],
+        "properties": {
+          "contract": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "columns"
+            ],
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "kind"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "number",
+                        "date",
+                        "text",
+                        "other"
+                      ]
+                    },
+                    "missing": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  }
+                },
+                "maxItems": 5000
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "maxItems": 10
+              },
+              "rows": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  }
+                }
+              },
+              "fresh": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "days"
+                ],
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "contract.remove",
+      "group": "product",
+      "summary": "Take the data contract of the open Data Product away. Its next versions are no longer checked against it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
       }
     },
     {

@@ -70,6 +70,11 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     addConnection: (ask, workspace, { name, url }) => act('add_connection', ask, { workspace, name, url }),
     removeConnection: (ask, workspace, connection) => act('remove_connection', ask, { workspace, connection }),
 
+    listMeasures: (workspace) => rpc('list_measures', { workspace }),
+    addMeasure: (ask, workspace, measure) => act('add_measure', ask, { workspace, measure }),
+    updateMeasure: (ask, workspace, { id, revision }, measure, warned) => act('update_measure', ask, { workspace, id, revision, measure, warned }),
+    removeMeasure: (ask, workspace, { id, revision }, warned) => act('remove_measure', ask, { workspace, id, revision, warned }),
+
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {
       const made = await act<{ productId: string; revision: number; version: number }>('create_draft', ask, { workspace, ...content(given), ...(product ? { product } : {}) });
@@ -97,10 +102,12 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     overrideFlag: (ask, flag, note) => act('override_flag', ask, { flag, note }),
     sendQuestion: (ask, product, version, question) => act('send_question', ask, { product, version, question }),
     answerQuestion: (ask, flag, { text, question }) => act('answer_question', ask, { flag, answer: text, ...(question ? { question } : {}) }),
+    getContract: (product) => rpc('get_contract', { product }),
+    setContract: (ask, product, contract, seen) => act('set_contract', ask, { product, contract, seen }),
     lastSeen: (product) => rpc('last_seen', { product }),
     markSeen: (product, version) => rpc('mark_seen', { product, version }),
 
-    publish: (ask, { productId, revision }) => act('publish_draft', ask, { product: productId, revision }),
+    publish: (ask, { productId, revision }, expires) => act('publish_draft', ask, { product: productId, revision, ...(expires === undefined ? {} : { expires }) }),
     getPublished: async (product, version) => known(await rpc('get_published', { product, ...(version === undefined ? {} : { wanted: version }) })),
     withdraw: (ask, product, version) => act('withdraw_version', ask, { product, version }),
     async purge(ask, product, version) {
@@ -108,6 +115,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(workspaceId, loose);
       return done;
     },
+    setExpiry: (ask, product, expires) => act('set_expiry', ask, { product, expires }),
     setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
 
     auditLog: (workspace, { after = 0, before, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit, ...(before === undefined ? {} : { before }) }),

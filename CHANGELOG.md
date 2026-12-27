@@ -11,6 +11,10 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Shared measures.** An Engineer defines a number once for the workspace, such as a late rate, in Build under **Review**, and any dashboard can use it: as a headline number, in charts and in questions. DataPier names the Data Products that use a measure before anyone changes or deletes it. Each version keeps the measure as it was, so a published number never changes by itself.
+- **Data contracts.** An Engineer says in Build what a Data Product's data has to be like: its columns and their kinds, how much may be missing, the key that is different on every row, the least and most rows, and how new it is. DataPier suggests one from the data. It is checked on every refresh, on submitting and again on publishing, and each break is an error under **Flags**.
+- **Refresh data.** On a published Data Product, an Engineer clicks **Refresh data…** to read its link or ClickHouse query again, after seeing it, or gives a new file. DataPier makes a draft of the next version with the same charts, questions and definitions, runs the checks, the data contract and the reviewed questions, and shows what differs from the published version. A missing column stops it, and nothing is stored. A person still publishes it. The Tool is `product.refresh`.
+- **Expiry dates.** An Engineer can say until when a Data Product is current, when publishing it or later in Build. The data contract suggests a day. After it, Brief says **Out of date** in the list, over the dashboard and beside every answer.
 - **Flags.** An open error keeps a draft from being published. DataPier raises them itself for rows left out that no confirmed definition explains (over 5% is an error, less is a warning), rows the cleaning query repeats (over 1% is an error), a column that misses 10 points more than in the last version, and a reviewed question that no longer runs. An Engineer can raise one too. A model can suggest flags, marked as such, and those never stop a version.
 - **Override, with a note.** An Owner can publish over an error by writing why. Readers see the note with the version, and the audit log records that it was done.
 - **A cleaning query**, if you want one, in Build under **Review**: a `SELECT` over the file whose rows the charts then use. DataPier shows how many rows are left after each step, and **Show the rows left out** opens them in SQL.
@@ -82,6 +86,8 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **Build shows personal data.** **Schema** and **Review** mark each column that may say who someone is (**PII**), and in a draft or a version name the ones left out when it was promoted. Such a column is no longer the main category or measure unless someone chooses it.
+- **Build counts different values exactly** on data below 100,000 rows, so **Schema** and the checks agree: 180 different ticket IDs are 180, not 175. On larger data the number is an estimate, and says so with `~`.
 - **When the model fails, the reply says what to do**, such as "The model isn't loaded in LM Studio. Load it or pick another model.", with **Retry** under it. The server's own words are under **Why**. A model that isn't loaded is no longer asked again in a reply format LM Studio refuses, which hid the real reason, and a server that takes neither JSON format is asked in words.
 - **The first dashboard is about what the data is about.** With no model connected, the main measure is money, a duration or another amount that is filled in, such as `mrr_usd` or `resolution_hours`, before a score only some rows have, such as `nps_score`.
 - After adding a chart, the reply no longer says that the same chart was already on the dashboard, or that the new one has to be checked.

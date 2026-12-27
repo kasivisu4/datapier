@@ -53,7 +53,7 @@ export function describeForModel(profile: DatasetProfile, opts: { trust: Trust; 
   const withValues = opts.trust === 'local' || opts.shareValues;
   const lines = profile.columns.map((c) => {
     if (!withValues) return `- ${c.name} (${c.type})`;
-    const bits = [`${c.nullPct.toFixed(1)}% null`, `~${c.distinct} distinct`];
+    const bits = [`${c.nullPct.toFixed(1)}% null`, `${c.approx ? '~' : ''}${c.distinct} distinct`];
     if (c.min != null) bits.push(`min ${c.min}`, `max ${c.max}`);
     if (c.top?.length) bits.push(`top: ${c.top.slice(0, 5).map((t) => `"${t.value}"`).join(', ')}`);
     return `- ${c.name} (${c.type}): ${bits.join('; ')}`;

@@ -5,7 +5,7 @@ import { ACTOR_KINDS, ROLES, type ActorKind, type Role } from './roles';
 import { s, type Schema } from './schema';
 
 /** What was acted on. */
-export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'product', 'version'] as const;
+export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'measure', 'product', 'version'] as const;
 export interface AuditTarget { kind: (typeof TARGET_KINDS)[number]; id: string; /** The number of the version. */ version?: number }
 
 export interface AuditEvent {
@@ -52,6 +52,10 @@ const DETAILS = {
   'work.delete': s.object({}),
   'connection.add': s.object({}),
   'connection.remove': s.object({}),
+  'measure.add': s.object({}),
+  /** `products`: how many Data Products used it then, which the person was warned of. */
+  'measure.change': s.object({ revision: count, products: count }),
+  'measure.remove': s.object({ products: count }),
   'draft.create': s.object(held),
   'draft.save': s.object({ ...held, checksDropped: count }),
   /** `releaseNote`: whether there is one. What it says is in the sign-off. */
@@ -65,9 +69,13 @@ const DETAILS = {
   'flag.override': s.object({ flag: id, kind: s.oneOf(FLAG_KINDS) }),
   'question.send': s.object({ flag: id }),
   'question.answer': s.object({ flag: id, /** With a chart that is worked out again on each version. */ chart: yes }),
-  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count }),
+  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count, /** The last day it is current. */ expires: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['expires']),
   'version.withdraw': s.object({}),
   'version.purge': s.object({ files: count, filesKept: count }),
+  'contract.set': s.object({ revision: count, columns: count }),
+  'contract.remove': s.object({}),
+  /** Without `on`, it no longer expires. */
+  'product.expiry': s.object({ on: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['on']),
   'product.public': s.object({ public: yes }),
 } as const;
 export type AuditAction = keyof typeof DETAILS;

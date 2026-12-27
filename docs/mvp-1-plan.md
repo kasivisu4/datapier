@@ -601,10 +601,10 @@ For: Engineer and Executive (G2, G1).
 
 Then the data layer, in this order:
 
-- [ ] **(new)** **Measures** the team defines once: name, formula and unit, confirmed by a person and reused across products. Each version keeps its own copy, so a later change never alters published numbers
-- [ ] **(new)** **Data contract** per product: columns and types, the unique key, allowed missing values and how long the data stays current. A model may suggest it; an engineer confirms it. A break is an error flag
-- [ ] **(new)** **One-click refresh:** pulls the source again with the engineer's own sign-in (or asks for the new file), checks the contract, reruns the reviewed questions and makes a draft. A person still publishes it
-- [ ] **(new)** **Expiry date** from the contract. After it, every answer says the data is out of date, and the engineer sees it in Build
+- [x] **(new)** **Measures** the team defines once: name, formula and unit, confirmed by a person and reused across products. Each version keeps its own copy, so a later change never alters published numbers
+- [x] **(new)** **Data contract** per product: columns and types, the unique key, allowed missing values and how long the data stays current. A model may suggest it; an engineer confirms it. A break is an error flag
+- [x] **(new)** **One-click refresh:** pulls the source again with the engineer's own sign-in (or asks for the new file), checks the contract, reruns the reviewed questions and makes a draft. A person still publishes it
+- [x] **(new)** **Expiry date** from the contract. After it, every answer says the data is out of date, and the engineer sees it in Build
 
 **Done when:** a 6% unexplained drop blocks publishing, a 3.6% one warns, and an override shows its note. A question sent by a reader comes back to them answered. Two products share one measure, a refresh with a missing column is blocked, and an expired product says so to its readers.
 

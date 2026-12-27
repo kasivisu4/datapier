@@ -43,6 +43,7 @@ node .claude/skills/verify-datapier/drive.mjs people
 node .claude/skills/verify-datapier/drive.mjs products
 node .claude/skills/verify-datapier/drive.mjs publish
 node .claude/skills/verify-datapier/drive.mjs govern
+node .claude/skills/verify-datapier/drive.mjs datalayer
 node .claude/skills/verify-datapier/drive.mjs read
 node .claude/skills/verify-datapier/drive.mjs own
 node .claude/skills/verify-datapier/drive.mjs story [--dark]
@@ -67,6 +68,7 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `products` promotes the sample, reads the uploaded file for columns that were left out, and opens, changes, submits and deletes the draft. Use it after changing `spec/promote.ts`, `app/products.ts`, `ui/Promote.tsx`, `ui/Product.tsx` or a migration.
 - `publish` keeps a question, submits a draft, sends it back with a note, opens it in Explore, promotes corrected data in its place and submits it again, checks and previews it, publishes it, looks at it read-only in Build, and makes the next version on the same data and on new data. Use it after changing `ui/Checking.tsx`, `ui/VersionReview.tsx` or `core/reviewArtifact.ts` as well.
 - `govern` writes a cleaning query, is stopped by its flags, overrides them as an Owner, requires a different reviewer, sends a reader's question to Build and back, shows what is new since a visit, and exports the compliance packet. Use it after changing `core/flags.ts`, `core/silver.ts`, `core/packet.ts`, `engine/cleaning.ts`, `app/governance.ts` or `ui/Flags.tsx`.
+- `datalayer` checks the PII marks and counted or estimated distinct values in Build, a shared measure, a data contract, an expiry date, and Refresh from a new file and from a link. Refresh from ClickHouse needs a server and isn't driven. Use it after changing `app/refresh.ts`, `app/contracts.ts`, `app/measures.ts`, `app/expiry.ts`, `core/distinct.ts`, `core/personal.ts` or their screens.
 - `read` opens a published version as a Viewer without a model, and checks its numbers, its trust lines, its link, and that an altered file isn't opened.
 - `own` is an Owner's side: going public, withdrawing, deleting data, the audit log and deleting the workspace, each refused to the other roles.
 - `demo` is the app without an account, from the sign-in screen to a published dashboard, and checks that nothing reaches the project and that leaving asks first.

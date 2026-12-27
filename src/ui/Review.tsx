@@ -11,10 +11,15 @@ import { isChecked, stateOf, useLast } from '../app/products';
 import type { DefinitionState } from '../core/flags';
 import { RaiseFlag, ReaderQuestions, VersionFlags } from './Flags';
 import { openInSql } from './openInSql';
+import { PersonalNote } from './Personal';
+import { ExpiryCard } from './Expiry';
+import { DataContract } from './Contract';
+import { SharedMeasures } from './SharedMeasures';
 import { RowsKept } from './RowsKept';
 import { assumedWords, isAssumed } from '../core/brief';
 import { CheckIt, DraftChecks, useChecks } from './Checking';
 import { ReviewOfVersion } from './VersionReview';
+import { Refreshed } from './Refresh';
 import { Button, cx } from './primitives';
 import { int } from './format';
 
@@ -58,6 +63,7 @@ export function ReviewPanel() {
   return (
     <div className="space-y-4">
       {product?.kind === 'published' && <p data-read-only className="text-[13px] text-ink-2">Version {product.at.version} is published, so nothing here can be changed. To correct it, click <b className="font-medium text-ink">Edit in a new version</b>.</p>}
+      <Refreshed />
       <ReviewOfVersion />
       <section aria-label="Datasets" className="card flex items-center gap-6 px-4 py-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-3">
         <div className="w-40 shrink-0">
@@ -71,6 +77,7 @@ export function ReviewPanel() {
           </div>
           {checks.length > 0 && <CheckState failed={failed} warned={warned} />}
         </div>
+        <PersonalNote className="min-w-0 flex-1" />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -83,6 +90,10 @@ export function ReviewPanel() {
           </p>
         </Section>
       </div>
+
+      <SharedMeasures />
+      <DataContract />
+      <ExpiryCard />
 
       <Section title="3. Flags">
         {product && <div className="mb-3"><VersionFlags /></div>}

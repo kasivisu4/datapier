@@ -73,9 +73,10 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => <d
 const some = (n: number, one: string) => `${int(n)} ${one}${n === 1 ? '' : 's'}`;
 const FROM = { file: 'a file', link: 'a link', clickhouse: 'ClickHouse', share: 'a share link', product: 'a Data Product' } as const;
 
-function Changed({ since: x }: { since: Since }) {
+export function Changed({ since: x }: { since: Since }) {
   const parts: [string, string[]][] = [
     ['Columns added', x.columns.added], ['Columns removed', x.columns.removed], ['Definitions changed', x.definitions],
+    ['Shared measures added', x.measures?.added ?? []], ['Shared measures removed', x.measures?.removed ?? []], ['Shared measures changed', x.measures?.changed ?? []],
     ['Charts added', x.charts.added], ['Charts removed', x.charts.removed], ['Charts changed', x.charts.changed],
     ['Questions added', x.questions.added], ['Questions removed', x.questions.removed], ['Questions changed', x.questions.changed],
     ['Texts added', x.words.added], ['Texts removed', x.words.removed], ['Texts changed', x.words.changed],

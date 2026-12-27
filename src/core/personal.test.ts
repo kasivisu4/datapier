@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mayIdentify } from './personal';
+import { leftOutPersonal, mayIdentify, personalIn } from './personal';
 
 const why = (name: string, more = {}) => mayIdentify({ name, ...more });
 
@@ -17,5 +17,9 @@ describe('Columns that may say who someone is', () => {
     expect(why('ref', { max: '078-05-1120' })).toBe('an official ID');
     expect(why('period', { min: '2024-01-01', max: '2024-12-31' })).toBeNull();
     expect(why('amount', { min: '1000000', max: '4155550100' })).toBeNull();
+  });
+  it('lists the ones in some data, with the ones someone was told of, and the ones left out', () => {
+    expect([...personalIn([{ name: 'ticket_id' }, { name: 'agent_email' }, { name: 'code' }], [{ name: 'code', personal: true }])]).toEqual([['agent_email', 'an email address'], ['code', 'about one person']]);
+    expect(leftOutPersonal([{ name: 'notes' }, { name: 'ref', personal: true }, { name: 'customer_email' }]).map((c) => c.name)).toEqual(['ref', 'customer_email']);
   });
 });

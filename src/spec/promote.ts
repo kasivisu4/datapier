@@ -10,6 +10,7 @@ import { readMetadata, toMetadata, type LeftOut, type MadeWith, type MetaDataset
 import type { DomainPack } from '../core/pack';
 import { mayIdentify } from '../core/personal';
 import { staysHere, type QuestionSpec } from '../core/questionSpec';
+import { columnsOf as columnsOfMeasure } from '../core/sharedMeasures';
 import { semanticTypes } from '../core/semantic';
 import { briefFrom } from '../core/share';
 import type { Brief, DatasetProfile } from '../core/types';
@@ -158,6 +159,7 @@ export function promote(from: Dashboard, chosen: Chosen, { made, name, columns, 
     ...doc.brief,
     fields: Object.fromEntries(Object.entries(doc.brief.fields).map(([id, f]) => [id, f.kind === 'role' && f.value !== null && gone.has(f.value) ? { ...f, value: null, status: 'assumed' as const } : f])),
     groupings: doc.brief.groupings?.filter((g) => !gone.has(g.column)),
+    measures: doc.brief.measures?.filter((m) => !columnsOfMeasure(m).some((c) => gone.has(c))),
   };
   const dataset: MetaDataset = { id: 'main', name: name.slice(0, 200), columns: columns.filter((c) => ticked.has(c.name)).map((c) => ({ ...c, ...(personal.has(c.name) ? { personal: true as const } : {}) })), ...(pulled ? { pulled } : {}) };
   if (dataset.columns.length !== ticked.size) throw new PromoteError('The data has changed since you chose its columns. Start again.');
@@ -200,6 +202,8 @@ export function renew(old: ProductMetadata, { pack, profile }: Pick<Dashboard, '
   };
   const read = briefFrom(next, pack, { ...profile, columns: profile.columns.filter((c) => main.columns.some((x) => x.name === c.name)) });
   const lost = old.brief.filter((f) => f.value !== null && read.fields[f.id]?.value !== f.value).map((f) => `"${read.fields[f.id]?.label ?? f.id}"`);
+  const unmeasured = (old.measures ?? []).filter((m) => !read.measures?.some((x) => x.id === m.id)).map((m) => `"${m.name}"`);
+  if (unmeasured.length) throw new PromoteError(`This data can't be used for the shared measure ${unmeasured.join(', ')}.`);
   if (lost.length) throw new PromoteError(`This data can't keep what the last version says for ${lost.join(', ')}. Promote it from its own dashboard instead.`);
   return readMetadata(JSON.parse(JSON.stringify(next)));
 }
