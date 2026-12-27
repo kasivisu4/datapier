@@ -38,6 +38,7 @@ import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
+import { startDiscussion } from '../app/discussion';
 import { Welcome } from './Welcome';
 
 /** @guide home 0 Your data, with the working shown
@@ -91,6 +92,8 @@ function Inside() {
   const hidden = focus && !picking;
   /** Brief: the dashboard as a page to read, with questions and answers beside it. */
   const reading = workspace === 'brief';
+
+  useEffect(startDiscussion, []);
 
   useEffect(() => {
     void connectModel();

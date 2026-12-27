@@ -145,25 +145,37 @@ export async function openCard(threadId: string, commentId: string) {
   if (thread.chart && tiles().some((t) => t.id === thread.chart)) selectTile(thread.chart);
 }
 
-// ---------- Viewing now ----------
+// ---------- Online, and viewing now ----------
 
-export const usePresence = create<{ productId: string | null; people: Viewer[] }>(() => ({ productId: null, people: [] }));
+/** `viewing`: the published product that is open. `online`: who has the workspace open. Both are only for members. */
+export const usePresence = create<{ productId: string | null; viewing: Viewer[]; online: Viewer[] }>(() => ({ productId: null, viewing: [], online: [] }));
 
-let joined: Presence | null = null, at = '';
-/** Told to members of the published product that is open, and to nobody else. */
-function viewing() {
-  const product = discussed(), user = useAccount.getState().user;
+/** Joins one topic at a time: another takes its place. */
+function place(show: (people: Viewer[]) => void) {
+  let joined: Presence | null = null, at = '';
+  return {
+    go(topic: string) {
+      const user = useAccount.getState().user, next = topic && user ? `${user.id} ${topic}` : '';
+      if (next === at) return;
+      at = next;
+      joined?.leave();
+      joined = null;
+      show([]);
+      if (!next) return;
+      joined = live.presence(topic, { userId: user!.id, name: user!.name }, (people) => { if (at === next) show(people); });
+      joined.away(document.visibilityState !== 'visible');
+    },
+    away: (away: boolean) => joined?.away(away),
+  };
+}
+const workspaceTopic = place((online) => usePresence.setState({ online }));
+const productTopic = place((viewing) => usePresence.setState({ viewing }));
+function present() {
+  const workspace = useWorkspace.getState().current?.id, product = discussed();
+  workspaceTopic.go(workspace ? `online:${workspace}` : '');
   const published = product && (product.kind === 'published' || useProducts.getState().lines.find((l) => l.id === product.at.productId)?.versions.some((v) => v.state === 'published'));
-  const next = published && user ? `${user.id} ${product.at.productId}` : '';
-  if (next === at) return;
-  at = next;
-  joined?.leave();
-  joined = null;
-  usePresence.setState({ productId: next ? product!.at.productId : null, people: [] });
-  if (!next) return;
-  const productId = product!.at.productId;
-  joined = live.presence(productId, { userId: user!.id, name: user!.name }, (people) => { if (usePresence.getState().productId === productId) usePresence.setState({ people }); });
-  joined.away(document.visibilityState !== 'visible');
+  usePresence.setState({ productId: published ? product.at.productId : null });
+  productTopic.go(published ? `presence:${product.at.productId}` : '');
 }
 
 let started = false, stopWatching: (() => void) | null = null, soon: ReturnType<typeof setTimeout> | undefined;
@@ -180,13 +192,13 @@ export function startDiscussion() {
   };
   useWorkspace.subscribe((s, was) => {
     if (s.current?.id !== was.current?.id) listen();
-    if (s.current?.id !== was.current?.id || s.asViewer !== was.asViewer || s.current?.role !== was.current?.role) { void loadThreads(); viewing(); }
+    if (s.current?.id !== was.current?.id || s.asViewer !== was.asViewer || s.current?.role !== was.current?.role) { void loadThreads(); present(); }
   });
-  useAccount.subscribe((s, was) => { if (s.user?.id !== was.user?.id) { listen(); viewing(); } });
-  useApp.subscribe((s, was) => { if (s.product !== was.product) { void loadThreads(); viewing(); } });
-  useProducts.subscribe(() => viewing());
-  document.addEventListener('visibilitychange', () => { joined?.away(document.visibilityState !== 'visible'); if (document.visibilityState === 'visible') changed(); });
+  useAccount.subscribe((s, was) => { if (s.user?.id !== was.user?.id) { listen(); present(); } });
+  useApp.subscribe((s, was) => { if (s.product !== was.product) { void loadThreads(); present(); } });
+  useProducts.subscribe(() => present());
+  document.addEventListener('visibilitychange', () => { for (const p of [workspaceTopic, productTopic]) p.away(document.visibilityState !== 'visible'); if (document.visibilityState === 'visible') changed(); });
   listen();
   void loadThreads();
-  viewing();
+  present();
 }

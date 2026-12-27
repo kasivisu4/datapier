@@ -7,8 +7,8 @@ export interface Viewer { userId: string; name: string; /** Their tab is hidden.
 export interface Presence { away(away: boolean): void; leave(): void }
 export interface Live {
   watch(changed: () => void): () => void;
-  /** Not recorded anywhere: it is known only while the tab is open. */
-  presence(productId: string, me: { userId: string; name: string }, on: (people: Viewer[]) => void): Presence;
+  /** Who else is on a topic: `presence:<product>` or `online:<workspace>`. Not recorded anywhere: it is known only while the tab is open. */
+  presence(topic: string, me: { userId: string; name: string }, on: (people: Viewer[]) => void): Presence;
 }
 
 export type LiveClient = Pick<SupabaseClient, 'channel' | 'removeChannel' | 'realtime'>;
@@ -50,11 +50,11 @@ export function cloudLive(client: () => Promise<LiveClient>, every = POLL_MS): L
       const timer = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') changed(); }, every);
       return () => { clearInterval(timer); stop(); };
     },
-    presence(productId, me, on) {
+    presence(topic, me, on) {
       let away = false, joined: RealtimeChannel | null = null;
       const say = () => void joined?.track({ ...me, away });
       on([{ ...me, away }]);
-      const stop = channel(`presence:${productId}`, { config: { private: true, presence: { key: me.userId } } }, (c) => {
+      const stop = channel(topic, { config: { private: true, presence: { key: me.userId } } }, (c) => {
         c.on('presence', { event: 'sync' }, () => { const there = viewers(c.presenceState()); on(there.length ? there : [{ ...me, away }]); });
         c.subscribe((status) => { if (status === 'SUBSCRIBED') { joined = c; say(); } });
       });
@@ -66,7 +66,7 @@ export function cloudLive(client: () => Promise<LiveClient>, every = POLL_MS): L
 /** One account, in one tab: it is the only viewer there is. */
 export const localLive = (watch: (changed: () => void) => () => void): Live => ({
   watch,
-  presence(_productId, me, on) {
+  presence(_topic, me, on) {
     on([{ ...me, away: false }]);
     return { away: (away) => on([{ ...me, away }]), leave: () => {} };
   },

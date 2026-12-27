@@ -18,6 +18,7 @@ import { countFlags, useFlags, warnedWords } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
 import { ProductsNav } from './Product';
+import { ViewingNow } from './Presence';
 import { AccountLine } from './Workspace';
 
 const RAIL_KEY = 'datapier.rail', SETTINGS_KEY = 'datapier.settings';
@@ -148,6 +149,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
         {workspace === 'explore' && <span ref={status} className="contents" />}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        <ViewingNow />
         {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
         {workspace === 'explore' && built && !product && iMay('draft.create') && (
           <button onClick={() => useApp.setState({ promoteOpen: true })} title="Make a draft of a Data Product from this dashboard" className={cx(ACTION, 'font-medium text-ink')}><Icon name="products" size={14} />Promote</button>

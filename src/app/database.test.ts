@@ -255,11 +255,12 @@ describe('Discussion, asked for directly', () => {
     expect((await sql(t.engineer, `insert into public.comments (thread_id, by_id, by_name, body) values (gen_random_uuid(), '${t.engineer.userId}', 'x', 'x')`)).code).toBe('42501');
     expect((await act(t.engineer, 'add_comment', { product: t.product, version: 1, body: 'x' }, 'agent')).error!.code).toBe('PT403');
   });
-  it('who is viewing is for members of a published product, and Realtime sends comments and notifications', async () => {
-    const t = await team(), join = (who: SignedIn) => local.as(who, async (tx) => {
-      await tx.query(`select set_config('realtime.topic', $1, true)`, [`presence:${t.product}`]);
-      await tx.query(`insert into realtime.messages (topic, extension) values ($1, 'presence')`, [`presence:${t.product}`]);
+  it('who is online or viewing is for members, and Realtime sends comments and notifications', async () => {
+    const t = await team(), join = (who: SignedIn, topic = `presence:${t.product}`) => local.as(who, async (tx) => {
+      await tx.query(`select set_config('realtime.topic', $1, true)`, [topic]);
+      await tx.query(`insert into realtime.messages (topic, extension) values ($1, 'presence')`, [topic]);
     }).then(() => true, () => false);
+    expect([await join(t.viewer, `online:${t.ws}`), await join(t.outsider, `online:${t.ws}`), await join(t.guest, `online:${t.ws}`)]).toEqual([true, false, false]);
     expect(await join(t.viewer)).toBe(false);
     await t.publish();
     expect([await join(t.viewer), await join(t.engineer), await join(t.outsider), await join(t.guest)]).toEqual([true, true, false, false]);

@@ -11,6 +11,7 @@ import { may, ROLE_INFO, ROLES, type Role } from '../core/roles';
 import type { Invite, Member } from '../core/stores';
 import { run } from '../tools';
 import { Avatar } from './People';
+import { useDot } from './Presence';
 import { InviteRow, NewWorkspace, Problem, useAct } from './Welcome';
 import { AuditLog, DeleteWorkspace, ProductsSettings } from './Versions';
 import { Button, cx, useDismiss } from './primitives';
@@ -140,7 +141,7 @@ function People({ workspace, me }: { workspace: string; me: string }) {
     if (ok) void loadWorkspaces();
     return ok;
   };
-  const owners = members?.filter((m) => m.role === 'owner').length ?? 0;
+  const owners = members?.filter((m) => m.role === 'owner').length ?? 0, dot = useDot();
   return (
     <div>
       <h3 className="text-[13px] font-semibold">People</h3>
@@ -150,7 +151,7 @@ function People({ workspace, me }: { workspace: string; me: string }) {
           const last = m.role === 'owner' && owners === 1;
           return (
             <li key={m.userId} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-[13px]">
-              <Avatar person={{ id: m.userId, name: m.name }} size={24} />
+              <Avatar person={{ id: m.userId, name: m.name }} size={24} presence={dot(m.userId)} />
               <span className="min-w-0 flex-1 truncate">{m.name}{m.userId === me && <span className="text-muted"> (you)</span>}</span>
               {removing === m.userId ? (
                 <span className="flex flex-wrap items-center gap-2">Remove {m.name}? They lose access at once.

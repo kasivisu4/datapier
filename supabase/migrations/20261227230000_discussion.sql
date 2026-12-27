@@ -243,11 +243,12 @@ end $$;
 
 -- ---------- Live updates ----------
 
--- Who may join `presence:<product>`: members of the workspace of a published product.
+-- Who may join `presence:<product>`: members of the workspace of a published product. And `online:<workspace>`: its members.
 create function private.may_be_present(topic text) returns boolean language sql stable security definer set search_path = ''
 as $$
   select exists (select 1 from public.products p where 'presence:' || p.id::text = topic
     and private.role_in(p.workspace_id) is not null and private.newest(p.id) is not null)
+    or exists (select 1 from public.workspaces w where 'online:' || w.id::text = topic and private.role_in(w.id) is not null)
 $$;
 
 -- Realtime sends each change only to who may select the row. Presence is kept by Realtime, and never by the database.
