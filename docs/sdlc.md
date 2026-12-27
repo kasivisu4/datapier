@@ -71,12 +71,10 @@ GitHub Actions, then the webhook, then the Persona Critics.
 
 - A push to `main` runs [`deploy.yml`](../.github/workflows/deploy.yml), which typechecks, tests, builds and deploys to [GitHub Pages](https://kasivisu4.github.io/datapier/).
 - Once the site is live, the workflow calls the post-deploy QA webhook. The address is the secret `DATAPIER_QA_WEBHOOK_URL`, and `DATAPIER_QA_WEBHOOK_KEY` is sent as a bearer token. If either is missing, the step is skipped and no review starts.
-- **The rule:** the webhook sends only the commit SHA, the branch and the live URL. Never a PR diff or a list of changed files.
+- **The rule:** the webhook sends only the commit SHA, the branch and the live URL. Never a commit message, a PR diff or a list of changed files. `src/docs/deploy.test.ts` holds the workflow to it.
 - The critics test the live app blind and without a script. Each has a [mission](./persona-critics-charter.md#the-four-critics), a real job to get done on a realistic dataset, and explores as that person would.
 - They also pass work along the chain, from Analyst to Engineer to Executive, to test the [handoffs](./persona-critics-charter.md#cross-persona-handoffs) between roles.
 - They report friction and how useful the app is for the work, with screenshots, and say which missions, handoffs and datasets the review covered.
-
-> **Known gap:** `deploy.yml` also sends `commit_message` and `changed_files` today, which breaks this rule. Until they are removed from the workflow, whatever receives the webhook must drop both before a critic starts.
 
 ### 6. Triage and next loop
 

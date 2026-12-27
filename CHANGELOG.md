@@ -34,6 +34,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
+- The webhook that starts the review after a deploy sends only the commit, the branch and the live address, no longer the commit message and the changed files.
 - Opening a share link needs signing in, with any account. Links made before still open.
 - **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.
 - A chart spec can show a count or a sum as a **share of the total**: `share: "total"` on the value. "What share of defaulted loans is grade E?" uses it.
