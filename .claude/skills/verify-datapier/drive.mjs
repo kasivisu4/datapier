@@ -27,6 +27,7 @@ import { checkZoom } from './zoom.mjs';
 import { checkLoading, fakeModel } from './loading.mjs';
 import { checkDatasets } from './datasets.mjs';
 import { checkDashboard } from './dashboard.mjs';
+import { benchLoad, summarise, machine } from './bench.mjs';
 import { checkSmooth } from './smooth.mjs';
 import { checkPalettes } from './palettes.mjs';
 import { checkAgents } from './agents.mjs';
@@ -531,6 +532,27 @@ async function press(page, at) {
 const label = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join(', ');
 
 const commands = {
+  async bench() {
+    const sizes = String(opt('rows') ?? '1000000,10000000').split(',').map(Number), loads = Number(opt('loads') ?? 3);
+    const out = resolve(opt('out') ?? join(tmpdir(), 'verify-datapier', 'bench'));
+    mkdirSync(out, { recursive: true });
+    const engine = rest.includes('--single-thread') ? 'single-threaded' : 'multi-threaded';
+    for (const rows of sizes) {
+      const done = [];
+      for (let i = 0; i < loads; i++) {
+        // A new server, browser and engine each time, so the first gesture of each is cold.
+        try {
+          const app = await launch();
+          await app.page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+          done.push(await benchLoad({ page: app.page, rows, out }, { until, clickOn, button, sleep, loadSample }));
+        } finally { await stopAll(); }
+        const result = { rows, engine, at: new Date().toISOString(), machine: machine(), loads: done, summary: summarise(done) };
+        writeFileSync(join(out, `bench-${rows}-${engine}.json`), JSON.stringify(result, null, 1));
+        console.log(`load ${i + 1} of ${loads}, ${rows} rows, ${engine}\n${JSON.stringify(done.at(-1).data)}\n${result.summary.map((s) => JSON.stringify(s)).join('\n')}`);
+        if (done.at(-1).problems.length) console.log('problems', done.at(-1).problems.slice(0, 5));
+      }
+    }
+  },
   async doctor() {
     await withApp(async ({ page, url, truth }) => {
       await loadSample(page);

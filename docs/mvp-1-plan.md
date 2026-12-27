@@ -639,7 +639,7 @@ For: Executive and Analyst (G1, G3).
 - [x] Table with share bars and a "<50% measured" badge
 - [x] "What's running" drawer: each chart's query and time, raw and rollup rows
 - [x] PNG and CSV export
-- [ ] Measure cross-filtering on 1 and 10 million rows against the 100 ms target
+- [x] Measure cross-filtering on 1 and 10 million rows against the 100 ms target ([timings](reports/2026-12-27-crossfilter-benchmark.md): mostly not met)
 
 **Done when:** a filtered link opens the same view for another reader, and the timings are written down, met or not.
 
