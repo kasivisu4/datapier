@@ -2,20 +2,28 @@
 
 How a change to DataPier goes from a problem to the live app, and who decides at each step. Terms are defined in [CONTEXT.md](../CONTEXT.md); the order of priority is set by the [pillars](./pillars.md).
 
+Changes collect on `dev`, which deploys nothing. They are reviewed blind there, and reach `main` together, in one release PR.
+
 ```mermaid
 flowchart LR
-  S1["1. Problem and scope<br/>Kasi + Grok Bot"]
-  S2["2. Spec, ADR and issues<br/>Claude Code"]
-  S3["3. Isolated build and proof<br/>Claude Code"]
-  S4{"4. PR review and deploy gate<br/>Grok Bot, then Kasi"}
-  S5["5. Deploy and blind review<br/>GitHub Actions, then Persona Critics"]
-  S6["6. Triage<br/>Kasi + Grok Bot"]
+  S1["1. Scope, then spec<br/>Kasi + Grok Bot, then Claude Code"]
+  S2["2. Build on dev<br/>Claude Code"]
+  S3{"3. PR review into dev<br/>CI + Grok Bot"}
+  S4{"4. Blind desktop review<br/>Persona critic, on a local dev build"}
+  S5["5. Fix loop on dev<br/>Claude Code"]
+  S6{"6. Release PR, dev to main<br/>Kasi"}
+  LIVE["GitHub Pages"]
+  S7["7. Triage<br/>Kasi + Grok Bot"]
 
-  S1 --> S2 --> S3 --> S4
-  S4 -- "Kasi says merge" --> S5
-  S4 -- "changes needed" --> S3
-  S5 --> S6
-  S6 -- "next loop" --> S1
+  S1 --> S2 --> S3
+  S3 -- "changes needed" --> S2
+  S3 -- "merged, nothing deployed" --> S4
+  S4 -- "P0 or P1" --> S5
+  S5 -- "PR into dev" --> S3
+  S4 -- "passes" --> S6
+  S6 -- "Kasi says merge" --> LIVE
+  LIVE --> S7
+  S7 -- "next loop" --> S1
 ```
 
 ## Roles
@@ -25,60 +33,83 @@ These are roles in building DataPier. They are not the four Roles of a Workspace
 | Role | Who | Does |
 | --- | --- | --- |
 | Product Owner | Kasi | Sets product direction, approves scope tradeoffs, gives explicit approval to merge, and runs Supabase migrations by hand when a change needs one |
-| Orchestrator and Reviewer | Grok Bot | Frames problems, challenges scope, coordinates Claude Code, checks CI and migration risks before a merge, and triages what the critics find after a deploy |
+| Orchestrator and Reviewer | Grok Bot (DataBrief ML & Architecture) | Frames problems, challenges scope, coordinates Claude Code, checks CI and migration risks before a merge, starts the blind review, and triages what the critic finds |
 | Architect, Implementer and Code Reviewer | Claude Code | Owns ADRs, specs, implementation in isolated git worktrees, unit, integration and browser-journey tests, and code review |
-| Blind Persona Critics | Independent reviewer agents | Test the live app after each deploy to GitHub Pages, with no PR context. See their [charter](./persona-critics-charter.md) |
+| Blind Persona Critic | `@DataPier Phase 1 Tester` | Tests a local build of `dev` before each `dev -> main` release, with no PR context. **Desktop viewports only**, in Light and Dark; phone and mobile are skipped. Plays all four critics in the [charter](./persona-critics-charter.md) |
 
-## The six stages
+## The seven stages
 
-### 1. Problem and scope framing
+### 1. Scope, then spec
 
-Kasi and Grok Bot.
+Kasi and Grok Bot scope the problem. Then Claude Code writes the spec, before any code.
 
 - Start from real user friction or a critic's finding, not from a feature idea.
 - Cut scope early and hard.
 - Lock the product decisions and the acceptance criteria before moving on.
-
-### 2. Spec, ADR and issue checkpoints
-
-Claude Code, before any code.
-
 - Update what the change touches: [`docs/adr/`](./adr/), the [MVP plan](./mvp-1-plan.md), [CONTEXT.md](../CONTEXT.md) and the checkpoints in GitHub issues.
 - Look for conflicts in the schema, the Roles and the UX now, while they are cheap to fix. Questions about product direction go back to Kasi.
 
-### 3. Isolated build and automated proof
+### 2. Build on `dev`
 
 Claude Code.
 
-- Work on a new branch off `main`, in its own git worktree.
+- Work on a new branch off `origin/dev`, in its own git worktree.
 - Write unit, integration and browser-journey tests with the change.
 - **Gate before a PR:** `pnpm typecheck`, `pnpm test` and `pnpm build` all pass, with zero failures. [CI](../.github/workflows/ci.yml) runs the same three on every PR.
-- Browser journeys are not part of `pnpm test` or CI. Run the ones the change touches with [`verify-datapier`](../.claude/skills/verify-datapier/SKILL.md), and say in the PR which ones ran.
+- Browser journeys are not part of `pnpm test` or CI. Run the ones the change touches with [`verify-datapier`](../.claude/skills/verify-datapier/SKILL.md), and list them in the PR description.
 - **Quiet hours:** no commits, pushes, PRs or merges on weekdays from 9:00 AM to 5:00 PM EST. Weekends and holidays are exempt. Finished work waits, uncommitted, until 5:00 PM.
 
-### 4. PR review and deploy gate
+### 3. PR review into `dev`
 
-Grok Bot, then Kasi.
+CI, then Grok Bot.
 
-- Open a PR to `main`. Never auto-merge: a merge to `main` is a deploy.
+- Open a PR to `dev`, never to `main`. Merging into `dev` deploys nothing.
+- Review it with pstack's `blast-radius`. For a risky change, such as one to the schema, permissions, privacy or how a number is worked out, also run `interrogate`.
 - Grok Bot summarizes the scope, the CI status, and any Supabase SQL migrations or breaking changes.
-- The deploy does not run migrations. If the PR adds a file to `supabase/migrations/`, the summary says so, and says whether Kasi must run it before or after the merge.
-- Wait for Kasi's explicit "merge". Passing CI is not approval.
+- If the PR adds a file to `supabase/migrations/`, the summary says so, and says whether Kasi must run it before or after the release.
+- Never auto-merge. Passing CI is not approval.
 
-### 5. Deploy and blind persona-critic review
+### 4. Blind desktop review, before the release
 
-GitHub Actions, then the webhook, then the Persona Critics.
+`@DataPier Phase 1 Tester`, on a local build of `dev`.
 
-- A push to `main` runs [`deploy.yml`](../.github/workflows/deploy.yml), which typechecks, tests, builds and deploys to [GitHub Pages](https://kasivisu4.github.io/datapier/).
-- Once the site is live, the workflow calls the post-deploy QA webhook. The address is the secret `DATAPIER_QA_WEBHOOK_URL`, and `DATAPIER_QA_WEBHOOK_KEY` is sent as a bearer token. If either is missing, the step is skipped and no review starts.
-- **The rule:** the webhook sends only the commit SHA, the branch and the live URL. Never a commit message, a PR diff or a list of changed files. `src/docs/deploy.test.ts` holds the workflow to it.
-- The critics test the live app blind and without a script. Each has a [mission](./persona-critics-charter.md#the-four-critics), a real job to get done on a realistic dataset, and explores as that person would.
-- They also pass work along the chain, from Analyst to Engineer to Executive, to test the [handoffs](./persona-critics-charter.md#cross-persona-handoffs) between roles.
-- They report friction and how useful the app is for the work, with screenshots, and say which missions, handoffs and datasets the review covered.
+- Build `dev` and serve it at `http://localhost:4174/datapier/`. Port 4174 keeps it apart from the production mirror on 4173. Record the commit SHA that was built:
 
-### 6. Triage and next loop
+  ```bash
+  git fetch origin && git switch --detach origin/dev
+  pnpm install --frozen-lockfile
+  git rev-parse HEAD
+  BASE_PATH=/datapier/ pnpm build
+  BASE_PATH=/datapier/ pnpm preview --port 4174 --strictPort
+  ```
 
-Kasi and Grok Bot sort every finding into one of three:
+- **The rule:** the handoff carries only the commit SHA, the branch and the target URL. Never a commit message, a PR diff or a changed filename.
+- **Desktop viewports only,** in Light and Dark. Phone and mobile are skipped.
+- A local build signs in to the same Supabase project as the live app. Only the demo is safe to publish in.
+- The review has no script. Each critic has a [mission](./persona-critics-charter.md#the-four-critics), a real job to get done on a realistic dataset, and explores as that person would.
+- It also passes work along the chain, from Analyst to Engineer to Executive, to test the [handoffs](./persona-critics-charter.md#cross-persona-handoffs) between roles.
+- The report covers friction and how useful the app is for the work, with screenshots, and says which missions, handoffs and datasets were covered.
+
+### 5. Fix loop on `dev`
+
+Claude Code.
+
+- Every P0 and P1 goes back to Claude Code. The fix is a new branch off `origin/dev` and a PR to `dev`, through stages 2 and 3.
+- Then build the new `dev` commit and review it blind again. The critic isn't told what was fixed.
+- Repeat until the review passes, with no P0 or P1 left. P2s wait for triage.
+
+### 6. Release PR, `dev` to `main`
+
+Kasi, then GitHub Actions.
+
+- Open one `dev -> main` release PR for the whole batch. It names the `dev` SHA that passed the blind review. If `dev` has moved since, review the new commit first.
+- It lists every migration in the batch, and whether Kasi must run it before or after the merge. The deploy does not run migrations.
+- Wait for Kasi's explicit "merge". Neither passing CI nor a passing review is approval.
+- The merge runs [`deploy.yml`](../.github/workflows/deploy.yml), which typechecks, tests, builds and deploys once to [GitHub Pages](https://kasivisu4.github.io/datapier/). The review is already done, so the deploy starts nothing else.
+
+### 7. Triage and next loop
+
+Kasi and Grok Bot sort every finding that is left into one of three:
 
 | Bucket | What goes in it |
 | --- | --- |
@@ -87,6 +118,22 @@ Kasi and Grok Bot sort every finding into one of three:
 | Won't fix | Everything else, with the reason |
 
 Fix now and Next phase become GitHub issues and feed back into stage 1. Critics recommend; they don't decide.
+
+## pstack
+
+pstack is our standard SDLC workflow. In Claude Code, map its Cursor names as [CLAUDE.md](../CLAUDE.md) says.
+
+| Stage | pstack skills |
+| --- | --- |
+| 1. Scope, then spec | `sharpen` to make the task deeper, not bigger; `architect` for types, signatures and module structure before code |
+| 2. Build on `dev` | `tdd` for tests first; `principle-prove-it-works` for proof that the build does the job |
+| 3. PR review into `dev` | `blast-radius` on every PR; `interrogate` for risky changes |
+| 5. Fix loop | `principle-fix-root-causes`, then the same skills as stages 2 and 3 |
+| Between releases | `maintain-verification-skill` to keep `verify-datapier` true to the app |
+
+Stage 4 uses no pstack skill: the critic follows the [charter](./persona-critics-charter.md) and nothing else. Stages 6 and 7 are decisions for people.
+
+**Kasi's merge gate and the quiet hours override pstack's autonomous merge rules.** Where a pstack skill says to merge on its own, stop and wait for Kasi.
 
 ## Standing UX and governance rules
 
