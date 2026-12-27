@@ -102,12 +102,13 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * The period of the same length just before a date filter's. Whole months stay whole months, so a year is compared
- * with a year. `end`: the data's last day, for a filter with no end; `first`: its first. Null when the data doesn't
+ * with a year. `end`: the last day of the rows the numbers are worked out from, which is where the period really ends
+ * however far the filter reaches; `first`: the data's first. Null when the data doesn't
  * reach back over the whole of that period, as half a period would look like a fall.
  */
 export function priorRange(range: { min?: unknown; max?: unknown }, first: string, end: string, monthly = false): { min: string; max: string } | null {
   const from = at(String(range.min ?? ''));
-  let to = at(String(range.max ?? end));
+  let to = Math.min(at(String(range.max ?? end)), at(end));
   if (monthly) { const d = new Date(to); to = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0); }
   if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
   const a = new Date(from), after = new Date(to + DAY);

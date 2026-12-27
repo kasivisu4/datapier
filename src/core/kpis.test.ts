@@ -89,6 +89,9 @@ describe('what a headline number is compared with', () => {
     expect(priorRange({ min: '2025-10-01' }, '2020-01-01', '2025-12-01', true)).toEqual({ min: '2025-07-01', max: '2025-09-30' });
     expect(priorRange({ min: '2025-03-11', max: '2025-03-20' }, '2025-01-01', '2025-12-31')).toEqual({ min: '2025-03-01', max: '2025-03-10' });
   });
+  it('ends where the rows end, however far the filter reaches', () => {
+    expect(priorRange({ min: '2025-03-11', max: '2025-12-31' }, '2025-01-01', '2025-03-20')).toEqual({ min: '2025-03-01', max: '2025-03-10' });
+  });
   it('is nothing when the data does not reach back that far', () => {
     expect(priorRange({ min: '2025-01-01' }, '2024-06-01', '2025-12-31')).toBeNull();
     expect(priorRange({ max: '2025-01-01' }, '2020-01-01', '2025-12-31')).toBeNull();

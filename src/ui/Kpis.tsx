@@ -73,7 +73,16 @@ function usePrior(kpis: Kpi[], all: string, version: number) {
   const column = dateColumn(brief, profile), info = column ? profile?.columns.find((c) => c.name === column) : undefined;
   const fields = fieldTypes();
   const on = filters?.find((f) => { try { return filterColumn(f, brief) === column && f.min !== undefined; } catch { return false; } });
-  const range = on && info ? priorRange(on, String(info.min ?? ''), String(info.max ?? ''), column ? fields[column]?.grain === 'month' : false) : null;
+  // The definitions can leave the newest rows out, such as a month that isn't over: the period ends where the rows do.
+  const [end, setEnd] = useState<string | null>(null);
+  const dated = on ? column : null;
+  useEffect(() => {
+    if (!dated) return;
+    let alive = true;
+    void query(`SELECT ${dateTextSql(`max(${dateCastSql(quoteIdent(dated))})`, '%Y-%m-%d')} AS d FROM "${all}"`, 'KPIs (last day)').then(([r]) => { if (alive) setEnd(String(r.d ?? '')); }, () => {});
+    return () => { alive = false; };
+  }, [dated, all, version]);
+  const range = on && info && end ? priorRange(on, String(info.min ?? ''), end, column ? fields[column]?.grain === 'month' : false) : null;
   // Zooms add to what the filters keep: then the two periods wouldn't be over the same rows.
   // A filter that no longer fits the data narrows nothing anywhere else, so it doesn't here either.
   const fit = (filters ?? []).filter((f) => { try { checkFilter(f, { brief, fields }); return true; } catch { return false; } });
