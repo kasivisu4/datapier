@@ -18,6 +18,8 @@ export type BriefAction =
   | { type: 'confirm'; id: string; by: 'user'; fingerprint: string }
   /** Replace the saved groupings. They change which slices are offered, and no number. */
   | { type: 'groupings'; groupings: SavedGrouping[]; by: 'user' }
+  /** Set the cleaning query that runs before the definitions, or take it away. */
+  | { type: 'silver'; sql: string | null; by: 'user' }
   | { type: 'impact'; id: string; impact: Impact }
   /** The data changed: confirmed fields go back to assumed until re-confirmed. */
   | { type: 'dataChanged'; fingerprint: string };
@@ -80,6 +82,11 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
       if (JSON.stringify(was) === JSON.stringify(action.groupings)) return brief;
       return { ...rest, version: brief.version + 1, ...(action.groupings.length ? { groupings: action.groupings } : {}) };
     }
+    case 'silver': {
+      const { silver: was, ...rest } = brief;
+      if ((was ?? null) === action.sql) return brief;
+      return { ...rest, version: brief.version + 1, ...(action.sql ? { silver: action.sql } : {}) };
+    }
     case 'impact':
       return {
         ...brief,
@@ -102,6 +109,9 @@ export function reduceBrief(brief: Brief, action: BriefAction): Brief {
     }
   }
 }
+
+/** Whether going from one to the other changes the rows or what they mean, so that the view is made again. */
+export const changesView = (a: Brief, b: Brief) => a.fields !== b.fields || a.silver !== b.silver;
 
 export const valueOf = (brief: Brief, id: string): string | null => brief.fields[id]?.value ?? null;
 

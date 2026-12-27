@@ -3,10 +3,10 @@ import { leavesNoOwner, MAY, may, ROLES, type Act, type Role } from './roles';
 
 /** The table in ADR 0004, written out again: what each role adds. */
 const ADDS: Record<Role, Act[]> = {
-  viewer: ['version.read', 'work.save'],
+  viewer: ['version.read', 'work.save', 'question.send'],
   analyst: ['draft.create'],
-  engineer: ['draft.read', 'draft.save', 'draft.submit', 'review.record', 'connection.list', 'version.publish'],
-  owner: ['draft.delete', 'version.withdraw', 'version.purge', 'product.public', 'error.override', 'member.manage', 'audit.read', 'workspace.delete'],
+  engineer: ['draft.read', 'draft.save', 'draft.submit', 'flag.raise', 'flag.resolve', 'question.answer', 'review.record', 'connection.list', 'version.publish'],
+  owner: ['draft.delete', 'version.withdraw', 'version.purge', 'product.public', 'error.override', 'workspace.settings', 'member.manage', 'audit.read', 'workspace.delete'],
 };
 const acts = Object.keys(MAY) as Act[];
 
@@ -16,14 +16,14 @@ describe('Roles', () => {
     expect(acts.filter((a) => may(role, a)).sort()).toEqual(allowed.sort());
   });
   it('gives an analyst their own drafts, and nothing more of anyone\'s', () => {
-    expect(acts.filter((a) => may('analyst', a, { own: true }) && !may('analyst', a)).sort()).toEqual(['draft.delete', 'draft.read', 'draft.save', 'draft.submit']);
-    expect(acts.filter((a) => may('viewer', a, { own: true })).sort()).toEqual(['version.read', 'work.save']);
+    expect(acts.filter((a) => may('analyst', a, { own: true }) && !may('analyst', a)).sort()).toEqual(['draft.delete', 'draft.read', 'draft.save', 'draft.submit', 'flag.raise']);
+    expect(acts.filter((a) => may('viewer', a, { own: true })).sort()).toEqual(['question.send', 'version.read', 'work.save']);
   });
   it('gives nothing to someone who is not a member', () => {
     for (const role of [null, undefined, 'admin' as never]) expect(acts.filter((a) => may(role, a, { own: true }))).toEqual([]);
   });
   it('never lets an agent promote, publish, share or manage people, even for an owner', () => {
-    expect(acts.filter((a) => may('owner', a, { own: true, by: 'agent' })).sort()).toEqual(['audit.read', 'draft.read', 'draft.save', 'version.read', 'work.save']);
+    expect(acts.filter((a) => may('owner', a, { own: true, by: 'agent' })).sort()).toEqual(['audit.read', 'draft.read', 'draft.save', 'flag.raise', 'version.read', 'work.save']);
   });
   it('protects the last owner', () => {
     const one = [{ userId: 'a', role: 'owner' as const }, { userId: 'b', role: 'engineer' as const }];

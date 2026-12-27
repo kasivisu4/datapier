@@ -4,7 +4,7 @@ import type { Brief, BriefField, ColumnProfile, DatasetProfile } from '../core/t
 import { valueOf } from '../core/brief';
 import { dateCastSql, makeDateSql, nullDateSql, truncSql } from '../core/dialect';
 import { periodName } from '../core/period';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
+import { sourceOf, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
 import { namesOf, wordsIn } from '../core/dataChecks';
 import { columnsFor, fmt, n } from './shared';
 
@@ -84,7 +84,7 @@ function compileSelect(brief: Brief): string {
   return [
     'SELECT *,',
     `  ${date ? dateCastSql(truncSql('month', asDate(brief, date))) : nullDateSql()} AS period_month`,
-    `FROM ${RAW_TABLE}`,
+    `FROM ${sourceOf(brief)}`,
   ].join('\n');
 }
 
@@ -115,9 +115,9 @@ function checks(brief: Brief): CheckSpec[] {
   const list: CheckSpec[] = [
     {
       id: 'duplicates', label: 'No fully duplicated rows',
-      sql: `SELECT (SELECT count(*) FROM ${RAW_TABLE}) - (SELECT count(*) FROM (SELECT DISTINCT * FROM ${RAW_TABLE})) AS dupes`,
+      sql: `SELECT (SELECT count(*) FROM ${sourceOf(brief)}) - (SELECT count(*) FROM (SELECT DISTINCT * FROM ${sourceOf(brief)})) AS dupes`,
       evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'Every row is unique.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} rows are exact copies of another row.` }),
-      rows: { sql: `SELECT *, count(*) AS copies\nFROM ${RAW_TABLE}\nGROUP BY ALL\nHAVING count(*) > 1`, say: namesOf },
+      rows: { sql: `SELECT *, count(*) AS copies\nFROM ${sourceOf(brief)}\nGROUP BY ALL\nHAVING count(*) > 1`, say: namesOf },
     },
   ];
   if (date) list.push({

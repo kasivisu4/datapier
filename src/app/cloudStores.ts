@@ -50,6 +50,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
   const metadata: MetadataStore = {
     createWorkspace: (ask, name) => act('create_workspace', ask, { name }),
     listWorkspaces: () => rpc('list_workspaces'),
+    setFourEyes: (ask, workspace, on) => act('set_four_eyes', ask, { workspace, different_reviewer: on }),
     async deleteWorkspace(ask, workspace) { await drop(workspace, (await act<{ loose: string[] }>('delete_workspace', ask, { workspace })).loose); },
 
     listMembers: (workspace) => rpc('list_members', { workspace }),
@@ -81,7 +82,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(r.workspaceId, r.loose);
       return { productId, revision: r.revision };
     },
-    submitForReview: (ask, { productId, revision }, { artifact, sql, releaseNote }) => act('submit_draft', ask, { product: productId, revision, artifact, evidence: sql, ...(releaseNote ? { note: releaseNote } : {}) }),
+    submitForReview: (ask, { productId, revision }, { artifact, sql, releaseNote, flags }) => act('submit_draft', ask, { product: productId, revision, artifact, evidence: sql, flags, ...(releaseNote ? { note: releaseNote } : {}) }),
     requestChanges: (ask, { productId, revision }, note) => act('request_changes', ask, { product: productId, revision, note }),
     async getReview(product, version) { const { sql, ...review } = await rpc<Omit<VersionReview, 'sql'> & { sql: string | null }>('get_review', { product, version }); return { ...review, sql: sql === null ? null : readSql(sql) }; },
     recordReview: (ask, { productId, revision }, { kind, item }, ok) => act('record_review', ask, { product: productId, revision, kind, item, ok }),
@@ -89,6 +90,15 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       const r = await act<{ workspaceId: string; loose: string[] }>('delete_draft', ask, { product: productId, revision });
       await drop(r.workspaceId, r.loose);
     },
+
+    listFlags: (product) => rpc('list_flags', { product }),
+    raiseFlag: (ask, { productId, revision }, { source, ...flag }) => act('raise_flag', ask, { product: productId, revision, flag_source: source, flag }),
+    resolveFlag: (ask, flag, note) => act('resolve_flag', ask, { flag, ...(note ? { note } : {}) }),
+    overrideFlag: (ask, flag, note) => act('override_flag', ask, { flag, note }),
+    sendQuestion: (ask, product, version, question) => act('send_question', ask, { product, version, question }),
+    answerQuestion: (ask, flag, { text, question }) => act('answer_question', ask, { flag, answer: text, ...(question ? { question } : {}) }),
+    lastSeen: (product) => rpc('last_seen', { product }),
+    markSeen: (product, version) => rpc('mark_seen', { product, version }),
 
     publish: (ask, { productId, revision }) => act('publish_draft', ask, { product: productId, revision }),
     getPublished: async (product, version) => known(await rpc('get_published', { product, ...(version === undefined ? {} : { wanted: version }) })),

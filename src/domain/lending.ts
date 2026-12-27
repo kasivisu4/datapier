@@ -3,7 +3,7 @@
 import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
 import { dateCastSql, nullDateSql, truncSql } from '../core/dialect';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Grouping, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
+import { RAW_TABLE, sourceOf, quoteIdent as q, type CheckSpec, type DomainPack, type Grouping, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
 import { namesOf, valuesOf } from '../core/dataChecks';
 import { draftRoles, fmt, n, roleFit } from './shared';
 
@@ -121,7 +121,7 @@ function compileSelect(brief: Brief): string {
   const weight = v('rate_basis') === 'amount' && amount ? `CAST(${q(amount)} AS DOUBLE)` : '1.0';
   const cohort = cohortCol ? dateCastSql(truncSql('month', dateCastSql(q(cohortCol)))) : nullDateSql();
   const where = v('partial_month') === 'exclude' && cohortCol
-    ? `WHERE ${cohort} < (SELECT ${truncSql('month', `max(${dateCastSql(q(cohortCol))})`)} FROM ${RAW_TABLE})`
+    ? `WHERE ${cohort} < (SELECT ${truncSql('month', `max(${dateCastSql(q(cohortCol))})`)} FROM ${sourceOf(brief)})`
     : '';
 
   return [
@@ -130,7 +130,7 @@ function compileSelect(brief: Brief): string {
     `  ${weight} AS rate_weight,`,
     `  CAST(${isDefault} AS INTEGER) * ${weight} AS default_weight,`,
     `  ${cohort} AS cohort_month`,
-    `FROM ${RAW_TABLE}`,
+    `FROM ${sourceOf(brief)}`,
     where,
   ].filter(Boolean).join('\n');
 }
@@ -145,7 +145,7 @@ function checks(brief: Brief): CheckSpec[] {
     {
       id: 'rows',
       label: 'Every row in the file is accounted for',
-      sql: `SELECT (SELECT count(*) FROM ${RAW_TABLE}) AS raw, (SELECT count(*) FROM ${VIEW}) AS kept`,
+      sql: `SELECT (SELECT count(*) FROM ${sourceOf(brief)}) AS raw, (SELECT count(*) FROM ${VIEW}) AS kept`,
       evaluate: (r) => ({
         status: 'passed',
         detail: n(r.raw) === n(r.kept) ? `All ${fmt(n(r.raw))} rows are used.` : `${fmt(n(r.kept))} of ${fmt(n(r.raw))} rows used; ${fmt(n(r.raw) - n(r.kept))} left out by the "latest month" setting.`,
@@ -154,9 +154,9 @@ function checks(brief: Brief): CheckSpec[] {
   ];
   if (id) list.push({
     id: 'unique_id', label: 'Loan IDs are unique',
-    sql: `SELECT count(*) - count(DISTINCT ${q(id)}) AS dupes FROM ${RAW_TABLE}`,
+    sql: `SELECT count(*) - count(DISTINCT ${q(id)}) AS dupes FROM ${sourceOf(brief)}`,
     evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'No duplicates.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} duplicate IDs. Those loans may be counted twice.` }),
-    rows: { sql: `SELECT ${q(id)}, count(*) AS copies\nFROM ${RAW_TABLE}\nWHERE ${q(id)} IS NOT NULL\nGROUP BY 1\nHAVING count(*) > 1\nORDER BY 1`, say: (rows) => namesOf(rows, id) }, looksForRepeats: id,
+    rows: { sql: `SELECT ${q(id)}, count(*) AS copies\nFROM ${sourceOf(brief)}\nWHERE ${q(id)} IS NOT NULL\nGROUP BY 1\nHAVING count(*) > 1\nORDER BY 1`, say: (rows) => namesOf(rows, id) }, looksForRepeats: id,
   });
   list.push({
     id: 'cohort_nulls', label: 'Every loan has a month',
@@ -198,7 +198,7 @@ function measures(brief: Brief): Measure[] {
     {
       id: 'default_rate', label: 'Default rate', axis: 'Default rate (%)', sql: `${RATE} * 100`, unit: '%', uses: ['default_def', 'rate_basis'],
       // The newest loan's date stands for the day the file was made: no column says it.
-      ...(issued ? { matures: { base: 'sum(rate_weight)', hits: 'sum(default_weight)', asOf: { of: `max(${dateCastSql(q(issued))})`, from: RAW_TABLE },
+      ...(issued ? { matures: { base: 'sum(rate_weight)', hits: 'sum(default_weight)', asOf: { of: `max(${dateCastSql(q(issued))})`, from: sourceOf(brief) },
         after: TOO_NEW, since:'months since the loan was issued', note: 'Newer months look lower because their loans have had less time to default, not because lending got better.' } } : {}),
     },
     { id: 'loans', label: 'Loans', sql: 'count(*)', unit: 'count', additive: true, uses: [] },
@@ -241,7 +241,7 @@ function targets(brief: Brief, profile: DatasetProfile, asked?: number): Predict
   const choices = [6, 12, 18, 24, 36, 48, 60].filter((m) => m <= span - 1);
   if (!choices.length) return [];
   const months = asked ? choices.reduce((a, b) => (Math.abs(b - asked) < Math.abs(a - asked) ? b : a)) : choices.includes(12) ? 12 : choices.at(-1)!;
-  const issue = dateCastSql(q(issued)), newest = `(SELECT max(${issue}) FROM ${RAW_TABLE})`;
+  const issue = dateCastSql(q(issued)), newest = `(SELECT max(${issue}) FROM ${sourceOf(brief)})`;
   const day = new Date(dates.max).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const meaning = def.options.find((o) => o.id === def.value)?.label.toLowerCase() ?? 'in default';
   const others = profile.columns.filter((c) => c.name !== status && c.name !== dpd);

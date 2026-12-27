@@ -1,6 +1,7 @@
 // Both stores in memory, for tests and for working without a database. Every request looks the person up in the members
 // again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
+import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
 import { noteOf, readSql, readSubmission, type ReviewArtifact } from './reviewArtifact';
@@ -10,8 +11,8 @@ import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewI
 interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: string }
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
 interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
-interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; /** The newest version each person has seen. */ seen: Record<string, number> }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
   /** The stores as this person sees them. */
@@ -29,6 +30,20 @@ const counts = ({ metadata: m, snapshots }: ProductContent) => ({
 const isLive = (v: HeldVersion) => v.state === 'published';
 const newest = (p: HeldProduct) => p.versions.findLast(isLive);
 const named = (w: HeldWorkspace) => new Set(w.products.flatMap((p) => [...p.versions.filter((v) => v.state !== 'purged'), ...(p.draft ? [p.draft] : [])].flatMap((v) => v.snapshots.map((f) => f.sha256))));
+/** The checks ran again on what was submitted: new findings are added, the same ones stay as they were decided, and the others are settled. */
+function takeFound(p: HeldProduct, version: number, found: FoundFlag[], at: string, newId: () => string) {
+  const left = new Map(found.map((f) => [flagKey(f), f]));
+  for (const f of p.flags.filter((x) => x.version === version && x.source === 'check')) {
+    const now = left.get(flagKey(f));
+    left.delete(flagKey(f));
+    if (!now) { if (f.status !== 'resolved') { f.status = 'resolved'; f.resolved = { how: 'gone', by: null, at }; } continue; }
+    if (sameFinding(f, now) && f.status !== 'resolved') continue;
+    // An override was of what it said then.
+    delete f.resolved; delete f.override; delete f.detail;
+    Object.assign(f, now, { status: 'open' });
+  }
+  p.flags.push(...[...left.values()].map((f): Flag => ({ ...f, id: newId(), version, source: 'check', status: 'open', by: null, at })));
+}
 /** Deletes the files among these that nothing names any more, and says how many. */
 function dropUnnamed(w: HeldWorkspace, files: { sha256: string }[]): number {
   const used = named(w);
@@ -70,7 +85,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
-    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError ? new StoreError('invalid', e.message) : e; } };
+    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError ? new StoreError('invalid', e.message) : e; } };
     function storable(given: ProductMetadata): ProductMetadata {
       return stored(() => readMetadata(structuredClone(given)));
     }
@@ -110,6 +125,18 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       if (!p.versions.some((v) => v.version === version)) throw missing('This version');
       return act(ask, w, action, (next) => ({ target: { kind: 'version', id: productId, version }, ...change(next, next.products.find((x) => x.id === productId)!.versions.find((v) => v.version === version)!) }));
     }
+    /** A flag of a product in a workspace you are in, that you may see. */
+    function onFlag<T>(ask: Ask, flagId: string, what: Act, action: AuditAction, change: (p: HeldProduct, f: Flag) => { details: AuditEvent['details']; result: T }): T {
+      const w = [...workspaces.values()].find((x) => !x.deleted && roleIn(x) && x.products.some((p) => p.flags.some((f) => f.id === flagId)));
+      const p = w?.products.find((x) => x.flags.some((f) => f.id === flagId)), f = p?.flags.find((x) => x.id === flagId);
+      if (!w || !p || !f || !seesFlag(w, p, f)) throw missing('This flag');
+      allow(roleIn(w)!, what, ask);
+      if (f.source !== 'reader_question' && p.draft?.version !== f.version) throw new StoreError('conflict', 'A published version never changes, nor do its flags.');
+      return act(ask, w, action, (next) => { const q = next.products.find((x) => x.id === p.id)!; return { target: { kind: 'version', id: p.id, version: f.version }, ...change(q, q.flags.find((x) => x.id === flagId)!) }; });
+    }
+    /** Who may read a draft of its version, and the reader who sent it. */
+    const seesFlag = (w: HeldWorkspace, p: HeldProduct, f: Flag) => (f.source === 'reader_question' && f.by?.userId === userId)
+      || may(roleIn(w), 'draft.read', { own: [p.draft, ...p.versions].find((v) => v?.version === f.version)?.author.userId === userId });
     function onMember(ask: Ask, workspaceId: string, who: string, action: AuditAction, change: (w: HeldWorkspace, m: Member | undefined) => AuditEvent['details'], leaving = false): void {
       const { w, role } = open(workspaceId);
       if (!leaving) allow(role, 'member.manage', ask);
@@ -123,12 +150,18 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, members: [], invites: [], works: {}, connections: [], products: [], audit: [], files: new Map() };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], products: [], audit: [], files: new Map() };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
         return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
       async listWorkspaces() {
-        return [...workspaces.values()].flatMap((w) => { const role = w.deleted ? null : roleIn(w); return role ? [{ id: w.id, name: w.name, role }] : []; });
+        return [...workspaces.values()].flatMap((w) => { const role = w.deleted ? null : roleIn(w); return role ? [{ id: w.id, name: w.name, role, fourEyes: w.fourEyes }] : []; });
+      },
+      async setFourEyes(ask, workspaceId, on) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'workspace.settings', ask);
+        if (w.fourEyes === on) throw new StoreError('conflict', 'It is set that way already.');
+        act(ask, w, 'workspace.settings', (next) => { next.fourEyes = on; return { target: { kind: 'workspace', id: workspaceId }, details: { fourEyes: on }, result: undefined }; });
       },
       async deleteWorkspace(ask, workspaceId) {
         const { w, role } = open(workspaceId);
@@ -199,6 +232,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           keepAnOwner(w, who, null);
           w.members = w.members.filter((x) => x !== m);
           delete w.works[who];
+          for (const p of w.products) delete p.seen[who];
           return { role: m.role, left };
         }, left);
       },
@@ -243,7 +277,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           const d = p.draft && may(role, 'draft.read', { own: own(p.draft) }) ? p.draft : null;
           if (!versions.length && !d) return [];
           const shown = newest(p) ?? d ?? p.versions.at(-1)!;
-          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, returned: isReturned(d), author: d.author } } : {}) }];
+          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, returned: isReturned(d), author: d.author } } : {}), ...(may(role, 'question.answer') && waitingQuestions(p.flags).length ? { questions: waitingQuestions(p.flags).length } : {}) }];
         }));
       },
       async createDraft(ask, workspaceId, given, productId) {
@@ -255,7 +289,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           // A withdrawn version can be followed by a better one. A product that is only someone else's draft isn't yours to see.
           if (productId && (!p || (!p.versions.length && !may(role, 'draft.read', { own: own(p.draft) })))) throw missing('This Data Product');
           if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
-          if (!p) { p = { id: newId(), public: false, versions: [], draft: null }; next.products.push(p); }
+          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], seen: {} }; next.products.push(p); }
           const version = (p.versions.at(-1)?.version ?? 0) + 1;
           p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId], review: null };
           return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
@@ -276,13 +310,14 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           return { details: { revision, ...counts(kept), checksDropped }, result: { productId: at.productId, revision } };
         });
       },
-      async submitForReview(ask, at, { artifact, sql, releaseNote }) {
+      async submitForReview(ask, at, { artifact, sql, releaseNote, flags }) {
         const sqlSha256 = await sha256(new TextEncoder().encode(sql));
-        onDraft(ask, at, 'draft.submit', 'draft.submit', (_w, _p, draft) => {
+        onDraft(ask, at, 'draft.submit', 'draft.submit', (_w, p, draft) => {
           if (draft.submitted) throw new StoreError('conflict', 'This draft is already waiting for review.');
-          const kept = stored(() => readSubmission({ artifact: structuredClone(artifact), sql }, draft.metadata, draft.snapshots[0].sha256)), note = stored(() => noteOf(releaseNote));
+          const kept = stored(() => readSubmission({ artifact: structuredClone(artifact), sql }, draft.metadata, draft.snapshots[0].sha256)), note = stored(() => noteOf(releaseNote)), found = stored(() => readFlags(structuredClone(flags)));
+          takeFound(p, draft.version, found, now().toISOString(), newId);
           Object.assign(draft, { submitted: true, review: { artifact: kept, sql, sqlSha256 }, submission: { by: me, at: now().toISOString(), ...(note ? { releaseNote: note } : {}) } });
-          return { details: { revision: at.revision, releaseNote: !!note }, result: undefined };
+          return { details: { revision: at.revision, releaseNote: !!note, errors: found.filter((f) => f.severity === 'error').length, warnings: found.filter((f) => f.severity === 'warning').length }, result: undefined };
         });
       },
       async requestChanges(ask, at, given) {
@@ -301,31 +336,110 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         return structuredClone({ artifact: review?.artifact ?? null, sql: review?.sql ? readSql(review.sql) : null, sqlSha256: review?.sqlSha256 ?? null, signOff: 'signOff' in v ? v.signOff : null });
       },
       async recordReview(ask, at, { kind, item }, ok) {
-        onDraft(ask, at, 'review.record', 'review.record', (_w, _p, draft) => {
+        onDraft(ask, at, 'review.record', 'review.record', (_w, p, draft) => {
           if (!reviewItems(draft).some((r) => r.kind === kind && r.item === item)) throw missing('What you checked');
           draft.reviews = [...draft.reviews.filter((r) => r.kind !== kind || r.item !== item), ...(ok ? [{ kind, item, by: me, at: now().toISOString() }] : [])];
+          // Checking a definition settles what was flagged about it, and taking the check back brings that back.
+          if (kind === 'definition') for (const f of p.flags.filter((x) => x.version === draft.version && x.item === item && SETTLED_BY_CHECK.includes(x.kind) && (x.source === 'check' || x.source === 'person'))) {
+            if (ok && f.status === 'open') { f.status = 'resolved'; f.resolved = { how: 'checked', by: me, at: now().toISOString() }; }
+            else if (!ok && f.status === 'resolved' && f.resolved?.how === 'checked') { f.status = 'open'; delete f.resolved; }
+          }
           return { details: { revision: at.revision, kind, item, ok }, result: undefined };
         });
       },
       async deleteDraft(ask, at) {
         onDraft(ask, at, 'draft.delete', 'draft.delete', (w, p, draft) => {
           p.draft = null;
+          p.flags = p.flags.filter((f) => f.version !== draft.version);
           if (!p.versions.length) w.products = w.products.filter((x) => x !== p);
           return { details: { revision: at.revision, files: dropUnnamed(w, draft.snapshots) }, result: undefined };
         });
       },
 
+      async listFlags(productId) {
+        const { w, p } = inside(productId);
+        return structuredClone(p.flags.filter((f) => seesFlag(w, p, f)));
+      },
+      async raiseFlag(ask, at, { source, ...given }) {
+        const flag = stored(() => readFlag(structuredClone(given))), by = ask.by ?? 'person';
+        if ((source !== 'check' && source !== 'ai' && source !== 'person') || flag.kind === 'question') throw new StoreError('invalid', "This flag can't be stored: its source isn't one of the kinds allowed.");
+        return onDraft(ask, at, 'flag.raise', 'flag.raise', (_w, p, draft) => {
+          if (by === 'agent' && source !== 'ai') throw notAllowed();
+          const mine = p.flags.filter((f) => f.version === draft.version);
+          if (mine.length >= MAX_FLAGS) throw new StoreError('conflict', `A version holds up to ${MAX_FLAGS} flags. Resolve some first.`);
+          if (mine.some((f) => f.source === source && f.status !== 'resolved' && sameFinding(f, flag))) throw new StoreError('conflict', 'This is flagged already.');
+          const id = newId();
+          p.flags.push({ ...flag, id, version: draft.version, source, status: 'open', by: source === 'check' ? null : me, at: now().toISOString() });
+          return { details: { flag: id, source, kind: flag.kind, severity: flag.severity }, result: { id } };
+        });
+      },
+      async resolveFlag(ask, flagId, given) {
+        onFlag(ask, flagId, 'flag.resolve', 'flag.resolve', (_p, f) => {
+          if (f.source === 'reader_question') throw new StoreError('invalid', 'Answer this question instead: a reader waits for it.');
+          if (f.source === 'check' && f.severity === 'error') throw new StoreError('refused', 'A check found this error. Fix it and submit the draft again, or ask an Owner to override it.');
+          if (f.status !== 'open') throw new StoreError('conflict', "This flag isn't open any more.");
+          const note = stored(() => noteOf(given));
+          f.status = 'resolved'; f.resolved = { how: 'person', by: me, at: now().toISOString(), ...(note ? { note } : {}) };
+          return { details: { flag: flagId }, result: undefined };
+        });
+      },
+      async overrideFlag(ask, flagId, given) {
+        onFlag(ask, flagId, 'error.override', 'flag.override', (_p, f) => {
+          if (!blocks({ ...f, status: 'open' })) throw new StoreError('invalid', "This flag doesn't keep the version from being published.");
+          if (f.status !== 'open') throw new StoreError('conflict', "This flag isn't open any more.");
+          const note = stored(() => noteOf(given));
+          if (!note) throw new StoreError('invalid', 'Say why it can be published with this error. Readers see it.');
+          f.status = 'overridden'; f.override = { by: me, at: now().toISOString(), note };
+          return { details: { flag: flagId, kind: f.kind }, result: undefined };
+        });
+      },
+      async sendQuestion(ask, productId, version, given) {
+        const { w, p, role } = inside(productId), v = p.versions.find((x) => x.version === version);
+        if (!v || !mayOpen(w, p, v)) throw missing('This version');
+        allow(role, 'question.send', ask);
+        const title = given.trim();
+        if (!title || title.length > MAX_FLAG_TITLE) throw new StoreError('invalid', `Write a question of up to ${MAX_FLAG_TITLE.toLocaleString('en-US')} characters.`);
+        const waiting = waitingQuestions(p.flags).filter((f) => f.by?.userId === userId);
+        if (waiting.some((f) => f.title === title)) throw new StoreError('conflict', 'You sent this question already. It waits for an answer.');
+        if (waiting.length >= MAX_WAITING) throw new StoreError('conflict', `${MAX_WAITING} of your questions wait for an answer already. Send this one when some are answered.`);
+        const id = newId();
+        return act(ask, w, 'question.send', (next) => {
+          next.products.find((x) => x.id === productId)!.flags.push({ id, version, source: 'reader_question', kind: 'question', severity: 'info', status: 'open', title, by: me, at: now().toISOString() });
+          return { target: { kind: 'version', id: productId, version }, details: { flag: id }, result: { id } };
+        });
+      },
+      async answerQuestion(ask, flagId, { text: given, question }) {
+        onFlag(ask, flagId, 'question.answer', 'question.answer', (_p, f) => {
+          if (f.source !== 'reader_question') throw new StoreError('invalid', "This flag isn't a reader's question.");
+          const text = stored(() => noteOf(given)), spec = question && stored(() => readAnswer(structuredClone(question)));
+          if (!text) throw new StoreError('invalid', 'Write an answer.');
+          f.status = 'resolved'; f.reply = { by: me, at: now().toISOString(), text, ...(spec ? { question: spec } : {}) };
+          return { details: { flag: flagId, chart: !!spec }, result: undefined };
+        });
+      },
+
+      async lastSeen(productId) { return inside(productId).p.seen[userId] ?? null; },
+      async markSeen(productId, version) {
+        const { w, p } = inside(productId), v = p.versions.find((x) => x.version === version);
+        if (!v || !mayOpen(w, p, v)) throw missing('This version');
+        p.seen[userId] = Math.max(p.seen[userId] ?? 0, version);
+      },
+
       async publish(ask, at) {
-        return onDraft(ask, at, 'version.publish', 'version.publish', (_w, p, draft) => {
+        return onDraft(ask, at, 'version.publish', 'version.publish', (w, p, draft) => {
           const { review, submission } = draft;
           if (!draft.submitted || !review || !submission) throw new StoreError('invalid', 'Submit this draft for review before it is published.');
           const left = uncheckedQuestions(draft);
           if (left.length) throw new StoreError('invalid', `Check every question before you publish. Still to check: ${left.slice(0, 5).map((q) => `"${q.title}"`).join(', ')}.`);
+          const errors = p.flags.filter((f) => f.version === draft.version && blocks(f));
+          if (errors.length) throw new StoreError('invalid', `Fix what blocks this version, or ask an Owner to override it: ${errors.slice(0, 5).map((f) => `"${f.title}"`).join(', ')}.`);
           const { metadata: m, snapshots, origin, version, author, reviews, editors } = draft, ownWork = editors.includes(userId), selfVerified = ownWork || submission.by.userId === userId, publishedAt = now().toISOString();
+          if (w.fourEyes && selfVerified) throw new StoreError('refused', 'This workspace requires a different reviewer: someone who neither submitted this draft nor changed it has to approve it.');
+          const overrides = p.flags.filter((f) => f.version === version && f.status === 'overridden').length;
           const signOff: SignOff = { maker: submission.by, checker: me, at: publishedAt, selfVerified, ...(submission.releaseNote ? { releaseNote: submission.releaseNote } : {}), snapshotSha256: snapshots[0].sha256, sqlSha256: review.sqlSha256 };
           p.versions.push({ metadata: m, snapshots, ...(origin ? { origin } : {}), productId: p.id, version, author, reviews, publishedBy: me, publishedAt, ownWork, state: 'published', review, signOff });
           p.draft = null;
-          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified }, result: { version } };
+          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified, overrides }, result: { version } };
         });
       },
       async getPublished(productId, version) {
@@ -333,7 +447,8 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         const v = version === undefined ? newest(p) : p.versions.find((x) => x.version === version);
         if (!v || !mayOpen(w, p, v)) throw missing(version === undefined ? 'This Data Product' : 'This version');
         const { state: _, review: _r, signOff: _s, origin, ...shown } = v;
-        return structuredClone({ ...shown, workspaceId: w.id, ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
+        const overrides = p.flags.filter((f) => f.version === v.version && f.status === 'overridden').map((f): Override => ({ title: f.title, ...f.override! }));
+        return structuredClone({ ...shown, workspaceId: w.id, ...(overrides.length ? { overrides } : {}), ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
       },
       async withdraw(ask, productId, version) {
         onVersion(ask, productId, version, 'version.withdraw', 'version.withdraw', (_w, v) => {

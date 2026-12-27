@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { atLeast, may, type Act, type Role } from '../core/roles';
 import type { MyInvite } from '../core/stores';
 
-export interface Space { id: string; name: string; role: Role }
+export interface Space { id: string; name: string; role: Role; /** Nobody approves a draft they submitted or changed. */ fourEyes?: boolean }
 
 export const useAccount = create<{ user: { id: string; name: string } | null }>(() => ({ user: null }));
 

@@ -3,15 +3,16 @@
 import { create } from 'zustand';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { MetadataError, toMetadata, type LeftOut, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
-import { quoteIdent } from '../core/pack';
+import { quoteIdent, SILVER_VIEW } from '../core/pack';
 import { productIdIn, productLink } from '../core/share';
 import { isAssumed } from '../core/brief';
 import { isBlock, type Tile } from '../core/layout';
 import { mayIdentify } from '../core/personal';
 import { makeReview, type Submission } from '../core/reviewArtifact';
-import { isReturned, isReworked, StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type ReviewItem } from '../core/stores';
+import { isReturned, isReworked, StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type PublishedVersion, type ReviewItem } from '../core/stores';
 import { needsLine } from '../core/takeaway';
-import { query, writeSnapshot } from '../engine/duckdb';
+import { cleanedRows, isLive, missingIn, query, writeSnapshot } from '../engine/duckdb';
+import { definitionState, findFlags, flagKey, flagsOf, missingUp, sameFinding, stillConfirmed, type DefinitionState, type Steps } from '../core/flags';
 import { autoTitle, compileQuestion } from '../spec/compile';
 import { notesSent, offerOf, promote, renew, PromoteError, type Chosen, type Dashboard } from '../spec/promote';
 import { madeWith } from '../spec/versions';
@@ -81,6 +82,17 @@ async function draftToReplace(product?: string): Promise<DraftVersion | undefine
   return at;
 }
 
+/** Whether the cleaning query says the same on the columns that go in as on the whole file. It runs again for every reader. */
+async function silverFits(silver: string | undefined, names: string[], own: boolean) {
+  if (!silver) return;
+  if (isLive()) throw new PromoteError("The last version has a cleaning query, which can't run on a Live dataset. Copy the rows into DataPier first.");
+  const rows = await cleanedRows(silver, names).catch((e: unknown) => { throw new PromoteError(`The cleaning query can't run on ${own ? 'the columns you chose' : 'this data'}. ${said(e)}`); });
+  if (!rows) throw new PromoteError('The cleaning query leaves no rows of this data.');
+  if (!own) return;
+  const [r] = await query(`SELECT count(*) AS n FROM ${SILVER_VIEW}`, 'Rows after cleaning');
+  if (Number(r?.n) !== rows) throw new PromoteError('The cleaning query gives other rows without the columns you left out. Choose the columns it reads too, or change the query.');
+}
+
 /** Writes the snapshot and the metadata in this browser, to show exactly what would be uploaded. Nothing is sent. */
 export async function prepare(wanted: Wanted, onProgress?: (text: string) => void, productId = targetOf(wanted)): Promise<Prepared> {
   const replaces = await draftToReplace(productId);
@@ -93,6 +105,7 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
   // Said before any row is copied, when it can't be.
   make({ ...source, columns: from.profile.columns });
   const names = last ? last.datasets[0].columns.map((c) => c.name) : [...(wanted as Chosen).columns];
+  await silverFits(last ? last.silver : from.doc.brief.silver, names, !last);
   let total: number | undefined;
   const copy = s.liveSql ? await startCopy(`SELECT ${names.map(quoteIdent).join(', ')} FROM (\n${s.liveSql}\n)`, DEFAULT_COPY_ROWS) : undefined;
   const { data, columns, rows } = await writeSnapshot(names, copy && { ...copy, onProgress });
@@ -100,7 +113,9 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
   const { pulled } = pulledOf(s);
   // Live rows are read again now, and so are what is true now.
   const when = pulled && copy ? { ...pulled, at: new Date().toISOString() } : pulled;
-  const made = make({ ...source, columns, ...(when ? { pulled: { ...when, ...(total && total > rows ? { totalRows: total } : {}) } } : {}) });
+  const given = make({ ...source, columns, ...(when ? { pulled: { ...when, ...(total && total > rows ? { totalRows: total } : {}) } } : {}) });
+  // What was agreed to in the version readers have now, and says the same, isn't asked about again.
+  const before = productId ? await publishedNow(productId) : undefined, made = before ? { ...given, metadata: { ...given.metadata, brief: stillConfirmed(given.metadata.brief, agreedIn(before)) } } : given;
   const notes = last ? '' : notesSent(from.tiles, (wanted as Chosen).parts);
   // Names only, so that who checks it sees what isn't in it.
   const leftOut = from.profile.columns.filter((c) => !names.includes(c.name)).map((c) => ({ name: c.name, ...(mayIdentify(c) ? { personal: true as const } : {}) }));
@@ -253,7 +268,39 @@ export function chartTitle(t: Tile): string {
 /** Whether a query runs on this data and gives any row. */
 const runs = (sql: string, what: string) => query(`SELECT count(*) AS n FROM (\n${sql}\n) AS q`, `Review: ${what}`).then(([r]) => Number(r?.n) > 0, () => false);
 /** The version readers have now, or none. */
-const lastOf = ({ productId, version }: DraftVersion) => (version === 1 ? undefined : stores().metadata.getPublished(productId).catch((e: unknown) => { if (e instanceof StoreError && e.problem === 'missing') return undefined; throw e; }));
+const publishedNow = (productId: string) => stores().metadata.getPublished(productId).catch((e: unknown) => { if (e instanceof StoreError && e.problem === 'missing') return undefined; throw e; });
+const agreedIn = (v: PublishedVersion) => ({ brief: v.metadata.brief, reviews: v.reviews });
+
+/** The version before the open draft, to compare its definitions with. It is read once for each draft that is opened. */
+export const useLast = create<{ of: string | null; last: PublishedVersion | null | undefined }>(() => ({ of: null, last: undefined }));
+async function lastOf({ productId, version }: DraftVersion): Promise<PublishedVersion | undefined> {
+  const last = version === 1 ? undefined : await publishedNow(productId);
+  useLast.setState({ of: productId, last: last ?? null });
+  return last;
+}
+useApp.subscribe?.((s, was) => {
+  if (s.product === was.product) return;
+  const at = s.product?.kind === 'draft' ? s.product.at : null;
+  if (!at) useLast.setState({ of: null, last: undefined });
+  else if (useLast.getState().of !== at.productId) { useLast.setState({ of: at.productId, last: undefined }); void lastOf(at).catch(() => {}); }
+});
+/** How a definition on screen compares with the version readers have now. Null when there is none, or it isn't known yet. */
+export const stateOf = (f: { id: string; value: string | null }, last: PublishedVersion | null | undefined): DefinitionState | null => (last ? definitionState(f, agreedIn(last)) : null);
+
+/** The rows at each step on this data, and the definitions that leave some out. */
+export async function countSteps(last: PublishedVersion | null | undefined = useLast.getState().last): Promise<Steps> {
+  const { product, history: { present: { brief } } } = useApp.getState(), p = pack(), count = async (view: string) => Number((await query(`SELECT count(*) AS n FROM ${quoteIdent(view)}`, 'Rows kept at each step'))[0]?.n);
+  const [silver, kept] = await Promise.all([brief.silver ? count(SILVER_VIEW) : undefined, count(p.viewName)]);
+  const filters = p.viewFilters.map((id) => brief.fields[id]).filter((f) => f && f.value !== null).map((f) => ({ id: f.id, label: f.label, confirmed: f.status === 'confirmed' || isChecked(product, f.id) || stateOf(f, last) === 'unchanged' }));
+  return { raw: useApp.getState().profile!.rows, ...(silver === undefined ? {} : { silver }), brief: kept, filters };
+}
+
+/** The columns with many more missing values than the version readers have. A version whose data is gone can't be compared. */
+async function moreMissing(now: Record<string, number>, sha256: string, last: PublishedVersion | undefined): Promise<string[]> {
+  if (!last || last.snapshots[0].sha256 === sha256) return [];
+  const data = await stores().snapshots.open(last.workspaceId, last.snapshots[0].sha256).catch((e: unknown) => { if (e instanceof StoreError && e.problem === 'missing') return null; throw e; });
+  return data ? missingUp(await missingIn(new Blob([data as Uint8Array<ArrayBuffer>]), last.metadata.datasets[0].columns), now) : [];
+}
 
 let reviewed: { of: DraftVersion; made: Submission } | null = null;
 /** The Review Artifact of the open draft and its SQL, worked out in this browser on the draft's own data. Nothing is sent. */
@@ -264,19 +311,28 @@ export async function reviewNow(): Promise<Submission> {
   const s = useApp.getState(), { profile, views, checks } = s, ctx = compileContext(pack().viewName), last = await lastOf(at), { brief } = s.history.present;
   const charts = tiles().filter((t) => !isBlock(t)).map((t) => ({ kind: 'chart' as const, id: t.id, title: chartTitle(t), sql: sqlBehind(t), drawn: canDraw(t) }));
   const questions = at.metadata.questions.map((q) => { const c = compileQuestion(q.chart, ctx, pack().viewName); return { kind: 'question' as const, id: q.id, title: q.question, sql: c.ok ? c.sql : null, drawn: c.ok }; });
+  // What an engineer answered readers with is worked out again too, so that a version never leaves one wrong.
+  const answered = (await stores().metadata.listFlags(at.productId)).flatMap((f) => { if (!f.reply?.question) return []; const c = compileQuestion(f.reply.question.chart, ctx, pack().viewName); return [{ id: f.id, question: f.title, sql: c.ok ? c.sql : null }]; });
   const parts = await Promise.all([...charts, ...questions].map(async ({ drawn, ...p }) => ({ ...p, works: drawn && (!p.sql || await runs(p.sql, p.title)) })));
+  const failed = [
+    ...parts.filter((p) => p.kind === 'question' && !p.works).map((p) => ({ id: p.id, question: p.title })),
+    ...(await Promise.all(answered.map(async (q) => (q.sql && await runs(q.sql, q.question) ? null : { id: q.id, question: q.question })))).filter((q) => q !== null),
+  ];
+  const nullPct = Object.fromEntries(profile!.columns.map((c) => [c.name, c.nullPct])), sha256 = at.snapshots[0].sha256;
+  const steps = await countSteps(last ?? null), flags = findFlags({ ...steps, missingUp: await moreMissing(nullPct, sha256, last), last: last?.version, failed });
   const { header } = s.history.present.layout, rows = writtenFor(views?.shown);
   const made = makeReview({
-    metadata: at.metadata, sha256: at.snapshots[0].sha256, rows: profile!.rows, nullPct: Object.fromEntries(profile!.columns.map((c) => [c.name, c.nullPct])), leftOut: at.origin?.leftOut, parts, views: viewsBehind(), checks,
-    assumed: brief.order.map((id) => brief.fields[id]).filter((f) => isAssumed(f, isChecked(s.product, f.id))).map((f) => f.label),
+    metadata: at.metadata, sha256, rows: profile!.rows, steps, nullPct, leftOut: at.origin?.leftOut, parts, views: viewsBehind(), checks,
+    assumed: brief.order.map((id) => brief.fields[id]).filter((f) => isAssumed(f, isChecked(s.product, f.id) || stateOf(f, last) === 'unchanged')).map((f) => f.label),
     otherRows: new Set([...(needsLine(header?.takeaway, rows) ? ['header'] : []), ...tiles().filter((t) => needsLine(t.takeaway, rows)).map((t) => t.id)]),
     readAgain: new Set(at.reviews.filter((r) => r.kind === 'text').map((r) => r.item)),
     ...(last ? { last: { version: last.version, metadata: last.metadata, sha256: last.snapshots[0].sha256 } } : {}),
     titleOf: (t) => chartTitle(t as Tile), labelOf: (id) => brief.fields[id]?.label ?? id,
   });
   if (draftNow() !== at || hasChanges()) throw new Error('The draft changed while its review was made. Try again.');
-  reviewed = { of: at, made };
-  return made;
+  const sent = { ...made, flags };
+  reviewed = { of: at, made: sent };
+  return sent;
 }
 
 /** Puts the open draft before a checker, with its review. */
@@ -336,8 +392,13 @@ export const dropQuestion = (id: string) => { draftNow(); useApp.setState((s) =>
 
 /** Makes the draft what readers see, under the name of the person doing it, and opens it as they will. */
 export async function publishDraft() {
-  const at = savedDraft();
-  const { version } = await stores().metadata.publish(asked(), at);
+  const at = savedDraft(), { metadata } = stores();
+  // Whoever submitted it worked the checks out. They run again here, so that nothing they find goes unsaid.
+  const { flags } = await reviewNow(), known = flagsOf(await metadata.listFlags(at.productId), at.version).filter((f) => f.source === 'check');
+  const unsaid = flags.filter((f) => !known.some((k) => sameFinding(k, f) || (flagKey(k) === flagKey(f) && k.status !== 'resolved' && k.severity === 'error')));
+  for (const f of unsaid) await metadata.raiseFlag(asked(), at, { ...f, source: 'check' });
+  if (unsaid.some((f) => f.severity === 'error')) { refreshed(await metadata.getDraft(at.productId)); throw new Error('The checks found something here that its submission didn\'t say. It is under Flags now.'); }
+  const { version } = await metadata.publish(asked(), at);
   await loadProducts();
   await openPublished(at.productId, version);
   return { version };
@@ -345,7 +406,7 @@ export async function publishDraft() {
 
 // ---------- Reading a version ----------
 
-const definitionsOf = (b: Brief) => JSON.stringify([b.order.map((id) => [id, b.fields[id].value]), b.groupings ?? []]);
+const definitionsOf = (b: Brief) => JSON.stringify([b.order.map((id) => [id, b.fields[id].value]), b.groupings ?? [], b.silver ?? null]);
 /** What a reader can't change and still see what was published. Filters and zooms only narrow it, and say so themselves. */
 const dashboardOf = ({ layout: { filters: _f, rail: _r, controls: _c, presets: _p, ...rest } }: Doc) =>
   JSON.stringify({ ...rest, tiles: rest.tiles.map((t) => ({ ...t, patch: { ...t.patch, drill: undefined } })) });
@@ -410,7 +471,8 @@ export async function nextVersion() {
   const { product } = useApp.getState();
   if (product?.kind !== 'published') throw new Error('Open a published version first.');
   const { productId, metadata, snapshots, origin } = product.at;
-  await stores().metadata.createDraft(asked(), here(), { metadata, snapshots, ...(origin ? { origin } : {}) }, productId);
+  const kept = { ...metadata, brief: stillConfirmed(metadata.brief, agreedIn(product.at)) };
+  await stores().metadata.createDraft(asked(), here(), { metadata: kept, snapshots, ...(origin ? { origin } : {}) }, productId);
   await loadProducts();
   await openDraft(productId);
 }

@@ -18,6 +18,7 @@ import { liveBody, liveConnector, liveProfile, liveRows, liveTableFunctions } fr
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
+import { cleaning } from './cleaning';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
 import { NO_ROWS, storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
@@ -641,7 +642,7 @@ export async function exportData(purpose = 'Copy the data for sharing'): Promise
 }
 
 /** Load what `exportData` made into the `raw` table. */
-export async function loadShared(data: Blob, columns: SharedColumn[]): Promise<void> {
+export async function loadShared(data: Blob, columns: SharedColumn[], table = RAW_TABLE): Promise<void> {
   const { db } = await getDB();
   const chunks: BlobPart[] = [];
   let size = 0;
@@ -657,7 +658,7 @@ export async function loadShared(data: Blob, columns: SharedColumn[]): Promise<v
   const name = `shared_${Date.now()}.csv`;
   await db.registerFileBuffer(name, new Uint8Array(await new Blob(chunks).arrayBuffer()));
   try {
-    await exec(readCsvSql(RAW_TABLE, columns, name), 'Load the shared data');
+    await exec(readCsvSql(table, columns, name), 'Load the shared data');
   } finally {
     await db.dropFile(name).catch(() => {});
   }
@@ -691,6 +692,18 @@ export async function profile(fileName: string, quarters: string[] = []): Promis
   const rows = Number(n);
   const fingerprint = `${fileName}|${rows}|${columns.map((c) => `${c.name}:${c.type}:${c.max}`).join(',')}`;
   return { table: RAW_TABLE, fileName, rows, columns, fingerprint };
+}
+
+/** The cleaning query, on this engine (engine/cleaning.ts). */
+export const { clean, cleanedRows } = cleaning({ query, exec: async (sql, source) => { await exec(sql, source); }, guardedQuery, isLive: () => !!live });
+/** How much of each column is missing in a snapshot, in percent. It is read beside the open file, and gone after. */
+export async function missingIn(data: Blob, columns: SharedColumn[]): Promise<Record<string, number>> {
+  const beside = 'compared_rows';
+  await loadShared(data, columns, beside);
+  try {
+    const [r] = await query(`SELECT ${columns.map((c, i) => `100.0 * count(*) FILTER (WHERE ${quoteIdent(c.name)} IS NULL) / greatest(count(*), 1) AS c${i}`).join(', ')} FROM ${beside}`, 'Missing values in the last version');
+    return Object.fromEntries(columns.map((c, i) => [c.name, Number(r?.[`c${i}`] ?? 0)]));
+  } finally { await exec(`DROP TABLE IF EXISTS ${beside}`, 'Close the last version').catch(() => {}); }
 }
 
 /** Rebuild the view compiled from the Brief, and drop cached chart queries. */

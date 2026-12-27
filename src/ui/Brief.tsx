@@ -5,6 +5,8 @@ import { answerTileId, ask, askAgain, brief as currentBrief, isWorking, openAnsw
 import { prompt, retry } from '../app/prompt';
 import { isChecked } from '../app/products';
 import { useWorkspace } from '../app/person';
+import { SendToBuild, SinceLastVisit, useCanSend, YourQuestions } from './ReaderNews';
+import { field } from './startStyle';
 import { TrustLine, useAnswerTrust } from './Trust';
 import { run } from '../tools';
 import { nextQuestions } from '../llm/turns';
@@ -31,6 +33,8 @@ import { useWidth } from './width';
  * "Only Enterprise" in a question narrows that answer, and the answer says so. The dashboard stays as it is. If you ask to filter the dashboard itself, you confirm it first.
  *
  * Every answer says **Draft — not verified**: nobody has checked it yet. It also says how many of the definitions it rests on are only assumed.
+ *
+ * In a published version, a question Brief can't answer can go to the people who made it: [[Send to Build]], under what it said. [Their answer](products#readers-questions) shows under **Your questions**.
  *
  * Under its chart, [[Pin]] keeps the chart on the dashboard. To ask about one chart, point at it and choose [[Ask about this]].
  */
@@ -82,7 +86,9 @@ export function Brief() {
   return (
     <div ref={frame} className={cx('relative flex min-h-0 min-w-0 flex-1', beside ? 'flex-row' : 'flex-col')}>
       <div data-brief-page className="min-h-0 min-w-0 flex-1 overflow-y-auto px-(--pad) pt-(--pad)" style={{ '--pad': width < 640 ? '16px' : width < 1000 || beside ? '28px' : '48px', paddingBottom: floating ? barHeight + 16 : undefined } as CSSProperties}>
+        <ErrorBoundary label="Since your last visit"><SinceLastVisit /></ErrorBoundary>
         <ErrorBoundary label="The dashboard"><Dashboard reading /></ErrorBoundary>
+        <ErrorBoundary label="Your questions"><YourQuestions /></ErrorBoundary>
       </div>
       {open ? (
         <>
@@ -217,6 +223,19 @@ function Kept({ line = false }: { line?: boolean }) {
     <div className="space-y-3">
       {!!questions.length && <div className={cx('flex min-h-8 flex-wrap justify-center gap-2', line && 'h-9 overflow-hidden')} aria-label="Questions with a checked answer">{questions.map((q) => <Chip key={q.id} onClick={() => void run('product.ask', { question: q.id })}>{q.question}</Chip>)}</div>}
       {status === 'offline' && <p className="text-center text-[13px] text-muted">{questions.length ? <>These need no model. To ask your own, {connect}.</> : <>No questions come with this dashboard. To ask your own, {connect}.</>}</p>}
+      {status === 'offline' && !line && <AskEngineers />}
+    </div>
+  );
+}
+
+/** Without a model a reader can still ask the people who made it. */
+function AskEngineers() {
+  const can = useCanSend(), [text, setText] = useState('');
+  if (!can) return null;
+  return (
+    <div className="mx-auto max-w-md space-y-2 text-left">
+      <label className="block text-[13px] font-medium">Ask the Engineers<textarea value={text} maxLength={1000} rows={2} onChange={(e) => setText(e.target.value)} className={cx(field, 'mt-1.5 h-16! py-1.5 font-normal')} /></label>
+      <SendToBuild question={text} />
     </div>
   );
 }
@@ -316,6 +335,7 @@ function TurnView({ turn, last, busy, onAsk, asked }: { turn: Turn; last: boolea
           {failed && <div><p className="text-[14px] text-bad">{failed.error}</p>{failed.retry && failedItem && <TryAgain item={failedItem} onRetry={() => askAgain(failed.id)} />}<Why text={failed.why} /></div>}
           {answer && <AnswerChart answer={answer} says={!words && !busy} busy={busy} />}
           {!busy && answer && <Trust answer={answer} />}
+          {!busy && turn.question && !answer?.keptAs && <SendToBuild question={turn.question} />}
           {!busy && last && suggestions.length > 0 && (answer || reply?.status === 'done') && (
             <div className="flex flex-wrap items-center gap-2 pt-1" aria-label="Ask next">
               {suggestions.map((q) => <Chip key={q} onClick={() => onAsk(q)}>{q}</Chip>)}

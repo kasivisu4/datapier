@@ -585,19 +585,19 @@ For: everyone.
 
 For: Engineer and Executive (G2, G1).
 
-- [ ] Flags table, with the same row-level security
-- [ ] Optional Silver query, and row counts at each step
-- [ ] Funnel with the dropped rows one click away
-- [ ] Definitions compared with the last published version, with Confirm and Flag
-- [ ] Fixed checks: rows dropped, fan-out over 1% in hand-written joins, missing values up 10 points
-- [ ] Flags suggested by a model, marked as such; these never block on their own
-- [ ] Errors block publishing. An owner can override with a note, which readers can see
-- [ ] Out-of-scope questions arrive in Build as flags. The reader is told the question is sent
-- [ ] **(new)** A reply to a sent question becomes a reviewed question, shown to the reader who asked
-- [ ] **(new)** Reviewed questions rerun on each new version; one that fails raises a flag
-- [ ] **(new)** "v3 since your last visit", with what changed
-- [ ] **(new)** Strict four-eyes: a workspace setting, "Require a different reviewer"
-- [ ] **(new)** Compliance packets: a version's Review Artifact and sign-off, exported as PDF or JSON
+- [x] Flags table, with the same row-level security
+- [x] Optional Silver query, and row counts at each step
+- [x] Funnel with the dropped rows one click away
+- [x] Definitions compared with the last published version, with Confirm and Flag
+- [x] Fixed checks: rows dropped, fan-out over 1% in hand-written joins, missing values up 10 points
+- [x] Flags suggested by a model, marked as such; these never block on their own
+- [x] Errors block publishing. An owner can override with a note, which readers can see
+- [x] Out-of-scope questions arrive in Build as flags. The reader is told the question is sent
+- [x] **(new)** A reply to a sent question becomes a reviewed question, shown to the reader who asked
+- [x] **(new)** Reviewed questions rerun on each new version; one that fails raises a flag
+- [x] **(new)** "v3 since your last visit", with what changed
+- [x] **(new)** Strict four-eyes: a workspace setting, "Require a different reviewer"
+- [x] **(new)** Compliance packets: a version's Review Artifact and sign-off, exported as PDF or JSON
 
 Then the data layer, in this order:
 

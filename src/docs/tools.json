@@ -730,6 +730,26 @@
       }
     },
     {
+      "id": "brief.clean",
+      "group": "brief",
+      "summary": "Run one read-only SELECT on the file before the definitions, such as to drop test rows. It gives back the same columns, and every chart then reads what it gives. Without `sql`, take it away.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
       "id": "brief.groupings",
       "group": "brief",
       "summary": "Replace the groupings saved in the Brief: a column's values put in named groups, which suggested filters are made from. The Domain pack's own stay. Changes no number.",
@@ -3441,6 +3461,26 @@
       }
     },
     {
+      "id": "people.requireOtherReviewer",
+      "group": "people",
+      "summary": "Require that whoever approves a draft neither submitted it nor changed it, Owners too, or let people approve their own.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
       "id": "people.deleteWorkspace",
       "group": "people",
       "summary": "Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.",
@@ -3664,7 +3704,7 @@
     {
       "id": "product.newData",
       "group": "product",
-      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.",
+      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3807,6 +3847,44 @@
       }
     },
     {
+      "id": "product.seen",
+      "group": "product",
+      "summary": "Say that you have read what is new in the published version that is open.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.packet",
+      "group": "product",
+      "summary": "Save the review, flags, overrides and sign-off of the open version as one file: JSON, or a page to print as a PDF. It has no rows of the data.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "as"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "enum": [
+              "json",
+              "pdf"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "product.withdraw",
       "group": "product",
       "summary": "Take a published version away from readers. They get the one before, if there is one.",
@@ -3927,6 +4005,221 @@
         ],
         "properties": {
           "connection": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.suggest",
+      "group": "flag",
+      "summary": "Flag something in the open draft for the person who checks it: a definition by its ID, or \"draft\" for anything else. It is only a suggestion and never stops a version. Say what to look at in words and counts. Never put a row or a value of the data in it.",
+      "effect": "read",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "look for problems in this draft",
+          "args": {
+            "about": "draft",
+            "severity": "warning",
+            "title": "Two charts count the same rows twice",
+            "detail": "Compare their filters."
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "about",
+          "severity",
+          "title"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.raise",
+      "group": "flag",
+      "summary": "Flag a definition of the open draft, or the draft. An error keeps it from being published until it is resolved or an Owner overrides it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "about",
+          "severity",
+          "title"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.resolve",
+      "group": "flag",
+      "summary": "Settle an open flag of the draft, with a note if you like. An error a check found is settled by fixing it, not here.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.override",
+      "group": "flag",
+      "summary": "As an Owner, let the draft be published with an error, and say why. Readers see your note and your name.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "note"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.ask",
+      "group": "flag",
+      "summary": "Send a question about the published version that is open to its Engineers. Their answer shows here, in Brief.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.answer",
+      "group": "flag",
+      "summary": "Answer a reader's question, for the reader who asked. `answer` adds a chart: a question kept here or one just answered. How it is worked out is kept, never its result, and it runs again on every version.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "text"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.showAnswer",
+      "group": "flag",
+      "summary": "Work an Engineer's answer to your question out on the version that is open.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
             "type": "string",
             "description": "One of those dashboard.read lists"
           }

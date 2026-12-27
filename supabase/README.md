@@ -3,7 +3,7 @@
 Share links and workspaces need one Supabase project. `migrations/` is everything in its database:
 
 - **Share links:** the `shares` table and the `shares` storage bucket.
-- **Workspaces:** members and their roles, Data Products and their versions, what was checked, the audit log, and the private `snapshots` bucket for their data.
+- **Workspaces:** members and their roles, Data Products and their versions, what was checked, the flags on them, the newest version each person saw, the audit log, and the private `snapshots` bucket for their data.
 - **The rules for who can do what.** Nobody writes to the workspace tables directly: each action is a function that checks the person's role and writes one audit event with the change.
 
 `src/app/database.test.ts` runs these files on a Postgres in memory (PGlite) and tries to get around them. It stands in for Supabase's sign-in and storage service, so check a change to the storage rules on a real project, or with `supabase start`, before you release it.

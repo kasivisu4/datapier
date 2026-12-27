@@ -45,7 +45,7 @@ interface Entry { key: string; id: string; title: string; says: string; draft: b
 const entriesOf = (lines: ProductLine[], sentBack: DraftVersion[] = []): Entry[] => lines.flatMap((l) => {
   const live = l.versions.find((v) => v.state === 'published');
   return [
-    ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}`, draft: false }] : []),
+    ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}${l.questions ? ` · ${l.questions} to answer` : ''}`, draft: false }] : []),
     ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : l.draft.returned ? (sentBack.some((d) => d.productId === l.id && isReworked(d)) ? 'To submit' : 'To change') : 'Draft', draft: true }] : []),
   ];
 });

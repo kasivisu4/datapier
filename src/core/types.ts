@@ -51,6 +51,8 @@ export interface Brief {
   version: number;
   /** Groupings someone saved, beside the Domain pack's (core/groupings.ts). Left out: none. */
   groupings?: SavedGrouping[];
+  /** The cleaning query: SQL that runs on the file before the definitions (core/silver.ts). Left out: none. */
+  silver?: string;
 }
 
 export type QuestionMode = 'hybrid' | 'auto' | 'grill';
