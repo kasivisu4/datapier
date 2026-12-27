@@ -1,10 +1,10 @@
 // From Explore to a draft: choose what goes in, see exactly what leaves this browser and who can read it, then upload.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { prepare, offerNow, useProducts, type Prepared } from '../app/products';
+import { madeFromThis, prepare, offerNow, useProducts, type Prepared } from '../app/products';
 import { useWorkspace } from '../app/person';
 import { DEMO } from '../app/demo';
 import { LOCAL } from '../app/workspace';
-import { useApp } from '../app/store';
+import { tiles, useApp } from '../app/store';
 import { firstChoice, missingFor, type Chosen, type Offer, type OfferedColumn, type OfferedPart } from '../spec/promote';
 import { run } from '../tools';
 import { bytes, int } from './format';
@@ -46,13 +46,24 @@ const list = (names: string[]) => names.map((n) => `“${n}”`).join(', ');
 
 export function PromoteDialog() {
   const open = useApp((s) => s.promoteOpen && s.built && s.phase === 'ready');
-  return open ? <Promote onClose={() => useApp.setState({ promoteOpen: false })} /> : null;
+  return open ? <Promote onClose={() => useApp.setState({ promoteOpen: false, promoteTo: null })} /> : null;
 }
 
 function Promote({ onClose }: { onClose: () => void }) {
   const [offer] = useState(offerNow);
-  const [chosen, setChosen] = useState<Chosen>(() => { const s = useApp.getState(); return { title: s.history.present.layout.header?.title || s.fileName.replace(/\.[^.]+$/, ''), ...firstChoice(offer) }; });
-  const [next, setNext] = useState(''), [same, setSame] = useState(true);
+  const sentBack = useProducts((s) => s.sentBack);
+  // Something of yours that was sent back, made from this data, is what is being fixed, unless you say otherwise.
+  const [first] = useState(() => { const { promoteTo } = useApp.getState(), of = promoteTo ? sentBack.filter((d) => d.productId === promoteTo) : sentBack.filter((d) => madeFromThis(d)); return of.length === 1 ? of[0] : undefined; });
+  const [chosen, setChosen] = useState<Chosen>(() => {
+    const s = useApp.getState(), start = firstChoice(offer), left = new Set(first?.origin?.leftOut?.map((c) => c.name));
+    // What was left out of the draft stays out until it is ticked: a column, or a chart DataPier made. One of your own that isn't in it may be the fix.
+    const had = new Set(first?.metadata.layout.tiles.map((t) => t.id)), out = new Set(first ? tiles().filter((t) => t.source.kind === 'brief' && !had.has(t.id)).map((t) => t.id) : []);
+    return { title: first?.metadata.layout.header?.title || s.history.present.layout.header?.title || s.fileName.replace(/\.[^.]+$/, ''), columns: start.columns.filter((c) => !left.has(c)), parts: start.parts.filter((id) => !out.has(id)) };
+  });
+  const [next, setNextId] = useState(first?.productId ?? ''), [same, setSame] = useState(!first);
+  const again = sentBack.some((d) => d.productId === next);
+  // Fixing a draft usually changes the dashboard; the next version of what is published is usually new data.
+  const setNext = (id: string) => { setNextId(id); setSame(!sentBack.some((d) => d.productId === id)); };
   /** Only the data is new: the charts and definitions stay the last version's. */
   const keeps = !!next && same;
   const [ready, setReady] = useState<Prepared | null>(null), [made, setMade] = useState<{ id: string; version: number } | null>(null), [progress, setProgress] = useState('');
@@ -67,7 +78,7 @@ function Promote({ onClose }: { onClose: () => void }) {
   const parts = chosen.parts.filter((id) => { const p = offer.parts.find((x) => x.id === id)!; return !missingFor(p, chosen.columns).length; });
   const undecided = keeps ? [] : offer.columns.filter((c) => c.locked && !chosen.columns.includes(c.name));
   const now: Chosen = { ...chosen, parts };
-  const look = () => act(async () => { try { setReady(await prepare(keeps ? { sameAs: next } : now, setProgress)); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; } finally { setProgress(''); } });
+  const look = () => act(async () => { try { setReady(await prepare(keeps ? { sameAs: next } : now, setProgress, next || undefined)); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; } finally { setProgress(''); } });
   const upload = () => act(async () => {
     const r = keeps ? await run('product.newData', { product: next }) : await run('product.promote', { title: now.title.trim(), columns: [...now.columns], parts: [...now.parts], ...(next ? { product: next } : {}) });
     if (r.ok) { const { productId, version } = r.result as { productId: string; version: number }; setMade({ id: productId, version }); }
@@ -83,7 +94,7 @@ function Promote({ onClose }: { onClose: () => void }) {
         {step !== 'done' && <span className="shrink-0 text-[12px] text-muted">Step {ready ? 2 : 1} of 2</span>}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4">
-        {made ? <Made version={made.version} /> : ready ? <Check ready={ready} offer={offer} chosen={keeps ? { title: called, columns: ready.metadata.datasets[0].columns.map((c) => c.name), parts: offer.parts.map((p) => p.id) } : now} /> : <Choose offer={offer} chosen={chosen} onChange={setChosen} next={next} onNext={setNext} same={same} onSame={setSame} />}
+        {made ? <Made version={made.version} again={again} /> : ready ? <Check ready={ready} offer={offer} chosen={keeps ? { title: called, columns: ready.metadata.datasets[0].columns.map((c) => c.name), parts: offer.parts.map((p) => p.id) } : now} /> : <Choose offer={offer} chosen={chosen} onChange={setChosen} next={next} onNext={setNext} same={same} onSame={setSame} />}
       </div>
       <footer className="shrink-0 border-t border-line px-6 py-3 max-sm:px-4">
         {error && <Problem>{error}</Problem>}
@@ -111,7 +122,8 @@ function Promote({ onClose }: { onClose: () => void }) {
 // ---------- Step 1 ----------
 
 function Choose({ offer, chosen, onChange, next, onNext, same, onSame }: { offer: Offer; chosen: Chosen; onChange: (c: Chosen) => void; next: string; onNext: (id: string) => void; same: boolean; onSame: (same: boolean) => void }) {
-  const published = useProducts((s) => s.lines).filter((l) => l.versions.length && !l.draft);
+  const published = useProducts((s) => s.lines).filter((l) => l.versions.length && !l.draft), sentBack = useProducts((s) => s.sentBack);
+  const of = sentBack.find((d) => d.productId === next);
   const setColumns = (columns: string[]) => onChange({ ...chosen, columns });
   const setPart = (id: string, on: boolean) => onChange({ ...chosen, parts: on ? [...chosen.parts, id] : chosen.parts.filter((p) => p !== id) });
   return (
@@ -120,19 +132,21 @@ function Choose({ offer, chosen, onChange, next, onNext, same, onSame }: { offer
         {!(next && same) && <label className="min-w-60 flex-1 text-[13px] font-medium">Name
           <input value={chosen.title} maxLength={200} onChange={(e) => onChange({ ...chosen, title: e.target.value })} className={cx(field, 'mt-1.5 font-normal')} />
         </label>}
-        {!!published.length && (
+        {!!(published.length || sentBack.length) && (
           <label className="min-w-60 flex-1 text-[13px] font-medium">Make it
             <select value={next} onChange={(e) => onNext(e.target.value)} className={cx(field, 'mt-1.5 cursor-pointer font-normal')}>
               <option value="">A new Data Product</option>
+              {sentBack.map((d) => <option key={d.productId} value={d.productId}>The draft of {d.metadata.layout.header?.title || d.metadata.datasets[0].name} that was sent back</option>)}
               {published.map((l) => <option key={l.id} value={l.id}>The next version of {l.title}</option>)}
             </select>
           </label>
         )}
       </div>
+      {of && <div data-sent-back-note className="mt-4 rounded-lg border border-line bg-wash px-3 py-2.5 text-[13px]"><p className="text-[12px] text-muted">{of.changes!.by.userId === of.author.userId ? 'You' : of.changes!.by.name} asked for</p><p className="mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{of.changes!.note}</p></div>}
       {next && (
         <fieldset className="mt-5 space-y-2 text-[13px]">
           <legend className="mb-1.5 font-semibold">What is new in it</legend>
-          {[{ is: true, label: 'Only the data', about: 'The charts, questions and definitions stay those of the last version. Each has to be checked again on this data.' }, { is: false, label: 'The whole dashboard', about: 'What you tick here takes the place of the last version.' }].map((o) => (
+          {[{ is: true, label: 'Only the data', about: `The charts, questions and definitions stay those of the ${of ? 'draft' : 'last version'}. Each has to be checked again on this data.` }, { is: false, label: 'The whole dashboard', about: of ? 'What you tick here takes the place of the draft. What was changed only in the draft goes, such as a question kept in it.' : 'What you tick here takes the place of the last version.' }].map((o) => (
             <label key={o.label} className="flex cursor-pointer items-start gap-2.5"><input type="radio" name="new-in-it" checked={same === o.is} onChange={() => onSame(o.is)} className="mt-0.5 accent-[var(--color-button)]" /><span>{o.label}<span className="block text-[12px] text-muted">{o.about}</span></span></label>
           ))}
         </fieldset>
@@ -222,6 +236,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
   const personal = columns.filter((c) => c.personal).map((c) => c.name);
   return (
     <dl className="divide-y divide-line">
+      {ready.replaces && <Row label="Takes the place of"><p>The draft of version {ready.replaces.version} that was sent back to you, with its data. It stays the same Data Product, and has to be submitted again.</p></Row>}
       <Row label={LOCAL ? 'In the draft' : 'Uploaded'}>
         <p className="font-medium text-ink">{int(rows)} rows of {some(columns.length, 'column')} · {bytes(file.length)} compressed</p>
         <p className="mt-1 break-words font-mono text-[12px]">{columns.map((c) => c.name).join(', ')}</p>
@@ -257,9 +272,10 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
   );
 }
 
-function Made({ version }: { version: number }) {
+function Made({ version, again }: { version: number; again: boolean }) {
   return (
     <div className="space-y-2 text-[13px] leading-[1.55] text-ink-2">
+      {again && <p>It took the place of the draft that was sent back. Open it and submit it for review again.</p>}
       <p>It will be version {version} once you submit it for review and an Engineer publishes it. Until then only you, the Engineers and the Owners can open it.</p>
       <p>Your own dashboard is as you left it. What you change there doesn't reach the draft: open the draft to change it, submit it for review, or delete it with its data.</p>
     </div>

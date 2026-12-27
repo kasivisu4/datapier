@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { connectModel, goBack, letGo, loadDataset, openShared, openWorkspace, useApp } from '../app/store';
+import { connectModel, goBack, isGuest, letGo, loadDataset, openShared, openWorkspace, useApp } from '../app/store';
 import { fetchShare } from '../app/cloud';
 import { startAutosave } from '../app/autosave';
 import { DEMO } from '../app/demo';
@@ -28,7 +28,7 @@ import { SettingsPage } from './SettingsPage';
 import { ConnectionDialog } from './Connection';
 import { BriefHome } from './BriefHome';
 import { PromoteDialog } from './Promote';
-import { ProductBar } from './Product';
+import { ProductBar, SentBack } from './Product';
 import { ShareDialog } from './ShareDialog';
 import { Start } from './Start';
 import { LoadingDashboard } from './Sketch';
@@ -97,7 +97,7 @@ function Inside() {
   }, []);
 
   // A share link: opened on load, and when one is pasted into a tab that already has the app.
-  const openedShare = useApp((s) => s.openedShare), guest = useApp((s) => !!s.openedShare || s.product?.kind === 'draft');
+  const openedShare = useApp((s) => s.openedShare), guest = useApp((s) => !!s.openedShare || s.product?.kind === 'draft'), own = useApp((s) => !isGuest(s));
   const opening = useRef<string | null>(null);
   useEffect(() => {
     const open = () => {
@@ -159,7 +159,7 @@ function Inside() {
             {settings && !loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Settings"><SettingsPage at={settings} /></ErrorBoundary></main>
             ) : picking ? (
-              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : <ErrorBoundary label="Your data"><Start /></ErrorBoundary>}</main>
+              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : <><ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary><ErrorBoundary label="Your data"><Start /></ErrorBoundary></>}</main>
             ) : loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
             ) : (
@@ -168,6 +168,7 @@ function Inside() {
                 <main className={cx('relative flex min-h-0 min-w-0 flex-1 flex-col', reading && 'bg-reading')}>
                   {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
                   {!focus && <ErrorBoundary label="Data Product"><ProductBar /></ErrorBoundary>}
+                  {workspace === 'explore' && !focus && own && <ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary>}
                   {openedShare && !focus && (
                     <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
                       <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.

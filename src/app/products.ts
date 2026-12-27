@@ -1,5 +1,5 @@
 // Data Products in the Workspace that is open: making a draft from the dashboard, opening one, saving, submitting,
-// sending back, publishing and deleting it. Data leaves this browser only in `promoteNow`, and only the columns someone ticked.
+// sending back, promoting again, publishing and deleting it. Data leaves this browser only in `promoteNow`, and only the columns someone ticked.
 import { create } from 'zustand';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
 import { MetadataError, toMetadata, type LeftOut, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
@@ -9,7 +9,7 @@ import { isAssumed } from '../core/brief';
 import { isBlock, type Tile } from '../core/layout';
 import { mayIdentify } from '../core/personal';
 import { makeReview, type Submission } from '../core/reviewArtifact';
-import { StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type ReviewItem } from '../core/stores';
+import { isReturned, isReworked, StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type ReviewItem } from '../core/stores';
 import { needsLine } from '../core/takeaway';
 import { query, writeSnapshot } from '../engine/duckdb';
 import { autoTitle, compileQuestion } from '../spec/compile';
@@ -17,24 +17,30 @@ import { notesSent, offerOf, promote, renew, PromoteError, type Chosen, type Das
 import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
-import { iMay, useWorkspace } from './person';
+import { iMay, useAccount, useWorkspace } from './person';
 import { addChat, canDraw, compileContext, isGuest, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
 import type { Doc } from '../core/edit';
 import type { Brief } from '../core/types';
+import type { WorkspaceId } from '../core/workspaces';
 
-export const useProducts = create<{ lines: ProductLine[]; connections: ListedConnection[]; /** Null until they are known. */ problem: string | null; loaded: boolean }>(() => ({ lines: [], connections: [], problem: null, loaded: false }));
+export const useProducts = create<{ lines: ProductLine[]; /** Your own drafts that a checker sent back, with the notes. */ sentBack: DraftVersion[]; connections: ListedConnection[]; /** Null until they are known. */ problem: string | null; loaded: boolean }>(() => ({ lines: [], sentBack: [], connections: [], problem: null, loaded: false }));
 
 const here = () => { const { current } = useWorkspace.getState(); if (!current) throw new Error('Open a workspace first.'); return current.id; };
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const myId = () => useAccount.getState().user?.id;
 
 /** The products and servers this person may see. */
 export async function loadProducts() {
   const workspace = here(), { metadata } = stores();
   try {
     const [lines, connections] = await Promise.all([metadata.listProducts(workspace), metadata.listConnections(workspace)]);
-    useProducts.setState({ lines, connections, problem: null, loaded: true });
+    const mine = lines.filter((l) => l.draft?.returned && l.draft.author.userId === myId());
+    // One that can't be read now is still in the menu.
+    const sentBack = (await Promise.all(mine.map((l) => metadata.getDraft(l.id).catch(() => null)))).filter((d): d is DraftVersion => !!d && isReturned(d));
+    useProducts.setState({ lines, sentBack, connections, problem: null, loaded: true });
   } catch (e) { useProducts.setState({ problem: said(e) }); }
 }
 
@@ -51,19 +57,37 @@ export function dashboardNow(): Dashboard {
 }
 export const offerNow = () => offerOf(dashboardNow());
 
-export interface Prepared { metadata: ProductMetadata; leftOut: LeftOut[]; file: Uint8Array; rows: number; origin: Origin }
+export interface Prepared { metadata: ProductMetadata; leftOut: LeftOut[]; file: Uint8Array; rows: number; origin: Origin; /** The draft it takes the place of, as it was when this was prepared. */ replaces?: DraftVersion }
 /** What goes in: what someone chose, or the next version of a product with only its data new. */
 export type Wanted = Chosen | { sameAs: string };
 let ready: { for: string; doc: unknown; prepared: Prepared } | null = null;
 /** The same choice on the same dashboard. */
-const keyOf = (c: Wanted, s: State) => JSON.stringify(['sameAs' in c ? c.sameAs : [c.title.trim(), [...c.columns].sort(), [...c.parts].sort()], s.profile?.fingerprint, Object.keys(s.answers)]);
+const keyOf = (c: Wanted, s: State, product?: string) => JSON.stringify([product, 'sameAs' in c ? c.sameAs : [c.title.trim(), [...c.columns].sort(), [...c.parts].sort()], s.profile?.fingerprint, Object.keys(s.answers)]);
+
+const targetOf = (wanted: Wanted) => ('sameAs' in wanted ? wanted.sameAs : undefined);
+
+/** Whether the data that is open is what this draft was made from, or its corrected copy: the same name, or every column. */
+export function madeFromThis({ metadata: { datasets: [d] } }: Pick<DraftVersion, 'metadata'>, s: Pick<State, 'profile' | 'fileName'> = useApp.getState()): boolean {
+  const own = new Set(s.profile?.columns.map((c) => c.name));
+  return !!s.profile && (d.name === s.fileName || d.columns.every((c) => own.has(c.name)));
+}
+
+/** The draft of this product that promoting again takes the place of: your own, once a checker sent it back. None when it has no draft. */
+async function draftToReplace(product?: string): Promise<DraftVersion | undefined> {
+  if (!product || !useProducts.getState().lines.find((l) => l.id === product)?.draft) return undefined;
+  const at = await stores().metadata.getDraft(product);
+  if (!isReturned(at) || at.author.userId !== myId()) throw new PromoteError('This Data Product has a draft that was not sent back to you. Open the draft to change it.');
+  if (useApp.getState().product) throw new PromoteError('Close the Data Product that is open first. Your own dashboard is what is promoted.');
+  return at;
+}
 
 /** Writes the snapshot and the metadata in this browser, to show exactly what would be uploaded. Nothing is sent. */
-export async function prepare(wanted: Wanted, onProgress?: (text: string) => void): Promise<Prepared> {
-  const s = useApp.getState(), from = dashboardNow(), key = keyOf(wanted, s);
-  if (ready?.for === key && ready.doc === from.doc) return ready.prepared;
+export async function prepare(wanted: Wanted, onProgress?: (text: string) => void, productId = targetOf(wanted)): Promise<Prepared> {
+  const replaces = await draftToReplace(productId);
+  const s = useApp.getState(), from = dashboardNow(), key = keyOf(wanted, s, productId);
+  if (ready?.for === key && ready.doc === from.doc && ready.prepared.replaces?.revision === replaces?.revision) return ready.prepared;
   const source = { made: madeWith(from.pack), name: s.fileName };
-  const last = 'sameAs' in wanted ? (await stores().metadata.getPublished(wanted.sameAs)).metadata : null;
+  const last = 'sameAs' in wanted ? (replaces ?? await stores().metadata.getPublished(wanted.sameAs)).metadata : null;
   if (last && last.made.pack.id !== from.pack.id) throw new PromoteError('This data was read as another kind of data than the last version. Change the data pack in Settings, under Data.');
   const make = (as: typeof source & { columns: { name: string; type: string }[]; pulled?: Pulled }) => (last ? { metadata: renew(last, from, as), leftOut: [] } : promote(from, wanted as Chosen, as));
   // Said before any row is copied, when it can't be.
@@ -81,19 +105,22 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
   // Names only, so that who checks it sees what isn't in it.
   const leftOut = from.profile.columns.filter((c) => !names.includes(c.name)).map((c) => ({ name: c.name, ...(mayIdentify(c) ? { personal: true as const } : {}) }));
   const origin: Origin = { leftOut, ...(notes ? { notes } : {}), ...(s.pulled?.address ? { address: s.pulled.address } : {}), ...(s.pulled?.query ? { query: s.pulled.query } : {}) };
-  const prepared = { ...made, file: new Uint8Array(await data.arrayBuffer()), rows, origin };
+  const prepared = { ...made, file: new Uint8Array(await data.arrayBuffer()), rows, origin, ...(replaces ? { replaces } : {}) };
   if (useApp.getState().history.present !== from.doc) throw new PromoteError('The dashboard changed while its data was copied. Try again.');
   ready = { for: key, doc: from.doc, prepared };
   return prepared;
 }
 
-/** Uploads it as a draft: a new product, or the next version of `productId`. */
-export async function promoteNow(wanted: Wanted, productId = 'sameAs' in wanted ? wanted.sameAs : undefined) {
-  const workspace = here(), { metadata: store, snapshots } = stores(), { metadata, file, origin } = await prepare(wanted);
+/** Uploads it as a draft: a new product, the next version of `productId`, or in place of its draft when that was sent back. */
+export async function promoteNow(wanted: Wanted, productId = targetOf(wanted)) {
+  const workspace = here(), { metadata: store, snapshots } = stores();
+  // What was shown is what is sent, over the draft as it was then: a change someone saved since is refused, not overwritten.
+  const shown = ready?.for === keyOf(wanted, useApp.getState(), productId) && ready.doc === useApp.getState().history.present ? ready.prepared : null;
+  const { metadata, file, origin, replaces } = shown ?? await prepare(wanted, undefined, productId);
   const saved = await snapshots.save(workspace, file);
   const content: ProductContent = { metadata, snapshots: [{ datasetId: 'main', ...saved }], origin };
   try {
-    const made = await store.createDraft(asked(), workspace, content, productId);
+    const made = replaces ? { ...await store.saveDraft(asked(), replaces, content), version: replaces.version } : await store.createDraft(asked(), workspace, content, productId);
     ready = null;
     await loadProducts();
     return made;
@@ -108,12 +135,12 @@ export async function promoteNow(wanted: Wanted, productId = 'sameAs' in wanted 
 
 const titleIn = (m: ProductMetadata) => m.layout.header?.title || m.datasets[0].name;
 
-async function openIt(title: string, get: () => Promise<OpenProduct>) {
+async function openIt(title: string, get: () => Promise<OpenProduct>, place?: (p: OpenProduct) => WorkspaceId | undefined) {
   const workspace = here(), before = useApp.getState().product;
   await saveNow(); // What is open now is the person's own work.
   await openProduct(title, async () => {
     const product = await get();
-    return { product, data: await stores().snapshots.open(product.kind === 'published' ? product.at.workspaceId : workspace, product.at.snapshots[0].sha256) };
+    return { product, go: place?.(product), data: await stores().snapshots.open(product.kind === 'published' ? product.at.workspaceId : workspace, product.at.snapshots[0].sha256) };
   });
   const s = useApp.getState();
   // It could not be opened: the person's own work comes back, and the reason stays.
@@ -123,7 +150,9 @@ async function openIt(title: string, get: () => Promise<OpenProduct>) {
 }
 const nameOf = (id: string) => useProducts.getState().lines.find((l) => l.id === id)?.title ?? 'the Data Product';
 
-export const openDraft = (id: string) => openIt(nameOf(id), async () => { const at = await stores().metadata.getDraft(id); return { kind: 'draft', at, title: titleIn(at.metadata) }; });
+/** One that was sent back to you opens in Explore, where its charts are changed. Any other is looked over in Build. */
+export const openDraft = (id: string, place?: WorkspaceId) => openIt(nameOf(id), async () => { const at = await stores().metadata.getDraft(id); return { kind: 'draft', at, title: titleIn(at.metadata) }; },
+  ({ kind, at }) => place ?? (kind === 'draft' && isReturned(at) && !isReworked(at) && at.author.userId === myId() ? 'explore' : 'build'));
 export const openPublished = (id: string, version?: number) => openIt(nameOf(id), async () => { const at = await stores().metadata.getPublished(id, version); return { kind: 'published', at, title: titleIn(at.metadata) }; });
 
 /** The data each published version was made from. A version never changes, so it is asked for once. */
@@ -370,7 +399,7 @@ export async function preview(on: boolean) {
   }
   const s = useApp.getState(), same = previewed?.doc === s.history.present && previewed.chat === s.chat;
   useWorkspace.setState({ asViewer: false });
-  if (s.product?.kind === 'draft' && !same) await openDraft(s.product.at.productId);
+  if (s.product?.kind === 'draft' && !same) await openDraft(s.product.at.productId, 'build');
   else openWorkspace('build');
 }
 // Whatever else is opened is seen in the person's own role.

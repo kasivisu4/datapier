@@ -72,6 +72,32 @@ export async function checkPublishing(app, driver) {
   await see('Say what a default is.');
   must('it is out of review', !(await says('Approve & Publish')));
   await shot('1d-returned');
+
+  // ---------- Fixed in Explore, and promoted again ----------
+  await click('Fix it in Explore');
+  await until('the draft in Explore, with the note', () => page.eval(`document.querySelector('[data-changes]')?.innerText.includes('Say what a default is.') && !!document.querySelector('[data-tile] .mosaic-chart svg')`), 20_000);
+  await shot('1e-draft-in-explore');
+  await click('go back to your own dashboard');
+  await until('the note over their own dashboard', () => page.eval(`document.querySelector('[data-sent-back]')?.innerText.includes('Say what a default is.')`), 25_000);
+  await until('its charts', () => page.eval(`document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length >= 4`), 25_000);
+  await page.eval(IN_PAGE);
+  await shot('1f-sent-back');
+  const was = await cloud.rpc('owner', 'get_draft', { product });
+  await click('Promote again…');
+  await until('the draft to be chosen, with the note', () => page.eval(`document.querySelector('dialog[open] select')?.value === ${JSON.stringify(product)} && document.querySelector('[data-sent-back-note]')?.innerText.includes('Say what a default is.')`));
+  must('the chart left out before is still left out', await page.eval(`(() => { const on = (t) => [...document.querySelectorAll('dialog[open] label')].find((l) => l.innerText.includes(t))?.querySelector('input').checked; return on('Default rate by month') === true && on('Default rate by grade') === false; })()`));
+  await shot('1g-promote-again');
+  // The question is kept only in the draft, so only its data is replaced.
+  await clickOn(page, 'Only the data', `[...document.querySelectorAll('dialog[open] label')].find((l) => l.innerText.startsWith('Only the data'))?.querySelector('input')`);
+  await inDialog('Continue');
+  await see('Takes the place of', 20_000);
+  await inDialog('Upload and make the draft');
+  await see('It took the place of the draft that was sent back', 20_000);
+  const fixed = await cloud.rpc('owner', 'get_draft', { product }), all = await cloud.rpc('owner', 'list_products', { workspace: ws });
+  must('it is the same Data Product, changed, with the note and the question', all.length === 1 && fixed.version === 1 && fixed.revision === was.revision + 1 && fixed.changes.note === 'Say what a default is.' && fixed.metadata.questions.length === 1);
+  await inDialog('Open the draft in Build');
+  await see('Draft of version 1 by you', 25_000);
+  await see('Loans counted by state.', 20_000);
   await submit('With the definition');
   await click('Approve & Publish…');
   await see('Check “Which state has the most loans?” first.');

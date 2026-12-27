@@ -245,6 +245,9 @@ export const reviewsThatHold = (reviews: Review[], before: ProductContent, after
 /** A checker asked for changes, and nobody submitted it again since. */
 export const isReturned = (d: Pick<DraftVersion, 'submitted' | 'submission' | 'changes'>) => !d.submitted && !!d.changes && (!d.submission || d.changes.at >= d.submission.at);
 
+/** It was changed since, by a person or by promoting it again, and only has to be submitted. */
+export const isReworked = (d: Pick<DraftVersion, 'submitted' | 'submission' | 'changes' | 'updatedAt'>) => isReturned(d) && d.updatedAt > d.changes!.at;
+
 /** The questions nobody has checked: a published one says "Verified by", so none may be left. */
 export const uncheckedQuestions = (d: Pick<DraftVersion, 'metadata' | 'reviews'>) =>
   d.metadata.questions.filter((q) => !d.reviews.some((r) => r.kind === 'question' && r.item === q.id));

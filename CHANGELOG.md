@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Request changes sends a draft back to Explore.** Who made it sees the note over their own dashboard, and either opens the draft there, or fixes the dashboard or its data and clicks **Promote again…**. That takes the place of the draft, so it stays the same Data Product. If someone else changed the draft meanwhile, it isn't overwritten.
 - **Checks look for an ID that is nearly one per row**, such as a `ticket_id` with 175 different ones in 180 rows, and mark it as worth a look with up to five that repeat. IDs of something else, such as a `customer_id` on many rows, are left alone.
 - **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.

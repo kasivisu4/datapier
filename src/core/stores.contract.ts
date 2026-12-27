@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProductMetadata } from './metadata';
 import type { Role } from './roles';
 import { makeReview, readSql, type Submission } from './reviewArtifact';
-import { sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
+import { isReturned, isReworked, sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
 
 export interface StoresUnderTest {
   /** The stores as this person sees them, who has an account from then on. */
@@ -416,6 +416,31 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       expect((await m.listProducts(t.ws))[0].draft).toMatchObject({ submitted: true, returned: false });
       await t.publish(now);
       expect((await m.getReview(id, 1)).signOff).toMatchObject({ releaseNote: 'Second' });
+    });
+    it('a draft that was sent back takes corrected data, and stays the same Data Product up to its publication', async () => {
+      const t = await team(make), at = await t.draft(), id = at.productId, m = t.engineer.metadata, mine = t.analyst.metadata;
+      await t.submit(at, t.analyst);
+      await m.requestChanges(ask(), at, 'The south is missing.');
+      const back = await mine.getDraft(id), fixed = await t.content(doc((d) => { d.layout.header = { title: 'With the south' }; }), 'region\nnorth\nsouth');
+      expect([isReturned(back), isReworked(back)]).toEqual([true, false]);
+      expect(fixed.snapshots[0].sha256).not.toBe(back.snapshots[0].sha256);
+      // Fixing it takes a person longer than the clock's smallest step.
+      await new Promise((done) => setTimeout(done, 5));
+      const now = await mine.saveDraft(ask(), back, { ...fixed, origin: { leftOut: [{ name: 'phone', personal: true }] } });
+      expect(now).toEqual({ productId: id, revision: 2 });
+      const again = await mine.getDraft(id);
+      expect(again).toMatchObject({ version: 1, snapshots: fixed.snapshots, origin: { leftOut: [{ name: 'phone', personal: true }] }, changes: { note: 'The south is missing.' } });
+      expect([isReturned(again), isReworked(again)]).toEqual([true, true]);
+      // Over the draft as it was seen: a second promotion of the same one would lose the first.
+      await fails(mine.saveDraft(ask(), back, fixed), 'conflict');
+      await t.submit(now, t.analyst);
+      const waiting = await m.getDraft(id);
+      expect([isReturned(waiting), isReworked(waiting)]).toEqual([false, false]);
+      await t.publish(now);
+      expect(await mine.listProducts(t.ws)).toHaveLength(1);
+      expect(await t.viewer.metadata.getPublished(id)).toMatchObject({ version: 1, snapshots: fixed.snapshots });
+      const events = (await t.events()).map((e) => e.action);
+      expect(events.filter((a) => /^(draft|version)\./.test(a))).toEqual(['draft.create', 'draft.submit', 'draft.return', 'draft.save', 'draft.submit', 'version.publish']);
     });
     it('a change to a submitted draft takes it back: what is published is what was submitted', async () => {
       const t = await team(make), at = await t.draft(), m = t.engineer.metadata;

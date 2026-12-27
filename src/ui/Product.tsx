@@ -1,13 +1,13 @@
 // Data Products on screen: the list in the menu, what a workspace offers on the start page, and the bar over an open draft.
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { hasChanges, loadProducts, useProducts } from '../app/products';
+import { hasChanges, loadProducts, madeFromThis, useProducts } from '../app/products';
 import { iMay, roleIn, useAccount, useWorkspace } from '../app/person';
 import { PublishDialog } from './Checking';
 import { RequestChangesDialog, SubmitDialog } from './VersionReview';
 import { useApp } from '../app/store';
 import { LOCAL } from '../app/workspace';
 import { useConnection } from '../app/connection';
-import { isReturned, type ProductLine } from '../core/stores';
+import { isReturned, isReworked, type DraftVersion, type ProductLine } from '../core/stores';
 import { run } from '../tools';
 import { day, useTrust } from './Trust';
 import { productLink } from '../core/share';
@@ -21,7 +21,7 @@ import { Problem, useAct } from './Welcome';
  * Drafts are in the menu on the left, under Data Products. A draft opens in [[Build]], on the data it was made with, while your own work waits.
  *
  * - Its definitions and checks are in [[Build]], and its charts and words in [[Explore]]. Change them as you would your own, then [[Save changes]]. Its data and columns stay the ones you chose.
- * - [[Submit for review…]] tells the Engineers it is ready. If they ask for changes, their note is over the draft.
+ * - [[Submit for review…]] tells the Engineers it is ready. If they ask for changes, [it comes back to you in Explore](products#ask-for-changes).
  * - [[Delete draft]] removes it and its uploaded data. An Analyst deletes their own, and an Owner any.
  * - [[Close]] goes back to your own work.
  *
@@ -42,11 +42,11 @@ export function useProductLines() {
 
 interface Entry { key: string; id: string; title: string; says: string; draft: boolean }
 /** One line for what can be read, and one for a draft. */
-const entriesOf = (lines: ProductLine[]): Entry[] => lines.flatMap((l) => {
+const entriesOf = (lines: ProductLine[], sentBack: DraftVersion[] = []): Entry[] => lines.flatMap((l) => {
   const live = l.versions.find((v) => v.state === 'published');
   return [
     ...(live ? [{ key: l.id, id: l.id, title: l.title, says: `v${live.version}`, draft: false }] : []),
-    ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : l.draft.returned ? 'To change' : 'Draft', draft: true }] : []),
+    ...(l.draft ? [{ key: `${l.id}-draft`, id: l.id, title: l.title, says: l.draft.submitted ? 'In review' : l.draft.returned ? (sentBack.some((d) => d.productId === l.id && isReworked(d)) ? 'To submit' : 'To change') : 'Draft', draft: true }] : []),
   ];
 });
 const openEntry = (e: Entry) => (e.draft ? run('product.openDraft', { product: e.id }) : run('product.open', { product: e.id }));
@@ -62,8 +62,8 @@ function useLeave() {
 /** In the menu. */
 export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void }) {
   useProductLines();
-  const { lines, problem, loaded } = useProducts(), product = useApp((s) => s.product), loading = useApp((s) => s.phase === 'loading');
-  const entries = entriesOf(lines), leave = useLeave();
+  const { lines, sentBack, problem, loaded } = useProducts(), product = useApp((s) => s.product), loading = useApp((s) => s.phase === 'loading');
+  const entries = entriesOf(lines, sentBack), leave = useLeave();
   if (!wide) return <span className="flex h-9 items-center justify-center text-muted" title={`Data Products: ${entries.length || 'none yet'}. Open the menu to see them`}><Icon name="products" /></span>;
   return (
     <>
@@ -90,6 +90,35 @@ export function ProductsNav({ wide, onGo }: { wide: boolean; onGo: () => void })
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** In Explore, over someone's own dashboard and on its start page: what a checker sent back to them, why, and the ways on. */
+export function SentBack() {
+  const sentBack = useProducts((s) => s.sentBack), data = useApp((s) => s.profile), fileName = useApp((s) => s.fileName), built = useApp((s) => s.built);
+  useWorkspace(roleIn);
+  const { busy, error, act } = useAct();
+  if (!sentBack.length || !iMay('draft.create')) return null;
+  return (
+    <section aria-label="Sent back to you" className={cx(BAR, 'max-h-[40vh] divide-y divide-line overflow-y-auto')}>
+      {sentBack.map((d) => {
+        const title = d.metadata.layout.header?.title || d.metadata.datasets[0].name, fixed = isReworked(d), here = !!data && built && madeFromThis(d, { profile: data, fileName });
+        return (
+          <div key={d.productId} data-sent-back={d.productId} className="py-2 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="min-w-0 flex-1 text-ink-2"><b className="font-medium text-ink">{fixed ? `“${title}” is changed, and not submitted yet` : `“${title}” was sent back to you`}</b> · {d.changes!.by.userId === d.author.userId ? 'You' : d.changes!.by.name} asked for changes · {when(d.changes!.at)}</p>
+              <span className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant={fixed || !here ? 'primary' : 'default'} disabled={busy} onClick={() => void act(() => run('product.openDraft', { product: d.productId }))}>{fixed ? 'Open it to submit' : 'Open the draft'}</Button>
+                {here && <Button size="sm" variant={fixed ? 'default' : 'primary'} disabled={busy} onClick={() => useApp.setState({ promoteOpen: true, promoteTo: d.productId })}>Promote again…</Button>}
+              </span>
+            </div>
+            <p className="mt-0.5 whitespace-pre-wrap break-words">{d.changes!.note}</p>
+            {!fixed && <p className="mt-0.5 text-[12px] text-muted">{here ? 'Fix it on this dashboard and promote it again, or open the draft to change only its charts and words. Either way it stays the same Data Product.' : `Open the draft to change its charts and words. To correct its data or columns, open ${d.metadata.datasets[0].name} again and promote it.`}</p>}
+          </div>
+        );
+      })}
+      {error && <Problem>{error}</Problem>}
+    </section>
+  );
+}
 
 /** Over an open draft: whose it is, whether it is saved, and what can be done with it. */
 export function ProductBar() {
@@ -144,7 +173,7 @@ function DraftBar() {
   useWorkspace(roleIn);
   const [open, setOpen] = useState<'submit' | 'publish' | 'return' | null>(null), publishes = iMay('version.publish'), sendsBack = iMay('review.record');
   const [asking, setAsking] = useState<'delete' | 'close' | null>(null), [said, setSaid] = useState('');
-  const { busy, error, act } = useAct();
+  const { busy, error, act } = useAct(), place = useApp((s) => s.workspace);
   const changed = useMemo(() => hasChanges({ product, history, reviewed }), [product, history, reviewed]);
   // Closing the tab would lose them: an open draft isn't kept in this browser.
   useEffect(() => {
@@ -186,7 +215,12 @@ function DraftBar() {
       </div>
       {error && <Problem>{error}</Problem>}
       {at.changes && (returned || at.submitted) && (
-        <div data-changes className="mt-2 border-t border-line pt-2"><p className="text-ink-2">{returned ? <b className="font-medium text-ink">{who} asked for changes</b> : `${who} asked for changes before`} · {when(at.changes.at)}</p><p className="mt-0.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{at.changes.note}</p></div>
+        <div data-changes className="mt-2 border-t border-line pt-2"><p className="text-ink-2">{returned ? <b className="font-medium text-ink">{who} asked for changes</b> : `${who} asked for changes before`} · {when(at.changes.at)}</p><p className="mt-0.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{at.changes.note}</p>
+          {returned && !own && <p className="mt-1 text-[12px] text-muted">{at.author.name} sees this in Explore, and can change the draft or promote it again.</p>}
+          {returned && own && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {place !== 'explore' && <Button size="sm" onClick={() => void run('layout.openWorkspace', { workspace: 'explore' })}>Fix it in Explore</Button>}
+            <p className="text-[12px] text-muted">Its data and columns can't be changed here. To correct them, <button className="cursor-pointer text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => (changed ? setAsking('close') : void run('product.close', {}))}>go back to your own dashboard</button> and promote it again.</p>
+          </div>}</div>
       )}
       {open === 'submit' && <SubmitDialog draft={at} onClose={() => setOpen(null)} />}
       {open === 'publish' && <PublishDialog onClose={() => setOpen(null)} />}

@@ -208,6 +208,8 @@ export interface State extends Place {
   /** Where the open data came from and when. Left out of work saved before this was recorded. */
   pulled: (Pulled & Origin) | null;
   promoteOpen: boolean;
+  /** The Data Product the Promote dialog starts on: one whose draft was sent back. */
+  promoteTo: string | null;
   /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
   liveSql: string;
 }
@@ -269,6 +271,7 @@ const initialState = (): State => ({
   reviewed: [],
   pulled: null,
   promoteOpen: false,
+  promoteTo: null,
   liveSql: '',
 });
 
@@ -541,11 +544,11 @@ export const openShared = (fetchIt: () => Promise<{ title: string; fileName: str
 });
 
 /** Open a draft in Build or a published version in Brief, on its own snapshot. The stores checked the file (core/stores.ts). */
-export const openProduct = (title: string, fetchIt: () => Promise<{ product: OpenProduct; data: Uint8Array }>) => openCopy(`"${title}"`, `Opening ${title}…`, async () => {
-  const { product, data } = await fetchIt(), { metadata: m, origin } = product.at, [{ name, columns, pulled }] = m.datasets;
+export const openProduct = (title: string, fetchIt: () => Promise<{ product: OpenProduct; data: Uint8Array; /** Where to look at it first, when not where its kind usually opens. */ go?: WorkspaceId }>) => openCopy(`"${title}"`, `Opening ${title}…`, async () => {
+  const { product, data, go } = await fetchIt(), { metadata: m, origin } = product.at, [{ name, columns, pulled }] = m.datasets;
   compilerFor(m.made, PACKS); // Never the nearest pack or compiler: other SQL could give other numbers.
   return {
-    data: new Blob([data as Uint8Array<ArrayBuffer>]), columns, packId: m.made.pack.id, fileName: name, totalRows: pulled?.totalRows, go: product.kind === 'draft' ? 'build' : 'brief',
+    data: new Blob([data as Uint8Array<ArrayBuffer>]), columns, packId: m.made.pack.id, fileName: name, totalRows: pulled?.totalRows, go: go ?? (product.kind === 'draft' ? 'build' : 'brief'),
     state: { product, reviewed: m.questions, pulled: pulled ? { ...pulled, ...origin } : null },
     show: (p, profile) => ({ brief: briefFrom(m, p, profile), layout: layoutOfMetadata(m) }),
   };

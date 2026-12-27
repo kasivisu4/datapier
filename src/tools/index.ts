@@ -1351,20 +1351,22 @@ const people = {
 
 const lines = () => useProducts.getState().lines;
 const draftIds = () => lines().filter((l) => l.draft).map((l) => l.id), publishedIds = () => lines().filter((l) => l.versions.some((v) => v.state === 'published')).map((l) => l.id);
+/** What can be promoted to: what is published and has no draft, and your own drafts that were sent back. */
+const promotable = () => [...publishedIds(), ...useProducts.getState().sentBack.map((d) => d.productId).filter((id) => !publishedIds().includes(id))];
 const person = { group: 'product', model: false } as const;
 
 const product = {
   'product.promote': defineTool<{ title: string; columns: string[]; parts: string[]; product?: string }, ToolContext>({
     id: 'product.promote', ...person, effect: 'meaning', needs: 'draft.create',
-    keywords: ['promote', 'data product', 'publish', 'make a draft'],
-    summary: 'Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.',
-    args: (c) => { const offer = c.state.built ? offerNow() : { columns: [], parts: [] }; return s.object({ title: s.string({ minLength: 1, maxLength: 200 }), columns: s.array(s.oneOf(offer.columns.map((x) => x.name))), parts: s.array(s.oneOf(offer.parts.filter((p) => !p.stays).map((p) => p.id))), product: s.oneOf(publishedIds()) }, ['product']); },
+    keywords: ['promote', 'promote again', 'data product', 'publish', 'make a draft'],
+    summary: 'Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser. With `product`, it is the next version of that one, or takes the place of its draft when that was sent back to you.',
+    args: (c) => { const offer = c.state.built ? offerNow() : { columns: [], parts: [] }; return s.object({ title: s.string({ minLength: 1, maxLength: 200 }), columns: s.array(s.oneOf(offer.columns.map((x) => x.name))), parts: s.array(s.oneOf(offer.parts.filter((p) => !p.stays).map((p) => p.id))), product: s.oneOf(promotable()) }, ['product']); },
     run: ({ product: next, ...chosen }) => promoteNow(chosen, next),
   }),
   'product.openDraft': defineTool<{ product: string }, ToolContext>({
     id: 'product.openDraft', ...person, effect: 'data', needs: 'draft.create',
     keywords: ['open draft'],
-    summary: 'Open a draft in Build, on the data it was made with. Your own work comes back when you close it.',
+    summary: 'Open a draft in Build, on the data it was made with, or in Explore when it was sent back to you. Your own work comes back when you close it.',
     args: () => s.object({ product: s.oneOf(draftIds()) }),
     run: ({ product: id }) => openDraft(id),
   }),
@@ -1406,7 +1408,7 @@ const product = {
   'product.requestChanges': defineTool<{ note: string }, ToolContext>({
     id: 'product.requestChanges', ...person, effect: 'meaning', needs: 'review.record',
     keywords: ['request changes', 'send back'],
-    summary: 'Send the open draft back to who submitted it, with a note on what to change.',
+    summary: 'Send the open draft back to who made it, with a note on what to change. They see it in Explore, and can change the draft or promote it again.',
     args: () => s.object({ note: s.string({ minLength: 1, maxLength: MAX_NOTE }) }),
     run: ({ note }) => requestChanges(note),
   }),
@@ -1420,8 +1422,8 @@ const product = {
   'product.newData': defineTool<{ product: string }, ToolContext>({
     id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
     keywords: ['refresh', 'new data', 'next month'],
-    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.',
-    args: () => s.object({ product: s.oneOf(publishedIds()) }),
+    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.',
+    args: () => s.object({ product: s.oneOf(promotable()) }),
     run: ({ product: sameAs }) => promoteNow({ sameAs }),
   }),
   'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
