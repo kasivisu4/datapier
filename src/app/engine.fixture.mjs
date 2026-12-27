@@ -6,6 +6,7 @@ import { rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { quoteIdent } from '../core/pack';
+import { cleaning } from '../engine/cleaning';
 import { readCsvSql, sharedColumns, writeCsvSql } from '../core/share';
 
 const require = createRequire(import.meta.url);
@@ -54,12 +55,19 @@ export async function nodeEngine() {
         return { data: new Blob([gzipSync(readFileSync(file))]), columns: kept, rows: Number(run('SELECT count(*) AS n FROM raw')[0].n) };
       } finally { rmSync(file, { force: true }); }
     },
-    loadShared: async (data, kept) => {
+    loadShared: async (data, kept, table = 'raw') => {
       const name = `shared_${files++}.csv`;
       db.registerFileText(name, gunzipSync(Buffer.from(await data.arrayBuffer())).toString());
-      run(readCsvSql('raw', kept, name));
+      run(readCsvSql(table, kept, name));
+    },
+    missingIn: async (data, kept) => {
+      await engine.loadShared(data, kept, 'compared_rows');
+      const [r] = run(`SELECT ${kept.map((c, i) => `100.0 * count(*) FILTER (WHERE ${quoteIdent(c.name)} IS NULL) / count(*) AS c${i}`).join(', ')} FROM compared_rows`);
+      run('DROP TABLE compared_rows');
+      return Object.fromEntries(kept.map((c, i) => [c.name, Number(r[`c${i}`])]));
     },
   };
+  Object.assign(engine, cleaning({ query: engine.query, exec: engine.query, guardedQuery: engine.guardedQuery, isLive: engine.isLive }));
   return { engine, run };
 }
 

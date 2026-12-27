@@ -2,7 +2,8 @@
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { Brief as BriefDoc, BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
-import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { changesView, emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { MAX_SILVER, silverStep } from '../core/silver';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, type Tile } from '../core/layout';
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
@@ -17,7 +18,7 @@ import { pickQuestions } from '../core/questions';
 import type { SelectedPart } from '../core/chartParts';
 import { goTo, showAnswers, showPanel, showSettings, startPlace, stepBack, type PanelId, type Place, type SettingsId, type WorkspaceId } from '../core/workspaces';
 import { checksOf, EXAMPLES } from '../core/dataChecks';
-import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
+import { RAW_TABLE, SILVER_VIEW, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { answerKind, questionTile, type QuestionChart, type QuestionSpec } from '../core/questionSpec';
 import { fieldsUsedBy } from '../domain/shared';
@@ -26,7 +27,7 @@ import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } f
 import { download } from './download';
 import { startCopy, useConnection } from './connection';
 import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
-import { addFilteredView, applyView, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { addFilteredView, applyView, clean, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { plainProblem } from '../llm/problems';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
@@ -317,8 +318,8 @@ export const useTiles = (): Tile[] => {
 export const pack = (): DomainPack => packById(get().packId);
 /** React hook for the Domain pack in use. */
 export const usePack = (): DomainPack => packById(useApp((s) => s.packId));
-/** Tables user and model SQL may read: the loaded file and the view built from the Brief. */
-export const readableTables = () => [RAW_TABLE, pack().viewName];
+/** Tables user and model SQL may read: the loaded file, what the cleaning query makes of it, and the view built from the Brief. */
+export const readableTables = () => [RAW_TABLE, ...(brief().silver ? [SILVER_VIEW] : []), pack().viewName];
 export const questions = () => {
   const s = get();
   return pickQuestions(s.history.present.brief, s.mode, new Set(s.skipped));
@@ -377,7 +378,7 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
       // New version of the same data: keep the Brief, recheck what was confirmed.
       dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
       note(`Loaded a new version of the data (${rowsLoaded(profile)}). Fields you confirmed are marked for rechecking.`);
-      await refresh();
+      await refresh(true);
       set({ phase: 'ready' });
       return;
     }
@@ -409,7 +410,7 @@ export async function resume(fileName: string, profile: DatasetProfile, saved: S
   set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
-  await applyView(p.viewName, p.compileSelect(brief()));
+  await applyBrief(true);
   await syncViews();
   set((s) => ({ phase: 'ready', built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls(), syncTileData(true)]);
@@ -515,6 +516,8 @@ async function openCopy(what: string, progress: string, fetchIt: () => Promise<{
       built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selection: null, ...NOTHING_SELECTED,
       sqlText: p.sqlExamples(doc.brief)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
+    // Its numbers would be others without it, so it doesn't open when the cleaning query can't run.
+    await clean(doc.brief.silver, true).catch((e: Error) => { throw new Error(`Its cleaning query can't run. ${e.message}`); });
     await applyView(p.viewName, p.compileSelect(doc.brief));
     await syncViews();
     const built = build();
@@ -580,7 +583,7 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   const fields = byModel ?? rules;
   set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
   logDraft(byModel ? 'Model' : 'Rule', fields);
-  await applyView(chosen.viewName, chosen.compileSelect(brief()));
+  await applyBrief(true);
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
   // New data opens on its dashboard, or in Brief for someone who was there.
@@ -729,7 +732,7 @@ export async function approveEdits(edits: Edit[]) {
   const fingerprint = get().profile?.fingerprint;
   const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e.on === 'layout' ? { on: 'layout', op: accepted(e.op) } : e));
   const { before, after } = commit(asUser);
-  if (before.brief.fields !== after.brief.fields) await refresh();
+  if (changesView(before.brief, after.brief)) await refresh();
   else await relayout();
 }
 
@@ -762,7 +765,7 @@ export async function headlineFor(action: BriefAction): Promise<{ metric: string
 
 /** Put back an earlier history: a run's changes become a Proposal instead of staying applied. */
 export async function resetHistory(h: DocHistory) {
-  const briefChanged = h.present.brief.fields !== get().history.present.brief.fields;
+  const briefChanged = changesView(h.present.brief, get().history.present.brief);
   set({ history: h });
   if (briefChanged) await refresh();
   else await relayout();
@@ -771,7 +774,7 @@ export async function resetHistory(h: DocHistory) {
 /** Apply a proposed Doc as one undo step. */
 export async function applyDoc(doc: Doc) {
   const now = get().history;
-  const briefChanged = doc.brief.fields !== now.present.brief.fields;
+  const briefChanged = changesView(doc.brief, now.present.brief);
   set({ history: { present: doc, past: [...now.past, now.present].slice(-50) } });
   if (briefChanged) await refresh();
   else await relayout();
@@ -786,9 +789,36 @@ export async function editLayout(...ops: LayoutOp[]) {
   await relayout();
 }
 
-/** Any change to the Brief rebuilds the view, then everything that reads it. */
-async function refresh() {
+/**
+ * What the charts read: the cleaning query's rows when there is one, and the definitions on them. On new data that query
+ * may not run any more. Then it is left out, and the conversation says so.
+ */
+async function applyBrief(newData = false) {
+  try {
+    if (brief().silver) await clean(brief().silver, newData);
+  } catch (e) {
+    dispatch({ type: 'silver', sql: null, by: 'user' });
+    note(`The cleaning query was left out, because it can't run on this data. ${(e as Error).message}`);
+  }
   await applyView(pack().viewName, pack().compileSelect(brief()));
+  // Only once nothing reads it.
+  if (!brief().silver) await clean(undefined, newData);
+}
+
+/** Put a cleaning query between the file and the definitions, or take it away. Nothing changes when it can't be used. */
+export async function setSilver(sql: string | null) {
+  const next = sql?.trim().replace(/;\s*$/, '') || null, was = brief().silver;
+  if ((next ?? undefined) === was) return;
+  if (get().product?.kind === 'published') throw new Error("A published version doesn't change. Start the next version first.");
+  if (next && next.length > MAX_SILVER) throw new Error(`A cleaning query can be ${MAX_SILVER.toLocaleString('en-US')} characters long.`);
+  if (next) await clean(next);
+  dispatch({ type: 'silver', sql: next, by: 'user' });
+  await refresh();
+}
+
+/** Any change to the Brief rebuilds the view, then everything that reads it. */
+async function refresh(newData = false) {
+  await applyBrief(newData);
   await syncViews();
   set((s) => ({ viewVersion: s.viewVersion + 1 }));
   if (get().built) await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
@@ -824,7 +854,7 @@ export async function undo() {
   const { before, after } = commit('undo');
   const by = before !== after ? madeBy.get(before) : undefined;
   if (by) updateChat(by, { undone: true });
-  if (before.brief.fields !== after.brief.fields) await refresh();
+  if (changesView(before.brief, after.brief)) await refresh();
   // Filters, zooms and what charts show may all be back to what they were.
   else await relayout();
 }
@@ -909,7 +939,8 @@ const viewSql = new Map<string, string>();
 /** The views the charts read now, with their SQL: the definitions first, then the filters on them. */
 export const viewsBehind = (): { id: string; sql: string }[] => {
   const v = get().views, named = [...new Set([v?.shown, ...tiles().map((t) => v?.tiles[t.id])])].filter((x): x is string => !!x);
-  return [{ id: pack().viewName, sql: pack().compileSelect(brief()) }, ...named.flatMap((id) => (viewSql.has(id) ? [{ id, sql: viewSql.get(id)! }] : []))];
+  const { silver } = brief();
+  return [...(silver ? [silverStep(silver)] : []), { id: pack().viewName, sql: pack().compileSelect(brief()) }, ...named.flatMap((id) => (viewSql.has(id) ? [{ id, sql: viewSql.get(id)! }] : []))];
 };
 
 /** Rows a chart's own filter keeps, counted like keptRows: before the dashboard's filters, which every chart shares. */
@@ -950,7 +981,7 @@ export function answerScope(sql: string, asked = false): { wrap: (body: string) 
   const where = andWhere(all.where, picked?.where ?? ''), filters = picked ? [...all.says, picked.words] : all.says;
   const unwrapped = { wrap: (body: string) => body, where: '' };
   if (!where) return unwrapped;
-  if (readsAround(sql, RAW_TABLE)) return { ...unwrapped, filtered: { applied: false, filters } };
+  if (readsAround(sql, RAW_TABLE) || (brief().silver && readsAround(sql, SILVER_VIEW))) return { ...unwrapped, filtered: { applied: false, filters } };
   return { wrap: (body) => scopeSql(body, pack().viewName, where), where, filtered: { applied: true, filters } };
 }
 

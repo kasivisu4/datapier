@@ -44,6 +44,8 @@ export interface SharedDoc {
   brief: SharedField[];
   /** The groupings someone saved in the Brief. A link made before there were any has none. */
   groupings?: SavedGrouping[];
+  /** The cleaning query (core/silver.ts). It passes the same guard as any typed SQL before it runs. */
+  silver?: string;
   layout: Layout;
 }
 
@@ -63,6 +65,7 @@ export function toShare(packId: string, doc: Doc, columns: SharedColumn[]): Shar
     pack: packId,
     brief: choicesOf(doc.brief),
     ...(doc.brief.groupings?.length ? { groupings: doc.brief.groupings } : {}),
+    ...(doc.brief.silver ? { silver: doc.brief.silver } : {}),
     layout: { ...doc.layout, tiles: doc.layout.tiles.filter((t) => !isNote(t)) },
   };
 }
@@ -184,8 +187,9 @@ const shared = s.object({
   pack: text(),
   brief: choices,
   groupings,
+  silver: s.string({ minLength: 1, maxLength: 20_000 }),
   layout: layoutOf(tile),
-}, ['groupings']);
+}, ['groupings', 'silver']);
 
 export function readShare(json: unknown, packIds: readonly string[]): SharedDoc {
   const v = (json as { v?: unknown } | null)?.v;
@@ -202,7 +206,7 @@ export function readShare(json: unknown, packIds: readonly string[]): SharedDoc 
  * The Brief of a share, or of saved metadata, over its data: drafted from that data, then given the choices the
  * share made. A column or option the data doesn't offer is left as drafted.
  */
-export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'>, pack: DomainPack, profile: DatasetProfile): Brief {
+export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'> & { silver?: string }, pack: DomainPack, profile: DatasetProfile): Brief {
   const columns = new Set(profile.columns.map((c) => c.name));
   const roleIds = new Set(pack.roles.map((r) => r.id));
   // A role's value becomes a column name in SQL, and the Brief takes any: only real columns get past here.
@@ -223,7 +227,8 @@ export function briefFrom(share: Pick<SharedDoc, 'brief' | 'groupings'>, pack: D
     if (c.confirmed && brief.fields[f.id].value === c.value) brief = reduceBrief(brief, { type: 'confirm', id: f.id, by: 'user', fingerprint: profile.fingerprint });
   }
   const groupings = (share.groupings ?? []).filter((g) => columns.has(g.column));
-  return groupings.length ? reduceBrief(brief, { type: 'groupings', groupings, by: 'user' }) : brief;
+  if (groupings.length) brief = reduceBrief(brief, { type: 'groupings', groupings, by: 'user' });
+  return share.silver ? reduceBrief(brief, { type: 'silver', sql: share.silver, by: 'user' }) : brief;
 }
 
 /** A dashboard shared by 0.2.0 kept its scales in `look`: read them as what they meant on each chart. */
