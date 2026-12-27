@@ -416,6 +416,53 @@ export function compileQuery(base: ChartSpec, ctx: CompileContext, view: string,
   }
 }
 
+/** A table of one group and one number, with what its share bars and its measured column need. */
+export interface ShareTable {
+  /** Columns `g` (the group), `v` (the number), `n` (its rows), `rows` (all rows), and `total` and `measured` where they apply. */
+  sql: string;
+  group: string;
+  label: string;
+  /** The groups add up to a whole, so each has a share of it. */
+  adds: boolean;
+  percent?: true;
+  written?: Overall['written'];
+  /** The columns the number is read from: a row without one of them isn't measured. None: every row is. */
+  reads: string[];
+}
+
+/** Under this share of a group's rows with a value, its number says so. */
+export const FEW_MEASURED = 50;
+
+/** The share table behind a table chart with one group and at most one number, or null for any other table. */
+export function compileShares(base: ChartSpec, ctx: CompileContext, view: string): ShareTable | null {
+  const spec = drawnSpec(base);
+  if (spec.mark !== 'table' || spec.color) return null;
+  try {
+    const parts = (['x', 'y'] as const).flatMap((k) => (spec[k] ? [{ ch: spec[k]!, r: resolve(spec[k]!, ctx, k, spec) }] : []));
+    const dims = parts.filter((p) => p.r.kind === 'dim'), values = parts.filter((p) => p.r.kind === 'value');
+    if (dims.length !== 1 || values.length > 1) return null;
+    const dim = dims[0].r as Extract<Resolved, { kind: 'dim' }>;
+    const value = values[0]?.r as Extract<Resolved, { kind: 'value' }> | undefined;
+    const reads = value ? columnsRead(values[0].ch, ctx) : [];
+    const adds = value ? !!value.adds && !value.relative && !value.percent : true;
+    const measured = reads.length ? `, 100.0 * sum(CASE WHEN ${reads.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ')} THEN 1 ELSE 0 END) / count(*) AS "measured"` : '';
+    const sql = `SELECT ${namedPeriod(dim)} AS "g", ${value?.sql ?? 'count(*)'} AS "v", count(*) AS "n", CAST(sum(count(*)) OVER () AS DOUBLE) AS "rows"${adds ? `, CAST(sum(${value?.sql ?? 'count(*)'}) OVER () AS DOUBLE) AS "total"` : ''}${measured} FROM ${quoteIdent(view)} GROUP BY 1 ORDER BY ${dim.period && !dims[0].ch.top ? '1' : '2 DESC, 1'} LIMIT ${dims[0].ch.top || 50}`;
+    return { sql, group: dim.label, label: value?.label ?? 'Rows', adds, reads, ...(value?.percent ? { percent: true as const } : {}), ...(value?.written ? { written: value.written } : {}) };
+  } catch (e) {
+    if (e instanceof SpecError) return null;
+    throw e;
+  }
+}
+
+/** The data's columns a number is read from: the channel's own, or the ones its measure's SQL names. */
+function columnsRead(ch: Channel, ctx: CompileContext): string[] {
+  if ('measure' in ch) {
+    const sql = ctx.measures.find((m) => m.id === ch.measure)?.sql ?? '';
+    return Object.keys(ctx.fields).filter((c) => sql.includes(quoteIdent(c)));
+  }
+  return ch.aggregate === 'count' ? [] : [filterColumn(ch, ctx.brief)];
+}
+
 /**
  * Every row of a table, in an order that is the same each time: dates and names in theirs, anything else by the first
  * value, largest first, and by name where values are equal.

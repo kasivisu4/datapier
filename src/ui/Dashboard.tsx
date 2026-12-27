@@ -34,6 +34,7 @@ import { ChartWords, type Words } from './ChartWords';
 import type { PartHands } from './parts';
 import { AutoChart, dashboardFilter, MosaicChart, tableKind } from './Charts';
 import { ListChart } from './ListChart';
+import { ShareTable } from './ShareTable';
 import { Kpis, selectedSql, selectionWords, type Picked } from './Kpis';
 import { partName, zoomable, zoomsOf, zoomStep, type Part, type Zoom } from '../core/drill';
 import { Button, Card, CheckBadge, cx, Tag, type CardTile } from './primitives';
@@ -335,7 +336,9 @@ export function Dashboard({ reading = false, dock = null, status = null, more = 
               info={<ChartInfo title={c.title} fields={uses} />} takeaway={says} actions={menu}
             >
               {/* Anything extra goes under the chart, so the plots in a row start at the same height. */}
-              {c.query ? (
+              {c.shares ? (
+                <DrawnRows tile={t.id} height={at.frame.height}><ShareTable shares={c.shares} /></DrawnRows>
+              ) : c.query ? (
                 // Number and table charts are drawn from rows, not a Mosaic plot.
                 !tileData[t.id] ? <p className="text-xs text-muted">Running…</p>
                   : tileData[t.id].error ? <p className="text-xs text-bad">{tileData[t.id].error}</p>

@@ -11,6 +11,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Table charts show shares.** A table of one group and one number has a bar for each group's share beside the exact number, the rows behind it, and how many of them have a value. A group where under half do is marked **<50% measured** beside its number.
 - **Control bar block.** In the dashboard's ⋯ menu, **Add** a control bar: date range buttons, segment pills and **Reset** in one row, setting the same filters as the ones beside the charts. The Tool is `block.controls`. It needs the migration `20261228000000_control_bar.sql` on the Supabase project before release.
 - **Headline numbers say what they moved from.** Under a filter on the date, each is compared with the period of the same length just before. With no filter, the latest month that can be judged is compared with the month before. Under other filters it is compared with all rows, as before.
 - **Filters in the address.** The page address holds the dashboard's filters, so a link reopens the same view, for another reader of a published Data Product too. It holds the filters only, never rows. Filters on columns that may say who someone is, or that hold IDs, stay out, and the page says so.
