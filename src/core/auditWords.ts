@@ -37,6 +37,7 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'flag.raise': () => `${d.source === 'ai' ? 'suggested' : 'raised'} a flag on ${version}`,
     'flag.resolve': () => `resolved a flag on ${version}`,
     'flag.override': () => [`overrode an error on ${version}`, 'Their note is shown to readers'],
+    'comment.add': () => `commented on ${version}`,
     'question.send': () => `sent a question about ${version}`,
     'question.answer': () => [`answered a reader's question about ${version}`, d.chart ? 'With a chart' : ''],
     'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : []), ...(d.expires ? [`Expires on ${d.expires}`] : [])].join('. ')],

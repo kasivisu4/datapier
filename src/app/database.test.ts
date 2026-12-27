@@ -8,7 +8,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'measures', 'contracts', 'audit_events'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'measures', 'contracts', 'audit_events', 'threads', 'comments', 'comment_cards', 'notifications'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -53,7 +53,7 @@ describe('What the database lets anyone touch', () => {
   it('a guest may call nothing, and the inner functions can\'t be called', async () => {
     const { rows } = await local.db.query<{ s: string; n: string; anon: boolean; person: boolean }>(`select pronamespace::regnamespace::text as s, proname as n, has_function_privilege('anon', oid, 'execute') as anon, has_function_privilege('authenticated', oid, 'execute') as person from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace)`);
     expect(rows.filter((r) => r.anon).map((r) => r.n).sort()).toEqual([]);
-    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_see_contract', 'may_see_flag', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
+    expect(rows.filter((r) => r.person && r.s === 'private').map((r) => r.n).sort()).toEqual(['at_least', 'fail', 'is_shared', 'may', 'may_be_present', 'may_delete_file', 'may_list', 'may_open', 'may_open_file', 'may_review', 'may_see_card', 'may_see_comment', 'may_see_contract', 'may_see_flag', 'may_see_thread', 'may_upload', 'me', 'not_allowed', 'not_here', 'role_in', 'share_files_of_mine', 'share_space_left', 'shares_of_mine']);
   });
   it('every function that runs with more rights has a fixed search path', async () => {
     const { rows } = await local.db.query(`select proname from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace) and prosecdef and not coalesce(proconfig @> array['search_path=""'], false)`);
@@ -216,6 +216,55 @@ describe('Going around the app', () => {
     for (let i = 0; i < 9; i++) expect((await act(t.owner, 'create_workspace', { name: `W${i}` })).error).toBeNull();
     expect((await act(t.owner, 'create_workspace', { name: 'One more' })).error!.message).toMatch(/10 workspaces/);
     await expect(local.db.query('delete from auth.users where id = $1', [t.owner.userId])).rejects.toThrow(/foreign key/);
+  });
+});
+
+describe('Discussion, asked for directly', () => {
+  const card = () => ({ title: 'Rows by region', spec: { mark: 'bar', x: { field: 'region' }, y: { measure: 'rows' } }, filters: [] as unknown[] });
+  const comment = (t: { product: string }, who: SignedIn, more: Record<string, unknown> = {}) => act(who, 'add_comment', { product: t.product, version: 1, body: 'Look at this', ...more });
+  const rows = async (who: SignedIn, table: string) => (await sql(who, `select * from public.${table}`)).rows;
+
+  it('a viewer can\'t read a draft\'s thread, card or notification, by table or by function', async () => {
+    const t = await team();
+    const made = await comment(t, t.engineer, { card: card(), mentions: [t.viewer.userId, t.analyst.userId] });
+    expect(made.error).toBeNull();
+    for (const table of ['threads', 'comments', 'comment_cards', 'notifications']) expect(await rows(t.viewer, table), table).toEqual([]);
+    expect((await call(t.viewer, 'list_threads', { product: t.product })).data).toEqual([]);
+    expect((await call(t.viewer, 'list_notifications', { workspace: t.ws })).data).toEqual({ unread: 0, items: [] });
+    expect((await comment(t, t.viewer)).error!.code).toBe('PT404');
+    expect((await comment(t, t.viewer, { thread: made.data.threadId })).error!.code).toBe('PT404');
+    expect(await rows(t.analyst, 'comment_cards')).toHaveLength(1);
+  });
+  it('a card attached from a later draft says only that there is one', async () => {
+    const t = await team();
+    await t.publish();
+    const started = await comment(t, t.viewer);
+    const next = await act(t.engineer, 'create_draft', { workspace: t.ws, product: t.product, metadata: doc(), files: t.files });
+    expect(next.error).toBeNull();
+    expect((await comment(t, t.engineer, { thread: started.data.threadId, version: 2, card: card() })).error).toBeNull();
+    const seen = (await call(t.viewer, 'list_threads', { product: t.product })).data[0].comments[1];
+    expect(seen.card).toEqual({ version: 2, draft: true, state: 'draft' });
+    expect(await rows(t.viewer, 'comment_cards')).toEqual([]);
+    expect((await call(t.engineer, 'list_threads', { product: t.product })).data[0].comments[1].card.content).toEqual(card());
+  });
+  it('a card holds settings and filters, and nothing that could carry rows', async () => {
+    const t = await team();
+    for (const bad of [{ ...card(), rows: [[1]] }, { ...card(), spec: { ...card().spec, data: [{ region: 'north' }] } }, { ...card(), filters: [{ field: 'region', values: ['x'] }] }, { title: 'x' }, []]) {
+      expect((await comment(t, t.engineer, { card: bad })).error, JSON.stringify(bad)).toMatchObject({ code: 'PT422' });
+    }
+    expect((await sql(t.engineer, `insert into public.comments (thread_id, by_id, by_name, body) values (gen_random_uuid(), '${t.engineer.userId}', 'x', 'x')`)).code).toBe('42501');
+    expect((await act(t.engineer, 'add_comment', { product: t.product, version: 1, body: 'x' }, 'agent')).error!.code).toBe('PT403');
+  });
+  it('who is viewing is for members of a published product, and Realtime sends comments and notifications', async () => {
+    const t = await team(), join = (who: SignedIn) => local.as(who, async (tx) => {
+      await tx.query(`select set_config('realtime.topic', $1, true)`, [`presence:${t.product}`]);
+      await tx.query(`insert into realtime.messages (topic, extension) values ($1, 'presence')`, [`presence:${t.product}`]);
+    }).then(() => true, () => false);
+    expect(await join(t.viewer)).toBe(false);
+    await t.publish();
+    expect([await join(t.viewer), await join(t.engineer), await join(t.outsider), await join(t.guest)]).toEqual([true, true, false, false]);
+    const { rows: sent } = await local.db.query<{ tablename: string }>(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' order by 1`);
+    expect(sent.map((r) => r.tablename)).toEqual(['comments', 'notifications']);
   });
 });
 

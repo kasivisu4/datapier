@@ -118,6 +118,12 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     setExpiry: (ask, product, expires) => act('set_expiry', ask, { product, expires }),
     setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
 
+    listPeople: (workspace) => rpc('list_people', { workspace }),
+    listThreads: (product) => rpc('list_threads', { product }),
+    addComment: (ask, product, { version, thread, chart }, { text, mentions = [], card }) => act('add_comment', ask, { product, version, body: text, mentions, ...(thread ? { thread } : {}), ...(chart ? { chart } : {}), ...(card ? { card } : {}) }),
+    listNotices: (workspace) => rpc('list_notifications', { workspace }),
+    markRead: (workspace, ids) => rpc('mark_notifications', { workspace, ...(ids ? { ids } : {}) }),
+
     auditLog: (workspace, { after = 0, before, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit, ...(before === undefined ? {} : { before }) }),
   };
 
