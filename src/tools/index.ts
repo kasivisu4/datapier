@@ -19,6 +19,8 @@ import { contractSchema, type Contract } from '../core/contract';
 import { setExpiry } from '../app/expiry';
 import { refreshProduct } from '../app/refresh';
 import { saveContract, useContract } from '../app/contracts';
+import { markRead, openCard, openNotice, postComment, showDiscussion } from '../app/discussion';
+import { MAX_COMMENT, MAX_MENTIONS } from '../core/discussion';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
@@ -1675,7 +1677,48 @@ const flag = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag };
+// ---------- discussion: threads and notifications. Only a person does these ----------
+
+const said = { group: 'discussion', model: false } as const;
+const discussion = {
+  'discussion.open': defineTool<{ chart?: string; thread?: string }, ToolContext>({
+    id: 'discussion.open', ...said, effect: 'view',
+    keywords: ['discussion', 'threads', 'comments'],
+    summary: 'Show the threads of the open Data Product, beside it. With `chart`, a new thread is about that chart.',
+    args: () => s.object({ chart: s.string(), thread: s.string() }, ['chart', 'thread']),
+    run: (at) => showDiscussion(at),
+  }),
+  'discussion.comment': defineTool<{ text: string; thread?: string; chart?: string; attach?: string; mentions?: string[] }, ToolContext>({
+    id: 'discussion.comment', ...said, effect: 'meaning', needs: 'comment.add',
+    keywords: ['comment', 'reply', 'mention', 'start a thread'],
+    summary: 'Start a thread on the open Data Product or one of its charts, or reply in one. `attach` adds a chart as a card: its settings and filters, never its rows. It verifies nothing.',
+    args: () => s.object({ text: s.string({ minLength: 1, maxLength: MAX_COMMENT }), thread: s.string(), chart: s.string(), attach: s.string(), mentions: s.array(s.string(), { maxItems: MAX_MENTIONS }) }, ['thread', 'chart', 'attach', 'mentions']),
+    run: ({ mentions = [], ...given }) => postComment({ ...given, mentions }),
+  }),
+  'discussion.openCard': defineTool<{ thread: string; comment: string }, ToolContext>({
+    id: 'discussion.openCard', ...said, effect: 'data',
+    keywords: ['open chart card'],
+    summary: "Open a chart card's version, with its filters and its chart.",
+    args: () => s.object({ thread: s.string(), comment: s.string() }),
+    run: ({ thread, comment }) => openCard(thread, comment),
+  }),
+  'notification.open': defineTool<{ notification: string }, ToolContext>({
+    id: 'notification.open', ...said, effect: 'data',
+    keywords: ['open notification'],
+    summary: 'Go to what a notification is about, and mark it read.',
+    args: () => s.object({ notification: s.string() }),
+    run: ({ notification }) => openNotice(notification),
+  }),
+  'notification.markRead': defineTool<{ notification?: string }, ToolContext>({
+    id: 'notification.markRead', ...said, effect: 'view',
+    keywords: ['mark as read', 'clear notifications'],
+    summary: 'Mark one of your notifications as read, or all of them.',
+    args: () => s.object({ notification: s.string() }, ['notification']),
+    run: ({ notification }) => markRead(notification ? [notification] : undefined),
+  }),
+};
+
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

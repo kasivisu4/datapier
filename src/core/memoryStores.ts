@@ -2,6 +2,7 @@
 // again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
 import { isDay } from './expiry';
+import { DiscussionError, MAX_COMMENTS, MAX_MENTIONS, MAX_NOTICES, readCard, readComment, type CardContent, type CardState, type Comment, type Notice, type NoticeKind, type Thread } from './discussion';
 import { ContractError, readContract, type HeldContract } from './contract';
 import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
@@ -14,10 +15,15 @@ import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewI
 interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: string }
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
 interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
-interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; contract: HeldContract | null; expiresOn: string | null; /** The newest version each person has seen. */ seen: Record<string, number> }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
+interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; contract: HeldContract | null; expiresOn: string | null; /** The newest version each person has seen. */ seen: Record<string, number>; threads: HeldThread[] }
+interface HeldComment extends Omit<Comment, 'card'> { card?: { version: number; draft: boolean; content: CardContent | null } }
+interface HeldThread { id: string; chart: string | null; version: number; comments: HeldComment[] }
+interface HeldNotice { id: string; userId: string; kind: NoticeKind; productId: string; version: number; by: Person; at: string; read: boolean; threadId?: string; commentId?: string }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array>; notices: HeldNotice[] }
 
 export interface MemoryCloud {
+  /** Told after every change, as Realtime would tell the app. Returns how to stop. */
+  watch(changed: () => void): () => void;
   /** The stores as this person sees them. */
   as(person: Person & { /** A confirmed address, which invitations are for. */ email?: string }): Stores;
   /** For tests: changes the bytes of a file behind the store's back. */
@@ -56,6 +62,8 @@ function dropUnnamed(w: HeldWorkspace, files: { sha256: string }[]): number {
 
 export function memoryCloud({ now = () => new Date(), newId = () => crypto.randomUUID() as string }: { now?: () => Date; newId?: () => string } = {}): MemoryCloud {
   const workspaces = new Map<string, HeldWorkspace>();
+  const watchers = new Set<() => void>();
+  const tell = () => queueMicrotask(() => watchers.forEach((w) => w()));
 
   function as({ userId, name, email }: Person & { email?: string }): Stores {
     const me: Person = { userId, name }, myEmail = email ? emailOf(email) : null;
@@ -85,11 +93,12 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       } catch (e) { throw new StoreError('invalid', (e as Error).message); }
       w.audit.push(written);
       workspaces.set(w.id, w);
+      tell();
       return structuredClone(result);
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
-    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof ContractError || e instanceof MeasureError ? new StoreError('invalid', e.message) : e; } };
+    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof ContractError || e instanceof MeasureError || e instanceof DiscussionError ? new StoreError('invalid', e.message) : e; } };
     function storable(given: ProductMetadata): ProductMetadata {
       return stored(() => readMetadata(structuredClone(given)));
     }
@@ -173,11 +182,87 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       return spec;
     }
 
+    /** Everyone but whoever did it. */
+    function notify(w: HeldWorkspace, to: string[], about: Pick<HeldNotice, 'kind' | 'productId' | 'version' | 'threadId' | 'commentId'>) {
+      const at = now().toISOString();
+      for (const who of new Set(to)) if (who !== userId) w.notices.push({ ...about, id: newId(), userId: who, by: me, at, read: false });
+    }
+    const versionOf = (p: HeldProduct, n: number): HeldDraft | HeldVersion | undefined => (p.draft?.version === n ? p.draft : p.versions.find((v) => v.version === n));
+    /** Whether this member may read what was said on a version: any member, but for a draft. */
+    function maySeeThread(w: HeldWorkspace, p: HeldProduct, version: number, who = userId): boolean {
+      const role = w.members.find((m) => m.userId === who)?.role;
+      if (!role) return false;
+      return p.draft?.version !== version || may(role, 'draft.read', { own: p.draft.author.userId === who });
+    }
+    const stateOf = (p: HeldProduct, n: number): CardState => (p.draft?.version === n ? 'draft' : p.versions.find((v) => v.version === n)?.state ?? 'deleted');
+    function cardOf(w: HeldWorkspace, p: HeldProduct, card: NonNullable<HeldComment['card']>): Comment['card'] {
+      const state: CardState = card.content ? stateOf(p, card.version) : 'deleted', v = versionOf(p, card.version);
+      // With the reader's own access to that version.
+      const opens = !!v && ((state === 'published' && mayOpen(w, p, v as HeldVersion)) || may(roleIn(w), 'draft.read', { own: v.author.userId === userId }));
+      return { version: card.version, draft: card.draft, state, ...(opens && card.content && state !== 'purged' ? { content: card.content } : {}) };
+    }
+
     const metadata: MetadataStore = {
+      async listPeople(workspaceId) {
+        return open(workspaceId).w.members.map(({ userId, name, role }) => ({ userId, name, role }));
+      },
+      async listThreads(productId) {
+        const { w, p } = inside(productId);
+        return structuredClone(p.threads.filter((t) => maySeeThread(w, p, t.version)).map((t): Thread => ({
+          id: t.id, productId, chart: t.chart, version: t.version, draft: p.draft?.version === t.version,
+          comments: t.comments.map(({ card, ...c }) => ({ ...c, ...(card ? { card: cardOf(w, p, card) } : {}) })),
+        })));
+      },
+      async addComment(ask, productId, at, given) {
+        const { w, p, role } = inside(productId), v = versionOf(p, at.version);
+        if (!v || !(may(role, 'draft.read', { own: v.author.userId === userId }) || mayOpen(w, p, v as HeldVersion))) throw missing('This version');
+        allow(role, 'comment.add', ask);
+        const thread = at.thread === undefined ? null : p.threads.find((t) => t.id === at.thread);
+        if (at.thread !== undefined && (!thread || !maySeeThread(w, p, thread.version))) throw missing('This thread');
+        if (thread && thread.comments.length >= MAX_COMMENTS) throw new StoreError('conflict', `A thread holds up to ${MAX_COMMENTS} comments. Start another one.`);
+        if (!thread && at.chart !== undefined && !v.metadata.layout.tiles.some((t) => t.id === at.chart)) throw missing('This chart');
+        const text = stored(() => readComment(given.text)), content = given.card === undefined ? null : stored(() => readCard(structuredClone(given.card)));
+        const mentions = [...new Set(given.mentions ?? [])];
+        if (mentions.length > MAX_MENTIONS) throw new StoreError('invalid', `A comment can mention up to ${MAX_MENTIONS} people.`);
+        if (mentions.some((m) => !w.members.some((x) => x.userId === m))) throw new StoreError('invalid', 'Someone mentioned is not in this workspace.');
+        const threadId = thread?.id ?? newId(), commentId = newId(), on = thread?.version ?? at.version, chart = thread ? thread.chart : at.chart ?? null;
+        return act(ask, w, 'comment.add', (next) => {
+          const product = next.products.find((x) => x.id === productId)!;
+          let t = product.threads.find((x) => x.id === threadId);
+          if (!t) product.threads.push(t = { id: threadId, chart, version: on, comments: [] });
+          const who = t.comments.map((c) => c.by.userId);
+          t.comments.push({ id: commentId, by: me, at: now().toISOString(), text, mentions, ...(content ? { card: { version: at.version, draft: product.draft?.version === at.version, content } } : {}) });
+          // Nobody is told of a thread they can't read.
+          const sees = (id: string) => maySeeThread(next, product, on, id), about = { productId, version: on, threadId, commentId };
+          const named = mentions.filter(sees);
+          notify(next, named, { ...about, kind: 'mention' });
+          notify(next, who.filter((id) => sees(id) && !named.includes(id)), { ...about, kind: 'reply' });
+          return { target: { kind: 'version', id: productId, version: on }, details: { thread: threadId, comment: commentId, chart: chart !== null, card: !!content, mentions: mentions.length }, result: { threadId, commentId } };
+        });
+      },
+      async listNotices(workspaceId) {
+        const { w } = open(workspaceId);
+        const items = w.notices.filter((n) => n.userId === userId).flatMap((n): Notice[] => {
+          const p = w.products.find((x) => x.id === n.productId), v = p && versionOf(p, n.version);
+          // What they may no longer read is not said.
+          if (!p || !v || !maySeeThread(w, p, n.version)) return [];
+          const t = p.threads.find((x) => x.id === n.threadId), c = t?.comments.find((x) => x.id === n.commentId);
+          return [{ id: n.id, kind: n.kind, productId: p.id, productTitle: titleOf(v), version: n.version, draft: p.draft?.version === n.version, by: n.by, at: n.at, read: n.read,
+            ...(n.threadId ? { threadId: n.threadId } : {}), ...(t?.chart ? { chart: t.chart } : {}), ...(c ? { text: c.text.slice(0, 200) } : {}) }];
+        }).reverse();
+        return structuredClone({ unread: items.filter((n) => !n.read).length, items: items.slice(0, MAX_NOTICES) });
+      },
+      async markRead(workspaceId, ids) {
+        const { w } = open(workspaceId);
+        let changed = false;
+        for (const n of w.notices) if (n.userId === userId && !n.read && (!ids || ids.includes(n.id))) { n.read = true; changed = true; }
+        if (changed) tell();
+      },
+
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], measures: [], products: [], audit: [], files: new Map() };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], measures: [], products: [], audit: [], files: new Map(), notices: [] };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
         return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
@@ -195,7 +280,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'workspace.delete', ask);
         act(ask, w, 'workspace.delete', (next) => {
           const details = { members: next.members.length, products: next.products.length, files: next.files.size };
-          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], measures: [], products: [], files: new Map() });
+          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], measures: [], products: [], files: new Map(), notices: [] });
           return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
         });
       },
@@ -260,6 +345,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           w.members = w.members.filter((x) => x !== m);
           delete w.works[who];
           for (const p of w.products) delete p.seen[who];
+          w.notices = w.notices.filter((n) => n.userId !== who);
           return { role: m.role, left };
         }, left);
       },
@@ -336,9 +422,11 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           // A withdrawn version can be followed by a better one. A product that is only someone else's draft isn't yours to see.
           if (productId && (!p || (!p.versions.length && !may(role, 'draft.read', { own: own(p.draft) })))) throw missing('This Data Product');
           if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
-          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], contract: null, expiresOn: null, seen: {} }; next.products.push(p); }
+          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], contract: null, expiresOn: null, seen: {}, threads: [] }; next.products.push(p); }
           const version = (p.versions.at(-1)?.version ?? 0) + 1;
           p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId], review: null };
+          // Who may check any draft is told there is one.
+          notify(next, next.members.filter((m) => may(m.role, 'draft.read')).map((m) => m.userId), { kind: 'promoted', productId: p.id, version });
           return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
         });
       },
@@ -399,6 +487,10 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           p.draft = null;
           p.flags = p.flags.filter((f) => f.version !== draft.version);
           if (!p.versions.length) w.products = w.products.filter((x) => x !== p);
+          // What was said on the draft goes with it.
+          p.threads = p.threads.filter((t) => t.version !== draft.version);
+          w.notices = w.notices.filter((n) => n.productId !== p.id || n.version !== draft.version);
+          for (const c of p.threads.flatMap((t) => t.comments)) if (c.card?.version === draft.version) c.card.content = null;
           return { details: { revision: at.revision, files: dropUnnamed(w, draft.snapshots) }, result: undefined };
         });
       },
@@ -506,6 +598,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           p.versions.push({ metadata: m, snapshots, ...(origin ? { origin } : {}), productId: p.id, version, author, reviews, publishedBy: me, publishedAt, ownWork, state: 'published', review, signOff });
           p.draft = null;
           p.expiresOn = expiresOn ?? null;
+          notify(w, w.members.map((m) => m.userId), { kind: 'published', productId: p.id, version });
           return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified, overrides, ...(expiresOn ? { expires: expiresOn } : {}) }, result: { version } };
         });
       },
@@ -587,5 +680,5 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     return { metadata, snapshots };
   }
 
-  return { as, damage(workspaceId, hash) { const f = workspaces.get(workspaceId)?.files.get(hash)?.slice(); if (f) { f[0] ^= 1; workspaces.get(workspaceId)!.files.set(hash, f); } } };
+  return { as, watch(changed) { watchers.add(changed); return () => void watchers.delete(changed); }, damage(workspaceId, hash) { const f = workspaces.get(workspaceId)?.files.get(hash)?.slice(); if (f) { f[0] ^= 1; workspaces.get(workspaceId)!.files.set(hash, f); } } };
 }

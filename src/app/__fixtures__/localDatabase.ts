@@ -27,6 +27,14 @@ grant all on storage.objects, storage.buckets to anon, authenticated, service_ro
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 create function storage.allow_any_operation(ops text[]) returns boolean language sql stable as $$ select replace(current_setting('storage.operation', true), 'storage.', '') = any (select replace(o, 'storage.', '') from unnest(ops) o) $$;
 grant execute on all functions in schema auth, storage to anon, authenticated, service_role;
+-- As much of Realtime as the migrations name: the publication, and the table whose rules say who may join a topic.
+create publication supabase_realtime;
+create schema realtime; grant usage on schema realtime to anon, authenticated, service_role;
+create table realtime.messages (id bigserial primary key, topic text, extension text);
+alter table realtime.messages enable row level security;
+grant select, insert on realtime.messages to anon, authenticated; grant usage on sequence realtime.messages_id_seq to anon, authenticated;
+create function realtime.topic() returns text language sql stable as $$ select current_setting('realtime.topic', true) $$;
+grant execute on function realtime.topic() to anon, authenticated;
 `;
 
 export interface SignedIn { userId: string; name: string; email?: string; anonymous?: boolean }

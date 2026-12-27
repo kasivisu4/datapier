@@ -948,6 +948,101 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: discussion`, () => {
+    const card = { title: 'Rows by region', spec: { mark: 'bar' as const, x: { field: 'region' }, y: { measure: 'rows' } }, filters: [{ field: 'region', keep: ['north'] }] };
+    const notices = async (who: Stores, ws: string) => (await who.metadata.listNotices(ws)).items.map((n) => n.kind);
+    const published = async () => { const t = await team(make), at = await t.draft(); await t.publish(at); return { ...t, at, product: at.productId }; };
+
+    it('a mention reaches the person named, and a reply who took part', async () => {
+      const t = await published();
+      const { threadId } = await t.viewer.metadata.addComment(ask(), t.product, { version: 1, chart: 'c1' }, { text: '@Engineer why?', mentions: [t.userId('engineer')], card });
+      const [n] = (await t.engineer.metadata.listNotices(t.ws)).items;
+      expect(n).toMatchObject({ kind: 'mention', threadId, chart: 'c1', version: 1, productTitle: 'Orders', by: { userId: t.userId('viewer') }, read: false, text: '@Engineer why?' });
+      await t.engineer.metadata.addComment(ask(), t.product, { version: 1, thread: threadId }, { text: 'Because.' });
+      expect((await notices(t.viewer, t.ws))[0]).toBe('reply');
+      const [thread] = await t.viewer.metadata.listThreads(t.product);
+      expect(thread).toMatchObject({ id: threadId, chart: 'c1', version: 1, draft: false });
+      expect(thread.comments.map((c) => c.text)).toEqual(['@Engineer why?', 'Because.']);
+      expect(thread.comments[0].card).toEqual({ version: 1, draft: false, state: 'published', content: card });
+      // Nobody is told of what they did.
+      expect(await notices(t.engineer, t.ws)).not.toContain('reply');
+    });
+    it('a viewer is not told of, and can\'t read, a draft\'s thread', async () => {
+      const t = await team(make), at = await t.draft(), m = t.viewer.metadata;
+      await t.engineer.metadata.addComment(ask(), at.productId, { version: 1 }, { text: '@Viewer look', mentions: [t.userId('viewer')] });
+      expect(await m.listThreads(at.productId)).toEqual([]);
+      expect(await m.listNotices(t.ws)).toEqual({ unread: 0, items: [] });
+      await fails(m.addComment(ask(), at.productId, { version: 1 }, { text: 'hi' }), 'missing');
+      await fails(t.outsider.metadata.listThreads(at.productId), 'missing');
+      await fails(t.outsider.metadata.listPeople(t.ws), 'missing');
+    });
+    it('any member sees who can be mentioned', async () => {
+      const t = await team(make);
+      expect((await t.viewer.metadata.listPeople(t.ws)).map((p) => p.userId).sort()).toEqual(['owner', 'engineer', 'analyst', 'other', 'viewer'].map(t.userId).sort());
+    });
+    it('tells who may check of a draft, and everyone of a published version, but never who did it', async () => {
+      const t = await team(make), at = await t.draft();
+      expect(await notices(t.engineer, t.ws)).toEqual(['promoted']);
+      expect(await notices(t.owner, t.ws)).toEqual(['promoted']);
+      for (const who of [t.analyst, t.other, t.viewer]) expect(await notices(who, t.ws)).toEqual([]);
+      await t.publish(at);
+      expect(await notices(t.viewer, t.ws)).toEqual(['published']);
+      expect((await notices(t.engineer, t.ws)).filter((k) => k === 'published')).toEqual([]);
+    });
+    it('marks as read only your own', async () => {
+      const t = await published(), m = t.viewer.metadata;
+      const { items, unread } = await m.listNotices(t.ws);
+      expect(unread).toBe(1);
+      await t.engineer.metadata.markRead(t.ws, [items[0].id]);
+      expect((await m.listNotices(t.ws)).unread).toBe(1);
+      await m.markRead(t.ws, [items[0].id]);
+      expect((await m.listNotices(t.ws)).items[0].read).toBe(true);
+      await t.analyst.metadata.markRead(t.ws);
+      expect((await t.analyst.metadata.listNotices(t.ws)).unread).toBe(0);
+    });
+    it('keeps a card on its version, and says when that is withdrawn', async () => {
+      const t = await published();
+      await t.viewer.metadata.addComment(ask(), t.product, { version: 1, chart: 'c1' }, { text: 'As of now', card });
+      const next = await t.draft(undefined, t.analyst, t.product);
+      await t.publish(next);
+      const cardNow = async (who: Stores) => (await who.metadata.listThreads(t.product))[0].comments[0].card;
+      expect(await cardNow(t.viewer)).toMatchObject({ version: 1, state: 'published', content: card });
+      await t.owner.metadata.withdraw(ask(), t.product, 1);
+      expect(await cardNow(t.viewer)).toEqual({ version: 1, draft: false, state: 'withdrawn' });
+      expect(await cardNow(t.engineer)).toMatchObject({ state: 'withdrawn', content: card });
+    });
+    it('a deleted draft takes its threads and cards with it', async () => {
+      const t = await published();
+      const { threadId } = await t.viewer.metadata.addComment(ask(), t.product, { version: 1 }, { text: 'A question' });
+      const next = await t.draft(undefined, t.analyst, t.product);
+      await t.engineer.metadata.addComment(ask(), t.product, { version: 2, thread: threadId }, { text: 'Draft says otherwise', card });
+      await t.engineer.metadata.addComment(ask(), t.product, { version: 2 }, { text: 'Only on the draft' });
+      await t.analyst.metadata.deleteDraft(ask(), next);
+      const threads = await t.engineer.metadata.listThreads(t.product);
+      expect(threads).toHaveLength(1);
+      expect(threads[0].comments[1].card).toEqual({ version: 2, draft: true, state: 'deleted' });
+    });
+    it('refuses what isn\'t there or can\'t be stored', async () => {
+      const t = await published(), m = t.viewer.metadata, say = (given: Parameters<typeof m.addComment>[3], at: Parameters<typeof m.addComment>[2] = { version: 1 }) => m.addComment(ask(), t.product, at, given);
+      await fails(say({ text: '  ' }), 'invalid');
+      await fails(say({ text: 'x'.repeat(4001) }), 'invalid');
+      await fails(say({ text: 'x', mentions: [uuid('nobody')] }), 'invalid');
+      await fails(say({ text: 'x', card: { ...card, rows: [[1]] } as never }), 'invalid');
+      await fails(say({ text: 'x' }, { version: 1, chart: 'none' }), 'missing');
+      await fails(say({ text: 'x' }, { version: 1, thread: uuid('none') }), 'missing');
+      await fails(say({ text: 'x' }, { version: 9 }), 'missing');
+      await fails(m.addComment(ask('agent'), t.product, { version: 1 }, { text: 'x' }), 'refused');
+      expect(await m.listThreads(t.product)).toEqual([]);
+    });
+    it('writes down that someone commented, never what', async () => {
+      const t = await published();
+      await t.viewer.metadata.addComment(ask(), t.product, { version: 1 }, { text: 'Secret words', mentions: [t.userId('owner')] });
+      const last = (await t.events()).at(-1)!;
+      expect(last).toMatchObject({ action: 'comment.add', details: { chart: false, card: false, mentions: 1 } });
+      expect(JSON.stringify(last)).not.toContain('Secret');
+    });
+  });
+
   describe(`${name}: files`, () => {
     it('are named by the SHA-256 of their bytes, once', async () => {
       const t = await team(make), a = await t.analyst.snapshots.save(t.ws, bytes('abc'));

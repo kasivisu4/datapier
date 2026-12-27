@@ -3,7 +3,7 @@ import { leavesNoOwner, MAY, may, ROLES, type Act, type Role } from './roles';
 
 /** The table in ADR 0004, written out again: what each role adds. */
 const ADDS: Record<Role, Act[]> = {
-  viewer: ['version.read', 'work.save', 'question.send'],
+  viewer: ['version.read', 'work.save', 'question.send', 'comment.add'],
   analyst: ['draft.create'],
   engineer: ['draft.read', 'draft.save', 'draft.submit', 'flag.raise', 'flag.resolve', 'question.answer', 'review.record', 'connection.list', 'measure.manage', 'contract.set', 'product.expiry', 'version.publish'],
   owner: ['draft.delete', 'version.withdraw', 'version.purge', 'product.public', 'error.override', 'workspace.settings', 'member.manage', 'audit.read', 'workspace.delete'],
@@ -17,7 +17,7 @@ describe('Roles', () => {
   });
   it('gives an analyst their own drafts, and nothing more of anyone\'s', () => {
     expect(acts.filter((a) => may('analyst', a, { own: true }) && !may('analyst', a)).sort()).toEqual(['draft.delete', 'draft.read', 'draft.save', 'draft.submit', 'flag.raise']);
-    expect(acts.filter((a) => may('viewer', a, { own: true })).sort()).toEqual(['question.send', 'version.read', 'work.save']);
+    expect(acts.filter((a) => may('viewer', a, { own: true })).sort()).toEqual(['comment.add', 'question.send', 'version.read', 'work.save']);
   });
   it('gives nothing to someone who is not a member', () => {
     for (const role of [null, undefined, 'admin' as never]) expect(acts.filter((a) => may(role, a, { own: true }))).toEqual([]);

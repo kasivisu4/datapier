@@ -318,7 +318,7 @@ This is stricter than the doc's 1% fan-out limit. With a declared many-to-one jo
 **Locked:** two small interfaces in `src/core`, so the storage can change later without touching the app.
 
 - **`MetadataStore`** is written as actions, not tables: `saveDraft`, `submitForReview`, `recordReview`, `publish`, `withdraw`, `getPublished`, `listProducts`. Each write fully succeeds or changes nothing, and is refused if someone else changed the draft first. Who is acting comes from the sign-in, never from the caller.
-- **It holds metadata only, never rows** (25 December): chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews and audit events. A strict schema lists every field allowed in; anything else is refused, not dropped quietly.
+- **It holds metadata only, never rows** (25 December): chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews, audit events, and the comments people write with their chart cards' settings and filters. A strict schema lists every field allowed in; anything else is refused, not dropped quietly.
 - **`SnapshotStore`** saves, opens and deletes the data files, each named by its SHA-256.
 - **Two versions of each:** Supabase in `src/app`, and in-memory for tests.
 - **Reviews and flags have their own tables.** Reviewed questions are part of the version they were published with.
@@ -614,14 +614,15 @@ Then the data layer, in this order:
 
 People can talk about the numbers where the numbers are. It needs only the products and roles from phase 2, so it doesn't wait for the rest of phase 3.
 
-- [ ] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the workspace's members. The same thread shows in Explore, Build and Brief
-- [ ] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
-- [ ] **(new)** A card stores the chart's settings and filters, never its rows. It opens with the reader's own access, so someone who can't open the draft sees only that a draft was attached
-- [ ] **(new)** A bell with an unread count, for @mentions, replies, drafts promoted to Build and new versions published
-- [ ] **(new)** Supabase tables for threads, comments and notifications, with Realtime for live updates. The same members-table rules apply: viewers see threads on published versions only
-- [ ] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only the workspace's members see it, and it isn't recorded
-- [ ] **(new)** Online dots, emoji reactions, instant replies and a toast for new versions, as the [style guidelines](./style-guidelines.md#liveness-between-people) describe
-- [ ] **(new)** Work not yet promoted has no thread, because it never leaves the browser
+- [x] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the workspace's members. The same thread shows in Explore, Build and Brief
+- [x] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
+- [x] **(new)** A card stores the chart's settings and filters, never its rows. It opens with the reader's own access, so someone who can't open the draft sees only that a draft was attached
+- [x] **(new)** A bell with an unread count, for @mentions, replies, drafts promoted to Build and new versions published
+- [x] **(new)** Supabase tables for threads, comments and notifications, with Realtime for live updates. The same members-table rules apply: viewers see threads on published versions only
+- [x] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only the workspace's members see it, and it isn't recorded
+- [x] **(new)** Online dots and instant replies, as the [style guidelines](./style-guidelines.md#liveness-between-people) describe
+- [ ] **(new)** Emoji reactions and a toast for new versions, as the same guidelines describe. Both were optional in the first build. The bell already announces a new version
+- [x] **(new)** Work not yet promoted has no thread, because it never leaves the browser
 
 A comment never verifies anything. A question sent from Brief still goes to Build as a flag, and its answer still becomes a reviewed question.
 

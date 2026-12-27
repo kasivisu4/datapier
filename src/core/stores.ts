@@ -4,6 +4,7 @@
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
 import type { Contract, HeldContract } from './contract';
+import type { CommentAt, NewComment, Notices, Thread } from './discussion';
 import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
@@ -222,6 +223,17 @@ export interface MetadataStore {
   setExpiry(ask: Ask, productId: string, on: string | null): Promise<void>;
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
+
+  /** Everyone in the workspace, for any member: who can be mentioned. */
+  listPeople(workspaceId: string): Promise<Member[]>;
+  /** The threads of a product, oldest first, for members. One started on a draft is only for who may read that draft. */
+  listThreads(productId: string): Promise<Thread[]>;
+  /** A new thread on the product or one of its charts, or a reply. It notifies who is mentioned, and for a reply who took part. */
+  addComment(ask: Ask, productId: string, at: CommentAt, comment: NewComment): Promise<{ threadId: string; commentId: string }>;
+  /** Yours in this workspace, newest first. */
+  listNotices(workspaceId: string): Promise<Notices>;
+  /** Without `ids`, all of them. Only you can, and it isn't in the audit log. */
+  markRead(workspaceId: string, ids?: string[]): Promise<void>;
 
   /** Oldest first. With `before`, the last ones there were before that. */
   auditLog(workspaceId: string, page?: { after?: number; before?: number; limit?: number }): Promise<AuditEvent[]>;

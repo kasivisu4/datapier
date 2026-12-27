@@ -141,7 +141,7 @@ These hold at every stage.
 
 - **Ben Shneiderman's Eight Golden Rules of Interface Design.** Consistency, universal usability, informative feedback, dialogs that yield closure, error prevention, easy reversal, user control, and low short-term memory load. The [plan](./mvp-1-plan.md#phase-2-standing-ux-design-principles) says what each means here. A screen that breaks one is not done.
 - **The Visual Information-Seeking Mantra.** "Overview first, zoom and filter, then details-on-demand."
-- **Metadata only in the Supabase database.** It holds specs, layout, definitions, Roles, Versions and Audit events, never rows. Rows reach Supabase only as files in private storage, and only when a person chooses: the Snapshot of the columns picked in Promote, or a Share link. See [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#storage).
+- **Metadata only in the Supabase database.** It holds specs, layout, definitions, Roles, Versions, Audit events, the comments people write, and their chart cards' settings and filters, never rows. Rows reach Supabase only as files in private storage, and only when a person chooses: the Snapshot of the columns picked in Promote, or a Share link. See [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#storage).
 - **Only people publish.** A Maker submits a Draft, and a Checker approves and publishes it or requests changes. An Agent never does either. One person may be both, and the Sign-off says so. See [ADR 0004](./adr/0004-phase-2-publishing-and-metadata.md#maker-and-checker).
 
 The critics hold the live app to these rules: [Blind UX, Usability & Domain-Critic Agent Charter](./persona-critics-charter.md).

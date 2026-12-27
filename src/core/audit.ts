@@ -72,6 +72,8 @@ const DETAILS = {
   'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count, /** The last day it is current. */ expires: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['expires']),
   'version.withdraw': s.object({}),
   'version.purge': s.object({ files: count, filesKept: count }),
+  /** Who was mentioned and what was said stay in the thread. */
+  'comment.add': s.object({ thread: id, comment: id, chart: yes, card: yes, mentions: count }),
   'contract.set': s.object({ revision: count, columns: count }),
   'contract.remove': s.object({}),
   /** Without `on`, it no longer expires. */

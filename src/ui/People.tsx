@@ -3,12 +3,13 @@ import { useAccount } from '../app/person';
 import { avatarColor, initials } from '../core/people';
 
 /** 28 in chat, 24 in lists, 18 in a trust line. Without an account it is a plain gray "You". */
-export function Avatar({ person, size = 28 }: { person: { id: string; name: string } | null; size?: 18 | 24 | 28 }) {
+export function Avatar({ person, size = 28, presence }: { person: { id: string; name: string } | null; size?: 18 | 24 | 28; /** Online: a solid ink dot when active, a hollow one when away. Not green, which means Verified. */ presence?: 'active' | 'away' }) {
   const [background, color] = person ? avatarColor(person.id) : ['var(--color-line)', 'var(--color-ink)'];
-  const name = person?.name ?? 'You';
+  const name = person?.name ?? 'You', says = presence ? `${name}, ${presence === 'active' ? 'online' : 'away'}` : name;
   return (
-    <span role="img" aria-label={name} title={name} className="inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold" style={{ width: size, height: size, background, color, fontSize: size === 18 ? 8 : 11 }}>
+    <span role="img" aria-label={says} title={says} className="relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold" style={{ width: size, height: size, background, color, fontSize: size === 18 ? 8 : 11 }}>
       {person ? initials(person.name) : 'You'}
+      {presence && <span aria-hidden data-presence={presence} className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-panel ${presence === 'active' ? 'bg-ink' : 'border border-ink bg-panel'}`} />}
     </span>
   );
 }
