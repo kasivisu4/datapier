@@ -5,6 +5,7 @@ import { valueOf } from '../core/brief';
 import { dateCastSql, makeDateSql, nullDateSql, truncSql } from '../core/dialect';
 import { periodName } from '../core/period';
 import { sourceOf, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
+import { mayIdentify } from '../core/personal';
 import { namesOf, wordsIn } from '../core/dataChecks';
 import { columnsFor, fmt, n } from './shared';
 
@@ -52,12 +53,13 @@ function draftFields(profile: DatasetProfile): BriefField[] {
     const rank = (c: ColumnProfile) => measureRank(c, named.includes(c));
     // The first of the best: the order of the columns decides between equals.
     const ordered = r.id === 'measure' ? [...candidates].sort((a, b) => rank(a) - rank(b)) : [...named, ...candidates];
-    const pick = ordered.find((c) => !used.has(c.name)) ?? null;
+    // Who someone is isn't a group to compare by, nor an amount. A person can still choose it.
+    const pick = ordered.find((c) => !used.has(c.name) && (r.id === 'date' || !mayIdentify(c))) ?? null;
     if (pick) used.add(pick.name);
     return {
       id: r.id, label: r.label, anyColumn: true, kind: 'role', affectsNumbers: r.affectsNumbers,
       value: pick?.name ?? null,
-      options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
+      options: candidates.filter((c) => r.id !== 'category' || !mayIdentify(c)).map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
       status: 'open', source: pick ? 'rule' : undefined,
       reason: pick ? (named.includes(pick) || (r.id === 'measure' && rank(pick) < NO_FIT) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
     };

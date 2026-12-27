@@ -34,3 +34,12 @@ export function mayIdentify(c: Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top
   if (seen.some((v) => PHONE.test(v))) return 'a phone number';
   return null;
 }
+
+type Named = { name: string; personal?: unknown };
+/** The columns that may say who someone is, with why. `kept`: the same columns as stored, where someone was told so when they promoted it. */
+export function personalIn(columns: readonly Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top'>[], kept: readonly Named[] = []): Map<string, string> {
+  const told = new Set(kept.filter((c) => c.personal).map((c) => c.name));
+  return new Map(columns.flatMap((c) => { const why = mayIdentify(c) ?? (told.has(c.name) ? 'about one person' : null); return why ? [[c.name, why] as const] : []; }));
+}
+/** The personal columns among those left out. */
+export const leftOutPersonal = <C extends Named>(leftOut: readonly C[]): C[] => leftOut.filter((c) => c.personal || mayIdentify(c));

@@ -82,6 +82,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **Build shows personal data.** **Schema** and **Review** mark each column that may say who someone is (**PII**), and in a draft or a version name the ones left out when it was promoted. Such a column is no longer the main category or measure unless someone chooses it.
 - **Build counts different values exactly** on data below 100,000 rows, so **Schema** and the checks agree: 180 different ticket IDs are 180, not 175. On larger data the number is an estimate, and says so with `~`.
 - **When the model fails, the reply says what to do**, such as "The model isn't loaded in LM Studio. Load it or pick another model.", with **Retry** under it. The server's own words are under **Why**. A model that isn't loaded is no longer asked again in a reply format LM Studio refuses, which hid the real reason, and a server that takes neither JSON format is asked in words.
 - **The first dashboard is about what the data is about.** With no model connected, the main measure is money, a duration or another amount that is filled in, such as `mrr_usd` or `resolution_hours`, before a score only some rows have, such as `nps_score`.

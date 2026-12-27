@@ -11,6 +11,7 @@ import { isChecked, stateOf, useLast } from '../app/products';
 import type { DefinitionState } from '../core/flags';
 import { RaiseFlag, ReaderQuestions, VersionFlags } from './Flags';
 import { openInSql } from './openInSql';
+import { PersonalNote } from './Personal';
 import { RowsKept } from './RowsKept';
 import { assumedWords, isAssumed } from '../core/brief';
 import { CheckIt, DraftChecks, useChecks } from './Checking';
@@ -71,6 +72,7 @@ export function ReviewPanel() {
           </div>
           {checks.length > 0 && <CheckState failed={failed} warned={warned} />}
         </div>
+        <PersonalNote className="min-w-0 flex-1" />
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">

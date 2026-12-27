@@ -36,6 +36,14 @@ describe('The model drafts the Brief', () => {
     expect(f.value).toBeNull();
     expect(f.reason).toContain('"Nope"');
   });
+
+  it('keeps the drafted category when the model names a column that may say who someone is, and tells it which those are', async () => {
+    const more = { ...profile, columns: [...profile.columns, { name: 'agent_email', type: 'VARCHAR', nullPct: 0, distinct: 6 }] };
+    reply.value = answer((id) => (id === 'category' ? 'agent_email' : null));
+    const fields = await draftBriefWithModel(llm, genericPack, more, genericPack.draftFields(more));
+    expect(fields.find((x) => x.id === 'category')).toMatchObject({ value: 'Region', reason: expect.stringContaining('agent_email') });
+    expect(reply.sent).toContain('none of them is a category or a measure: agent_email.');
+  });
 });
 
 describe('The model picks the definitions', async () => {
