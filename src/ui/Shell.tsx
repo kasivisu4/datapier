@@ -6,7 +6,7 @@ import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
 import { DEMO } from '../app/demo';
-import { askToLeaveDemo } from '../app/demoWork';
+import { askToLeaveDemo } from '../app/leavingDemo';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
