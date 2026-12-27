@@ -39,11 +39,12 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'flag.override': () => [`overrode an error on ${version}`, 'Their note is shown to readers'],
     'question.send': () => `sent a question about ${version}`,
     'question.answer': () => [`answered a reader's question about ${version}`, d.chart ? 'With a chart' : ''],
-    'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : [])].join('. ')],
+    'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : []), ...(d.expires ? [`Expires on ${d.expires}`] : [])].join('. ')],
     'version.withdraw': () => `withdrew ${version}`,
     'version.purge': () => [`deleted the data of ${version}`, d.filesKept ? 'Another version still uses the same file, so it was kept' : ''],
     'contract.set': () => [`set the data contract of ${product}`, count(d.columns, 'column')],
     'contract.remove': () => `removed the data contract of ${product}`,
+    'product.expiry': () => (d.on ? `set ${product} to expire on ${d.on}` : `took the expiry date off ${product}`),
     'product.public': () => `made ${product} ${d.public ? 'public' : 'private'}`,
   };
   const said = say[e.action](), [what, more] = typeof said === 'string' ? [said, ''] : said;

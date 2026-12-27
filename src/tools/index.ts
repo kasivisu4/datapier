@@ -16,6 +16,7 @@ import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, ra
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
 import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
 import { contractSchema, type Contract } from '../core/contract';
+import { setExpiry } from '../app/expiry';
 import { saveContract, useContract } from '../app/contracts';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
@@ -1483,12 +1484,19 @@ const product = {
     args: () => s.object({ on: s.bool() }),
     run: ({ on }) => preview(on),
   }),
-  'product.publish': defineTool<Record<string, never>, ToolContext>({
+  'product.publish': defineTool<{ expiresOn?: string }, ToolContext>({
     id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
     keywords: ['approve and publish', 'verify and publish'],
-    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.',
-    args: () => s.object({}) as never,
-    run: () => publishDraft(),
+    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.',
+    args: () => s.object({ expiresOn: s.string({ maxLength: 10 }) }, ['expiresOn']),
+    run: ({ expiresOn }) => publishDraft(expiresOn),
+  }),
+  'product.expiry': defineTool<{ product: string; on?: string }, ToolContext>({
+    id: 'product.expiry', ...person, effect: 'meaning', needs: 'product.expiry',
+    keywords: ['expiry date', 'out of date', 'stale'],
+    summary: 'Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), on: s.string({ maxLength: 10 }) }, ['on']),
+    run: ({ product: id, on }) => setExpiry(id, on ?? null),
   }),
   'product.seen': defineTool<Record<string, never>, ToolContext>({
     id: 'product.seen', ...person, effect: 'view', needs: 'version.read',

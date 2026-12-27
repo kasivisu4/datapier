@@ -107,7 +107,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     lastSeen: (product) => rpc('last_seen', { product }),
     markSeen: (product, version) => rpc('mark_seen', { product, version }),
 
-    publish: (ask, { productId, revision }) => act('publish_draft', ask, { product: productId, revision }),
+    publish: (ask, { productId, revision }, expires) => act('publish_draft', ask, { product: productId, revision, ...(expires === undefined ? {} : { expires }) }),
     getPublished: async (product, version) => known(await rpc('get_published', { product, ...(version === undefined ? {} : { wanted: version }) })),
     withdraw: (ask, product, version) => act('withdraw_version', ask, { product, version }),
     async purge(ask, product, version) {
@@ -115,6 +115,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(workspaceId, loose);
       return done;
     },
+    setExpiry: (ask, product, expires) => act('set_expiry', ask, { product, expires }),
     setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
 
     auditLog: (workspace, { after = 0, before, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit, ...(before === undefined ? {} : { before }) }),

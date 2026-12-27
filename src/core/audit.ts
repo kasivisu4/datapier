@@ -69,11 +69,13 @@ const DETAILS = {
   'flag.override': s.object({ flag: id, kind: s.oneOf(FLAG_KINDS) }),
   'question.send': s.object({ flag: id }),
   'question.answer': s.object({ flag: id, /** With a chart that is worked out again on each version. */ chart: yes }),
-  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count }),
+  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count, /** The last day it is current. */ expires: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['expires']),
   'version.withdraw': s.object({}),
   'version.purge': s.object({ files: count, filesKept: count }),
   'contract.set': s.object({ revision: count, columns: count }),
   'contract.remove': s.object({}),
+  /** Without `on`, it no longer expires. */
+  'product.expiry': s.object({ on: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['on']),
   'product.public': s.object({ public: yes }),
 } as const;
 export type AuditAction = keyof typeof DETAILS;

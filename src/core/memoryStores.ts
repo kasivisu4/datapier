@@ -1,6 +1,7 @@
 // Both stores in memory, for tests and for working without a database. Every request looks the person up in the members
 // again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
+import { isDay } from './expiry';
 import { ContractError, readContract, type HeldContract } from './contract';
 import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
@@ -13,7 +14,7 @@ import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewI
 interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: string }
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
 interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
-interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; contract: HeldContract | null; /** The newest version each person has seen. */ seen: Record<string, number> }
+interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; contract: HeldContract | null; expiresOn: string | null; /** The newest version each person has seen. */ seen: Record<string, number> }
 interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
@@ -25,6 +26,7 @@ export interface MemoryCloud {
 
 const missing = (what: string) => new StoreError('missing', `${what} isn't here, or you can't open it.`);
 const notAllowed = () => new StoreError('refused', "Your role in this workspace doesn't allow that. Ask an Owner.");
+const notADay = () => new StoreError('invalid', "This isn't a day it can expire on.");
 const held = (m: ProductMetadata) => ({ charts: m.layout.tiles.filter((t) => t.datasetId !== undefined).length, questions: m.questions.length, columns: m.datasets.reduce((n, d) => n + d.columns.length, 0) });
 const counts = ({ metadata: m, snapshots }: ProductContent) => ({
   ...held(m), personal: m.datasets.reduce((n, d) => n + d.columns.filter((c) => c.personal).length, 0), bytes: snapshots.reduce((n, f) => n + f.bytes, 0), snapshots: snapshots.map((f) => f.sha256),
@@ -322,7 +324,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           const d = p.draft && may(role, 'draft.read', { own: own(p.draft) }) ? p.draft : null;
           if (!versions.length && !d) return [];
           const shown = newest(p) ?? d ?? p.versions.at(-1)!;
-          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, returned: isReturned(d), author: d.author } } : {}), ...(may(role, 'question.answer') && waitingQuestions(p.flags).length ? { questions: waitingQuestions(p.flags).length } : {}) }];
+          return [{ id: p.id, title: shown.metadata.layout.header?.title || shown.metadata.datasets[0].name, public: p.public, versions, ...(d ? { draft: { version: d.version, revision: d.revision, submitted: d.submitted, returned: isReturned(d), author: d.author } } : {}), ...(may(role, 'question.answer') && waitingQuestions(p.flags).length ? { questions: waitingQuestions(p.flags).length } : {}), ...(p.expiresOn && newest(p) ? { expiresOn: p.expiresOn } : {}) }];
         }));
       },
       async createDraft(ask, workspaceId, given, productId) {
@@ -334,7 +336,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           // A withdrawn version can be followed by a better one. A product that is only someone else's draft isn't yours to see.
           if (productId && (!p || (!p.versions.length && !may(role, 'draft.read', { own: own(p.draft) })))) throw missing('This Data Product');
           if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
-          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], contract: null, seen: {} }; next.products.push(p); }
+          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], contract: null, expiresOn: null, seen: {} }; next.products.push(p); }
           const version = (p.versions.at(-1)?.version ?? 0) + 1;
           p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId], review: null };
           return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
@@ -488,7 +490,8 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         p.seen[userId] = Math.max(p.seen[userId] ?? 0, version);
       },
 
-      async publish(ask, at) {
+      async publish(ask, at, expiresOn) {
+        if (expiresOn !== undefined && !isDay(expiresOn)) throw notADay();
         return onDraft(ask, at, 'version.publish', 'version.publish', (w, p, draft) => {
           const { review, submission } = draft;
           if (!draft.submitted || !review || !submission) throw new StoreError('invalid', 'Submit this draft for review before it is published.');
@@ -502,7 +505,8 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           const signOff: SignOff = { maker: submission.by, checker: me, at: publishedAt, selfVerified, ...(submission.releaseNote ? { releaseNote: submission.releaseNote } : {}), snapshotSha256: snapshots[0].sha256, sqlSha256: review.sqlSha256 };
           p.versions.push({ metadata: m, snapshots, ...(origin ? { origin } : {}), productId: p.id, version, author, reviews, publishedBy: me, publishedAt, ownWork, state: 'published', review, signOff });
           p.draft = null;
-          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified, overrides }, result: { version } };
+          p.expiresOn = expiresOn ?? null;
+          return { details: { revision: at.revision, ...counts(draft), checks: reviews.length, ownWork, selfVerified, overrides, ...(expiresOn ? { expires: expiresOn } : {}) }, result: { version } };
         });
       },
       async getPublished(productId, version) {
@@ -511,7 +515,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         if (!v || !mayOpen(w, p, v)) throw missing(version === undefined ? 'This Data Product' : 'This version');
         const { state: _, review: _r, signOff: _s, origin, ...shown } = v;
         const overrides = p.flags.filter((f) => f.version === v.version && f.status === 'overridden').map((f): Override => ({ title: f.title, ...f.override! }));
-        return structuredClone({ ...shown, workspaceId: w.id, ...(overrides.length ? { overrides } : {}), ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
+        return structuredClone({ ...shown, workspaceId: w.id, ...(overrides.length ? { overrides } : {}), ...(p.expiresOn ? { expiresOn: p.expiresOn } : {}), ...(origin && may(roleIn(w), 'draft.read', { own: v.author.userId === userId }) ? { origin } : {}) });
       },
       async withdraw(ask, productId, version) {
         onVersion(ask, productId, version, 'version.withdraw', 'version.withdraw', (_w, v) => {
@@ -528,6 +532,14 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           const files = dropUnnamed(w, v.snapshots), done = { files, filesKept: new Set(v.snapshots.map((f) => f.sha256)).size - files };
           return { details: done, result: done };
         });
+      },
+      async setExpiry(ask, productId, on) {
+        const { w, p, role } = inside(productId);
+        allow(role, 'product.expiry', ask);
+        if (on !== null && !isDay(on)) throw notADay();
+        if (!newest(p)) throw new StoreError('invalid', 'Publish a version first.');
+        if (p.expiresOn === on) throw new StoreError('conflict', 'It is set that way already.');
+        act(ask, w, 'product.expiry', (next) => { next.products.find((x) => x.id === productId)!.expiresOn = on; return { target: { kind: 'product', id: productId }, details: (on ? { on } : {}) as AuditEvent['details'], result: undefined }; });
       },
       async setPublic(ask, productId, isPublic) {
         const { w, p, role } = inside(productId);

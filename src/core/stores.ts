@@ -113,6 +113,8 @@ export interface PublishedVersion extends ProductContent {
   reviews: Review[];
   /** The errors an Owner let it be published with, and why. */
   overrides?: Override[];
+  /** The last day the Data Product is current, as 2027-01-31 (core/expiry.ts). Left out: it doesn't expire. */
+  expiresOn?: string;
 }
 
 /** A line of a version's history: it stays when the version can't be read any more. */
@@ -128,6 +130,8 @@ export interface ProductLine {
   draft?: { version: number; revision: number; submitted: boolean; /** A checker asked for changes, and it wasn't submitted again. */ returned: boolean; author: Person };
   /** How many readers wait for an answer, for who may answer them. Left out: none. */
   questions?: number;
+  /** The last day what is published is current. */
+  expiresOn?: string;
 }
 
 export interface MetadataStore {
@@ -206,14 +210,16 @@ export interface MetadataStore {
   /** You have seen this version. It never goes back. */
   markSeen(productId: string, version: number): Promise<void>;
 
-  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. */
-  publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
+  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. The day the last version expired on doesn't stay: `expiresOn` is this one's. */
+  publish(ask: Ask, at: DraftAt, expiresOn?: string): Promise<{ version: number }>;
   /** The newest version that can be read, or this one. */
   getPublished(productId: string, version?: number): Promise<PublishedVersion>;
   /** Readers get the one before, if there is one. */
   withdraw(ask: Ask, productId: string, version: number): Promise<void>;
   /** Deletes a version's data and its SQL for good. The sign-off and the hashes stay. A file another version uses is kept, and counted. */
   purge(ask: Ask, productId: string, version: number): Promise<{ files: number; filesKept: number }>;
+  /** The last day what is published is current, or null for no such day. */
+  setExpiry(ask: Ask, productId: string, on: string | null): Promise<void>;
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
 

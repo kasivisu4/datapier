@@ -393,14 +393,14 @@ export function keepQuestion(answerId: string) {
 export const dropQuestion = (id: string) => { draftNow(); useApp.setState((s) => ({ reviewed: s.reviewed.filter((q) => q.id !== id) })); };
 
 /** Makes the draft what readers see, under the name of the person doing it, and opens it as they will. */
-export async function publishDraft() {
+export async function publishDraft(expiresOn?: string) {
   const at = savedDraft(), { metadata } = stores();
   // Whoever submitted it worked the checks out. They run again here, so that nothing they find goes unsaid.
   const { flags } = await reviewNow(), known = flagsOf(await metadata.listFlags(at.productId), at.version).filter((f) => f.source === 'check');
   const unsaid = flags.filter((f) => !known.some((k) => sameFinding(k, f) || (flagKey(k) === flagKey(f) && k.status !== 'resolved' && k.severity === 'error')));
   for (const f of unsaid) await metadata.raiseFlag(asked(), at, { ...f, source: 'check' });
   if (unsaid.some((f) => f.severity === 'error')) { refreshed(await metadata.getDraft(at.productId)); throw new Error('The checks found something here that its submission didn\'t say. It is under Flags now.'); }
-  const { version } = await metadata.publish(asked(), at);
+  const { version } = await metadata.publish(asked(), at, expiresOn);
   await loadProducts();
   await openPublished(at.productId, version);
   return { version };

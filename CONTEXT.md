@@ -211,6 +211,10 @@ _Avoid_: Resolve (the reason is gone), dismiss, ignore
 What an Engineer says a Data Product's data has to be like, in this Version and every next one: columns and kinds, missing values, a key, rows and freshness. It holds names and limits, never a value. A break is an error Flag.
 _Avoid_: Schema test, expectation suite, SLA
 
+**Expiry date**:
+The last day the published Version of a Data Product is current. From the next day on readers see it as out of date, and can still read it. Each new Version gets its own, or none.
+_Avoid_: Withdrawn (readers can't open it), TTL
+
 **Cleaning query**:
 An optional `SELECT` over the file, written by an engineer, that gives the rows the Brief's view is made from (the Silver step). It keeps the file's columns. Without one, the Brief's view reads the file.
 _Avoid_: Transformation, pipeline, model

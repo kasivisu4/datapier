@@ -3835,7 +3835,7 @@
     {
       "id": "product.publish",
       "group": "product",
-      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.",
+      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3843,7 +3843,37 @@
         "type": "object",
         "additionalProperties": false,
         "required": [],
-        "properties": {}
+        "properties": {
+          "expiresOn": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
+      }
+    },
+    {
+      "id": "product.expiry",
+      "group": "product",
+      "summary": "Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "on": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
       }
     },
     {

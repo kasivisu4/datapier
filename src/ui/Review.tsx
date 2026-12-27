@@ -12,6 +12,7 @@ import type { DefinitionState } from '../core/flags';
 import { RaiseFlag, ReaderQuestions, VersionFlags } from './Flags';
 import { openInSql } from './openInSql';
 import { PersonalNote } from './Personal';
+import { ExpiryCard } from './Expiry';
 import { DataContract } from './Contract';
 import { SharedMeasures } from './SharedMeasures';
 import { RowsKept } from './RowsKept';
@@ -90,6 +91,7 @@ export function ReviewPanel() {
 
       <SharedMeasures />
       <DataContract />
+      <ExpiryCard />
 
       <Section title="3. Flags">
         {product && <div className="mb-3"><VersionFlags /></div>}

@@ -38,11 +38,17 @@ create table public.contracts (
 alter table public.flags drop constraint flags_kind_check;
 alter table public.flags add constraint flags_kind_check check (kind in ('rows_dropped', 'fan_out', 'missing_up', 'question_failed', 'contract', 'definition', 'suggestion', 'question'));
 
+-- ---------- Expiry ----------
+
+-- The last day what is published is current. It is of the newest version: publishing the next one sets its own.
+alter table public.products add column expires_on date check (expires_on >= '2000-01-01');
+
 -- ---------- Roles ----------
 
 insert into private.may (act, lowest, own, person_only) values
   ('measure.manage', 'engineer', null, true),
-  ('contract.set', 'engineer', null, true);
+  ('contract.set', 'engineer', null, true),
+  ('product.expiry', 'engineer', null, true);
 
 -- ---------- Reading ----------
 
@@ -215,6 +221,98 @@ begin
   perform private.record(ws, request_id, acted_by, role, 'contract.set', 'product', product, null, jsonb_build_object('revision', seen + 1, 'columns', cardinality(names)));
 end $$;
 
+-- A real day written as 2027-01-31 (`isDay` in src/core/expiry.ts), or null.
+create function private.day_of(given text) returns date language plpgsql immutable set search_path = ''
+as $$
+begin
+  if given is null then return null; end if;
+  if given !~ '^\d{4}-\d\d-\d\d$' or given < '2000-01-01' then perform private.fail('invalid', 'This isn''t a day it can expire on.'); end if;
+  return make_date(substr(given, 1, 4)::int, substr(given, 6, 2)::int, substr(given, 9, 2)::int);
+exception when datetime_field_overflow then
+  perform private.fail('invalid', 'This isn''t a day it can expire on.');
+end $$;
+
+create function public.set_expiry(request_id text, acted_by text, product uuid, expires text default null) returns void language plpgsql security definer set search_path = ''
+as $$
+declare ws uuid; role text; wanted date;
+begin
+  select p.workspace_id into ws from public.products p where p.id = product;
+  if ws is null or private.role_in(ws) is null then perform private.not_here('This Data Product'); end if;
+  role := private.enter(ws);
+  perform private.allow(role, 'product.expiry', acted_by);
+  wanted := private.day_of(expires);
+  if private.newest(product) is null then perform private.fail('invalid', 'Publish a version first.'); end if;
+  if (select p.expires_on from public.products p where p.id = product) is not distinct from wanted then perform private.fail('conflict', 'It is set that way already.'); end if;
+  update public.products p set expires_on = wanted where p.id = product;
+  perform private.record(ws, request_id, acted_by, role, 'product.expiry', 'product', product, null, case when expires is null then '{}' else jsonb_build_object('on', expires) end);
+end $$;
+
+-- The same as before, with the day it expires. The day the last version expired on doesn't stay.
+drop function public.publish_draft(text, text, uuid, int);
+create function public.publish_draft(request_id text, acted_by text, product uuid, revision int, expires text default null) returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare got record; d public.versions; role text; left_over text; checks int; own boolean; s public.submissions; self boolean; overrides int;
+begin
+  select * into got from private.draft_at(product, revision, 'version.publish', acted_by); d := got.d; role := got.role;
+  select * into s from public.submissions x where x.product_id = product and x.version = d.version;
+  if not d.submitted or s.artifact is null then perform private.fail('invalid', 'Submit this draft for review before it is published.'); end if;
+  select string_agg('"' || (q ->> 'title') || '"', ', ') into left_over from (select q from jsonb_array_elements(d.metadata -> 'questions') q
+    where not exists (select 1 from public.reviews r where r.product_id = product and r.version = d.version and r.kind = 'question' and r.item = q ->> 'id') limit 5) x;
+  if left_over is not null then perform private.fail('invalid', 'Check every question before you publish. Still to check: ' || left_over || '.'); end if;
+  select string_agg('"' || x.title || '"', ', ') into left_over from (select f.title from public.flags f where f.product_id = product and f.version = d.version and private.blocks(f) order by f.at, f.id limit 5) x;
+  if left_over is not null then perform private.fail('invalid', 'Fix what blocks this version, or ask an Owner to override it: ' || left_over || '.'); end if;
+  select count(*) into checks from public.reviews r where r.product_id = product and r.version = d.version;
+  own := private.me() = any (d.editors);
+  self := own or s.maker_id = private.me();
+  if self and (select w.four_eyes from public.workspaces w where w.id = d.workspace_id) then perform private.fail('refused', 'This workspace requires a different reviewer: someone who neither submitted this draft nor changed it has to approve it.'); end if;
+  select count(*) into overrides from public.flags f where f.product_id = product and f.version = d.version and f.status = 'overridden';
+  -- Before the version is published: from then on nothing can be added to it.
+  insert into public.sign_offs (product_id, version, maker_id, maker_name, checker_id, checker_name, at, self_verified, release_note, snapshot_sha256, sql_sha256)
+    values (product, d.version, s.maker_id, s.maker_name, private.me(), private.my_name(d.workspace_id), now(), self, s.release_note, s.artifact #>> '{data,sha256}', s.sql_sha256);
+  update public.versions v set state = 'published', published_by = private.me(), publisher_name = private.my_name(d.workspace_id), published_at = now(), own_work = own where v.product_id = product and v.version = d.version;
+  update public.products p set expires_on = private.day_of(expires) where p.id = product;
+  perform private.record(d.workspace_id, request_id, acted_by, role, 'version.publish', 'version', product, d.version, jsonb_build_object('revision', d.revision, 'checks', checks, 'ownWork', own, 'selfVerified', self, 'overrides', overrides) || case when expires is null then '{}' else jsonb_build_object('expires', expires) end || private.counts(d.metadata, private.files_of(product, d.version)));
+  return jsonb_build_object('version', d.version);
+end $$;
+
+-- The same as before, with the day it expires.
+create or replace function public.list_products(workspace uuid) returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare role text := private.role_in(workspace); every boolean;
+begin
+  if role is null then perform private.not_here('This workspace'); end if;
+  -- That a version was withdrawn is said from Engineer up. What it held is not.
+  every := private.may(role, 'draft.read');
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'public', p.public, 'versions', coalesce(l.versions, '[]'), 'title', coalesce(nullif(t.m #>> '{layout,header,title}', ''), t.m #>> '{datasets,0,name}'))
+      || case when d.version is null then '{}' else jsonb_build_object('draft', jsonb_build_object('version', d.version, 'revision', d.revision, 'submitted', d.submitted, 'returned', not d.submitted and coalesce(s.returned_at >= s.submitted_at, false), 'author', jsonb_build_object('userId', d.author_id, 'name', d.author_name))) end
+      || case when w.waiting > 0 then jsonb_build_object('questions', w.waiting) else '{}' end
+      || case when p.expires_on is not null and private.newest(p.id) is not null then jsonb_build_object('expiresOn', p.expires_on) else '{}' end order by p.created_at, p.id), '[]')
+    from public.products p
+    left join lateral (select jsonb_agg(jsonb_build_object('version', v.version, 'publishedAt', v.published_at, 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'state', v.state) order by v.version desc) as versions
+      from public.versions v where v.product_id = p.id and (v.state = 'published' or (every and v.state <> 'draft'))) l on true
+    left join public.versions d on d.product_id = p.id and d.state = 'draft' and private.may(role, 'draft.read', d.author_id = private.me())
+    left join public.submissions s on s.product_id = d.product_id and s.version = d.version
+    left join lateral (select v.metadata as m from public.versions v where v.product_id = p.id and (v.state <> 'draft' or v.version = d.version)
+      order by v.state = 'published' desc, v.state = 'draft' desc, v.version desc limit 1) t on true
+    left join lateral (select count(*) as waiting from public.flags f where private.may(role, 'question.answer') and f.product_id = p.id and f.source = 'reader_question' and f.status = 'open') w on true
+    where p.workspace_id = workspace and (l.versions is not null or d.version is not null));
+end $$;
+create or replace function public.get_published(product uuid, wanted int default null) returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare v public.versions; ours boolean; let_through jsonb;
+begin
+  select * into v from public.versions x where x.product_id = product and x.state = 'published' and (wanted is null or x.version = wanted) and private.may_open(x.product_id, x.version) order by x.version desc limit 1;
+  if not found then perform private.not_here(case when wanted is null then 'This Data Product' else 'This version' end); end if;
+  ours := private.may(private.role_in(v.workspace_id), 'draft.read', v.author_id = private.me());
+  select jsonb_agg(jsonb_build_object('title', f.title, 'note', f.override_note, 'at', f.overridden_at, 'by', jsonb_build_object('userId', f.overridden_by, 'name', f.overrider_name)) order by f.at, f.id) into let_through
+    from public.flags f where f.product_id = v.product_id and f.version = v.version and f.status = 'overridden';
+  return jsonb_build_object('productId', v.product_id, 'workspaceId', v.workspace_id, 'version', v.version, 'metadata', v.metadata, 'snapshots', public.version_files_json(v.product_id, v.version), 'reviews', public.reviews_json(v.product_id, v.version),
+    'author', jsonb_build_object('userId', v.author_id, 'name', v.author_name), 'publishedBy', jsonb_build_object('userId', v.published_by, 'name', v.publisher_name), 'publishedAt', v.published_at, 'ownWork', v.own_work)
+    || case when ours then public.origin_json(v.product_id, v.version) else '{}' end || case when let_through is null then '{}' else jsonb_build_object('overrides', let_through) end
+    || coalesce((select jsonb_build_object('expiresOn', p.expires_on) from public.products p where p.id = v.product_id and p.expires_on is not null), '{}');
+end $$;
+
 -- The same as before, and the shared measures go too.
 create or replace function public.delete_workspace(request_id text, acted_by text, workspace uuid) returns jsonb language plpgsql security definer set search_path = ''
 as $$
@@ -242,3 +340,6 @@ revoke all on function private.may_see_contract(uuid) from public, anon;
 grant execute on function private.may_see_contract(uuid) to authenticated;
 revoke all on function public.get_contract(uuid), public.set_contract(text, text, uuid, jsonb, int) from public, anon;
 grant execute on function public.get_contract(uuid), public.set_contract(text, text, uuid, jsonb, int) to authenticated;
+revoke all on function private.day_of(text) from public, anon, authenticated;
+revoke all on function public.set_expiry(text, text, uuid, text), public.publish_draft(text, text, uuid, int, text) from public, anon;
+grant execute on function public.set_expiry(text, text, uuid, text), public.publish_draft(text, text, uuid, int, text) to authenticated;

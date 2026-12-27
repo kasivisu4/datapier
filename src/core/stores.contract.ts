@@ -861,6 +861,38 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: the expiry date`, () => {
+    it('is set by an engineer on what is published, and every reader sees it', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata, on = '2027-01-31';
+      await fails(m.setExpiry(ask(), at.productId, on), 'invalid');
+      await t.publish(at);
+      expect((await t.viewer.metadata.getPublished(at.productId)).expiresOn).toBeUndefined();
+      await fails(t.analyst.metadata.setExpiry(ask(), at.productId, on), 'refused');
+      await fails(t.owner.metadata.setExpiry(ask('agent'), at.productId, on), 'refused');
+      await fails(t.outsider.metadata.setExpiry(ask(), at.productId, on), 'missing');
+      for (const bad of ['2027-02-30', 'tomorrow', '1999-01-01', '2027-1-1']) await fails(m.setExpiry(ask(), at.productId, bad), 'invalid');
+      await m.setExpiry(ask(), at.productId, on);
+      await fails(m.setExpiry(ask(), at.productId, on), 'conflict');
+      expect((await t.viewer.metadata.getPublished(at.productId)).expiresOn).toBe(on);
+      expect((await t.viewer.metadata.listProducts(t.ws))[0].expiresOn).toBe(on);
+      await m.setExpiry(ask(), at.productId, null);
+      expect((await t.viewer.metadata.listProducts(t.ws))[0].expiresOn).toBeUndefined();
+      expect((await t.events()).filter((e) => e.action === 'product.expiry').map((e) => e.details)).toEqual([{ on }, {}]);
+    });
+    it('is of one version: the next is published with its own, or none', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      const publish = async (d: DraftAt, on?: string) => { await t.submit(d); await m.recordReview(ask(), d, { kind: 'question', item: 'q1' }, true); return m.publish(ask(), d, on); };
+      await fails(publish(at, '2027-02-30'), 'invalid');
+      expect(await m.publish(ask(), at, '2027-01-31')).toEqual({ version: 1 });
+      expect((await m.getPublished(at.productId)).expiresOn).toBe('2027-01-31');
+      const next = await t.draft(await t.content(doc(), 'region\nsouth'), t.analyst, at.productId);
+      expect((await m.listProducts(t.ws))[0].expiresOn).toBe('2027-01-31');
+      await publish(next);
+      expect((await m.getPublished(at.productId)).expiresOn).toBeUndefined();
+      expect((await t.events()).filter((e) => e.action === 'version.publish').map((e) => e.details.expires)).toEqual(['2027-01-31', undefined]);
+    });
+  });
+
   describe(`${name}: the audit log`, () => {
     it('has one event for each action, numbered without a gap, with who, their role then and the request', async () => {
       const t = await team(make), at = await t.draft();

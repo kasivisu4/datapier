@@ -16,14 +16,23 @@ const sees = (p: OpenProduct | null) => !!p && (p.kind === 'draft' || p.at.works
 
 export const contractOf = (productId: string) => stores().metadata.getContract(productId);
 
+/** The newest date in the contract's column, or when the data that is open was read. Null when there is none. */
+export async function newestOf(c: Contract): Promise<string | null> {
+  const { profile, pulled } = useApp.getState(), by = c.fresh?.column;
+  if (by === undefined) return pulled?.at ?? null;
+  if (!profile?.columns.some((x) => x.name === by)) return null;
+  const [r] = await query(`SELECT CAST(max(TRY_CAST(${quoteIdent(by)} AS DATE)) AS VARCHAR) AS d FROM ${RAW_TABLE}`, 'Contract: how new the data is');
+  return r?.d == null ? null : String(r.d);
+}
+
 /** Where the data that is open breaks it. Its key is looked at after cleaning, as the charts read it. */
 export async function brokenBy(c: Contract): Promise<FoundFlag[]> {
-  const { profile, pulled, history: { present: { brief } } } = useApp.getState();
+  const { profile, history: { present: { brief } } } = useApp.getState();
   if (!profile) return [];
-  const names = new Set(profile.columns.map((x) => x.name)), by = c.fresh?.column;
+  const names = new Set(profile.columns.map((x) => x.name));
   const [repeated, newest] = await Promise.all([
     c.key?.every((k) => names.has(k)) ? query(repeatedSql(c.key, sourceOf(brief)), 'Contract: rows without a key').then(([r]) => Number(r?.n)) : undefined,
-    !c.fresh ? undefined : by === undefined ? pulled?.at ?? null : !names.has(by) ? null : query(`SELECT CAST(max(TRY_CAST(${quoteIdent(by)} AS DATE)) AS VARCHAR) AS d FROM ${RAW_TABLE}`, 'Contract: how new the data is').then(([r]) => (r?.d == null ? null : String(r.d))),
+    c.fresh ? newestOf(c) : undefined,
   ]);
   return checkContract(c, { columns: profile.columns, rows: profile.rows, ...(repeated === undefined ? {} : { repeated }), ...(newest === undefined ? {} : { newest }), now: new Date().toISOString() });
 }
