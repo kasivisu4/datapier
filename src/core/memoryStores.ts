@@ -1,6 +1,7 @@
 // Both stores in memory, for tests and for working without a database. Every request looks the person up in the members
 // again. An action works on a copy of its workspace, which takes the place of the old one only when its event is written.
 import { auditEvent, type AuditAction, type AuditEvent, type AuditTarget } from './audit';
+import { ContractError, readContract, type HeldContract } from './contract';
 import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
@@ -12,7 +13,7 @@ import { checked, emailOf, isReturned, isServerAddress, MAX_CONNECTIONS, reviewI
 interface HeldReview { artifact: ReviewArtifact; sql: string | null; sqlSha256: string }
 interface HeldDraft extends DraftVersion { /** Everyone who changed what it holds. */ editors: string[]; /** Only while it is submitted. */ review: HeldReview | null }
 interface HeldVersion extends Omit<PublishedVersion, 'workspaceId'> { state: VersionLine['state']; review: HeldReview; signOff: SignOff }
-interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; /** The newest version each person has seen. */ seen: Record<string, number> }
+interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; draft: HeldDraft | null; flags: Flag[]; contract: HeldContract | null; /** The newest version each person has seen. */ seen: Record<string, number> }
 interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array> }
 
 export interface MemoryCloud {
@@ -86,7 +87,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
-    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof MeasureError ? new StoreError('invalid', e.message) : e; } };
+    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof ContractError || e instanceof MeasureError ? new StoreError('invalid', e.message) : e; } };
     function storable(given: ProductMetadata): ProductMetadata {
       return stored(() => readMetadata(structuredClone(given)));
     }
@@ -333,7 +334,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           // A withdrawn version can be followed by a better one. A product that is only someone else's draft isn't yours to see.
           if (productId && (!p || (!p.versions.length && !may(role, 'draft.read', { own: own(p.draft) })))) throw missing('This Data Product');
           if (p?.draft) throw new StoreError('conflict', 'The next version of this Data Product is already a draft. Change that one, or delete it first.');
-          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], seen: {} }; next.products.push(p); }
+          if (!p) { p = { id: newId(), public: false, versions: [], draft: null, flags: [], contract: null, seen: {} }; next.products.push(p); }
           const version = (p.versions.at(-1)?.version ?? 0) + 1;
           p.draft = { ...kept, productId: p.id, version, revision: 1, submitted: false, author: me, updatedAt: now().toISOString(), reviews: [], editors: [userId], review: null };
           return { target: { kind: 'version', id: p.id, version }, details: { revision: 1, ...counts(kept) }, result: { productId: p.id, revision: 1, version } };
@@ -460,6 +461,24 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
           f.status = 'resolved'; f.reply = { by: me, at: now().toISOString(), text, ...(spec ? { question: spec } : {}) };
           return { details: { flag: flagId, chart: !!spec }, result: undefined };
         });
+      },
+
+      async getContract(productId) {
+        const { p, role } = inside(productId);
+        if (![p.draft, ...p.versions].some((v) => v && may(role, 'draft.read', { own: v.author.userId === userId }))) throw missing('This contract');
+        return structuredClone(p.contract);
+      },
+      async setContract(ask, productId, given, seen) {
+        const { w, p, role } = inside(productId);
+        allow(role, 'contract.set', ask);
+        if ((p.contract?.revision ?? 0) !== seen) throw new StoreError('conflict', 'Someone changed this contract after you opened it. Look at it again.');
+        const target = { kind: 'product' as const, id: productId }, at = (next: HeldWorkspace) => next.products.find((x) => x.id === productId)!;
+        if (!given) {
+          if (!p.contract) throw missing('This contract');
+          return act(ask, w, 'contract.remove', (next) => { at(next).contract = null; return { target, details: {}, result: undefined }; });
+        }
+        const contract = stored(() => readContract(structuredClone(given))), revision = seen + 1;
+        act(ask, w, 'contract.set', (next) => { at(next).contract = { contract, revision, by: me, at: now().toISOString() }; return { target, details: { revision, columns: contract.columns.length }, result: undefined }; });
       },
 
       async lastSeen(productId) { return inside(productId).p.seen[userId] ?? null; },

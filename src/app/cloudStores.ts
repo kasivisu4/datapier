@@ -102,6 +102,8 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     overrideFlag: (ask, flag, note) => act('override_flag', ask, { flag, note }),
     sendQuestion: (ask, product, version, question) => act('send_question', ask, { product, version, question }),
     answerQuestion: (ask, flag, { text, question }) => act('answer_question', ask, { flag, answer: text, ...(question ? { question } : {}) }),
+    getContract: (product) => rpc('get_contract', { product }),
+    setContract: (ask, product, contract, seen) => act('set_contract', ask, { product, contract, seen }),
     lastSeen: (product) => rpc('last_seen', { product }),
     markSeen: (product, version) => rpc('mark_seen', { product, version }),
 

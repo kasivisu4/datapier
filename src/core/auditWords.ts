@@ -42,6 +42,8 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'version.publish': () => [`published ${version}`, [holds(), ...(d.ownWork ? ['They also wrote part of it'] : d.selfVerified ? ['They also submitted it'] : []), ...(d.overrides ? [`${count(d.overrides, 'error')} overridden`] : [])].join('. ')],
     'version.withdraw': () => `withdrew ${version}`,
     'version.purge': () => [`deleted the data of ${version}`, d.filesKept ? 'Another version still uses the same file, so it was kept' : ''],
+    'contract.set': () => [`set the data contract of ${product}`, count(d.columns, 'column')],
+    'contract.remove': () => `removed the data contract of ${product}`,
     'product.public': () => `made ${product} ${d.public ? 'public' : 'private'}`,
   };
   const said = say[e.action](), [what, more] = typeof said === 'string' ? [said, ''] : said;

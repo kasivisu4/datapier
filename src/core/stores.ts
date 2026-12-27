@@ -3,6 +3,7 @@
 // nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
+import type { Contract, HeldContract } from './contract';
 import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
@@ -194,6 +195,11 @@ export interface MetadataStore {
   sendQuestion(ask: Ask, productId: string, version: number, question: string): Promise<{ id: string }>;
   /** The answer, which the reader who asked sees. With a question spec, it is worked out again on every version. */
   answerQuestion(ask: Ask, flagId: string, answer: { text: string; question?: QuestionSpec }): Promise<void>;
+
+  /** What its data has to be like, or null. For who may read one of its drafts or versions as it was reviewed. */
+  getContract(productId: string): Promise<HeldContract | null>;
+  /** `seen`: the revision you last saw, 0 for none. Null takes the contract away. */
+  setContract(ask: Ask, productId: string, contract: Contract | null, seen: number): Promise<void>;
 
   /** The newest version you have seen of a product, or null. Only you can ask, and it isn't in the audit log. */
   lastSeen(productId: string): Promise<number | null>;

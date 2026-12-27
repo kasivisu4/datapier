@@ -15,7 +15,7 @@ export type Severity = (typeof SEVERITIES)[number];
 export const FLAG_STATES = ['open', 'resolved', 'overridden'] as const;
 export type FlagState = (typeof FLAG_STATES)[number];
 /** What it is about. `item` then names the column, definition or question. */
-export const FLAG_KINDS = ['rows_dropped', 'fan_out', 'missing_up', 'question_failed', 'definition', 'suggestion', 'question'] as const;
+export const FLAG_KINDS = ['rows_dropped', 'fan_out', 'missing_up', 'question_failed', 'contract', 'definition', 'suggestion', 'question'] as const;
 export type FlagKind = (typeof FLAG_KINDS)[number];
 
 export const MAX_FLAG_TITLE = 1000, MAX_FLAG_DETAIL = 2000;

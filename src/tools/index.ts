@@ -15,6 +15,8 @@ import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct
 import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, setFourEyes, showReply, useFlagList } from '../app/governance';
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
 import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
+import { contractSchema, type Contract } from '../core/contract';
+import { saveContract, useContract } from '../app/contracts';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
@@ -1575,6 +1577,25 @@ const measure = {
   }),
 };
 
+// ---------- contract: what a Data Product's data has to be like. Only a person sets it ----------
+
+const contract = {
+  'contract.set': defineTool<{ contract: Contract }, ToolContext>({
+    id: 'contract.set', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['data contract', 'expectations', 'freshness', 'unique key'],
+    summary: 'Say what the data of the open Data Product has to be like, now and in every next version: its columns, key, missing values, rows and how new it is. Each break is an error that stops publishing.',
+    args: () => s.object({ contract: contractSchema }),
+    run: ({ contract: c }) => saveContract(c),
+  }),
+  'contract.remove': defineTool<Record<string, never>, ToolContext>({
+    id: 'contract.remove', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['remove the data contract'],
+    summary: 'Take the data contract of the open Data Product away. Its next versions are no longer checked against it.',
+    args: noArgs as never,
+    run: () => { if (!useContract.getState().held) throw new Error('This Data Product has no contract.'); return saveContract(null); },
+  }),
+};
+
 // ---------- flag: what is worth a look before a version is published, and what readers ask ----------
 
 const openFlags = () => useFlagList.getState().flags.filter((f) => f.status === 'open');
@@ -1638,7 +1659,7 @@ const flag = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...flag };
+export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

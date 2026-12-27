@@ -12,12 +12,13 @@ import { makeReview, type Submission } from '../core/reviewArtifact';
 import { isReturned, isReworked, StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type PublishedVersion, type ReviewItem } from '../core/stores';
 import { needsLine } from '../core/takeaway';
 import { cleanedRows, isLive, missingIn, query, writeSnapshot } from '../engine/duckdb';
-import { definitionState, findFlags, flagKey, flagsOf, missingUp, sameFinding, stillConfirmed, type DefinitionState, type Steps } from '../core/flags';
+import { definitionState, findFlags, flagKey, flagsOf, MAX_FLAGS, missingUp, sameFinding, stillConfirmed, type DefinitionState, type Steps } from '../core/flags';
 import { autoTitle, compileQuestion } from '../spec/compile';
 import { notesSent, offerOf, promote, renew, PromoteError, type Chosen, type Dashboard } from '../spec/promote';
 import { madeWith } from '../spec/versions';
 import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
+import { brokenBy, contractOf } from './contracts';
 import { iMay, useAccount, useWorkspace } from './person';
 import { addChat, canDraw, compileContext, isGuest, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
@@ -302,11 +303,12 @@ async function moreMissing(now: Record<string, number>, sha256: string, last: Pu
   return data ? missingUp(await missingIn(new Blob([data as Uint8Array<ArrayBuffer>]), last.metadata.datasets[0].columns), now) : [];
 }
 
-let reviewed: { of: DraftVersion; made: Submission } | null = null;
+let reviewed: { of: DraftVersion; contract: number; made: Submission } | null = null;
 /** The Review Artifact of the open draft and its SQL, worked out in this browser on the draft's own data. Nothing is sent. */
 export async function reviewNow(): Promise<Submission> {
   const at = savedDraft();
-  if (reviewed?.of === at) return reviewed.made;
+  const held = await contractOf(at.productId);
+  if (reviewed?.of === at && reviewed.contract === (held?.revision ?? 0)) return reviewed.made;
   if (!useApp.getState().checks.length || useApp.getState().checks.some((c) => c.status === 'unchecked')) await runChecks();
   const s = useApp.getState(), { profile, views, checks } = s, ctx = compileContext(pack().viewName), last = await lastOf(at), { brief } = s.history.present;
   const charts = tiles().filter((t) => !isBlock(t)).map((t) => ({ kind: 'chart' as const, id: t.id, title: chartTitle(t), sql: sqlBehind(t), drawn: canDraw(t) }));
@@ -319,7 +321,7 @@ export async function reviewNow(): Promise<Submission> {
     ...(await Promise.all(answered.map(async (q) => (q.sql && await runs(q.sql, q.question) ? null : { id: q.id, question: q.question })))).filter((q) => q !== null),
   ];
   const nullPct = Object.fromEntries(profile!.columns.map((c) => [c.name, c.nullPct])), sha256 = at.snapshots[0].sha256;
-  const steps = await countSteps(last ?? null), flags = findFlags({ ...steps, missingUp: await moreMissing(nullPct, sha256, last), last: last?.version, failed });
+  const steps = await countSteps(last ?? null), flags = [...(held ? await brokenBy(held.contract) : []), ...findFlags({ ...steps, missingUp: await moreMissing(nullPct, sha256, last), last: last?.version, failed })].slice(0, MAX_FLAGS);
   const { header } = s.history.present.layout, rows = writtenFor(views?.shown);
   const made = makeReview({
     metadata: at.metadata, sha256, rows: profile!.rows, steps, nullPct, leftOut: at.origin?.leftOut, parts, views: viewsBehind(), checks,
@@ -331,7 +333,7 @@ export async function reviewNow(): Promise<Submission> {
   });
   if (draftNow() !== at || hasChanges()) throw new Error('The draft changed while its review was made. Try again.');
   const sent = { ...made, flags };
-  reviewed = { of: at, made: sent };
+  reviewed = { of: at, contract: held?.revision ?? 0, made: sent };
   return sent;
 }
 

@@ -207,6 +207,10 @@ _Avoid_: Issue, alert, comment
 An Owner's decision to publish over an error, with a note that readers see. The Flag stays, marked as overridden.
 _Avoid_: Resolve (the reason is gone), dismiss, ignore
 
+**Data contract**:
+What an Engineer says a Data Product's data has to be like, in this Version and every next one: columns and kinds, missing values, a key, rows and freshness. It holds names and limits, never a value. A break is an error Flag.
+_Avoid_: Schema test, expectation suite, SLA
+
 **Cleaning query**:
 An optional `SELECT` over the file, written by an engineer, that gives the rows the Brief's view is made from (the Silver step). It keeps the file's columns. Without one, the Brief's view reads the file.
 _Avoid_: Transformation, pipeline, model

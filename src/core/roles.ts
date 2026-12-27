@@ -45,6 +45,8 @@ export const MAY = {
   'connection.list': { least: 'engineer', personOnly: true },
   /** Defines, changes and removes the workspace's shared measures. */
   'measure.manage': { least: 'engineer', personOnly: true },
+  /** Says what a Data Product's data has to be like. */
+  'contract.set': { least: 'engineer', personOnly: true },
   'version.publish': { least: 'engineer', personOnly: true },
   'version.withdraw': { least: 'owner', personOnly: true },
   'version.purge': { least: 'owner', personOnly: true },

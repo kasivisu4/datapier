@@ -815,6 +815,52 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
     });
   });
 
+  describe(`${name}: data contracts`, () => {
+    const contract = { columns: [{ name: 'region', kind: 'text' as const, missing: 0 }], key: ['region'], rows: { min: 1 }, fresh: { days: 30 } };
+
+    it('are set by an engineer, and read by who may read what was reviewed', async () => {
+      const t = await team(make), { productId } = await t.draft(), m = t.engineer.metadata;
+      expect(await m.getContract(productId)).toBeNull();
+      await fails(t.analyst.metadata.setContract(ask(), productId, contract, 0), 'refused');
+      await fails(t.owner.metadata.setContract(ask('agent'), productId, contract, 0), 'refused');
+      await m.setContract(ask(), productId, contract, 0);
+      const held = { contract, revision: 1, by: t.whom('engineer'), at: expect.any(String) };
+      expect(await m.getContract(productId)).toEqual(held);
+      expect(await t.analyst.metadata.getContract(productId)).toEqual(held);
+      for (const who of [t.viewer, t.other, t.outsider]) { await fails(who.metadata.getContract(productId), 'missing'); }
+      await fails(t.outsider.metadata.setContract(ask(), productId, contract, 1), 'missing');
+    });
+    it('are never written over unseen, and can be taken away', async () => {
+      const t = await team(make), { productId } = await t.draft(), m = t.engineer.metadata;
+      await m.setContract(ask(), productId, contract, 0);
+      await fails(t.owner.metadata.setContract(ask(), productId, contract, 0), 'conflict');
+      await m.setContract(ask(), productId, { columns: [], rows: { max: 9 } }, 1);
+      expect(await m.getContract(productId)).toMatchObject({ contract: { columns: [], rows: { max: 9 } }, revision: 2 });
+      await m.setContract(ask(), productId, null, 2);
+      expect(await m.getContract(productId)).toBeNull();
+      await fails(m.setContract(ask(), productId, null, 0), 'missing');
+      expect((await t.events()).filter((e) => e.action.startsWith('contract.')).map((e) => [e.action, e.target, e.details])).toEqual([
+        ['contract.set', { kind: 'product', id: productId }, { revision: 1, columns: 1 }], ['contract.set', { kind: 'product', id: productId }, { revision: 2, columns: 0 }], ['contract.remove', { kind: 'product', id: productId }, {}]]);
+    });
+    it('hold names and limits only, and don\'t contradict themselves', async () => {
+      const t = await team(make), { productId } = await t.draft();
+      for (const bad of [{ ...contract, rowsSeen: [['north']] }, { ...contract, key: ['other'] }, { ...contract, key: [] }, { ...contract, rows: {} }, { ...contract, rows: { min: 3, max: 2 } }, { ...contract, fresh: { days: 1, column: 'region' } }, { columns: [] }, { columns: [contract.columns[0], contract.columns[0]] }]) {
+        await fails(t.engineer.metadata.setContract(ask(), productId, bad as never, 0), 'invalid');
+      }
+      expect(await t.engineer.metadata.getContract(productId)).toBeNull();
+    });
+    it('raise errors that keep a version from being published, until an Owner overrides them', async () => {
+      const t = await team(make), at = await t.draft(), m = t.engineer.metadata;
+      await t.analyst.metadata.submitForReview(ask(), at, review(await m.getDraft(at.productId), undefined, [{ kind: 'contract', item: 'rows', severity: 'error', title: 'Contract: the data has only 1 row' }]));
+      await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true);
+      await fails(m.publish(ask(), at), 'invalid');
+      const [f] = await m.listFlags(at.productId);
+      expect(f).toMatchObject({ source: 'check', kind: 'contract', item: 'rows' });
+      await t.owner.metadata.overrideFlag(ask(), f.id, 'It is a small month.');
+      expect(await m.publish(ask(), at)).toEqual({ version: 1 });
+    });
+  });
+
   describe(`${name}: the audit log`, () => {
     it('has one event for each action, numbered without a gap, with who, their role then and the request', async () => {
       const t = await team(make), at = await t.draft();

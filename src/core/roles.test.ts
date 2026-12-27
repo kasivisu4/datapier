@@ -5,7 +5,7 @@ import { leavesNoOwner, MAY, may, ROLES, type Act, type Role } from './roles';
 const ADDS: Record<Role, Act[]> = {
   viewer: ['version.read', 'work.save', 'question.send'],
   analyst: ['draft.create'],
-  engineer: ['draft.read', 'draft.save', 'draft.submit', 'flag.raise', 'flag.resolve', 'question.answer', 'review.record', 'connection.list', 'measure.manage', 'version.publish'],
+  engineer: ['draft.read', 'draft.save', 'draft.submit', 'flag.raise', 'flag.resolve', 'question.answer', 'review.record', 'connection.list', 'measure.manage', 'contract.set', 'version.publish'],
   owner: ['draft.delete', 'version.withdraw', 'version.purge', 'product.public', 'error.override', 'workspace.settings', 'member.manage', 'audit.read', 'workspace.delete'],
 };
 const acts = Object.keys(MAY) as Act[];

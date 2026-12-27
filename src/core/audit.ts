@@ -72,6 +72,8 @@ const DETAILS = {
   'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count }),
   'version.withdraw': s.object({}),
   'version.purge': s.object({ files: count, filesKept: count }),
+  'contract.set': s.object({ revision: count, columns: count }),
+  'contract.remove': s.object({}),
   'product.public': s.object({ public: yes }),
 } as const;
 export type AuditAction = keyof typeof DETAILS;
