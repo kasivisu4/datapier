@@ -98,7 +98,7 @@ const data = {
   'data.runChecks': defineTool({
     id: 'data.runChecks', group: 'data', effect: 'read', model: true,
     keywords: ['checks', 'check', 'validate', 'passed', 'failed', 'recheck'],
-    summary: 'Run the Checks again and list which passed or failed.',
+    summary: 'Run the Checks again and list which passed, failed or are worth a look (warning).',
     args: noArgs,
     run: async () => {
       await runChecks();
@@ -963,11 +963,14 @@ const chart = {
       chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'With sql: how to draw it'),
     }, ['spec', 'sql', 'chart'])) as never,
     run: async ({ title, spec: given, sql, chart: kind = 'bar' }) => {
+      // Looked at before it is added: afterwards the new chart would be found itself.
+      const same = tiles().filter((t) => !isBlock(t) && titleOf(t.id) === title).map((t) => t.id);
+      const made = { title, added: same.length ? `One new chart. ${same.join(', ')} already had this title.` : 'One new chart. No other chart has this title.' };
       if (!given === !sql) throw new Error('Give one of spec and sql: spec when a Chart spec can say it, else sql.');
       if (sql) {
         if (useApp.getState().product) throw new Error('A Data Product is open, and it can\'t hold a chart written as SQL. Give spec, not sql, or say that it can\'t be charted here.');
-        const made = await addSqlChart(title, sql, kind);
-        return { tile: made.id, shows: `${kind} drawn from the SQL`, rowCount: made.rows };
+        const { id, rows } = await addSqlChart(title, sql, kind);
+        return { tile: id, ...made, shows: `${kind} drawn from the SQL`, rowCount: rows };
       }
       if (!given) return;
       checkRefs(given);
@@ -975,7 +978,7 @@ const chart = {
       const full = applyPatch({ mark: spec.mark }, { ...spec, title });
       checkDrawable(full);
       const id = await addChart(cleanPatch({ ...spec, title }));
-      return { tile: id, shows: shows(full) };
+      return { tile: id, ...made, shows: shows(full) };
     },
   }),
 };

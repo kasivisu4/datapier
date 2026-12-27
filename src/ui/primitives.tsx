@@ -91,6 +91,7 @@ export function StatusBadge({ status }: { status: FieldStatus }) {
 const CHECK: Record<CheckStatus | 'nobrief', { label: string; cls: string; icon: string }> = {
   unchecked: { label: 'Unchecked', cls: 'bg-wash text-ink-2', icon: '…' },
   passed: { label: 'Passed', cls: 'bg-good-soft text-good', icon: '✓' },
+  warning: { label: 'Look at it', cls: 'bg-warn-soft text-warn', icon: '!' },
   failed: { label: 'Failed', cls: 'bg-bad-soft text-bad', icon: '✕' },
   nobrief: { label: 'Outside the Brief', cls: 'bg-wash text-ink-2', icon: '◇' },
 };

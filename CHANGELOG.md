@@ -11,14 +11,16 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
-- **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept, and signing in asks before it is discarded.
+- **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept, and signing in always asks before the demo ends.
 - **Your account keeps your dashboard**, without its data: open the same file on another computer and it comes back. Rows, results, statistics, SQL and questions stay in the browser. **Clear saved work** removes it from both.
 - **Promote a dashboard to a Data Product.** In Explore, **Promote** makes a draft in your workspace from the columns, charts, text and questions you tick. It shows what is uploaded and who can read it before anything leaves the browser. Columns that may say who someone is start unticked.
 - **Drafts.** They are in the menu, under **Data Products**. Open one to change it, submit it for review, or delete it with its data; your own work comes back when you close it.
 - **What stays published.** In Settings, an Owner withdraws a version, deletes its data for good, or lets anyone who signs in read a Data Product, after typing its name. Each step says first what readers will see, or lose.
 - **The audit log**, for Owners: who did what in the workspace, and when. An Owner can also delete the workspace.
 - **Read in Brief.** Brief lists what the workspace has published. A dashboard opens with the name and picture of who verified it, and the questions kept with it answer without a model. A link to it opens for the people who may read it.
+- **Brief, in the menu, opens the published version** of the data you have open, when there is one, not your own unverified copy.
 - **How far to trust a number**, in one line under the dashboard and every answer: who verified it, that nobody reviewed the answer, or that it is a draft. Click it for what is behind it.
 - **Submit for review.** A draft is submitted before it can be published, with a note on what is new if you like. DataPier makes a review of it that nobody can edit: which columns are in it and which were left out, what changed since the last version, the SQL of every chart and question, and what may be wrong. It says first what is uploaded and who can read it.
 - **Approve & Publish, or Request changes.** An Engineer checks a draft in Build: its definitions, the words on it, and each question with its SQL and result. **Preview** shows it as a Viewer will see it. They publish it, or send it back with a note. One line says what is published and to whom. Published under the Engineer's name, a version never changes.
@@ -67,6 +69,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- After adding a chart, the reply no longer says that the same chart was already on the dashboard, or that the new one has to be checked.
 - **Settings** says **Model: none connected** under **Where your data goes** when there is none, not the address it looked at.
 - An answer pinned to the dashboard says **Filtered** and by what while the dashboard's filters narrow it, in Brief too.
 - **"Failed to fetch" says what to try.** When DataPier's site can't reach a model server on your own computer, the model settings now say where Chrome lets you allow it (**Local network** or **Apps on device**), and that Chrome managed by a company may block it altogether.

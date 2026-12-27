@@ -55,13 +55,16 @@ export interface Brief {
 
 export type QuestionMode = 'hybrid' | 'auto' | 'grill';
 
-export type CheckStatus = 'unchecked' | 'passed' | 'failed';
+/** `warning`: it may be right, and a person should look. */
+export type CheckStatus = 'unchecked' | 'passed' | 'warning' | 'failed';
 
 export interface CheckResult {
   id: string;
   label: string;
   status: CheckStatus;
   detail?: string;
+  /** A few of the rows that didn't pass, by name and value. Kept apart from `detail`: not every model may see values. */
+  examples?: string;
 }
 
 export interface ColumnProfile {

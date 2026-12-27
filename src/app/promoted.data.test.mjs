@@ -12,7 +12,7 @@ vi.mock('../engine/duckdb', async (real) => ({ ...(await real()), ...(await (awa
 const { useApp, closeData, loadDataset, tiles, setField } = await import('./store');
 const { useWorkspace } = await import('./person');
 const { startWorkspaces } = await import('./workspace');
-const { chartTitle, hasChanges, offerNow, reviewNow, useProducts } = await import('./products');
+const { chartTitle, hasChanges, offerNow, openBrief, reviewNow, useProducts } = await import('./products');
 const { firstChoice } = await import('../spec/promote');
 const { run } = await import('../tools');
 
@@ -52,6 +52,64 @@ describe('An uploaded CSV, promoted', () => {
     await does('product.publish');
     expect(useApp.getState().product).toMatchObject({ kind: 'published', at: { productId: product, version: 1 } });
     expect(ids()).toEqual(['rows_by_month', 'by_category', 'avg_by_category', 'measure_hist'].filter((id) => !gone.includes(id)));
+  });
+});
+
+describe('Brief, in the menu', () => {
+  const seen = () => { const { product, workspace, fileName } = useApp.getState(); return { version: product?.at.version ?? null, workspace, fileName }; };
+  const mine = { version: null, workspace: 'brief', fileName: 'saas_subscriptions.csv' };
+  /** Publishes what is open, closes it, and opens the person's own file again. */
+  const published = async () => {
+    const product = await draftWithout([]);
+    await does('product.submit');
+    await does('product.publish');
+    await does('layout.openWorkspace', { workspace: 'build' });
+    await does('product.close');
+    await loadDataset(new File([SUBSCRIPTIONS], 'saas_subscriptions.csv'));
+    expect(useApp.getState().product).toBeNull();
+    return product;
+  };
+  beforeEach(async () => { for (const l of useProducts.getState().lines) for (const v of l.versions) if (v.state === 'published') await does('product.withdraw', { product: l.id, version: v.version }); });
+
+  it('opens your own data when nothing was published from it', async () => {
+    await openBrief();
+    expect(seen()).toEqual(mine);
+  });
+  it('opens the published version once there is one, after Build was closed', async () => {
+    const product = await published();
+    await openBrief();
+    expect(seen()).toEqual({ ...mine, version: 1 });
+    expect(at().productId).toBe(product);
+    // It stays the one that is open.
+    await does('layout.openWorkspace', { workspace: 'explore' });
+    await openBrief();
+    expect(seen()).toEqual({ ...mine, version: 1 });
+  });
+  it('leaves an open draft open', async () => {
+    const product = await published();
+    await does('product.open', { product });
+    await does('product.nextVersion');
+    await openBrief();
+    expect(useApp.getState()).toMatchObject({ workspace: 'brief', product: { kind: 'draft' } });
+  });
+  it.each([['another file', 'orders.csv', SUBSCRIPTIONS], ['a file of that name without its columns', 'saas_subscriptions.csv', 'plan_tier,mrr\nPro,1\nPro,2\nStarter,3']])('opens your own data when it is %s', async (_, name, text) => {
+    await published();
+    await loadDataset(new File([text], name));
+    await openBrief();
+    expect(seen()).toEqual({ ...mine, fileName: name });
+  });
+  it('opens your own data once the version is withdrawn', async () => {
+    const product = await published();
+    await does('product.withdraw', { product, version: 1 });
+    await openBrief();
+    expect(seen()).toEqual(mine);
+  });
+  it('doesn\'t bring someone back who went elsewhere meanwhile', async () => {
+    await published();
+    const going = openBrief();
+    await does('layout.openWorkspace', { workspace: 'build' });
+    await going;
+    expect(seen()).toEqual({ ...mine, workspace: 'build' });
   });
 });
 

@@ -4,6 +4,7 @@ import type { Brief, BriefField, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
 import { dateCastSql, nullDateSql, truncSql } from '../core/dialect';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Grouping, type Measure, type PackChart, type PredictTarget, type RoleSpec } from '../core/pack';
+import { namesOf, valuesOf } from '../core/dataChecks';
 import { draftRoles, fmt, n, roleFit } from './shared';
 
 const VIEW = 'loans';
@@ -155,6 +156,7 @@ function checks(brief: Brief): CheckSpec[] {
     id: 'unique_id', label: 'Loan IDs are unique',
     sql: `SELECT count(*) - count(DISTINCT ${q(id)}) AS dupes FROM ${RAW_TABLE}`,
     evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'No duplicates.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} duplicate IDs. Those loans may be counted twice.` }),
+    rows: { sql: `SELECT ${q(id)}, count(*) AS copies\nFROM ${RAW_TABLE}\nWHERE ${q(id)} IS NOT NULL\nGROUP BY 1\nHAVING count(*) > 1\nORDER BY 1`, say: (rows) => namesOf(rows, id) },
   });
   list.push({
     id: 'cohort_nulls', label: 'Every loan has a month',
@@ -165,6 +167,7 @@ function checks(brief: Brief): CheckSpec[] {
     id: 'amounts', label: 'Loan amounts are positive',
     sql: `SELECT count(*) FILTER (WHERE ${q(amount)} IS NULL OR ${q(amount)} <= 0) AS bad FROM ${VIEW}`,
     evaluate: (r) => (n(r.bad) === 0 ? { status: 'passed', detail: 'All amounts are above zero.' } : { status: 'failed', detail: `${fmt(n(r.bad))} loans have a missing or non-positive amount.` }),
+    rows: { sql: `SELECT *\nFROM ${VIEW}\nWHERE ${q(amount)} IS NULL OR ${q(amount)} <= 0`, say: (rows) => valuesOf(rows, amount) }, looksBelowZero: amount,
   });
   if (status && dpd) list.push({
     id: 'status_dpd', label: 'Status agrees with days past due',

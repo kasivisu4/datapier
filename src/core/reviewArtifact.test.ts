@@ -49,6 +49,11 @@ describe('A review of a version', () => {
     expect(preflightWords(line(f, 'definitions'))).toBe('1 assumed definition');
     expect([0, 50, 50.1, 99.9, 100].map(missingResult)).toEqual(['pass', 'pass', 'warn', 'warn', 'fail']);
   });
+  it('only warns when a check of the data is worth a look, and says so', () => {
+    const f = from({ checks: [{ label: 'No negatives', status: 'warning' }, { label: 'Dates', status: 'passed' }] });
+    expect(line(f, 'checks')).toMatchObject({ result: 'warn', items: ['No negatives'] });
+    expect(preflightWords(line(f, 'checks'))).toBe('1 check of the data found something');
+  });
   it('warns of words kept from the last version when the data is new, until someone reads them again', () => {
     const last = { version: 1, metadata: doc(), sha256: OTHER };
     expect(line(from({ last }), 'takeaways').items).toEqual(['Orders by region', 'Closed in March.']);

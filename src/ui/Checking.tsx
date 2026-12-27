@@ -130,7 +130,7 @@ function Question({ id, checks }: { id: string; checks: boolean }) {
 // ---------- The last look ----------
 
 export function PublishDialog({ onClose }: { onClose: () => void }) {
-  const draft = useDraft()!, { review, problem } = useReview(draft.productId, draft.version, draft.submission?.at), open = useProducts((s) => !!s.lines.find((l) => l.id === draft.productId)?.public), team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, rows = useApp((s) => s.profile?.rows);
+  const draft = useDraft()!, { review, problem } = useReview(draft.productId, draft.version, draft.submission?.at), open = useProducts((s) => !!s.lines.find((l) => l.id === draft.productId)?.public), team = useWorkspace((s) => s.current?.name), checks = useApp((s) => s.checks), failing = checks.filter((c) => c.status === 'failed'), failed = failing.length, warned = checks.filter((c) => c.status === 'warning'), rows = useApp((s) => s.profile?.rows);
   const { busy, error, act } = useAct();
   // An Owner may have made it public since.
   useEffect(() => { void loadProducts(); }, []);
@@ -157,6 +157,7 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
         {line('definition', 'definitions and column matches', 'Readers will see the others as assumed.')}
         {line('text', 'headings, texts and takeaways', 'Read the others: they may be about older data.')}
         {failed > 0 && <li className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">!</span><span>{failed} failed {failed === 1 ? 'check' : 'checks'} of the data{failing.map((c) => <span key={c.id} className="block text-[12px] text-ink-2">{c.label}{c.detail && `: ${c.detail}`}</span>)}<span className="block text-[12px] text-muted">Readers will see this too.</span></span></li>}
+        {warned.map((c) => <li key={c.id} className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-warn">!</span><span className="min-w-0">{c.label}?<span className="block text-[12px] text-muted">{c.detail}</span></span></li>)}
         {wrong.map((l) => <li key={l.id} className="flex gap-3 py-2"><span aria-hidden className="w-4 shrink-0 text-bad">✕</span><span className="min-w-0">{preflightWords(l)}<span className="block break-words text-[12px] text-muted">{l.items.join(', ')}</span></span></li>)}
       </ul>
       <p className="mt-3 border-t border-line pt-3 text-[13px] leading-[1.55] text-ink-2">{open ? <><b className="font-medium text-ink">This goes to the public.</b> Anyone who signs in to DataPier and has the link</> : `Everyone in ${team}`} will be able to read all {int(rows)} rows of it, under your name. A published version never changes: a mistake is corrected in the next one.</p>

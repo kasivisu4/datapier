@@ -5,7 +5,7 @@ import { saveNow } from '../app/autosave';
 import { signOut } from '../app/cloud';
 import { useAccount, useWorkspace } from '../app/person';
 import { DEMO } from '../app/demo';
-import { askToLeaveDemo } from '../app/demoWork';
+import { askToLeaveDemo } from '../app/leavingDemo';
 import { loadWorkspaces, LOCAL, stores } from '../app/workspace';
 import { may, ROLE_INFO, ROLES, type Role } from '../core/roles';
 import type { Invite, Member } from '../core/stores';

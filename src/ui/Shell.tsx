@@ -6,14 +6,15 @@ import { liveServer, useConnection } from '../app/connection';
 import { canShare } from '../app/cloud';
 import { useAutosave } from '../app/autosave';
 import { DEMO } from '../app/demo';
-import { askToLeaveDemo } from '../app/demoWork';
+import { askToLeaveDemo } from '../app/leavingDemo';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
+import { openBrief } from '../app/products';
 import { run } from '../tools';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
 import { Icon } from './icons';
 import { Mark, Wordmark } from './People';
-import { useFlags } from './Review';
+import { countFlags, useFlags, warnedWords } from './Review';
 import { SAVED_WORDS, useModelState } from './SettingsPage';
 import { cx, useDismiss } from './primitives';
 import { ProductsNav } from './Product';
@@ -57,7 +58,8 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
               onClick={() => {
                 onClose();
                 if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
-                if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
+                if (w.id === 'brief') void openBrief();
+                else if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
               }}
               className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
             >
@@ -173,8 +175,8 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
 export function StatePill() {
   const product = useApp((s) => s.product), is = product?.kind === 'published' ? 'Published' : product?.at.submitted ? 'In review' : 'Draft';
   const checked = useApp((s) => s.checks.length > 0);
-  const failed = useFlags().filter((f) => f.failed).length;
-  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : ' · checks passed')}</span>;
+  const { failed, warned } = countFlags(useFlags());
+  return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : warned ? ` · ${warnedWords(warned)}` : ' · checks passed')}</span>;
 }
 
 /** Build's tabs, over the page they change. */

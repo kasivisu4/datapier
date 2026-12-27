@@ -46,6 +46,39 @@ describe('Churn rate by plan tier', () => {
     expect(tileShape(added())).toMatchObject({ type: 'bar-by-category', x: 'plan_tier', yLabel: 'is_churned rate (%)', overall: { percent: true } });
     close(drawn(), truth());
   });
+  /** Every message sent to the model for one step. */
+  const sent = (step) => chatJson.mock.calls[step][1].map((m) => m.content).join('\n');
+  const reply = () => useApp.getState().chat.find((c) => c.kind === 'run').message;
+  const TITLE = 'Churn rate by plan tier', named = () => tiles().filter((t) => tileSpec(t).title === TITLE);
+  const ASK = 'Show me a bar chart comparing churn rate by plan tier', CALL = { tool: 'chart.create', args: { title: TITLE, spec: RATE } };
+  it('is known as new in the step after it was added, and what was there isn\'t', async () => {
+    chatJson.mockReset();
+    chatJson.mockResolvedValueOnce({ calls: [CALL], done: false, message: '', next: [] }).mockResolvedValueOnce({ calls: [], done: true, message: 'I added it.', next: [] });
+    await prompt(ASK);
+    expect(sent(0)).not.toContain('NEW:');
+    const lines = sent(1).split('\n').filter((l) => l.includes('NEW:'));
+    expect(lines).toEqual([expect.stringContaining(`- ${added().id} | ${TITLE} |`)]);
+    expect(sent(1)).toContain('One new chart. No other chart has this title.');
+    expect(named()).toHaveLength(1);
+    // For the next prompt it is a chart like any other.
+    chatJson.mockResolvedValueOnce({ calls: [], done: true, message: 'Fine.', next: [] });
+    await prompt('Thanks, tell me about the dashboard');
+    expect(sent(2)).toContain(TITLE);
+    expect(sent(2)).not.toContain('NEW:');
+  });
+  it('is said to share its title only when another chart had it before', async () => {
+    expect((await create({ spec: RATE })).result).toMatchObject({ title: TITLE, added: 'One new chart. No other chart has this title.' });
+    const [first] = named();
+    expect((await create({ spec: { ...RATE, x: { field: 'region' } } })).result.added).toBe(`One new chart. ${first.id} already had this title.`);
+    expect((await create({ title: 'By SQL', sql: 'SELECT plan_tier, avg(mrr) AS v FROM data GROUP BY 1' })).result.added).toBe('One new chart. No other chart has this title.');
+  });
+  it('is confirmed plainly when the model goes on guessing what it shows', async () => {
+    chatJson.mockReset();
+    chatJson.mockResolvedValueOnce({ calls: [CALL], done: true, message: 'Starter churns most.', next: [] }).mockResolvedValue({ calls: [], done: true, message: 'The dashboard already had this tile, so you now have two. Starter is highest.', next: [] });
+    await prompt(ASK);
+    expect(named()).toHaveLength(1);
+    expect(reply()).toBe(`I added "${TITLE}" to the dashboard. Undo reverts it.`);
+  });
   it('leaves out rows where it isn\'t known, and counts the true ones as a total', async () => {
     node.run('CREATE OR REPLACE TABLE raw AS SELECT * REPLACE (CASE WHEN region = \'West\' THEN NULL ELSE is_churned END AS is_churned) FROM raw');
     await create({ spec: RATE });

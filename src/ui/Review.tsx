@@ -5,6 +5,7 @@ import { useApp, usePack, useTiles } from '../app/store';
 import { run } from '../tools';
 import { isBlock } from '../core/layout';
 import { optionLabel } from '../core/brief';
+import { checksOf } from '../core/dataChecks';
 import { leftOutSql, quoteIdent } from '../core/pack';
 import type { BriefField } from '../core/types';
 import { query } from '../engine/duckdb';
@@ -22,20 +23,23 @@ async function openInSql(sql: string) {
   await run('sql.run', { sql });
 }
 
-/** What a person should look at before anyone relies on the numbers: Checks that failed, and charts the definitions don't cover. */
+/** What a person should look at before anyone relies on the numbers: Checks that failed or warn, and charts the definitions don't cover. */
 export function useFlags() {
   const checks = useApp((s) => s.checks);
   const brief = useApp((s) => s.history.present.brief);
+  const profile = useApp((s) => s.profile);
   const pack = usePack();
   const tiles = useTiles();
   return useMemo(() => {
-    const sqlOf = new Map(pack.checks(brief).map((c) => [c.id, c.sql]));
+    const sqlOf = new Map(checksOf(pack, brief, profile).map((c) => [c.id, c.rows?.sql ?? c.sql]));
     return [
-      ...checks.filter((c) => c.status === 'failed').map((c) => ({ id: c.id, failed: true, from: 'Failed check', label: c.label, detail: c.detail, sql: sqlOf.get(c.id) })),
-      ...tiles.flatMap((t) => (t.source.kind === 'sql' ? [{ id: t.id, failed: false, from: 'Outside the Brief', label: t.patch.title ?? 'SQL tile', detail: "The definitions don't cover this chart.", sql: t.source.sql }] : [])),
+      ...(['failed', 'warning'] as const).flatMap((status) => checks.filter((c) => c.status === status).map((c) => ({ id: c.id, status, from: status === 'failed' ? 'Failed check' : 'Worth a look', label: c.label, detail: c.detail, examples: c.examples, sql: sqlOf.get(c.id) }))),
+      ...tiles.flatMap((t) => (t.source.kind === 'sql' ? [{ id: t.id, status: null, examples: undefined, from: 'Outside the Brief', label: t.patch.title ?? 'SQL tile', detail: "The definitions don't cover this chart.", sql: t.source.sql }] : [])),
     ];
-  }, [checks, tiles, pack, brief]);
+  }, [checks, tiles, pack, brief, profile]);
 }
+
+export const countFlags = (flags: ReturnType<typeof useFlags>) => ({ failed: flags.filter((f) => f.status === 'failed').length, warned: flags.filter((f) => f.status === 'warning').length });
 
 export function ReviewPanel() {
   const checks = useApp((s) => s.checks);
@@ -46,7 +50,7 @@ export function ReviewPanel() {
   const checking = useChecks(), product = useApp((s) => s.product);
   if (!profile) return null;
   const charts = tiles.filter((t) => !isBlock(t)).length;
-  const failed = flags.filter((f) => f.failed).length;
+  const { failed, warned } = countFlags(flags);
   const passed = checks.filter((c) => c.status === 'passed');
   const fields = brief.order.map((id) => brief.fields[id]);
   const definitions = fields.filter((f) => f.kind !== 'role');
@@ -67,7 +71,7 @@ export function ReviewPanel() {
             <p className="truncate text-[13px] font-medium">{profile.fileName} · main</p>
             <p className="mt-0.5 text-[12px] text-muted">Feeds {charts === 1 ? 'the only chart' : `all ${charts} charts`}{profile.totalRows ? ` · only the first ${int(profile.rows)} of ${int(profile.totalRows)} rows` : ''}</p>
           </div>
-          {checks.length > 0 && <CheckState failed={failed} />}
+          {checks.length > 0 && <CheckState failed={failed} warned={warned} />}
         </div>
       </section>
 
@@ -87,9 +91,9 @@ export function ReviewPanel() {
         {flags.length > 0 && (
           <ul className="space-y-2">
             {flags.map((f) => (
-              <li key={f.id} className={cx('flex items-center gap-4 rounded-lg border border-l-4 border-line px-3 py-2 max-sm:flex-wrap max-sm:gap-y-1', f.failed ? 'border-l-bad!' : 'border-l-warn!')}>
+              <li key={f.id} className={cx('flex items-center gap-4 rounded-lg border border-l-4 border-line px-3 py-2 max-sm:flex-wrap max-sm:gap-y-1', f.status === 'failed' ? 'border-l-bad!' : 'border-l-warn!')}>
                 <span className="w-40 shrink-0 text-[12px] text-muted max-sm:w-full">{f.from}</span>
-                <p className="min-w-0 flex-1 text-[13px]">{f.label}{f.detail && <span className="block text-[12px] text-muted">{f.detail}</span>}</p>
+                <p className="min-w-0 flex-1 text-[13px]">{f.label}{f.detail && <span className="block text-[12px] text-muted">{f.detail}</span>}{f.examples && <span data-examples className="block break-words text-[12px] text-ink-2">For example: {f.examples}</span>}</p>
                 {f.sql && <Button size="sm" onClick={() => void openInSql(f.sql!)}>Open in SQL</Button>}
               </li>
             ))}
@@ -109,9 +113,11 @@ export function ReviewPanel() {
   );
 }
 
-export function CheckState({ failed }: { failed: number }) {
+export const warnedWords = (n: number) => `${n} ${n === 1 ? 'warning' : 'warnings'}`;
+export function CheckState({ failed, warned }: { failed: number; warned: number }) {
   return failed
     ? <span className="shrink-0 text-[12px] font-medium text-bad">{failed} failed {failed === 1 ? 'check' : 'checks'}</span>
+    : warned ? <span className="shrink-0 text-[12px] font-medium text-warn">{warnedWords(warned)}</span>
     : <span className="shrink-0 text-[12px] font-medium text-good">✓ Checks passed</span>;
 }
 

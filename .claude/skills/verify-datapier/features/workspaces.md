@@ -24,7 +24,8 @@ Preconditions: the baseline.
 - **Around the app.** `drive.mjs steps "go Brief" "see Default rate by grade" "shot brief" "click Show answers" "see What do you want to know?" "go Build" "click Schema" "see grade" "go Explore" "see Default rate by grade"`
 - **Words, then a reload.** `drive.mjs steps "label More for this dashboard" "label Add heading" "type How defaults moved" "press Enter" "see How defaults moved" "label More for this dashboard" "label Add note" "type - [ ] Send the file" "go Explore" "see Send the file" "reload" "see How defaults moved" "see Send the file" "shot words"`. The click outside the editor saves the note.
 - **Explore's quiet line.** `drive.mjs steps "label Draft — not verified" "click 13 assumed definitions›" "see What the numbers mean" "label Fold the definitions" "wait 1500" "bar Default rate by grade | 3" "see 13,972 of 56,371 rows" "label Clear the selection" "see 1 of 5 checks failed"`
-- **Build's review.** `drive.mjs steps "go Build" "see 1 failed check" "see 911 rows left out" "click Show the rows left out" "see 911 rows" "click Review" "label Confirm The latest month" "see ✓ Confirmed" "click Open in SQL" "see dupes" "click Schema" "see Columns the numbers use"`
+- **Build's review.** `drive.mjs steps "go Build" "see 1 failed check" "see 911 rows left out" "click Show the rows left out" "see 911 rows" "click Review" "label Confirm The latest month" "see ✓ Confirmed" "click Open in SQL" "see copies" "click Schema" "see Columns the numbers use"`
+- **What the checks find in any file.** `drive.mjs steps "go Build" "see 1 failed check" "see -1,748.14 (invoice_id INV-1017), -1,444.86 (invoice_id INV-1090)" "see 7 of 244 values are below zero" "see For example: invoice_id INV-1" --file .claude/skills/verify-datapier/fixtures/billing.csv`
 - **Focus.** `drive.mjs steps "label More for this dashboard" "label Focus" "see Leave focus" "gone Loaded ·" "see Draft — not verified" "press Escape" "see Loaded ·"`
 
 ## Gotchas

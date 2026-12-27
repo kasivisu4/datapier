@@ -159,7 +159,7 @@ export function makeReview(from: ArtifactFrom): { artifact: ReviewArtifact; sql:
       line('definitions', 'warn', from.assumed),
       line('missing', columns.some((c) => c.missing === 'fail') ? 'fail' : 'warn', gaps),
       line('charts', 'fail', parts.filter((p) => !p.works).map((p) => p.title)),
-      line('checks', 'fail', from.checks.filter((c) => c.status !== 'passed').map((c) => c.label)),
+      line('checks', from.checks.every((c) => c.status === 'passed' || c.status === 'warning') ? 'warn' : 'fail', from.checks.filter((c) => c.status !== 'passed').map((c) => c.label)),
       line('takeaways', 'warn', stale.map((w) => w.title)),
     ],
   };
@@ -174,7 +174,7 @@ export const PREFLIGHT_WORDS: Record<PreflightId, { pass: string; found: (n: num
   definitions: { pass: 'Every definition is confirmed', found: (n) => `${n} assumed ${n === 1 ? 'definition' : 'definitions'}` },
   missing: { pass: 'No column has many missing values', found: (n) => `${n} ${n === 1 ? 'column has' : 'columns have'} many missing values` },
   charts: { pass: 'Every chart and question works', found: (n) => `${n} ${n === 1 ? 'chart or question doesn\'t' : 'charts or questions don\'t'} work on this data` },
-  checks: { pass: 'Every check of the data passed', found: (n) => `${n} ${n === 1 ? 'check' : 'checks'} of the data failed` },
+  checks: { pass: 'Every check of the data passed', found: (n) => `${n} ${n === 1 ? 'check' : 'checks'} of the data found something` },
   takeaways: { pass: 'No text is about older data', found: (n) => `${n} ${n === 1 ? 'text' : 'texts'} may be about older data` },
 };
 export const preflightWords = (l: PreflightLine) => (l.result === 'pass' ? PREFLIGHT_WORDS[l.id].pass : PREFLIGHT_WORDS[l.id].found(l.count));

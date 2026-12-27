@@ -118,7 +118,7 @@
     {
       "id": "data.runChecks",
       "group": "data",
-      "summary": "Run the Checks again and list which passed or failed.",
+      "summary": "Run the Checks again and list which passed, failed or are worth a look (warning).",
       "effect": "read",
       "who": "model",
       "examples": [],
