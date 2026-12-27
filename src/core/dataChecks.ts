@@ -7,7 +7,7 @@ import type { Brief, ColumnProfile, DatasetProfile } from './types';
 export const EXAMPLES = 5;
 
 /** The words in a column's name: "firstResponseMins" and "first_response_mins" have the same ones. */
-const wordsIn = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+export const wordsIn = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
 /** What is normally zero or more: money taken or spent, how many, how long, how big. */
 const AMOUNT = new Set(('amount amt revenue sales price cost costs fee fees mrr arr income spend spent salary wage wages total subtotal paid payment '
   + 'duration latency elapsed age ms sec secs second seconds min mins minute minutes hour hours hr hrs day days '
@@ -54,8 +54,37 @@ function negatives(columns: ColumnProfile[], known: ReadonlySet<string | undefin
   }));
 }
 
+const isId = (name: string) => wordsIn(name).at(-1) === 'id';
+/** From this share of different values on, an ID seems meant to be one per row. Below it, it is another table's: "customer_id". */
+const ONE_EACH = 0.9;
+/** The count in a profile may be an estimate, so columns a little below are counted exactly too. */
+const ESTIMATE_OFF = 0.2;
+
+/**
+ * One for each ID that is nearly one per row: a few that repeat are often rows counted twice, or a wrong idea of what a
+ * row is. Rows that are the same in every column are left to the check for copies.
+ */
+function repeatedIds({ columns, rows }: Pick<DatasetProfile, 'columns' | 'rows'>, known: ReadonlySet<string | undefined>): CheckSpec[] {
+  const differing = `(SELECT DISTINCT * FROM ${RAW_TABLE}) AS differing`;
+  return columns.filter((c) => isId(c.name) && !known.has(c.name) && c.distinct > (ONE_EACH - ESTIMATE_OFF) * rows * (1 - c.nullPct / 100)).map(({ name }) => {
+    const repeated = `FROM ${differing}\nWHERE ${q(name)} IS NOT NULL\nGROUP BY ${q(name)}\nHAVING count(*) > 1`;
+    return {
+      id: `repeats:${name}`, label: `Each ${name} is on one row`,
+      sql: `SELECT count(DISTINCT ${q(name)}) AS ids, count(${q(name)}) AS filled FROM ${differing}`,
+      evaluate: (r) => {
+        const ids = Number(r.ids ?? 0), filled = Number(r.filled ?? 0);
+        if (ids === filled) return { status: 'passed', detail: 'No two different rows share one.' };
+        if (ids / filled <= ONE_EACH) return { status: 'passed', detail: `${readable(ids)} different ones in ${readable(filled)} rows, so it isn't meant to be one per row.` };
+        return { status: 'warning', detail: `${readable(filled)} rows have only ${readable(ids)} different ones. If a row should be one ${wordsIn(name).slice(0, -1).join(' ') || 'thing'}, some are counted more than once.` };
+      },
+      rows: { sql: `SELECT *\nFROM ${RAW_TABLE}\nWHERE ${q(name)} IN (\nSELECT ${q(name)}\n${repeated}\n)\nORDER BY ${q(name)}`, few: `SELECT ${q(name)}, count(*) AS copies\n${repeated}\nORDER BY ${q(name)}`, say: (rows) => namesOf(rows, name) },
+    };
+  });
+}
+
 /** Every check of the data that is open: the pack's, and the ones for any table. */
 export function checksOf(pack: DomainPack, brief: Brief, profile: DatasetProfile | null): CheckSpec[] {
   const own = pack.checks(brief);
-  return [...own, ...negatives(profile?.columns ?? [], new Set(own.map((c) => c.looksBelowZero)))];
+  if (!profile) return own;
+  return [...own, ...repeatedIds(profile, new Set(own.map((c) => c.looksForRepeats))), ...negatives(profile.columns, new Set(own.map((c) => c.looksBelowZero)))];
 }

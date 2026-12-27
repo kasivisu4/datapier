@@ -74,7 +74,7 @@ The **maker** submits a draft and the **checker** decides on it. They are parts 
     - **Specs with their SQL:** every chart spec and reviewed question spec beside the exact compiled SQL that runs when someone reads the version.
     - **Pre-flight checks:** pass, warn or fail for unconfirmed definitions, columns with many missing values, broken charts and stale takeaways.
 23. **Submit for review** takes an optional short release note ("What changed in v2") and asks the maker to confirm, before anything is uploaded, what leaves the browser and who can read it.
-24. **The checker chooses Approve & Publish or Request changes.** Request changes sends the draft back to the maker with a short note.
+24. **The checker chooses Approve & Publish or Request changes.** Request changes sends the draft back to the maker with a short note. The maker sees it in Explore, and may promote again over that draft, with new data too (27 December 2026, #69).
 25. **A last confirmation in plain English comes right before publishing,** such as "Publishing v2 to Workspace · 3 PII columns excluded · 4 reviewed Q&A specs".
 26. **Publish to public asks the Owner to type the Data Product's name** before it becomes public.
 27. **Each publication leaves a sign-off record that never changes:** `maker`, `checker`, `timestamp`, `self_verified` (true or false), the release note, the snapshot hash and the hash of the compiled SQL. Checking your own work stays allowed in phase 2, for teams too small for a second person.

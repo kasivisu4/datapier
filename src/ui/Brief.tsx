@@ -1,8 +1,8 @@
 // Brief: the dashboard to read, and a question asked about it. The answer comes with its own chart, beside the dashboard
 // (below it, as a sheet, only on a narrow screen), never over it. Everything behind an answer is one click away, folded.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { answerTileId, ask, brief as currentBrief, isWorking, openAnswers, stopWork, usePack, useApp, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
-import { prompt } from '../app/prompt';
+import { answerTileId, ask, askAgain, brief as currentBrief, isWorking, openAnswers, stopWork, usePack, useApp, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
+import { prompt, retry } from '../app/prompt';
 import { isChecked } from '../app/products';
 import { useWorkspace } from '../app/person';
 import { TrustLine, useAnswerTrust } from './Trust';
@@ -10,7 +10,7 @@ import { run } from '../tools';
 import { nextQuestions } from '../llm/turns';
 import { starterQuestions } from '../llm/skills';
 import { dataThrough } from '../core/freshness';
-import { AnswerRows, ChatItemView, Maturing, OpenCard, Proposal, SentPrompts, Thoughts, UndoneMark, Why, withoutUndoHint, type RunItem } from './Chat';
+import { AnswerRows, ChatItemView, Maturing, OpenCard, Proposal, SentPrompts, Thoughts, TryAgain, UndoneMark, Why, withoutUndoHint, type RunItem } from './Chat';
 import { AutoChart, ForecastChart } from './Charts';
 import { AimedAt, markRead, useChartNames } from './CommandBar';
 import { Dashboard, FilterBar } from './Dashboard';
@@ -270,6 +270,7 @@ function TurnView({ turn, last, busy, onAsk, asked }: { turn: Turn; last: boolea
   const answer = done.at(-1);
   const asks = given.at(-1)?.status === 'clarify' ? given.at(-1) : undefined;
   const failed = !answer && !asks ? given.findLast((a) => a.status === 'error') : undefined;
+  const failedItem = failed && turn.items.find((c) => c.kind === 'answer' && c.answerId === failed.id)?.id;
   const reply = runs.at(-1);
   const words = reply?.status === 'running' ? reply.draft : reply?.message;
   const product = useApp((s) => !!s.product), kept = useApp((s) => s.reviewed);
@@ -297,6 +298,7 @@ function TurnView({ turn, last, busy, onAsk, asked }: { turn: Turn; last: boolea
             ? <p className="text-[15px] leading-7 text-bad">{words}</p>
             : <div className={cx(reply?.undone && 'text-muted')}><Words text={reply?.undone ? withoutUndoHint(words) : words} className="text-[15px] leading-7" />{reply?.undone && <UndoneMark />}</div>)}
           {busy && answer && !words && <div aria-hidden className="space-y-2.5 py-1"><span className="shimmer block h-3.5 w-full rounded" /><span className="shimmer block h-3.5 w-2/3 rounded" /></div>}
+          {!busy && reply?.retry && <TryAgain item={reply.id} onRetry={() => retry(reply.id)} />}
           {!busy && <Why text={reply?.why} />}
           {turn.items.map((c) => {
             if (c.kind === 'note') return <p key={c.id} className={cx('text-[15px] leading-7', c.undone && 'text-muted')}>{c.undone ? withoutUndoHint(c.text) : c.text}{c.undone && <UndoneMark />}</p>;
@@ -311,7 +313,7 @@ function TurnView({ turn, last, busy, onAsk, asked }: { turn: Turn; last: boolea
               <div className="mt-2 flex flex-wrap gap-2">{asks.plan.options.map((o) => <Button key={o.label} size="sm" onClick={() => void ask(o.question, { noClarify: true })}>{o.label}</Button>)}</div>
             </div>
           )}
-          {failed && <div><p className="text-[14px] text-bad">{failed.error}</p><Why text={failed.why} /></div>}
+          {failed && <div><p className="text-[14px] text-bad">{failed.error}</p>{failed.retry && failedItem && <TryAgain item={failedItem} onRetry={() => askAgain(failed.id)} />}<Why text={failed.why} /></div>}
           {answer && <AnswerChart answer={answer} says={!words && !busy} busy={busy} />}
           {!busy && answer && <Trust answer={answer} />}
           {!busy && last && suggestions.length > 0 && (answer || reply?.status === 'done') && (

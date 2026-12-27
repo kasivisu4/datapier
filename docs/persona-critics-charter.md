@@ -173,21 +173,22 @@ Work gets lost between people, so testing each persona alone is not enough. Ever
 
 Each persona may use only what DataPier shows them. If the Engineer needs something the Analyst knew and the app didn't carry, that is a finding.
 
-### Known gap: no way back from Build to Explore
+### The way back from Build to Explore
 
-As of 26 December 2026, an Engineer can't send promoted work back to the Analyst's own work in Explore. Promote goes one way: it copies the chosen columns and charts into a Draft, and the two are separate from then on.
+Since 27 December 2026 (issue #69), **Request changes** in Build sends a submitted Draft back to who made it, in Explore. Their own dashboard, and the start page, say what was sent back, by whom, and the note. From there they can:
 
-The nearest thing is **Request changes**, part of [Maker and Checker](./adr/0004-phase-2-publishing-and-metadata.md#maker-and-checker). An Engineer or Owner uses it to return a submitted Draft to its Maker, with a note. The menu then says "To change", and the note shows over the open Draft. It isn't the same:
+- **Promote again**, after fixing the dashboard or the data. It takes the place of the Draft, data and columns too, and stays the same Data Product.
+- **Open the draft**, which opens in Explore with the note over it, to change its charts and words.
 
-- It works only on a Draft that was submitted for review. One that was only promoted has no way back.
-- It returns the Draft, not the analysis. The Draft opens in Build. Its charts can be changed in Explore while it is open, but the Analyst's own dashboard doesn't change, or say that anything came back.
-- The note is about the whole Draft. It can't point to a chart, a column or a line of SQL.
-- A Draft's data and columns can't be replaced. If the data is bad and the product was never published, the Analyst has to promote the corrected data as a new Data Product, and the note stays behind on the old Draft.
-- Nobody is notified. The Analyst has to look in the menu.
+They then submit it again. The Audit log has each step: asked for changes, saved, submitted.
 
-The plan has [flags](./mvp-1-plan.md#phase-3-review) and [discussion threads](./mvp-1-plan.md#phase-3c-discussion) for later. Neither says that work goes back to Explore.
+**Known gaps** that are left. Rate them like any other finding, and mark them as known:
 
-Try to send the work back anyway, as the Engineer would, before settling for Request changes. Check whether the gap is still there, and report what it cost in this chain. Rate it like any other finding, and mark it as known.
+- It works only on a Draft that was submitted for review. One that was only promoted can't be sent back.
+- The note is one text about the whole Draft. It can name a chart, column or line of SQL, but not link to it.
+- Nobody is notified. The maker sees it the next time they open DataPier or come back to its tab.
+
+Try to send the work back as the Engineer would, and check that the Analyst can tell what to fix, and where, from the note alone.
 
 ### Running a chain in practice
 

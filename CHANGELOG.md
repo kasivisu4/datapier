@@ -11,6 +11,8 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Request changes sends a draft back to Explore.** Who made it sees the note over their own dashboard, and either opens the draft there, or fixes the dashboard or its data and clicks **Promote again…**. That takes the place of the draft, so it stays the same Data Product. If someone else changed the draft meanwhile, it isn't overwritten.
+- **Checks look for an ID that is nearly one per row**, such as a `ticket_id` with 175 different ones in 180 rows, and mark it as worth a look with up to five that repeat. IDs of something else, such as a `customer_id` on many rows, are left alone.
 - **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.
 - **Accounts and workspaces.** Everyone signs in first, with GitHub or Google, and is in a workspace: one you name, or one you were invited to. An Owner invites people by email in **Settings**, under **Workspace**, and gives each a role: Viewer, Analyst, Engineer or Owner. A Viewer has no **Build**. Your name at the foot of the menu goes to your other workspaces, and signs you out.
 - **Try the demo**, on the sign-in screen: made-up data in a workspace of your own, without an account. Nothing you do there is uploaded or kept, and signing in always asks before the demo ends.
@@ -32,6 +34,7 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Changed
 
+- The webhook that starts the review after a deploy sends only the commit, the branch and the live address, no longer the commit message and the changed files.
 - Opening a share link needs signing in, with any account. Links made before still open.
 - **An answer is a spec, not SQL.** Asked a question, a connected model or an agent now says what to work out (which number, by what, for which rows), and DataPier writes the SQL with the definitions in your Brief. The answer shows both, side by side. Pinned, it is a chart like any other: click it, filter it, zoom it, edit it. The Tool `answer.show` takes `spec`, whose `filter` names the rows (`[]` for all). `sql` still works, for what a spec can't say, such as a running total; `chart` goes with it and may be left out.
 - A chart spec can show a count or a sum as a **share of the total**: `share: "total"` on the value. "What share of defaulted loans is grade E?" uses it.
@@ -69,6 +72,8 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **When the model fails, the reply says what to do**, such as "The model isn't loaded in LM Studio. Load it or pick another model.", with **Retry** under it. The server's own words are under **Why**. A model that isn't loaded is no longer asked again in a reply format LM Studio refuses, which hid the real reason, and a server that takes neither JSON format is asked in words.
+- **The first dashboard is about what the data is about.** With no model connected, the main measure is money, a duration or another amount that is filled in, such as `mrr_usd` or `resolution_hours`, before a score only some rows have, such as `nps_score`.
 - After adding a chart, the reply no longer says that the same chart was already on the dashboard, or that the new one has to be checked.
 - **Settings** says **Model: none connected** under **Where your data goes** when there is none, not the address it looked at.
 - An answer pinned to the dashboard says **Filtered** and by what while the dashboard's filters narrow it, in Brief too.

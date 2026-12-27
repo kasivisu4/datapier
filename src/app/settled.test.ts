@@ -10,6 +10,9 @@ describe('Saved work', () => {
     expect([a.status, a.draft, b.status, c.status]).toEqual(['error', undefined, 'discarded', 'done']);
     expect(settledAnswers({ x: { id: 'x', question: 'q', status: 'thinking' } }).x.status).toBe('error');
   });
+  it('has no Retry: what the failed run had changed is forgotten', () => {
+    expect(settledChat([run('error', { message: 'It failed.', why: '400', retry: true })])).toEqual([run('error', { message: 'It failed.', why: '400' })]);
+  });
   it('never keeps a link: it may hold a key', () => {
     const chat = settledChat([{ kind: 'open', id: 'o', by: 'Claude', link: 'https://x.com/a.csv?token=secret', name: 'a.csv', from: 'x.com', status: 'waiting' }]);
     expect(JSON.stringify(chat)).not.toContain('secret');

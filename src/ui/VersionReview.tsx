@@ -34,7 +34,14 @@ import { Problem, useAct } from './Welcome';
  */
 
 /** @guide products 25 Ask for changes
- * An Engineer or Owner who finds something wrong clicks [[Request changes…]] and writes what to change. The draft goes back to who submitted it, with the note over it. They change it and submit it again.
+ * An Engineer or Owner who finds something wrong clicks [[Request changes…]] and writes what to change: which chart, column or definition, and what is wrong with it. The draft goes back to who made it.
+ *
+ * They see the note in [[Explore]], over their own dashboard, and have two ways to fix it. Both keep the same Data Product:
+ *
+ * - **Fix the dashboard or the data, then [[Promote again…]]** What they tick takes the place of the draft, its data too. If someone else changed the draft meanwhile, it isn't overwritten.
+ * - **[[Open the draft]]** to change only its charts, words and definitions, and [[Save changes]].
+ *
+ * Then they submit it again. Checks of what changed have to be made again, and the note stays with the draft.
  */
 
 /** The review of a draft or version, as it is stored. `key` asks again when it changes. */
@@ -195,8 +202,8 @@ export function RequestChangesDialog({ draft, onClose }: { draft: DraftVersion; 
       <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
       <Button variant="primary" disabled={busy || !note.trim()} onClick={() => void act(() => run('product.requestChanges', { note })).then((ok) => ok && onClose())}>{busy ? 'Sending it back…' : 'Send it back'}</Button>
     </>}>
-      <p className="mt-2 text-[13px] text-ink-2">The draft goes back to {draft.submission?.by.name ?? draft.author.name}, who can change it and submit it again.</p>
-      <Note label="What should change?" value={note} onChange={setNote} placeholder="Read by who made the draft, and the Engineers" />
+      <p className="mt-2 text-[13px] text-ink-2">The draft goes back to {draft.author.name} in Explore, with your note. They can change it there, or promote it again with corrected data, and submit it again.</p>
+      <Note label="What should change?" value={note} onChange={setNote} placeholder="Which chart, column or definition, and what is wrong with it. Read by who made the draft, and the Engineers" />
       {error && <Problem>{error}</Problem>}
     </Dialog>
   );

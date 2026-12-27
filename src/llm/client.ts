@@ -1,6 +1,7 @@
 // OpenAI-compatible chat client. Works with LM Studio, Ollama, llama.cpp, vLLM or a cloud endpoint.
 import { classifyEndpoint, type Trust } from '../core/privacy';
 import { logStart, type Thinking } from '../app/log';
+import { ModelError, refusesFormat, refusesModel } from './problems';
 import { splitThinking, streamReader, type Split } from './thinking';
 
 /** @guide models 0
@@ -25,6 +26,8 @@ import { splitThinking, streamReader, type Split } from './thinking';
  * The server must allow other websites to call it, as the commands above do.
  *
  * In Chrome, a website also needs your permission to reach your own computer. If you see **Failed to fetch** while the server is running, open the site settings from the icon at the left of the address bar and allow **Local network** or **Apps on device**. Chrome managed by a company may block it altogether.
+ *
+ * If a question fails, the reply says what to do, such as loading the model in LM Studio, and [[Retry]] asks it again. The server's own words are under **Why**.
  *
  * Some browsers never allow it: try Chrome, or [run DataPier yourself](start#run-it-on-your-own-computer).
  */
@@ -187,24 +190,53 @@ export async function chatJson<T>(s: LlmSettings, messages: ChatMessage[], schem
   throw new Error('The model did not return valid JSON.');
 }
 
+/** How a reply is asked for: held to a schema, only as JSON, or in words with the schema in the prompt. */
+type Format = 'schema' | 'json' | 'text';
+/** What a server and model took after they refused the schema. For as long as the page is open. */
+const formats = new Map<string, Format>();
+const said = (r: CallResult) => (typeof r.data === 'string' ? r.data : JSON.stringify(r.data) ?? '');
+/** LM Studio: "'response_format.type' must be 'json_schema' or 'text'". */
+const onlySchemaOrText = (text: string) => /must be .{0,4}json_schema.{0,8}or.{0,4}text/i.test(text);
+/** With no format to hold the reply, the prompt says what it has to look like. */
+const withSchema = (messages: ChatMessage[], schema: object): ChatMessage[] => {
+  const ask = `Reply with only one JSON object that matches this JSON schema, and nothing else:\n${JSON.stringify(schema)}`, [first, ...rest] = messages;
+  return first?.role === 'system' ? [{ ...first, content: `${first.content}\n\n${ask}` }, ...rest] : [{ role: 'system', content: ask }, ...messages];
+};
+
 async function chat(s: LlmSettings, messages: ChatMessage[], schema: { name: string; schema: object } | undefined, purpose: string, signal?: AbortSignal, run?: string, onText?: (soFar: string) => void): Promise<string> {
   if (!s.model) throw new Error('Choose a model in Model settings.');
   lastSent = { at: Date.now(), trust: trustOf(s), model: s.model, messages };
   listeners.forEach((fn) => fn(lastSent!));
   // Streamed, so how long the model thought is known; the reply is read whole all the same.
   const body: Record<string, unknown> = { model: s.model, messages, temperature: 0.1, stream: true, stream_options: { include_usage: true } };
-  if (schema) body.response_format = { type: 'json_schema', json_schema: { name: schema.name, strict: true, schema: schema.schema } };
   const url = `${s.baseUrl.replace(/\/$/, '')}/chat/completions`;
   // Local reasoning models can be slow, but never wait forever.
   const timeout = AbortSignal.timeout(180_000);
   signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  let res = await call(purpose, url, { method: 'POST', headers: headers(s), body, signal, run, onText });
-  // Some servers don't support json_schema (or streaming options) yet: fall back to plain JSON mode, not streamed.
-  if (res.status === 400 && schema) {
-    const { stream_options: _, ...plain } = body;
-    res = await call(`${purpose} (retry: plain JSON mode)`, url, { method: 'POST', headers: headers(s), body: { ...plain, stream: false, response_format: { type: 'json_object' } }, signal, run });
+  const post = (why: string, body: unknown, onText?: (soFar: string) => void) => call(purpose + why, url, { method: 'POST', headers: headers(s), body, signal, run, onText });
+
+  const { stream_options: _, ...rest } = body, plain = { ...rest, stream: false };
+  const ways: Record<Format, () => Promise<CallResult>> = {
+    schema: () => post('', { ...body, ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: schema.name, strict: true, schema: schema.schema } } } : {}) }, onText),
+    json: () => post(' (retry: plain JSON mode)', { ...plain, response_format: { type: 'json_object' } }),
+    text: () => post(' (retry: no reply format)', { ...plain, messages: withSchema(messages, schema!.schema) }),
+  };
+  const server = `${s.baseUrl} ${s.model}`;
+  let format: Format = (schema && formats.get(server)) || 'schema';
+  let res = await ways[format](), failure = res;
+  // Some servers don't support json_schema (or streaming options) yet, and LM Studio refuses json_object. Each step down asks
+  // for less. The failure told is the first that isn't about the format: a later one only says that the fallback wasn't liked.
+  while (schema && (res.status === 400 || res.status === 422) && format !== 'text' && !refusesModel(said(res))) {
+    const about = refusesFormat(said(res));
+    format = format === 'schema' && !onlySchemaOrText(said(res)) ? 'json' : 'text';
+    res = await ways[format]();
+    if (!res.ok && refusesFormat(said(failure)) && !refusesFormat(said(res))) failure = res;
+    // Known for the next question, so that it isn't refused first each time.
+    if (res.ok && about) formats.set(server, format);
   }
-  if (!res.ok) throw new Error(`The model server answered ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
+  if (!res.ok) throw new ModelError(failure.status, failure.data);
+  // A stream that began well can still end in an error.
+  if (res.data?.error && !res.split?.answer && !res.split?.fieldThinking) throw new ModelError(res.status, res.data);
   // The answer alone: thinking never reaches the JSON parser.
   const split = res.split ?? splitThinking(res.data?.choices?.[0]?.message ?? {});
   // Some servers (LM Studio with reasoning models) put structured output in the reasoning field and leave content empty.

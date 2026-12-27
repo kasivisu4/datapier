@@ -26,6 +26,9 @@ export async function fakeModel(roles = ROLES) {
       const say = (reply) => res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
       if (JSON.parse(body).response_format?.json_schema?.name === 'run_step') {
         if (++steps === 1) say({ calls: [{ tool: 'block.heading', args: { text: 'Half a job' } }], done: false, message: '', next: [] });
+        // After Stop: refused once as LM Studio does, then answered.
+        if (steps === 3) { res.statusCode = 400; res.end(JSON.stringify({ error: { message: 'Failed to load model "stand-in-7b". Error: Model loading aborted.' } })); }
+        if (steps === 4) say({ calls: [], done: true, message: 'Nothing needed to change.', next: [] });
         return;
       }
       // It is also asked for filters and headline numbers, which are not drafts.
@@ -110,6 +113,19 @@ export async function checkLoading({ page, out, model, csv }, drive) {
   await sleep(1000);
   must('nothing more is asked after Stop', model.steps() === 2, model.steps());
   await shot('6-stopped');
+
+  // The model isn't loaded: what to do is said, the server's words wait behind Why, and Retry asks the same again.
+  await clickOn(page, 'the prompt box', `document.querySelector('[aria-label="Prompt"]')`);
+  await page.send('Input.insertText', { text: 'Tell me whether these charts are grouped sensibly' });
+  await clickOn(page, 'Send', `document.querySelector('button[aria-label="Send"]')`);
+  await until('what to do about it', async () => /The model isn't loaded on its server\. Load it or pick another model\./.test(await text()), 10_000);
+  must("the server's own words are folded away", !/answered 400/.test(await text()));
+  must('it is asked once, not again in another format', model.steps() === 3, model.steps());
+  await shot('7-not-loaded');
+  await clickOn(page, 'Retry', button('Retry'));
+  await until('the answer', async () => /Nothing needed to change/.test(await text()), 10_000);
+  must('the failure is gone', !/isn't loaded/.test(await text()));
+  await shot('8-retried');
 
   // A link that doesn't work comes back to the start page with the link still there.
   await page.send('Page.navigate', { url: await ev('location.href') });

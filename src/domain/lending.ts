@@ -156,7 +156,7 @@ function checks(brief: Brief): CheckSpec[] {
     id: 'unique_id', label: 'Loan IDs are unique',
     sql: `SELECT count(*) - count(DISTINCT ${q(id)}) AS dupes FROM ${RAW_TABLE}`,
     evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'No duplicates.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} duplicate IDs. Those loans may be counted twice.` }),
-    rows: { sql: `SELECT ${q(id)}, count(*) AS copies\nFROM ${RAW_TABLE}\nWHERE ${q(id)} IS NOT NULL\nGROUP BY 1\nHAVING count(*) > 1\nORDER BY 1`, say: (rows) => namesOf(rows, id) },
+    rows: { sql: `SELECT ${q(id)}, count(*) AS copies\nFROM ${RAW_TABLE}\nWHERE ${q(id)} IS NOT NULL\nGROUP BY 1\nHAVING count(*) > 1\nORDER BY 1`, say: (rows) => namesOf(rows, id) }, looksForRepeats: id,
   });
   list.push({
     id: 'cohort_nulls', label: 'Every loan has a month',

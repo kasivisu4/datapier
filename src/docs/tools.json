@@ -3465,7 +3465,7 @@
     {
       "id": "product.promote",
       "group": "product",
-      "summary": "Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser.",
+      "summary": "Upload the chosen columns, charts, words and questions as a draft of a Data Product. Nothing else leaves the browser. With `product`, it is the next version of that one, or takes the place of its draft when that was sent back to you.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3507,7 +3507,7 @@
     {
       "id": "product.openDraft",
       "group": "product",
-      "summary": "Open a draft in Build, on the data it was made with. Your own work comes back when you close it.",
+      "summary": "Open a draft in Build, on the data it was made with, or in Explore when it was sent back to you. Your own work comes back when you close it.",
       "effect": "data",
       "who": "person",
       "examples": [],
@@ -3621,7 +3621,7 @@
     {
       "id": "product.requestChanges",
       "group": "product",
-      "summary": "Send the open draft back to who submitted it, with a note on what to change.",
+      "summary": "Send the open draft back to who made it, with a note on what to change. They see it in Explore, and can change the draft or promote it again.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3664,7 +3664,7 @@
     {
       "id": "product.newData",
       "group": "product",
-      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions. Every check has to be made again.",
+      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.",
       "effect": "meaning",
       "who": "person",
       "examples": [],

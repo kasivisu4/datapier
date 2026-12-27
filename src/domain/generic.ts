@@ -1,11 +1,11 @@
 // Generic Domain pack: works on any table. Used when no other pack fits.
 // It knows nothing about any field: it only picks a date, a measure and a category.
-import type { Brief, BriefField, DatasetProfile } from '../core/types';
+import type { Brief, BriefField, ColumnProfile, DatasetProfile } from '../core/types';
 import { valueOf } from '../core/brief';
 import { dateCastSql, makeDateSql, nullDateSql, truncSql } from '../core/dialect';
 import { periodName } from '../core/period';
 import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
-import { namesOf } from '../core/dataChecks';
+import { namesOf, wordsIn } from '../core/dataChecks';
 import { columnsFor, fmt, n } from './shared';
 
 const VIEW = 'data';
@@ -15,6 +15,28 @@ const ROLES: RoleSpec[] = [
   { id: 'measure', label: 'Main measure', kind: 'number', patterns: [/amount|value|price|total|revenue|sales|qty|quantity|cost|score|balance|count/i], affectsNumbers: true },
   { id: 'category', label: 'Main category', kind: 'text', patterns: [/type|category|segment|group|region|country|state|status|class|kind|grade|tier/i], affectsNumbers: false },
 ];
+
+/** Money coming in or going out, by name. */
+const MONEY = new Set('revenue sales mrr arr income amount amt spend spent cost costs fee fees payment payments salary wage wages budget usd eur gbp'.split(' '));
+/** How long something took. "hour" and "day" alone are parts of a date. */
+const DURATION = new Set('duration latency elapsed time hours hrs mins minutes secs seconds days ms'.split(' '));
+/** For one of something, or a comparison: not an amount to lead with. */
+const PER_ONE = new Set('price rate ratio pct percent avg average mean median per unit change delta discount'.split(' '));
+/** An opinion on a fixed scale. Often only some people gave one. */
+const SCORE = new Set('nps csat ces score scores rating ratings stars satisfaction'.split(' '));
+/** From this share of missing values on, a column says too little about the rows to come before a complete one. */
+const SPARSE_PCT = 5;
+
+/** How well a number stands for the whole table, lowest first: money, then durations and other amounts, then scores, then the rest. A sparse amount comes after the complete ones. */
+function measureRank(c: ColumnProfile, named: boolean): number {
+  const words = wordsIn(c.name), has = (set: ReadonlySet<string>) => words.some((w) => set.has(w));
+  if (has(SCORE) && words.at(-1) !== 'count') return 4;
+  const leads = !has(PER_ONE), money = leads && has(MONEY);
+  // "Time" alone is when, not how long.
+  if (!money && !named && !(leads && has(DURATION) && words.join() !== 'time')) return NO_FIT;
+  return (money ? 0 : 1) + (c.nullPct >= SPARSE_PCT ? 2 : 0);
+}
+const NO_FIT = 5;
 
 /** Prefer a column whose name fits; otherwise any column of the right kind. */
 function draftFields(profile: DatasetProfile): BriefField[] {
@@ -27,14 +49,17 @@ function draftFields(profile: DatasetProfile): BriefField[] {
     if (r.id === 'category') candidates = candidates.filter((c) => c.distinct > 1 && c.distinct <= 60);
     if (r.id === 'measure') candidates = candidates.filter((c) => c.distinct > 2 && !years.includes(c) && !/(^|_)id$/i.test(c.name));
     const named = candidates.filter((c) => r.patterns.some((p) => p.test(c.name)));
-    const pick = [...named, ...candidates].find((c) => !used.has(c.name)) ?? null;
+    const rank = (c: ColumnProfile) => measureRank(c, named.includes(c));
+    // The first of the best: the order of the columns decides between equals.
+    const ordered = r.id === 'measure' ? [...candidates].sort((a, b) => rank(a) - rank(b)) : [...named, ...candidates];
+    const pick = ordered.find((c) => !used.has(c.name)) ?? null;
     if (pick) used.add(pick.name);
     return {
       id: r.id, label: r.label, anyColumn: true, kind: 'role', affectsNumbers: r.affectsNumbers,
       value: pick?.name ?? null,
       options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
       status: 'open', source: pick ? 'rule' : undefined,
-      reason: pick ? (named.includes(pick) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
+      reason: pick ? (named.includes(pick) || (r.id === 'measure' && rank(pick) < NO_FIT) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
     };
   });
 }
