@@ -92,6 +92,7 @@ export function WorkspaceSettings() {
       </div>
       {LOCAL && <p className="text-[12px] text-muted">{DEMO ? 'This is the demo: nothing is uploaded, and all of it is gone when you reload or sign in.' : 'This copy of DataPier has no accounts. What a workspace keeps is gone when you reload.'}</p>}
       {may(current.role, 'member.manage') && <People key={current.id} workspace={current.id} me={user.id} />}
+      {may(current.role, 'workspace.settings') && <OtherReviewer on={!!current.fourEyes} />}
       {may(current.role, 'version.withdraw') && <ProductsSettings />}
       {may(current.role, 'audit.read') && <AuditLog key={`log-${current.id}`} workspace={current.id} />}
       {!LOCAL && <div className="flex flex-wrap items-start gap-3">{leaving ? (
@@ -102,6 +103,22 @@ export function WorkspaceSettings() {
         {may(current.role, 'workspace.delete') && <DeleteWorkspace />}</div>}
       {error && <Problem>{error}</Problem>}
     </>
+  );
+}
+
+/** @guide workspace 15 Require a different reviewer
+ * By default someone may approve a draft they made, and readers are told so. An Owner can turn on [[Require a different reviewer]] in [[Settings]], under [[Workspace]]. From then on nobody can publish a draft they submitted or changed, Owners too. The database holds everyone to it, and turning it on or off leaves a line in the audit log.
+ *
+ * It needs two people who can publish. With only one, nobody can publish what that person made.
+ */
+function OtherReviewer({ on }: { on: boolean }) {
+  const { busy, error, act } = useAct();
+  return (
+    <div>
+      <label className="flex cursor-pointer items-start gap-2.5 text-[13px]"><input type="checkbox" checked={on} disabled={busy} onChange={(e) => void act(() => run('people.requireOtherReviewer', { on: e.target.checked }))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-button)]" />
+        <span><span className="font-semibold">Require a different reviewer</span><span className="block text-[12px] text-muted">Nobody can publish a draft they submitted or changed, Owners too.</span></span></label>
+      {error && <Problem>{error}</Problem>}
+    </div>
   );
 }
 

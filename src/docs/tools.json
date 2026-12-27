@@ -3461,6 +3461,26 @@
       }
     },
     {
+      "id": "people.requireOtherReviewer",
+      "group": "people",
+      "summary": "Require that whoever approves a draft neither submitted it nor changed it, Owners too, or let people approve their own.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
       "id": "people.deleteWorkspace",
       "group": "people",
       "summary": "Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.",
@@ -3838,6 +3858,30 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      }
+    },
+    {
+      "id": "product.packet",
+      "group": "product",
+      "summary": "Save the review, flags, overrides and sign-off of the open version as one file: JSON, or a page to print as a PDF. It has no rows of the data.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "as"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "enum": [
+              "json",
+              "pdf"
+            ]
+          }
+        }
       }
     },
     {

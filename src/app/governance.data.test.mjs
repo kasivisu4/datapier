@@ -14,7 +14,8 @@ const { useApp, closeData, loadDataset, undo } = await import('./store');
 const { useWorkspace } = await import('./person');
 const { startWorkspaces, stores } = await import('./workspace');
 const { countSteps, offerNow, reviewNow, stateOf, useLast, useProducts } = await import('./products');
-const { answersToGive, useFlagList, useSince } = await import('./governance');
+const { answersToGive, makePacket, useFlagList, useSince } = await import('./governance');
+const { packetHtml } = await import('../core/packet');
 const { firstChoice } = await import('../spec/promote');
 const { query } = await import('../engine/duckdb');
 const { run, runById, toolsFor, TOOLS } = await import('../tools');
@@ -108,8 +109,12 @@ describe('Flags', () => {
     as('owner');
     await does('flag.override', { flag: f.id, note: 'We left the north in May.' });
     expect(flags().find((x) => x.id === f.id).status).toBe('overridden');
+    const packet = await makePacket(), text = JSON.stringify(packet);
+    expect(packet).toMatchObject({ state: 'draft', signOff: null, flags: [{ override: { note: 'We left the north in May.' } }] });
+    expect(text).not.toMatch(/@example\.com|SELECT/);
     await does('product.publish');
     expect(at().overrides).toMatchObject([{ note: 'We left the north in May.' }]);
+    expect(packetHtml(await makePacket())).toMatch(/We left the north in May\./);
     // The next version from it says the same, so it is found again: an override is of one version.
     await does('product.nextVersion');
     await does('product.submit');
@@ -138,7 +143,7 @@ describe('Flags', () => {
     expect(await suggest()).toMatchObject({ ok: true });
     expect(flags()).toMatchObject([{ source: 'ai', severity: 'warning', status: 'open' }]);
     await does('flag.resolve', { flag: flags()[0].id });
-    const human = Object.keys(TOOLS).filter((id) => id.startsWith('flag.') && id !== 'flag.suggest').concat('brief.clean', 'product.seen');
+    const human = Object.keys(TOOLS).filter((id) => id.startsWith('flag.') && id !== 'flag.suggest').concat('brief.clean', 'people.requireOtherReviewer', 'product.packet', 'product.seen', 'product.publish');
     const offered = toolsFor('model').map((t) => t.id);
     for (const id of human) expect(offered, id).not.toContain(id);
     for (const id of human) expect(await runById(id, {}, 'model'), id).toMatchObject({ ok: false });
@@ -204,5 +209,19 @@ describe('A reader', () => {
     await expect.poll(() => useSince.getState().seen).toBe(1);
     await does('product.seen');
     expect([useSince.getState().of, await stores().metadata.lastSeen(product)]).toEqual([null, 2]);
+  });
+});
+
+describe('A different reviewer', () => {
+  it('is required once an Owner says so, and nobody then publishes their own', async () => {
+    await does('people.requireOtherReviewer', { on: true });
+    expect(useWorkspace.getState().current.fourEyes).toBe(true);
+    await draft();
+    await does('product.submit');
+    await settled();
+    expect(await run('product.publish', {})).toMatchObject({ ok: false, error: expect.stringMatching(/reviewer|someone else/i) });
+    await does('people.requireOtherReviewer', { on: false });
+    await does('product.publish');
+    expect((await makePacket()).signOff.selfVerified).toBe(true);
   });
 });

@@ -129,6 +129,17 @@ export function SignOffLines({ signOff: s }: { signOff: SignOff }) {
   );
 }
 
+/** Everything behind the version as one file, for an audit. */
+function PacketButtons() {
+  const { busy, error, act } = useAct();
+  return (
+    <div role="group" aria-label="Compliance packet" className="flex flex-wrap items-center gap-1.5"><span className="text-[12px] text-muted">Compliance packet</span>
+      {(['json', 'pdf'] as const).map((as) => <Button key={as} size="sm" disabled={busy} title={as === 'json' ? 'Save it as a file for another system' : 'Print it, or save it as a PDF'} onClick={() => void act(() => run('product.packet', { as }))}>{as.toUpperCase()}</Button>)}
+      {error && <Problem>{error}</Problem>}
+    </div>
+  );
+}
+
 /** In Build's review, over what is open. */
 export function ReviewOfVersion() {
   const product = useApp((s) => s.product);
@@ -142,10 +153,10 @@ function Stored() {
   const { review, problem } = useReview(at.productId, at.version, product.kind === 'draft' ? product.at.submission?.at : '');
   const a = review?.artifact;
   // Published before there were any.
-  if (review && !a) return <section aria-label="Review of this version" className="card flex flex-wrap items-center gap-3 px-4 py-3.5"><p className="min-w-0 flex-1 text-[12px] text-muted">Version {at.version} was published before DataPier made reviews.</p></section>;
+  if (review && !a) return <section aria-label="Review of this version" className="card flex flex-wrap items-center gap-3 px-4 py-3.5"><p className="min-w-0 flex-1 text-[12px] text-muted">Version {at.version} was published before DataPier made reviews.</p><PacketButtons /></section>;
   return (
     <section aria-label="Review of this version" className="card space-y-3 px-4 py-3.5">
-      <div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h2 className="text-[13px] font-semibold">Review of version {at.version}</h2><p className="mt-0.5 text-[12px] text-muted">Made by DataPier when it was submitted{product.kind === 'draft' ? `, by ${product.at.submission?.by.name ?? 'its maker'}` : ''}. Nobody can edit it.</p></div></div>
+      <div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h2 className="text-[13px] font-semibold">Review of version {at.version}</h2><p className="mt-0.5 text-[12px] text-muted">Made by DataPier when it was submitted{product.kind === 'draft' ? `, by ${product.at.submission?.by.name ?? 'its maker'}` : ''}. Nobody can edit it.</p></div><PacketButtons /></div>
       {problem ? <Problem>{problem}</Problem> : !a ? <p role="status" className="text-[12px] text-muted">Loading…</p> : <>
         {product.kind === 'draft' && product.at.submission?.releaseNote && <Part title="What is new"><p className="whitespace-pre-wrap">{product.at.submission.releaseNote}</p></Part>}
         {review.signOff && <Part title="Sign-off"><SignOffLines signOff={review.signOff} /></Part>}

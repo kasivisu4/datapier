@@ -17,6 +17,8 @@ Versions are `major.minor.patch`. Until 1.0:
 - **Definitions are compared with the last published version.** One that was confirmed and hasn't changed stays confirmed. Only new and changed ones ask you to **Confirm** or **Flag**.
 - **Send a question to Build.** When an answer in Brief isn't what a reader needed, **Send to Build** puts the question in front of the engineers. Their reply comes back to the reader who asked, with a chart when they kept one, and that becomes a reviewed question. Reviewed questions run again on each new version.
 - **What is new since your last visit**, over a published dashboard: "Version 3 since your last visit", and what changed.
+- **Require a different reviewer**, a setting for Owners under **Workspace**. With it on, whoever submitted or changed a draft can't approve it.
+- **The compliance packet** of a version, as JSON or as a page to print or save as PDF: its review, definitions, flags and overrides, and sign-off.
 - **Request changes sends a draft back to Explore.** Who made it sees the note over their own dashboard, and either opens the draft there, or fixes the dashboard or its data and clicks **Promote again…**. That takes the place of the draft, so it stays the same Data Product. If someone else changed the draft meanwhile, it isn't overwritten.
 - **Checks look for an ID that is nearly one per row**, such as a `ticket_id` with 175 different ones in 180 rows, and mark it as worth a look with up to five that repeat. IDs of something else, such as a `customer_id` on many rows, are left alone.
 - **Checks look for unexpected negative values** in amounts, counts and durations, and mark a few of them as worth a look. A check that fails or warns shows up to five of its rows, and **Open in SQL** shows them all.

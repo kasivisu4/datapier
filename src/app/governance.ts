@@ -1,14 +1,16 @@
-// What stands between a draft and its readers besides the checks: its flags, what readers ask and are answered, and what is
-// new since someone last read it. The rules are in core/flags.ts, and the stores hold everyone to them.
+// What stands between a draft and its readers besides the checks: its flags, what readers ask and are answered, what is new
+// since someone last read it, and the packet for an audit. The rules are in core/flags.ts, and the stores hold everyone to them.
 import { create } from 'zustand';
+import { optionLabel } from '../core/brief';
 import { blocking, MAX_FLAG_TITLE, type Flag, type FoundFlag } from '../core/flags';
+import { packetHtml, packetName, packetOf, type Packet } from '../core/packet';
 import { questionFields, type QuestionSpec } from '../core/questionSpec';
 import { changesSince, type Since } from '../core/reviewArtifact';
 import type { Tile } from '../core/layout';
-import { useWorkspace } from './person';
+import { iMay, useAccount, useWorkspace } from './person';
 import { chartTitle, draftNow, loadProducts } from './products';
 import { addChat, newId, openAnswers, showAnswer, useApp, type OpenProduct } from './store';
-import { asked, stores } from './workspace';
+import { asked, loadWorkspaces, stores } from './workspace';
 
 const saidOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -106,4 +108,46 @@ export async function markSeen() {
   if (product?.kind !== 'published') throw new Error('Open a published version first.');
   await stores().metadata.markSeen(product.at.productId, product.at.version);
   useSince.setState({ of: null, seen: 0, since: null });
+}
+
+// ---------- The workspace's rule, and the packet ----------
+
+export async function setFourEyes(on: boolean) {
+  const { current } = useWorkspace.getState();
+  if (!current) throw new Error('Open a workspace first.');
+  await stores().metadata.setFourEyes(asked(), current.id, on);
+  await loadWorkspaces();
+}
+
+export async function makePacket(): Promise<Packet> {
+  const { product, history } = useApp.getState(), { current } = useWorkspace.getState();
+  if (!product || !ours(product) || !iMay('draft.read', { own: product.at.author.userId === useAccount.getState().user?.id })) throw new Error('Open a draft or a version of your workspace first.');
+  if (product.kind === 'draft' && !product.at.submitted) throw new Error('Submit the draft first: its review is made then.');
+  const { at } = product, { metadata } = stores(), submission = product.kind === 'draft' ? product.at.submission : undefined;
+  const [{ artifact, sqlSha256, signOff }, flags] = await Promise.all([metadata.getReview(at.productId, at.version), metadata.listFlags(at.productId)]);
+  const { fields } = history.present.brief;
+  return packetOf({
+    product: { id: at.productId, title: product.title }, version: at.version, state: product.kind, workspace: current!.name, fourEyes: !!current!.fourEyes,
+    metadata: at.metadata, artifact, sqlSha256, signOff, reviews: at.reviews, flags, at: new Date().toISOString(),
+    ...(submission ? { submission } : {}),
+    labelOf: (id) => { const f = fields[id], was = at.metadata.brief.find((x) => x.id === id)!; return { label: f?.label ?? id, value: f && f.value === was.value ? optionLabel(f) : was.value! }; },
+  });
+}
+export async function exportPacket(as: 'json' | 'pdf') {
+  const packet = await makePacket(), name = packetName(packet);
+  if (as === 'json') {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' })), a = document.createElement('a');
+    a.href = url; a.download = `${name}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  // The browser makes the PDF. The page can't run a script, whatever someone wrote in a title.
+  const page = document.createElement('iframe'), title = document.title;
+  page.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  page.dataset.packet = '';
+  page.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+  await new Promise<void>((done) => { page.onload = () => done(); page.srcdoc = packetHtml(packet); document.querySelector('[data-packet]')?.remove(); document.body.append(page); });
+  // Browsers name the file after the page it is printed from.
+  document.title = name;
+  try { page.contentWindow!.focus(); page.contentWindow!.print(); } finally { document.title = title; }
 }

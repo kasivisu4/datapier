@@ -12,7 +12,7 @@ import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
 import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
-import { answerQuestion, answersToGive, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, showReply, useFlagList } from '../app/governance';
+import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, setFourEyes, showReply, useFlagList } from '../app/governance';
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
 import { MAX_SILVER } from '../core/silver';
 import { serverUrl } from '../core/clickhouse';
@@ -1349,6 +1349,13 @@ const people = {
     args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
     run: ({ name }) => createWorkspace(name),
   }),
+  'people.requireOtherReviewer': defineTool<{ on: boolean }, ToolContext>({
+    id: 'people.requireOtherReviewer', group: 'people', effect: 'meaning', model: false, needs: 'workspace.settings',
+    keywords: ['four eyes', 'require a different reviewer', 'approve their own'],
+    summary: 'Require that whoever approves a draft neither submitted it nor changed it, Owners too, or let people approve their own.',
+    args: () => s.object({ on: s.bool() }),
+    run: ({ on }) => setFourEyes(on),
+  }),
   'people.deleteWorkspace': defineTool<{ name: string }, ToolContext>({
     id: 'people.deleteWorkspace', group: 'people', effect: 'meaning', model: false, needs: 'workspace.delete',
     keywords: ['delete the workspace'],
@@ -1485,6 +1492,13 @@ const product = {
     summary: 'Say that you have read what is new in the published version that is open.',
     args: () => s.object({}) as never,
     run: () => markSeen(),
+  }),
+  'product.packet': defineTool<{ as: 'json' | 'pdf' }, ToolContext>({
+    id: 'product.packet', ...person, effect: 'read', needs: 'draft.create',
+    keywords: ['compliance packet', 'export the review', 'audit'],
+    summary: 'Save the review, flags, overrides and sign-off of the open version as one file: JSON, or a page to print as a PDF. It has no rows of the data.',
+    args: () => s.object({ as: s.oneOf(['json', 'pdf'] as const) }),
+    run: ({ as }) => exportPacket(as),
   }),
   'product.withdraw': defineTool<{ product: string; version: number }, ToolContext>({
     id: 'product.withdraw', ...person, effect: 'meaning', needs: 'version.withdraw',
