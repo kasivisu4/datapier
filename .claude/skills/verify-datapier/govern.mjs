@@ -100,6 +100,8 @@ export async function checkGovernance(app, driver) {
   await clickOn(page, 'the dashboard', `[...document.querySelectorAll('main button')].find((b) => b.innerText.startsWith('Loan book'))`);
   await until('who verified it', () => page.eval(`document.querySelector('[data-verified-by]')?.innerText.includes('Verified by')`), 25_000);
   must('its title says there is a known error', /Published with (a|\d+) known error/.test(await text('[data-verified-by]')));
+  // Takeaways above the foot arrive after their charts and push it down: a click made then lands beside it.
+  await until('the page to stop growing', () => page.eval(`new Promise((done) => { const at = () => document.querySelector('.reading').scrollHeight, was = at(); setTimeout(() => done(document.querySelectorAll('.mosaic-chart svg:not(.sketch)').length >= 4 && at() === was), 1000); })`), 25_000);
   await clickOn(page, 'the foot', `document.querySelector('[data-reading-foot] [data-trust]')`);
   await see('California is reported by another team.');
   await shot('10-override-note');
