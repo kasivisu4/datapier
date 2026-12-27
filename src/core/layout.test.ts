@@ -28,6 +28,12 @@ describe('Layout', () => {
     expect(ids(resolveTiles(emptyLayout(), ['a', 'b', 'c']))).toEqual(['a', 'b', 'c']);
   });
 
+  it('shows a pack chart that was left out only once it is stored', () => {
+    expect(ids(resolveTiles(emptyLayout(), ['a', 'b', 'c'], new Set(['b'])))).toEqual(['a', 'c']);
+    const stored: Layout = { ...emptyLayout(), tiles: [{ id: 'b', source: { kind: 'brief', chartId: 'b' }, patch: {} }] };
+    expect(ids(resolveTiles(stored, ['b', 'c'], new Set(['b', 'c'])))).toEqual(['b']);
+  });
+
   it('stores what you change and keeps the rest in place', () => {
     const tiles = resolveTiles(emptyLayout(), ['a', 'b', 'c']);
     const l = reduceLayout(emptyLayout(), { type: 'spec', tile: 'b', patch: { scales: { value: { type: 'log' } } } }, tiles);

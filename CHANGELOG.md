@@ -67,6 +67,13 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Fixed
 
+- **Settings** says **Model: none connected** under **Where your data goes** when there is none, not the address it looked at.
+- An answer pinned to the dashboard says **Filtered** and by what while the dashboard's filters narrow it, in Brief too.
+- **"Failed to fetch" says what to try.** When DataPier's site can't reach a model server on your own computer, the model settings now say where Chrome lets you allow it (**Local network** or **Apps on device**), and that Chrome managed by a company may block it altogether.
+- **Charts of a rate.** "A bar chart comparing churn rate by plan tier" works: the average of a true/false column is how often it is true, as a percent, and its total is how many are true. Rows where it isn't known are left out. Both are in a chart's options too. For a ratio no column holds, a model or an agent can give `chart.create` `sql` instead of `spec`. When a chart can't be drawn, the reason is in plainer words.
+- **Brief's questions and answers are its own.** They no longer show what was asked in Explore, nor does the model see it. "Break that down by region" is about the last answer in Brief, and keeps its number. What an AI agent does still shows in both.
+- **A question in Brief no longer filters the whole dashboard.** The rows it names narrow only its answer, which says **Only in this answer**. Asked to filter the dashboard itself, DataPier says it changes every chart and number, and waits for your click.
+- **A chart left out of a Data Product stays out.** Charts unticked in **Promote**, and charts that need a column that was left out, came back when the draft was opened, in Build and in Brief. The review then listed charts the draft doesn't have, so **Submit for review** always said "the review isn't of what is in the draft". Drafts that were stuck on this can be submitted now.
 - Build, Brief and the line on trust count the same assumed definitions. Before, each left out some that another counted.
 - A published version says Published in Build, never Draft, and nothing in it can be changed until you click **Edit in a new version**.
 - Promote no longer says your data goes to Supabase in a copy of DataPier that isn't connected to one. There, the draft stays in the tab.

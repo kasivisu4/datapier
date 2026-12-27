@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { connectModel, useApp } from '../app/store';
 import { PRESETS, trustOf } from '../llm/client';
-import { classifyEndpoint } from '../core/privacy';
+import { classifyEndpoint, loopbackHint } from '../core/privacy';
 import { Button, cx, Tag } from './primitives';
 
 export function ModelPill() {
@@ -31,6 +31,7 @@ export function Settings() {
   useEffect(() => setDraft(llm), [llm, open]);
   if (!open) return null;
   const trust = classifyEndpoint(draft.baseUrl);
+  const hint = status === 'offline' ? loopbackHint(error, location.origin, llm.baseUrl) : null;
   const close = () => useApp.setState({ settingsOpen: false });
 
   return (
@@ -86,6 +87,7 @@ export function Settings() {
           <div className="mt-3 rounded-md bg-warn-soft p-2.5 text-[11px] text-warn">
             <p>Could not reach the server{error ? `: ${error}` : '.'}</p>
             <p className="mt-1">LM Studio: <code>lms server start --cors</code> · Ollama: <code>ollama serve</code> (allows localhost by default)</p>
+            {hint && <p data-loopback-hint className="mt-1">{hint}</p>}
           </div>
         )}
       </div>

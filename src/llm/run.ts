@@ -199,7 +199,10 @@ function stateText(target: string | undefined, loaded: string[], share: boolean,
 /** The whole dashboard in words, for an agent that can't see it: what a run's prompt says, with every part in it. */
 export const describeDashboard = (share: boolean) => [`File: ${useApp.getState().fileName}`, stateText(undefined, RUN_TOOLS().map((t) => t.id), share), CHART_SHEET].join('\n');
 
-function fixedText(): string {
+/** Someone reading in Brief gets an answer. What the whole dashboard shows is theirs to change, never a side effect of it. */
+const IN_BRIEF = '- The person is reading this dashboard in Brief. Rows a prompt names ("for web orders only", "in the north") go in the filter of answer.show\'s spec, so that only the answer is narrowed. Never narrow the dashboard for a question. If the prompt asks to filter the dashboard itself, call filter.set once: DataPier then asks the person.';
+
+function fixedText(reading: boolean): string {
   return [
     'You change and explain a data dashboard by calling tools.',
     'Reply only with JSON: {"calls": [{"tool": id, "args": {...}}], "done": true|false, "message": text, "next": [text]}.',
@@ -213,7 +216,7 @@ function fixedText(): string {
     '- If chart.update says a spec does not fit the data, it says how to fix it: fix the spec and try again.',
     '- When values are close together and hard to tell apart, change the mark to "point" (a dot plot), or set relative: "average" on the value. A log scale only helps when a few values are far larger than the rest; it never helps close values.',
     '- Not built yet, so say so if asked: changing an axis range, splitting values like "a,b" into separate categories.',
-    '- To narrow the rows shown ("filter out", "only", "without", "since 2024"), use filter.set: on "dashboard" for every chart, or on one chart. Write values exactly as the column\'s values are listed. To undo filters, filter.clear. Never use top, color or a new chart to narrow rows: that is what a filter is for.',
+    reading ? IN_BRIEF : '- To narrow the rows shown ("filter out", "only", "without", "since 2024"), use filter.set: on "dashboard" for every chart, or on one chart. Write values exactly as the column\'s values are listed. To undo filters, filter.clear. Never use top, color or a new chart to narrow rows: that is what a filter is for.',
     `- To answer a question about the data, call answer.show with spec, a Chart spec with the filters the question names: it shows the person the result. Give it sql instead, one ${databaseName()} SELECT over the view "${pack().viewName}", only when a spec can't say it. data.query is only for checking something yourself; its result is never shown.`,
     '- Answers and queries read only the rows the dashboard filters keep: don\'t repeat those filters. When a result says filtered, say so in your message.',
     '- After answering, state the answer itself in your message (the top names or numbers), copied from the result you were given, not just what you queried. Never state a number you have not seen in a result. Start with the finding, not with "I answered", and don\'t describe the chart: the person sees it.',
@@ -234,6 +237,7 @@ const SPEC_SHEET = [
   'A channel names exactly one of role (follows the Brief), field (a column) or measure (a governed number),',
   '  plus optional aggregate (count|sum|mean|median|min|max|distinct), time (year|quarter|month|week|day), sort (value|label), top (N; 0 = all), label.',
   'bar: one category (no aggregate) and one value (a measure, or a field with an aggregate); category on y gives sideways bars.',
+  'A rate ("return rate") is the mean of its true/false column: {field: "returned", aggregate: "mean"}, shown as a percent. A ratio no column or measure holds, such as one total over another, needs sql instead of spec.',
   'point: a dot plot of the same: an axis zoomed to the data and a line at the overall value. Best when values sit close together.',
   'relative: "average" on a value shows each category\'s difference from the overall value, or from the average per category for sums and counts (bars around zero).',
   'share: "total" on a count or sum shows each category as a percent of the total: use it for "what share" or "what percent of", over every category, never a plain count.',
@@ -308,7 +312,7 @@ function stepSchema(loaded: string[], wordsOnly: boolean) {
 
 /** Pin the newest use to the end; drop the least recently used past the limit, never ones used this step. */
 function load(loaded: string[], ids: string[], keep: ReadonlySet<string> = new Set()): string[] {
-  let next = [...loaded.filter((id) => !ids.includes(id)), ...ids];
+  let next = [...loaded.filter((id) => !ids.includes(id)), ...ids.filter((id, i) => ids.lastIndexOf(id) === i)];
   while (next.length > LIMITS.loaded) {
     const drop = next.findIndex((id) => !keep.has(id));
     if (drop < 0) break;
@@ -336,6 +340,8 @@ export async function runModel(
   onMessage?: (soFar: string) => void,
   /** The person pressed Stop: throws before anything else is asked or changed. */
   signal?: AbortSignal,
+  /** Asked in Brief. */
+  reading = false,
 ): Promise<RunOutcome> {
   const share = trustOf(s) === 'local' || s.shareValues;
   const index = toolIndex();
@@ -346,7 +352,7 @@ export async function runModel(
   if (found.includes('answer.show') && !found.includes('answer.forecast')) found.push('answer.forecast');
   // Nor does every question sound like one the data can answer ("is it rising?" finds only the forecast), so a question
   // always has the Tool that answers from the data. Last, so it is the last to be unloaded.
-  let loaded = load([], [...found, ...scoped, ...(asksOnly(text) ? ['answer.show'] : [])]);
+  let loaded = load([], [...found, ...scoped, ...(reading || asksOnly(text) ? ['answer.show'] : [])]);
   const history: { step: number; calls: RunCall[] }[] = [];
   const all: RunCall[] = [];
   /** Whether the model already had a step to read query results; once is enough. */
@@ -363,7 +369,7 @@ export async function runModel(
 
   for (let step = 1; step <= LIMITS.steps; step++) {
     signal?.throwIfAborted();
-    const fixed = fixedText();
+    const fixed = fixedText(reading);
     let { tools, names } = toolsText(loaded);
     // Over budget: unload the least recently used schemas first.
     while (approxTokens(tools) > BUDGET.tools && loaded.length > 2) {

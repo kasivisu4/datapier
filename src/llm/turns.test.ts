@@ -24,6 +24,13 @@ describe('Earlier turns', () => {
     expect(text).toContain('prompt 39');
     expect(text).not.toContain('prompt 0 ');
   });
+  it('keeps the last turn however long it is: its question and what it showed', () => {
+    const text = earlierText([{ prompt: 'older', reply: 'ok' }, { prompt: 'How does MRR split by plan?', reply: `${'word '.repeat(900)}Showed {"field":"mrr"}.` }]);
+    expect(text).toContain('Person: How does MRR split by plan?');
+    expect(text).toContain('Showed {"field":"mrr"}.');
+    expect(text).not.toContain('older\n');
+    expect(text.length).toBeLessThanOrEqual(350 * 4);
+  });
 });
 
 describe('A measure selected as a column', () => {

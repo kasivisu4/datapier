@@ -26,6 +26,8 @@ import { SOURCE_WIDTH, sourcePlace } from './sourcePlace';
 import type { BriefField } from '../core/types';
 
 const HOW: Record<Aggregate, string> = { mean: 'Average', sum: 'Total', median: 'Median', min: 'Lowest', max: 'Highest', count: 'Filled-in rows', distinct: 'Different values' };
+/** For a true/false column these two mean something plainer. */
+const how = (a: Aggregate, f?: FieldInfo) => (f?.bool && a === 'mean' ? 'Percent that are true' : f?.bool && a === 'sum' ? 'How many are true' : HOW[a]);
 const KINDS: [FieldInfo['type'][], string][] = [[['category', 'flag'], 'Categories'], [['time'], 'Dates'], [['number'], 'Numbers'], [['id'], 'Nearly all different']];
 const FIELD = 'h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-ink outline-none focus:border-select';
 
@@ -411,7 +413,7 @@ function ColorColumn({ spec, ctx, change, plotted }: { spec: ChartSpec; ctx: Edi
     <Row label={name} strong>
       {shaded && column && (
         <select aria-label="Color: how to combine" className={FIELD} value={channel!.aggregate} onChange={(e) => change(withValue(spec, 'color', { column, aggregate: e.target.value as Aggregate }, ctx))}>
-          {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{HOW[a]}</option>)}
+          {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{how(a, ctx.fields[column])}</option>)}
         </select>
       )}
       <select aria-label={name} title={`Columns with up to ${MAX_COLORS} values${canShade(spec.mark) ? ', or a number' : ''}`} className={cx(FIELD, 'flex-1')} value={current} onChange={(e) => pick(e.target.value)}>
@@ -547,7 +549,7 @@ function ValueRow({ name, channel, ctx, pick }: { name: string; channel: Channel
     <Row label={name} strong>
       {column && (
         <select aria-label={`${name}: how to combine`} className={FIELD} value={channel.aggregate} onChange={(e) => pick({ column, aggregate: e.target.value as Aggregate })}>
-          {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{HOW[a]}</option>)}
+          {aggregatesFor(ctx.fields[column]).map((a) => <option key={a} value={a}>{how(a, ctx.fields[column])}</option>)}
         </select>
       )}
       <select aria-label={name} className={cx(FIELD, 'flex-1')} value={column ? `c:${column}` : `m:${refName(channel)}`} onChange={(e) => choose(e.target.value)}>

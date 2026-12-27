@@ -8,7 +8,7 @@ import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, ty
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
-import { andWhere, checkFilter, describeFilter, filterColumn, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
+import { andWhere, checkFilter, filterColumn, filterSays, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
 import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
 import { compile, compileQuery, compileQuestion } from '../spec/compile';
@@ -85,7 +85,10 @@ export interface TileData {
 /** A pinned answer's Tile id, so the answer can tell whether it is still on the dashboard. */
 export const answerTileId = (answerId: string) => `answer_${answerId}`;
 
-export type ChatItem =
+/** Brief and Explore each have a conversation of their own. */
+export type Talk = 'explore' | 'brief';
+/** `talk` is set on what belongs to Brief; without it, an item is Explore's. */
+export type ChatItem = { talk?: 'brief' } & (
   /** `undone`: the change this message reported was reverted with Undo. */
   | { kind: 'note'; id: string; text: string; undone?: boolean }
   | { kind: 'user'; id: string; text: string }
@@ -95,7 +98,24 @@ export type ChatItem =
   /** A prompt rule understood the request but more than one Tile fits. `chosen` is set once answered. */
   | { kind: 'choice'; id: string; text: string; understood: string[]; options: { label: string; calls: { tool: string; args: Record<string, unknown> }[] }[]; chosen?: string }
   /** A file an MCP agent opened from a link, or asks to open in place of this one. */
-  | { kind: 'open'; id: string; by: string; link: string; /** For a Hugging Face dataset: which part. */ part?: string; name: string; from: string; status: 'waiting' | 'opened' | 'declined' | 'failed'; problem?: string };
+  | { kind: 'open'; id: string; by: string; link: string; /** For a Hugging Face dataset: which part. */ part?: string; name: string; from: string; status: 'waiting' | 'opened' | 'declined' | 'failed'; problem?: string });
+
+/** What shows in one conversation. What an AI agent did or asks for shows in both, so it is never missed. */
+export const inTalk = (chat: ChatItem[], talk: Talk) => chat.filter((c) => (c.kind === 'run' && c.by) || c.kind === 'open' || (c.talk ?? 'explore') === talk);
+export const useTalk = (talk: Talk): ChatItem[] => {
+  const chat = useApp((s) => s.chat);
+  return useMemo(() => inTalk(chat, talk), [chat, talk]);
+};
+/** The conversation of the prompt being worked on, which stays its own when the person goes elsewhere. */
+let running: Talk | null = null;
+export async function talkingIn<T>(talk: Talk, work: () => Promise<T>): Promise<T> {
+  running = talk;
+  try { return await work(); } finally { running = null; }
+}
+/** One prompt is worked on at a time, in either conversation. */
+export const isWorking = (s: Pick<State, 'chat'>) => s.chat.some((c) => c.kind === 'run' && c.status === 'running');
+export const talkHere = (): Talk => (get().workspace === 'brief' ? 'brief' : 'explore');
+const said = <T extends ChatItem>(item: T, talk: Talk): T => (talk === 'brief' ? { ...item, talk } : item);
 
 /** One change in a Proposal: a Tool call the model made, and what it would change. */
 export interface ProposalItem {
@@ -106,7 +126,7 @@ export interface ProposalItem {
   headline?: { metric: string; unit: string; before: number; after: number } | null;
 }
 
-export const addChat = (item: ChatItem) => set((s) => ({ chat: [...s.chat, item] }));
+export const addChat = (item: ChatItem, talk: Talk = 'explore') => set((s) => ({ chat: [...s.chat, said(item, talk)] }));
 export const updateChat = (id: string, patch: Partial<ChatItem>) =>
   set((s) => ({ chat: s.chat.map((c) => (c.id === id ? ({ ...c, ...patch } as ChatItem) : c)) }));
 /** Lets a person stop what a model is working on. One thing runs at a time. */
@@ -257,18 +277,35 @@ if (import.meta.hot) {
 
 const set = useApp.setState;
 const get = useApp.getState;
-export const note = (text: string) => set((s) => ({ chat: [...s.chat, { kind: 'note', id: uid(), text }] }));
+export const note = (text: string, talk?: Talk) => addChat({ kind: 'note', id: uid(), text }, talk);
 
 export const brief = () => get().history.present.brief;
+const NONE: ReadonlySet<string> = new Set();
+const leftOutOf = new WeakMap<OpenProduct['at'], ReadonlySet<string>>();
+/**
+ * The pack's charts the open Data Product was made without: its own definitions build them, and it doesn't list
+ * them. They stay out, or the draft on screen would never be the draft that is stored.
+ */
+function leftOut({ product, profile, packId }: Pick<State, 'product' | 'profile' | 'packId'>): ReadonlySet<string> {
+  if (!product || !profile || product.at.metadata.made.pack.id !== packId) return NONE;
+  let out = leftOutOf.get(product.at);
+  if (!out) {
+    const { metadata: m } = product.at, listed = new Set(m.layout.tiles.map((t) => t.id)), from = packById(packId);
+    out = new Set(from.charts(briefFrom(m, from, profile)).map((c) => c.id).filter((id) => !listed.has(id)));
+    leftOutOf.set(product.at, out);
+  }
+  return out;
+}
+
 /** The Tiles a Doc shows: its Layout over the charts the pack builds from its Brief. */
-const resolveDoc = (doc: Doc): Tile[] => resolveTiles(doc.layout, pack().charts(doc.brief).map((c) => c.id));
+const resolveDoc = (doc: Doc): Tile[] => resolveTiles(doc.layout, pack().charts(doc.brief).map((c) => c.id), leftOut(get()));
 export const tiles = () => resolveDoc(get().history.present);
 /** React hook for the Tiles the dashboard shows. */
 export const useTiles = (): Tile[] => {
   const doc = useApp((s) => s.history.present);
-  const packId = useApp((s) => s.packId);
+  const packId = useApp((s) => s.packId), product = useApp((s) => s.product);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => resolveDoc(doc), [doc, packId]);
+  return useMemo(() => resolveDoc(doc), [doc, packId, product]);
 };
 export const pack = (): DomainPack => packById(get().packId);
 /** React hook for the Domain pack in use. */
@@ -888,7 +925,7 @@ export function narrowing(except?: string): { where: string; says: string[] } {
   const { fit, where } = usableFilters(get().history.present.layout.filters);
   const zooms = zoomsOf(tiles().filter((t) => t.id !== except).map((t) => ({ id: t.id, spec: tileSpec(t) })), { brief: b, fields: fieldTypes() });
   const fields = fieldTypes();
-  const says = fit.map((f) => describeFilter(f, ('role' in f ? b.fields[f.role]?.label : undefined) ?? filterColumn(f, b), fields[filterColumn(f, b)]?.grain === 'year' ? 'year' : 'grouped'));
+  const says = fit.map((f) => filterSays(f, b, fields));
   return { where: zooms.reduce((w, z) => andWhere(w, z.where), where), says: [...says, ...zooms.map((z) => z.name)] };
 }
 
@@ -1054,10 +1091,10 @@ export async function runChecks() {
 export async function ask(question: string, opts: { noClarify?: boolean; echo?: boolean } = {}) {
   const id = uid();
   const answer: Answer = { id, question, status: 'thinking' };
-  set((s) => ({
-    answers: { ...s.answers, [id]: answer },
-    chat: [...s.chat, ...(opts.echo === false ? [] : [{ kind: 'user' as const, id: uid(), text: question }]), { kind: 'answer', id: uid(), answerId: id }],
-  }));
+  const talk = talkHere();
+  if (opts.echo !== false) addChat({ kind: 'user', id: uid(), text: question }, talk);
+  set((s) => ({ answers: { ...s.answers, [id]: answer } }));
+  addChat({ kind: 'answer', id: uid(), answerId: id }, talk);
   const update = (patch: Partial<Answer>) => set((s) => ({ answers: { ...s.answers, [id]: { ...s.answers[id], ...patch } } }));
 
   if (get().product) return update({ status: 'error', error: 'On a Data Product, ask in the box: this kind of answer is written as SQL.' });
@@ -1106,7 +1143,7 @@ function finishAnswer(plan: AnswerPlan, b: ReturnType<typeof brief>, run: { rows
 export const compileContext = (view = pack().viewName) => ({ brief: brief(), measures: pack().measures(brief()), fields: fieldTypes(), view });
 
 /** Show the answer to a question as a temporary card in the chat, from its spec, or from SQL where a spec can't say it. Throws if it can't run. */
-export async function showAnswer(question: string, title: string, explanation: string, asks: { spec: QuestionChart } | { sql: string; chart: ChartKind }, how: { keptAs?: string; /** Kept out of the conversation. */ quiet?: boolean } = {}) {
+export async function showAnswer(question: string, title: string, explanation: string, asks: { spec: QuestionChart } | { sql: string; chart: ChartKind }, how: { keptAs?: string; /** Kept out of the conversation. */ quiet?: boolean; talk?: Talk } = {}) {
   const spec: QuestionSpec | undefined = 'spec' in asks ? { question, title, chart: asks.spec, explanation } : undefined;
   const made = spec ? compileQuestion(spec.chart, compileContext(), pack().viewName) : null;
   if (made && !made.ok) throw new Error(made.error);
@@ -1117,7 +1154,8 @@ export async function showAnswer(question: string, title: string, explanation: s
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart, uses: [], explanation, clarify_question: '', options: [] };
   const answer = { id, question, ...(spec ? { spec } : {}), ...finishAnswer(plan, brief(), run), filtered: scope.filtered, ...(how.keptAs ? { keptAs: how.keptAs } : {}), ...(get().product ? { brief: brief() } : {}) } as Answer;
-  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: how.quiet ? s.chat : [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
+  set((s) => ({ answers: { ...s.answers, [id]: answer } }));
+  if (!how.quiet) addChat({ kind: 'answer', id: uid(), answerId: id }, how.talk ?? running ?? talkHere());
   return { answer: id, rows: run.rows.length, columns: run.columns, ...(scope.filtered ? { filtered: scope.filtered } : {}) };
 }
 
@@ -1136,12 +1174,26 @@ export async function pinAnswer(answerId: string) {
   });
 }
 
+/** Add a chart of what one SELECT returns, for a number no spec can say. It follows the dashboard's filters, as an answer does. Returns its id. */
+export async function addSqlChart(title: string, sql: string, chart: ChartKind): Promise<{ id: string; rows: number }> {
+  const scope = answerScope(sql), run = await guardedQuery(sql, readableTables(), `Chart: ${title}`, 1000, scope.wrap);
+  if (!run.ok) throw new Error(run.blocked ? `Blocked: ${run.reason}` : `The SQL did not run: ${run.reason}`);
+  const drawn = run.columns.some((c) => run.rows.some((r) => typeof r[c] === 'number'));
+  if (!run.rows.length) throw new Error('The SQL returned no rows, so there is nothing to draw.');
+  if ((chart === 'bar' || chart === 'line') && (run.columns.length < 2 || !drawn)) throw new Error(`A ${chart} chart needs two columns from the SQL: first what to group by, then the number.`);
+  const id = `chart_${uid()}`;
+  set((s) => ({ tileData: { ...s.tileData, [id]: { rows: run.rows, columns: run.columns, sql, where: scope.where } } }));
+  await editLayout({ type: 'add', tile: { id, source: { kind: 'answer', sql, question: title, uses: fieldsUsedBy(sql, brief(), pack()) }, patch: { title, mark: chart } } });
+  return { id, rows: run.rows.length };
+}
+
 /** Show a prediction as a card in the chat. `sql` is what read the past values. */
 export function showForecast(question: string, { title, sql, explanation, forecast, filtered }: { title: string; sql: string; explanation: string; forecast: Forecast; filtered?: Answer['filtered'] }): string {
   const id = uid();
   const plan: AnswerPlan = { kind: 'sql', title, sql, chart: 'line', uses: [], explanation, clarify_question: '', options: [] };
   const answer = { id, question, ...finishAnswer(plan, brief(), { rows: [], columns: [] }), filtered, forecast } as Answer;
-  set((s) => ({ answers: { ...s.answers, [id]: answer }, chat: [...s.chat, { kind: 'answer', id: uid(), answerId: id }] }));
+  set((s) => ({ answers: { ...s.answers, [id]: answer } }));
+  addChat({ kind: 'answer', id: uid(), answerId: id }, running ?? talkHere());
   return id;
 }
 

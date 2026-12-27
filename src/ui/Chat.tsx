@@ -1,7 +1,8 @@
 // The conversation: each kind of item, shown compact above the prompt bar or in full in the history drawer.
+import { filterSays } from '../core/filter';
 import { readable } from '../core/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { answerTileId, ask, useApp, usePack, useTiles, type Answer, type ChatItem } from '../app/store';
+import { answerTileId, ask, brief as currentBrief, fieldTypes, useApp, usePack, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
 import type { Row } from '../engine/duckdb';
 import { maturingNote } from '../core/maturing';
 import { run } from '../tools';
@@ -58,7 +59,7 @@ const repliedTo = (chat: ChatItem[], i: number) => {
 /** The whole conversation, on demand: a panel that slides over the right edge. */
 export function HistoryDrawer() {
   const open = useApp((s) => s.historyOpen);
-  const chat = useApp((s) => s.chat);
+  const chat = useTalk('explore');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) end.current?.scrollIntoView({ block: 'end' });
@@ -126,6 +127,21 @@ function QuestionCard({ field: f, n }: { field: BriefField; n: number }) {
   );
 }
 
+/** Which rows an answer read: the ones its question named, which narrow nothing else, and the dashboard's own filters. */
+export function AnswerRows({ answer: a, className }: { answer: Answer; className?: string }) {
+  const own = a.spec?.chart.filter ?? [];
+  return (
+    <>
+      {own.length > 0 && <p data-own-filter className={cx(className, 'text-ink-2')} title="Only this answer is narrowed. The dashboard shows what it did before.">Only in this answer: {own.map((f) => filterSays(f, a.brief ?? currentBrief(), fieldTypes())).join('; ')}</p>}
+      {a.filtered && (
+        <p className={cx(className, a.filtered.applied ? 'text-ink-2' : 'text-warn')} title={a.filtered.applied ? 'The dashboard filters applied to this answer. Open in SQL runs without them.' : 'This SQL reads the raw table, which filters do not reach.'}>
+          {a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** An answer over the dashboard: what it says, its chart, how far to trust it, and keeping it. The rest is in the conversation. */
 function CompactAnswer({ answer: a, said }: { answer: Answer; said: boolean }) {
   const [ref, width] = useWidth<HTMLDivElement>(700);
@@ -142,7 +158,7 @@ function CompactAnswer({ answer: a, said }: { answer: Answer; said: boolean }) {
       <div ref={ref}>{a.forecast ? <ForecastChart forecast={a.forecast} height={130} /> : <AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} width={width} height={150} />}</div>
       {a.forecast && <p className="text-[12px] text-muted">{a.forecast.test}</p>}
       {!a.forecast && <Maturing sql={plan.sql} rows={a.rows} columns={a.columns} />}
-      {a.filtered && <p className={cx('text-[12px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')}>{a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}</p>}
+      <AnswerRows answer={a} className="text-[12px]" />
       <p className="text-[12px] text-muted" title={assumed.map((u) => `${u.label}: ${u.value}`).join('\n') || undefined}><span className="font-medium text-warn">Draft — not verified</span>{assumed.length > 0 && ` · ${assumed.length} assumed ${assumed.length === 1 ? 'definition' : 'definitions'}`}</p>
       {showSql && <AnswerSource spec={a.spec} sql={plan.sql} />}
       <div className="flex items-center justify-between pt-1">
@@ -196,11 +212,7 @@ function AnswerCard({ answer: a, compact = false, said = false }: { answer: Answ
         <div className="text-[13px] font-medium">{plan.title || a.question}</div>
         {a.forecast ? <span className="h-4.5 shrink-0 rounded border border-dashed border-ink px-1.5 text-[11px] font-medium leading-4 text-ink">Predicted</span> : <Tag tone={pinned ? 'accent' : 'warn'}>{pinned ? 'Pinned' : 'Temporary'}</Tag>}
       </div>
-      {a.filtered && (
-        <p className={cx('mt-1 text-[11px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')} title={a.filtered.applied ? 'The dashboard filters applied to this answer. Open in SQL runs without them.' : 'This SQL reads the raw table, which filters do not reach.'}>
-          {a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}
-        </p>
-      )}
+      <AnswerRows answer={a} className="mt-1 text-[11px]" />
       <div className="mt-2">{a.forecast ? <ForecastChart forecast={a.forecast} height={compact ? 130 : 170} /> : <AutoChart rows={a.rows!} columns={a.columns!} kind={plan.chart} height={compact ? 110 : 150} />}</div>
       {(!said || a.forecast) && plan.explanation && <p className="mt-1 text-xs text-ink-2">{plan.explanation}</p>}
       {a.forecast && <p className="mt-1 text-[11px] text-muted">{a.forecast.test}</p>}

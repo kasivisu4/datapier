@@ -126,12 +126,12 @@ describe('What a pick means', () => {
     expect(rows(sets.generic, at(line, withGrain(line, 'x', 'day', ctx)))).toHaveLength(6);
   });
 
-  it('offers no maths on text or yes/no columns, but does on 0 and 1', () => {
+  it('offers no maths on text, how often it is true on a true/false column, and all of it on 0 and 1', () => {
     const { ctx } = sets.generic;
-    expect(aggregatesFor(ctx.fields.Final)).toEqual(['count', 'distinct']);
+    expect(aggregatesFor(ctx.fields.Final)).toEqual(['count', 'sum', 'mean', 'distinct']);
     expect(aggregatesFor(ctx.fields.Country)).toEqual(['count', 'distinct']);
     expect(aggregatesFor(ctx.fields.Island)).toContain('mean');
-    const out = compile({ mark: 'bar', x: { field: 'Country' }, y: { field: 'Final', aggregate: 'mean' } }, ctx);
+    const out = compile({ mark: 'bar', x: { field: 'Country' }, y: { field: 'Continent', aggregate: 'mean' } }, ctx);
     expect(out).toMatchObject({ ok: false, error: expect.stringContaining("can't be averaged") });
   });
 

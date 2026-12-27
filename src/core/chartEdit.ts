@@ -88,7 +88,7 @@ export function columnsFor(slot: 'dim' | 'value' | 'color', mark: Mark, ctx: Edi
 }
 
 /** The ways a column's values can combine into one number. */
-export const aggregatesFor = (f?: FieldInfo): readonly Aggregate[] => (isNumeric(f) ? AGGREGATES : ['count', 'distinct']);
+export const aggregatesFor = (f?: FieldInfo): readonly Aggregate[] => (isNumeric(f) ? AGGREGATES : f?.bool ? ['count', 'sum', 'mean', 'distinct'] : ['count', 'distinct']);
 
 /** A Brief role with a column the test accepts, so a chart made by hand still follows the Brief. */
 function roleWith(test: (f: FieldInfo) => boolean, ctx: EditContext): { role: string } | null {

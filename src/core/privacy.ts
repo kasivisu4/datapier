@@ -32,6 +32,19 @@ export function classifyEndpoint(url: string): Trust {
   return 'cloud';
 }
 
+/** This computer itself, and nothing else on its network. */
+const isLoopback = (url: string) => { try { return /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(new URL(url).hostname); } catch { return false; } };
+
+/**
+ * Why a site can fail to reach a server on the same computer that is running fine. Chrome asks before a website may,
+ * and a refusal looks to the page like a server that isn't there. Null when that can't be the reason.
+ */
+export function loopbackHint(error: string, page: string, server: string): string | null {
+  // "Failed to fetch" in Chrome, "NetworkError…" in Firefox, "Load failed" in Safari. A question left open times out.
+  if (!page.startsWith('https:') || !isLoopback(server) || !/failed to fetch|networkerror|load failed|timed? ?out/i.test(error)) return null;
+  return 'If the server is running, Chrome may be keeping this site from reaching your computer. Open the site settings from the icon at the left of the address bar, allow "Local network" or "Apps on device", and try again. Chrome managed by a company may block it altogether: then run DataPier on your own computer.';
+}
+
 /**
  * What a model may see about a dataset. Cloud models get column names and types
  * only, unless the user opted in to sharing values.

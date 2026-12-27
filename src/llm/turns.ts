@@ -93,15 +93,26 @@ export function sameCall(a: { tool: string; args: Record<string, unknown> }, b: 
   return sql(a.args) != null ? sql(a.args) === sql(b.args) : JSON.stringify(a.args) === JSON.stringify(b.args);
 }
 
-/** Earlier prompts in this conversation and what came of them, newest last, cut to fit. */
+const FOLLOW_UP = 'A prompt that only makes sense after the last answer ("break that down by …", "and for …?") is about that answer: keep its measure and its filters, and change only what the prompt says.';
+
+/**
+ * Earlier prompts in this conversation and what came of them, newest last, cut to fit. The last one always stays,
+ * without its middle if it is long: without it, "break that down" would be about something else on the dashboard.
+ */
 export function earlierText(turns: { prompt: string; reply: string }[], budget = EARLIER_BUDGET): string {
   const lines = turns.map((t) => `Person: ${t.prompt}\nYou: ${t.reply || '(no reply)'}`);
-  let text = lines.length ? `Earlier in this conversation (for context; act only on the new prompt):\n${lines.join('\n')}` : '';
+  if (!lines.length) return '';
+  const write = (left: string) => `Earlier in this conversation (${left}; act only on the new prompt). ${FOLLOW_UP}\n${lines.join('\n')}`;
+  let text = write('for context');
   while (approxTokens(text) > budget && lines.length > 1) {
     lines.shift();
-    text = `Earlier in this conversation (older left out; act only on the new prompt):\n${lines.join('\n')}`;
+    text = write('older left out');
   }
-  return approxTokens(text) > budget ? '' : text;
+  const over = text.length - budget * 4;
+  if (over <= 0) return text;
+  const [last] = lines, keep = Math.max(0, last.length - over - 5) / 2;
+  lines[0] = `${last.slice(0, Math.ceil(keep))} … ${last.slice(last.length - Math.floor(keep))}`;
+  return write('older left out');
 }
 
 /**

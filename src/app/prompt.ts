@@ -7,7 +7,8 @@ import { resolveLink } from '../core/dataLink';
 import { datasetOf } from '../core/hfDataset';
 import { optionLabel } from '../core/brief';
 import { runModel } from '../llm/run';
-import { TOOLS, ruleTiles, runById, runRuleCalls, shortWords, titleOf } from '../tools';
+import { trustOf } from '../llm/client';
+import { TOOLS, readFilter, ruleTiles, runById, runRuleCalls, shortWords, titleOf, type FilterArgs } from '../tools';
 import type { Doc, DocHistory, Edit } from '../core/edit';
 import { needsApproval, type Effect, type ToolResult } from '../core/tool';
 import { KPI_DETAILS } from '../core/kpis';
@@ -15,8 +16,8 @@ import { SETTINGS } from '../core/workspaces';
 import { PALETTES } from './theme';
 import { keptQuestion, showKept } from './products';
 import {
-  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, loadLink, newId, note, recordEdits, resetHistory, startWork, updateChat, useApp,
-  type ChatItem, type ProposalItem,
+  addChat, approveEdits, creditChange, headlineFor, historyNow, inOneStep, inTalk, loadLink, newId, note, recordEdits, resetHistory, startWork, talkHere, talkingIn, updateChat, useApp,
+  type Answer, type ChatItem, type ProposalItem, type Talk,
 } from './store';
 
 interface CallEdits {
@@ -46,30 +47,32 @@ const effectOf = (edits: Edit[]): Extract<Effect, 'view' | 'meaning'> => (edits.
 
 /** `target` is the Tile the prompt was typed on. */
 export async function prompt(text: string, target?: string) {
+  // Where it was typed: what comes of it goes there, wherever the person is by then.
+  const talk = talkHere();
   // Charts named with @ win over the chart the bar is aimed at: one mention aims the prompt at it.
   const m = parseMentions(text, ruleTiles());
   const aim = m.ids.length === 1 ? m.ids[0] : m.ids.length > 1 ? undefined : target;
-  addChat({ kind: 'user', id: newId(), text: aim && !m.ids.length ? `${text} (on "${titleOf(aim)}")` : text });
-  if (m.unknown.length) note(`I couldn't tell which chart ${m.unknown.map((u) => `@${u}`).join(', ')} means. Pick one from the list that appears after typing @.`);
+  addChat({ kind: 'user', id: newId(), text: aim && !m.ids.length ? `${text} (on "${titleOf(aim)}")` : text }, talk);
+  if (m.unknown.length) note(`I couldn't tell which chart ${m.unknown.map((u) => `@${u}`).join(', ')} means. Pick one from the list that appears after typing @.`, talk);
   // "Clear filters" needs no model: on a mentioned chart it clears that chart's, otherwise every filter.
   if (/^(please\s+)?(clear|remove|reset|drop)\s+(all\s+)?(the\s+)?filters?\.?$/i.test((m.bare || text).trim())) {
-    return runRuleCalls([{ tool: 'filter.clear', args: { on: m.ids.length === 1 ? m.ids[0] : 'all' } }], [m.ids.length === 1 ? 'clear this chart\'s filters' : 'clear every filter']);
+    return runRuleCalls([{ tool: 'filter.clear', args: { on: m.ids.length === 1 ? m.ids[0] : 'all' } }], [m.ids.length === 1 ? 'clear this chart\'s filters' : 'clear every filter'], talk);
   }
   // A question kept with a Data Product, word for word, has its answer already worked out.
   const kept = keptQuestion(text);
-  if (kept) return void await showKept(kept.id).catch((e: Error) => note(`That question can't be answered: ${e.message}`));
+  if (kept) return void await showKept(kept.id, talk).catch((e: Error) => note(`That question can't be answered: ${e.message}`, talk));
   // Fixed rules read the prompt without its mentions; several charts at once go to the model.
   const r = m.ids.length > 1 ? null : matchRules(m.bare || text, ruleTiles(), aim);
-  if (r?.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`);
-  if (r?.kind === 'calls') return runRuleCalls(r.calls, r.understood);
+  if (r?.kind === 'none') return note(`I understood: ${r.understood.join(' and ')}. ${r.reason}`, talk);
+  if (r?.kind === 'calls') return runRuleCalls(r.calls, r.understood, talk);
   if (r?.kind === 'choose') {
     return addChat({
       kind: 'choice', id: newId(), understood: r.understood,
       text: `Which chart should I ${r.understood.join(' and ')} on?`,
       options: [...r.options.map((o) => ({ label: o.title, calls: o.calls })), { label: 'All of them', calls: r.options.flatMap((o) => o.calls) }],
-    });
+    }, talk);
   }
-  return runPrompt(text, aim, m.ids.length > 1 ? m.ids : []);
+  return runPrompt(text, talk, aim, m.ids.length > 1 ? m.ids : []);
 }
 
 /** A plain description of one call, written against the Doc before the run. */
@@ -165,13 +168,23 @@ function describeCall(c: CallEdits, before: Doc): string {
   }
 }
 
+/** What an answer showed, as it was asked for, so that "break that down" keeps its number and its rows. Never the rows themselves. */
+function shownBy(a: Answer | undefined, share: boolean): string {
+  if (a?.status !== 'done') return 'Showed no answer.';
+  // Titles, filters and SQL can name values.
+  const { filter = [], ...chart } = a.spec?.chart ?? {};
+  if (!share) return `Showed an answer card${a.spec ? `: ${JSON.stringify(chart)}${filter.length ? ', for some of the rows (you may not see which)' : ''}` : ''}.`;
+  return `Showed the answer card "${a.plan?.title || a.question}": ${a.spec ? JSON.stringify({ filter, ...chart }) : a.plan?.sql}.`;
+}
+
 /**
- * The conversation so far as prompt → reply pairs, so "make it bigger" or "undo that, try dots" can lean
+ * One conversation so far as prompt → reply pairs, so "make it bigger" or "undo that, try dots" can lean
  * on what came before. The newest user line is the prompt being run, so it is left out. Replies are the
- * model's own messages and DataPier's notes: no rows, so nothing reaches the model it didn't already see.
+ * model's own messages, DataPier's notes and what each answer worked out: no rows, so nothing reaches the
+ * model it didn't already see.
  */
-function earlierTurns(limit = 6): { prompt: string; reply: string }[] {
-  const chat = useApp.getState().chat;
+export function earlierTurns(talk: Talk, share: boolean, limit = 6): { prompt: string; reply: string }[] {
+  const { chat: all, answers } = useApp.getState(), chat = inTalk(all, talk);
   const lastUser = chat.map((c) => c.kind).lastIndexOf('user');
   const turns: { prompt: string; reply: string }[] = [];
   chat.slice(0, lastUser).forEach((c) => {
@@ -183,7 +196,7 @@ function earlierTurns(limit = 6): { prompt: string; reply: string }[] {
       ? [(c.message ?? '').replace(/\s*Undo reverts it\.\s*/g, ' ').trim(), c.status === 'proposed' ? '(proposed, waiting for approval)' : c.status === 'discarded' ? '(the person discarded it)' : '',
         c.calls.length ? `[${[...new Set(c.calls.map((x) => x.tool + (x.ok ? '' : ' failed')))].join(', ')}]` : ''].filter(Boolean).join(' ')
       : c.kind === 'note' || c.kind === 'choice' ? c.text.replace(/\s*Undo reverts it\.\s*/g, ' ').trim()
-        : 'Showed an answer card.';
+        : shownBy(answers[c.answerId], share);
     // A reverted change must not read as in place: the model would build on it, or repeat it.
     const undone = (c.kind === 'run' || c.kind === 'note') && c.undone ? '(The person undid this: it is no longer on the dashboard.)' : '';
     t.reply = [t.reply, said, undone].filter(Boolean).join(' ');
@@ -241,19 +254,53 @@ async function settle(id: string, start: DocHistory, recorded: CallEdits[], mess
   return false;
 }
 
-const runPrompt = (text: string, target?: string, mentions: string[] = []) => inTurn(async () => {
-  const turns = earlierTurns();
+/** What changes which rows the whole dashboard shows. */
+const narrowsAll = (tool: string, args: Record<string, unknown>) =>
+  ((tool === 'filter.set' || tool === 'filter.clear') && (args.on === 'dashboard' || args.on === 'all')) || tool === 'chart.zoom';
+
+/**
+ * Asked in Brief, a prompt never narrows the whole dashboard by itself: every number someone is reading would change
+ * for the sake of one answer. What the model wanted to do is kept, and `offer` leaves it to the person.
+ */
+function readingOnly(exec: ReturnType<typeof recording>['exec'], talk: Talk) {
+  const wanted: { tool: string; args: Record<string, unknown> }[] = [];
+  return {
+    exec: async (tool: string, args: Record<string, unknown>): Promise<ToolResult> => {
+      if (!narrowsAll(tool, args)) return exec(tool, args);
+      if (tool === 'filter.set') {
+        const { col, missing } = await readFilter(args as unknown as FilterArgs).catch((e: Error) => ({ col: '', missing: [e.message] }));
+        if (missing.length) return { ok: false, error: col ? `"${col}" has no ${missing.map((v) => `"${v}"`).join(', ')}.` : missing[0] };
+      }
+      wanted.push({ tool, args });
+      return { ok: false, error: 'Nothing on the dashboard changed. For a question, call answer.show with these rows in the filter of its spec. If the prompt asks to change the dashboard itself, call nothing more: say that it changes every chart, and that they can choose it below.' };
+    },
+    /** Only when nothing answered the prompt: then the dashboard is what it was about. */
+    offer: (calls: { tool: string; ok: boolean }[], before: Doc) => {
+      if (!wanted.length || calls.some((c) => c.ok && c.tool.startsWith('answer.'))) return;
+      const does = wanted.map((c) => describeCall({ id: '', ...c, edits: [] }, before).replace(/^Filtered/, 'Filter').replace(/^Cleared/, 'Clear').replace(/^Zoomed/, 'Zoom'));
+      addChat({
+        kind: 'choice', id: newId(), understood: does.map((d) => d.replace(/^./, (x) => x.toLowerCase())),
+        text: 'This changes every chart and number on the dashboard, not only an answer.',
+        options: [{ label: does.join(', and '), calls: wanted }, { label: 'Leave the dashboard as it is', calls: [] }],
+      }, talk);
+    },
+  };
+}
+
+const runPrompt = (text: string, talk: Talk, target?: string, mentions: string[] = []) => inTurn(async () => {
   const { llm, llmStatus, mode } = useApp.getState();
+  const turns = earlierTurns(talk, trustOf(llm) === 'local' || llm.shareValues);
   if (llmStatus !== 'ok') {
-    if (useApp.getState().product) return note('Your own questions need a model. Connect one in Settings, under Model. The questions kept with this dashboard need none: they are under the box.');
-    return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.');
+    if (useApp.getState().product) return note('Your own questions need a model. Connect one in Settings, under Model. The questions kept with this dashboard need none: they are under the box.', talk);
+    return note('That needs a model. Connect LM Studio or Ollama in Model settings. Changes like "top 10" or "log scale" work without one.', talk);
   }
   const id = newId();
-  addChat({ kind: 'run', id, status: 'running', step: 0, calls: [] });
+  addChat({ kind: 'run', id, status: 'running', step: 0, calls: [] }, talk);
   const start = historyNow();
-  const { recorded, exec } = recording(), signal = startWork();
+  const { recorded, exec: does } = recording(), signal = startWork();
+  const brief = talk === 'brief' ? readingOnly(does, talk) : null, exec = brief?.exec ?? does;
   try {
-    const outcome = await inOneStep(() =>
+    const outcome = await talkingIn(talk, () => inOneStep(() =>
       runModel(llm, text, target, (step, calls) => updateChat(id, {
         step,
         calls: calls.map((c) => ({
@@ -262,10 +309,11 @@ const runPrompt = (text: string, target?: string, mentions: string[] = []) => in
           note: !c.ok ? c.result : c.result.startsWith('No change') ? 'no change: it was already like that' : '',
           sql: typeof c.args.sql === 'string' ? c.args.sql : undefined,
         })),
-      }), exec, mentions, turns, id, (soFar) => updateChat(id, { draft: soFar }), signal),
-    );
+      }), exec, mentions, turns, id, (soFar) => updateChat(id, { draft: soFar }), signal, !!brief),
+    ));
     updateChat(id, { draft: undefined, next: outcome.next, why: outcome.why });
     await settle(id, start, recorded, outcome.message);
+    brief?.offer(outcome.calls, start.present);
   } catch (e) {
     // Stopped: what it had changed so far is half a job, so it is put back. An answer already on screen stays.
     if (signal.aborted) {
@@ -372,5 +420,5 @@ export async function choose(itemId: string, label: string) {
   const option = item.options.find((o) => o.label === label);
   if (!option) return;
   updateChat(itemId, { chosen: label });
-  await runRuleCalls(option.calls, item.understood);
+  if (option.calls.length) await runRuleCalls(option.calls, item.understood, item.talk);
 }

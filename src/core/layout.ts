@@ -100,17 +100,19 @@ export const emptyLayout = (): Layout => ({ tiles: [] });
 
 /**
  * The Tiles to draw: stored Tiles in their order, plus every pack chart not stored yet, placed
- * after the pack chart that comes before it. A stored Tile whose chart the Brief no longer builds
- * is left out, but kept, so its settings come back if the chart does.
+ * after the nearest pack chart that comes before it. A stored Tile whose chart the Brief no longer builds
+ * is left out, but kept, so its settings come back if the chart does. `leftOut`: pack charts someone chose
+ * not to have, which only show if they are stored.
  */
-export function resolveTiles(layout: Layout, chartIds: readonly string[]): Tile[] {
+export function resolveTiles(layout: Layout, chartIds: readonly string[], leftOut?: ReadonlySet<string>): Tile[] {
   const live = new Set(chartIds);
   const out = layout.tiles.filter((t) => t.source.kind !== 'brief' || live.has(t.source.chartId));
   const placed = new Set(out.flatMap((t) => (t.source.kind === 'brief' ? [t.source.chartId] : [])));
   chartIds.forEach((chartId, i) => {
-    if (placed.has(chartId)) return;
+    if (placed.has(chartId) || leftOut?.has(chartId)) return;
     const tile: Tile = { id: chartId, source: { kind: 'brief', chartId }, patch: {} };
-    const prev = i === 0 ? -1 : out.findIndex((t) => t.source.kind === 'brief' && t.source.chartId === chartIds[i - 1]);
+    const before = chartIds.slice(0, i).findLast((id) => placed.has(id));
+    const prev = out.findIndex((t) => t.source.kind === 'brief' && t.source.chartId === before);
     out.splice(prev + 1, 0, tile);
     placed.add(chartId);
   });

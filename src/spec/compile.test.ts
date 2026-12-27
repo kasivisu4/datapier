@@ -62,7 +62,7 @@ describe('The compiler', () => {
     expect(error({ mark: 'histogram', x: { field: 'Domain' } }).error).toContain('Use mark "bar"');
     expect(error({ mark: 'line', x: { field: 'Domain' }, y: { measure: 'rows' } }).error).toContain('needs a date on x');
     expect(error({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Domain', aggregate: 'mean' } }).error).toContain("can't be averaged");
-    expect(error({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Citations' } }).error).toContain('one value');
+    expect(error({ mark: 'bar', x: { field: 'Domain' }, y: { field: 'Citations' } }).error).toMatch(/to group by, and a number.*use y: \{"field":"Citations","aggregate":"mean"\}/);
     expect(error({ mark: 'line', x: { field: 'Domain', time: 'month' }, y: { measure: 'rows' } }).error).toContain("isn't a date");
   });
 
@@ -188,7 +188,7 @@ describe('Close values', () => {
     expect(ok({ mark: 'bar', y: { field: 'Domain' }, x: { measure: 'total' }, color: { field: 'Open weights' } }).shape.overall?.per).toBe('Domain');
   });
   it('refuses relative on a category, and dot plots over dates', () => {
-    expect(error({ mark: 'point', x: { field: 'Domain', relative: 'average' }, y: { measure: 'rows' } }).error).toContain('relative works on a value');
+    expect(error({ mark: 'point', x: { field: 'Domain', relative: 'average' }, y: { measure: 'rows' } }).error).toContain('only a number can be compared');
     expect(error({ mark: 'point', x: { field: 'Publication date' }, y: { measure: 'rows' } }).error).toContain('Use mark "line"');
   });
 });

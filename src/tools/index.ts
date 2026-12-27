@@ -47,6 +47,8 @@ import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
   addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
   compileContext,
+  type Talk,
+  addSqlChart,
 } from '../app/store';
 
 export interface ToolContext {
@@ -942,13 +944,13 @@ const chart = {
       return { tile, zoomed: partName(step), ...(step.channel.time ? { by: step.channel.time } : {}) };
     },
   }),
-  'chart.create': defineTool<{ title: string; spec: ChartPatch & { mark: ChartSpec['mark'] } }, ToolContext>({
+  'chart.create': defineTool<{ title: string; spec?: ChartPatch & { mark: ChartSpec['mark'] }; sql?: string; chart?: 'line' | 'bar' | 'table' | 'number' }, ToolContext>({
     id: 'chart.create', group: 'chart', effect: 'view', model: true,
-    keywords: ['new chart', 'add a chart', 'another chart', 'create', 'also show', 'plot', 'chart of', 'breakdown'],
-    summary: 'Add a new chart to the dashboard from a Chart spec. Checked before it is added.',
+    keywords: ['new chart', 'add a chart', 'another chart', 'create', 'also show', 'plot', 'chart of', 'breakdown', 'comparing', 'rate', 'ratio', 'percentage'],
+    summary: 'Add a new chart to the dashboard from a Chart spec, or from sql when the number is a ratio no column or measure holds. Checked before it is added.',
     examples: [
       { prompt: 'add a chart of average price by category', args: { title: 'Average price by category', spec: { mark: 'bar', y: { role: 'category', top: 15 }, x: { field: 'price', aggregate: 'mean' } } } },
-      { prompt: 'add the total as a single number', args: { title: 'Total', spec: { mark: 'number', y: { measure: 'total' } } } },
+      { prompt: 'chart the return rate by region', args: { title: 'Return rate by region', spec: { mark: 'bar', x: { field: 'region' }, y: { field: 'returned', aggregate: 'mean' } } } },
     ],
     args: (() => s.object({
       title: s.string({ minLength: 1, maxLength: 80 }),
@@ -957,8 +959,17 @@ const chart = {
         x: channelSchema(), y: channelSchema(), color: channelSchema(),
         scales: scalesSchema(), look: lookSchema(),
       }, ['x', 'y', 'color', 'scales', 'look']),
-    })) as never,
-    run: async ({ title, spec: given }) => {
+      sql: s.string({ minLength: 1, description: `Instead of spec: one ${databaseName()} SELECT over the view. The first column is the group, the last the number. Write a rate as 100.0 * the ratio, so that it reads as a percent` }),
+      chart: s.oneOf(['line', 'bar', 'table', 'number'] as const, 'With sql: how to draw it'),
+    }, ['spec', 'sql', 'chart'])) as never,
+    run: async ({ title, spec: given, sql, chart: kind = 'bar' }) => {
+      if (!given === !sql) throw new Error('Give one of spec and sql: spec when a Chart spec can say it, else sql.');
+      if (sql) {
+        if (useApp.getState().product) throw new Error('A Data Product is open, and it can\'t hold a chart written as SQL. Give spec, not sql, or say that it can\'t be charted here.');
+        const made = await addSqlChart(title, sql, kind);
+        return { tile: made.id, shows: `${kind} drawn from the SQL`, rowCount: made.rows };
+      }
+      if (!given) return;
       checkRefs(given);
       const spec = { ...fromOldLook(given, () => logScales()), mark: given.mark };
       const full = applyPatch({ mark: spec.mark }, { ...spec, title });
@@ -1118,7 +1129,7 @@ async function checkFilterValues(col: string, values: string[]): Promise<{ found
 }
 
 /** One filter as a model or the page writes it: the column by any of its names, and every value as text. */
-interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
+export interface FilterArgs { column: string; keep?: string[]; drop?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only'; label?: string }
 
 const FILTER_KEYS = ['keep', 'drop', 'min', 'max', 'contains', 'missing', 'label'] as const;
 const filterArgs = () => ({
@@ -1132,7 +1143,7 @@ const filterArgs = () => ({
 });
 
 /** The Filter those arguments mean, checked against the data. `missing`: the values it named that the data doesn't have. */
-async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
+export async function readFilter({ column, keep, drop, min, max, contains, missing, label }: FilterArgs): Promise<{ filter: Filter; col: string; missing: string[] }> {
   const target = filterTarget(column);
   const col = filterColumn(target, currentBrief());
   const type = fieldTypes()[col]?.type;
@@ -1590,10 +1601,10 @@ export const titleOf = (id: string) => {
 export const shortWords = (text: string) => { const w = plainWords(text); return w.length > 40 ? `${w.slice(0, 39).trimEnd()}…` : w; };
 
 /** Run a prompt rule's calls as one undo step, then say in the chat what changed. */
-export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
+export async function runRuleCalls(calls: RuleCall[], understood: string[], talk?: Talk) {
   const errors: string[] = [];
   const fix = calls.length === 1 && calls[0].tool === 'tile.applySuggestions' ? calls[0].args.tile : undefined;
-  if (typeof fix === 'string' && !withSuggestions(true).includes(fix)) return note(`"${titleOf(fix)}" needs no fixes: DataPier found nothing that makes it hard to read.`);
+  if (typeof fix === 'string' && !withSuggestions(true).includes(fix)) return note(`"${titleOf(fix)}" needs no fixes: DataPier found nothing that makes it hard to read.`, talk);
   const start = useApp.getState().history.present;
   await inOneStep(async () => {
     for (const c of calls) {
@@ -1602,9 +1613,9 @@ export async function runRuleCalls(calls: RuleCall[], understood: string[]) {
     }
   });
   const where = [...new Set(calls.map((c) => c.args.tile).filter((t): t is string => typeof t === 'string'))].map((t) => `"${titleOf(t)}"`);
-  if (errors.length) return note(`I tried to ${understood.join(' and ')}, but: ${errors.join(' ')}`);
+  if (errors.length) return note(`I tried to ${understood.join(' and ')}, but: ${errors.join(' ')}`, talk);
   const id = newId();
-  addChat({ kind: 'note', id, text: `Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.` });
+  addChat({ kind: 'note', id, text: `Done: ${understood.join(' and ')}${where.length ? ` on ${where.join(', ')}` : ''}. Undo reverts it.` }, talk);
   creditChange(id, start);
 }
 

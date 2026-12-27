@@ -1,7 +1,7 @@
 // Brief: the dashboard to read, and a question asked about it. The answer comes with its own chart, beside the dashboard
 // (below it, as a sheet, only on a narrow screen), never over it. Everything behind an answer is one click away, folded.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { answerTileId, ask, brief as currentBrief, openAnswers, stopWork, usePack, useApp, useTiles, type Answer, type ChatItem } from '../app/store';
+import { answerTileId, ask, brief as currentBrief, isWorking, openAnswers, stopWork, usePack, useApp, useTalk, useTiles, type Answer, type ChatItem } from '../app/store';
 import { prompt } from '../app/prompt';
 import { isChecked } from '../app/products';
 import { useWorkspace } from '../app/person';
@@ -10,7 +10,7 @@ import { run } from '../tools';
 import { nextQuestions } from '../llm/turns';
 import { starterQuestions } from '../llm/skills';
 import { dataThrough } from '../core/freshness';
-import { ChatItemView, Maturing, OpenCard, Proposal, SentPrompts, Thoughts, UndoneMark, Why, withoutUndoHint, type RunItem } from './Chat';
+import { AnswerRows, ChatItemView, Maturing, OpenCard, Proposal, SentPrompts, Thoughts, UndoneMark, Why, withoutUndoHint, type RunItem } from './Chat';
 import { AutoChart, ForecastChart } from './Charts';
 import { AimedAt, markRead, useChartNames } from './CommandBar';
 import { Dashboard, FilterBar } from './Dashboard';
@@ -27,6 +27,8 @@ import { useWidth } from './width';
  * In [[Brief]], type a question in the box floating at the bottom of the dashboard. The answers open beside it: a few words with one chart. Drag the line between them to share the room. On a narrow screen they open below the dashboard instead. [[Hide answers]], or Esc, gives the dashboard the full width again.
  *
  * **Worked on** under the question opens the steps, the SQL and what the model was sent. If something didn't work, [[Why]] opens the exact reason. While it works, the send button is **Stop**: it puts back anything half done.
+ *
+ * "Only Enterprise" in a question narrows that answer, and the answer says so. The dashboard stays as it is. If you ask to filter the dashboard itself, you confirm it first.
  *
  * Every answer says **Draft — not verified**: nobody has checked it yet. It also says how many of the definitions it rests on are only assumed.
  *
@@ -55,7 +57,7 @@ const isWaiting = (c: ChatItem) => (c.kind === 'run' && c.status === 'proposed')
 
 /** The dashboard, to read, with the whole width. A question opens the answers beside it (below on a narrow screen); they fold away again. */
 export function Brief() {
-  const chat = useApp((s) => s.chat);
+  const chat = useTalk('brief');
   const answers = useApp((s) => s.answers);
   const focus = useApp((s) => s.focus);
   const wanted = useApp((s) => s.answersOpen);
@@ -63,7 +65,9 @@ export function Brief() {
   const [frame, width] = useWidth<HTMLDivElement>();
   const split = useSplit(width);
   const turns = useMemo(() => turnsOf(chat), [chat]);
-  const busy = isBusy(turns.at(-1), answers);
+  const working = useApp(isWorking), last = turns.at(-1);
+  // Asked while a prompt in Explore is worked on, a question waits its turn.
+  const busy = isBusy(last, answers) || (working && !!last && !last.items.length);
   // The first question opens them, wherever it was asked from: here, or by an agent.
   const before = useRef(turns.length);
   useEffect(() => {
@@ -106,7 +110,8 @@ function useHeight<T extends HTMLElement>(on: boolean): [(el: T | null) => void,
 }
 
 /** The prompt box, the same whether it stands under the dashboard or under the answers. */
-function Ask({ busy, onSend, autoFocus }: { busy: boolean; onSend: (q: string) => void; autoFocus?: boolean }) {
+function Ask({ busy: here, onSend, autoFocus }: { busy: boolean; onSend: (q: string) => void; autoFocus?: boolean }) {
+  const busy = useApp(isWorking) || here;
   const fileName = useApp((s) => s.fileName), built = useApp((s) => s.built), selected = useApp((s) => s.selectedTile);
   const charts = useChartNames();
   const aimed = charts.find((c) => c.id === selected);
@@ -128,7 +133,7 @@ function AskBar({ ref, empty, busy, waiting, onSend }: { ref: (el: HTMLDivElemen
 }
 
 function Answers({ turns, busy, onSend: send }: { turns: Turn[]; busy: boolean; onSend: (q: string) => void }) {
-  const chat = useApp((s) => s.chat);
+  const chat = useTalk('brief');
   const profile = useApp((s) => s.profile);
   const built = useApp((s) => s.built);
   const brief = useApp((s) => s.history.present.brief);
@@ -368,7 +373,7 @@ function AnswerChart({ answer: a, says, busy }: { answer: Answer; /** Its words 
       </div>
       {a.forecast && <p className="mt-1 text-[12px] text-muted">{a.forecast.test}</p>}
       <Maturing sql={plan.sql} rows={a.rows} columns={a.columns} />
-      {a.filtered && <p className={cx('mt-1 text-[12px]', a.filtered.applied ? 'text-ink-2' : 'text-warn')}>{a.filtered.applied ? 'Filtered like the dashboard: ' : 'Not filtered (reads the raw table). The dashboard shows: '}{a.filtered.filters.join('; ')}</p>}
+      <AnswerRows answer={a} className="mt-1 text-[12px]" />
       </div>
       {!busy && !a.forecast && <div className="border-t border-line px-4 py-2.5">
         {pinned ? <span className="text-[13px] text-muted">Pinned to dashboard</span> : <button className={link} title="Keep this chart on the dashboard" onClick={() => void run('layout.pinAnswer', { answer: a.id })}>Pin</button>}

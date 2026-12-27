@@ -22,7 +22,11 @@ import { splitThinking, streamReader, type Split } from './thinking';
  */
 
 /** @guide models 10 If it doesn't connect
- * The server must allow other websites to call it, as the commands above do. Some browsers don't let a website reach your own computer at all: try Chrome, or [run DataPier yourself](start#run-it-on-your-own-computer).
+ * The server must allow other websites to call it, as the commands above do.
+ *
+ * In Chrome, a website also needs your permission to reach your own computer. If you see **Failed to fetch** while the server is running, open the site settings from the icon at the left of the address bar and allow **Local network** or **Apps on device**. Chrome managed by a company may block it altogether.
+ *
+ * Some browsers never allow it: try Chrome, or [run DataPier yourself](start#run-it-on-your-own-computer).
  */
 
 export interface LlmSettings {
