@@ -74,6 +74,8 @@ export interface ColumnProfile {
   type: string;
   nullPct: number;
   distinct: number;
+  /** `distinct` is an estimate: the table is too large to count them all (core/distinct.ts). */
+  approx?: true;
   min?: string;
   max?: string;
   avg?: number;

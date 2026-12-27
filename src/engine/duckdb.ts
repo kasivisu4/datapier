@@ -22,6 +22,7 @@ import { cleaning } from './cleaning';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
 import { NO_ROWS, storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
+import { countsExactly, distinctSql } from '../core/distinct';
 import { plainNumber } from '../core/number';
 import { readCsvSql, sharedColumns, writeCsvSql, type SharedColumn } from '../core/share';
 import { logStart } from '../app/log';
@@ -669,14 +670,16 @@ export async function profile(fileName: string, quarters: string[] = []): Promis
   if (live) return liveProfile(fileName, live.body);
   const summary = await query(`SUMMARIZE ${RAW_TABLE}`, 'Profile');
   const [{ n }] = await query(`SELECT count(*) AS n FROM ${RAW_TABLE}`, 'Profile');
+  // SUMMARIZE only estimates them: 175 for 180 IDs that are all different.
+  const [exact] = summary.length && countsExactly(Number(n)) ? await query(distinctSql(summary.map((s) => String(s.column_name)), RAW_TABLE), 'Profile') : [];
   const columns: ColumnProfile[] = [];
-  for (const s of summary) {
+  for (const [i, s] of summary.entries()) {
     const name = String(s.column_name);
     const type = String(s.column_type);
     const col: ColumnProfile = {
       name, type,
       nullPct: Number(String(s.null_percentage).replace('%', '')) || 0,
-      distinct: Number(s.approx_unique) || 0,
+      ...(exact ? { distinct: Number(exact[`distinct_${i}`]) } : { distinct: Number(s.approx_unique) || 0, approx: true as const }),
       min: s.min == null ? undefined : String(s.min),
       max: s.max == null ? undefined : String(s.max),
       avg: s.avg == null || Number.isNaN(Number(s.avg)) ? undefined : Number(s.avg),

@@ -113,7 +113,7 @@ const unordered = (type: string) => /^(?:Nullable\()?(Array|Map|Tuple|Nested|JSO
 
 /**
  * One query for what a profile needs of every column: rows, nulls, about how many distinct values, the smallest,
- * the largest and the average of numbers. `uniq` is approximate, as DuckDB's `approx_unique` is.
+ * the largest and the average of numbers. `uniq` is approximate, as DuckDB's `approx_unique` is, so a small table is counted again exactly (core/distinct.ts).
  */
 export function liveProfileSql(columns: { name: string; type: string }[], from: string): string {
   const parts = ['count() AS n'];

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAgents } from '../app/agents';
 import { useApp, usePack } from '../app/store';
+import { distinctWords } from '../core/distinct';
 import { describeForModel } from '../core/privacy';
 import { columnsFor, kindOf } from '../domain/shared';
 import { getLastSent, onSent, trustOf, type SentLog } from '../llm/client';
@@ -29,7 +30,7 @@ export function SchemaPanel() {
                   <td>{roles.filter((f) => f.value === c.name).map((f) => f.label).join(', ')}</td>
                   <td className="text-ink-2">{c.type}</td>
                   <td className="text-right">{c.nullPct.toFixed(1)}%</td>
-                  <td className="text-right">{int(c.distinct)}</td>
+                  <td className="text-right"><span title={c.approx ? 'An estimate: counting every one takes too long on this many rows' : undefined}>{distinctWords(c)}</span></td>
                   <td className="text-ink-2">{c.top ? c.top.slice(0, 5).map((t) => `${t.value} (${int(t.n)})`).join(', ') : `${c.min} … ${c.max}`}</td>
                 </tr>
               ))}
