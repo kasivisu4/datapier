@@ -22,7 +22,7 @@ vi.mock('../engine/duckdb', async (real) => {
   };
   return { ...(await real()), ...engine, exportData };
 });
-const { useApp, closeData, loadDataset, tiles, runSql, pinSql } = await import('./store');
+const { useApp, closeData, loadDataset, tiles, runSql, pinSql, filteredBy } = await import('./store');
 const { useWorkspace } = await import('./person');
 const { startWorkspaces, stores } = await import('./workspace');
 const { addFiles, loadDatasets, sourcesNow, useSources, usedNow } = await import('./sources');
@@ -96,7 +96,7 @@ describe('Several sources', () => {
     await addFiles([branches('b1,West,di@example.com\n')]);
     const before = now();
     await fails('source.combine', { recipe: startWith(now().sources) }, /1 key is there more than once/);
-    expect(useSources.getState().stopped.steps.at(-1)).toMatchObject({ repeated: 1, extra: 1 });
+    expect(useSources.getState().stopped.steps.at(-1)).toMatchObject({ repeated: 1, extra: 10, rowsIn: 40, rowsOut: 50 });
     expect([now().profile, now().history, now().combined, now().phase]).toEqual([before.profile, before.history, null, 'ready']);
     // One row for each branch: then it can.
     await does('source.addStep', { source: 'branches', step: { op: 'dedupe', key: ['branch'], keepLatestBy: 'contact' } });
@@ -122,6 +122,30 @@ describe('Several sources', () => {
     await addFiles([branches()]);
     await loadDataset(year(2026));
     expect([now().sources, now().combined, await tables()]).toEqual([[], null, []]);
+  });
+  it('shows one newly added source on its own, and leaves the others beside it', async () => {
+    await addFiles([year(2024), branches()]);
+    await does('source.openAlone', { source: 'branches' });
+    expect([now().fileName, now().profile.rows, now().combined, now().sources.map((s) => s.id)]).toEqual(['branches.csv', 3, null, ['branches', 'sales_2023', 'sales_2024']]);
+    expect(usedNow()).toEqual(['branches']);
+  });
+  it('keeps a filter whose column is still there when they are combined again', async () => {
+    await does('filter.set', { on: 'dashboard', column: 'branch', keep: ['b1'] });
+    await addFiles([branches()]);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    expect(filteredBy().map((f) => f.column)).toEqual(['branch']);
+    await does('source.addStep', { source: 'branches', step: { op: 'rename', column: 'contact', to: 'reach' } });
+    await does('source.combine', { recipe: startWith(now().sources, now().combined.pipeline) });
+    expect(filteredBy().map((f) => f.column)).toEqual(['branch']);
+    expect(useSources.getState().told).toBe('');
+  });
+  it('filters the rows a lookup left blank', async () => {
+    await addFiles([branches()]);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    await does('filter.set', { on: 'dashboard', column: 'region', missing: 'only' });
+    expect(filteredBy().map((f) => f.column)).toEqual(['region']);
+    expect(now().history.present.layout.filters).toMatchObject([{ missing: 'only' }]);
+    expect(await one('SELECT count(*) AS n FROM raw WHERE region IS NULL')).toEqual({ n: 10 });
   });
 });
 

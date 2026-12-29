@@ -134,6 +134,17 @@ function layoutWithout(layout: Layout, gone: ReadonlySet<string>, title: string)
   };
 }
 
+/** The definitions and the Layout without the columns that were left out. The charts stay: whether each still works is asked of it. */
+export const docWithout = (doc: Doc, gone: ReadonlySet<string>, title: string): Doc => ({
+  brief: {
+    ...doc.brief,
+    fields: Object.fromEntries(Object.entries(doc.brief.fields).map(([id, f]) => [id, f.kind === 'role' && f.value !== null && gone.has(f.value) ? { ...f, value: null, status: 'assumed' as const } : f])),
+    groupings: doc.brief.groupings?.filter((g) => !gone.has(g.column)),
+    measures: doc.brief.measures?.filter((m) => !columnsOfMeasure(m).some((c) => gone.has(c))),
+  },
+  layout: layoutWithout(doc.layout, gone, title),
+});
+
 /**
  * What is stored of the dashboard, and what isn't. `source`: the name of the data, and the columns as they are in the
  * snapshot. Each chart is then read as a reader will, from the chosen columns alone, and stays only if it says the same.
@@ -155,16 +166,11 @@ export function promote(from: Dashboard, chosen: Chosen, { made, name, columns, 
     if (why) leftOut.push({ id, why });
     return !why;
   };
-  const brief: Brief = {
-    ...doc.brief,
-    fields: Object.fromEntries(Object.entries(doc.brief.fields).map(([id, f]) => [id, f.kind === 'role' && f.value !== null && gone.has(f.value) ? { ...f, value: null, status: 'assumed' as const } : f])),
-    groupings: doc.brief.groupings?.filter((g) => !gone.has(g.column)),
-    measures: doc.brief.measures?.filter((m) => !columnsOfMeasure(m).some((c) => gone.has(c))),
-  };
+  const { brief, layout } = docWithout(doc, gone, chosen.title.trim().slice(0, 200));
   const dataset: MetaDataset = { id: 'main', name: name.slice(0, 200), columns: columns.filter((c) => ticked.has(c.name)).map((c) => ({ ...c, ...(personal.has(c.name) ? { personal: true as const } : {}) })), ...(pulled ? { pulled } : {}) };
   if (dataset.columns.length !== ticked.size) throw new PromoteError('The data has changed since you chose its columns. Start again.');
   const store = (keep: (id: string) => boolean) => toMetadata({
-    made, dataset, doc: { brief, layout: layoutWithout(doc.layout, gone, chosen.title.trim().slice(0, 200)) },
+    made, dataset, doc: { brief, layout },
     tiles: tiles.filter((t) => keep(t.id)), questions: questions.filter((q) => keep(q.id)),
   }).metadata;
   const first = store(takes);

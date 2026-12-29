@@ -11,6 +11,7 @@ import { MAX_NOTE } from '../core/reviewArtifact';
 import { run } from '../tools';
 import { usePack } from '../app/store';
 import { openInSql } from './openInSql';
+import { Fold } from './Fold';
 import { Button, cx } from './primitives';
 import { field } from './startStyle';
 import { day } from './Trust';
@@ -120,7 +121,7 @@ export function VersionFlags() {
       {problem && <Problem>The flags can't be read. {problem}</Problem>}
       {!all.length && loaded && !problem && <p className="text-[12px] text-muted">{draft && !product.at.submitted ? 'The fixed checks run when the draft is submitted.' : 'The fixed checks found nothing in this version.'}</p>}
       {!!open.length && <ul aria-label="Flags of this version" className="space-y-2">{[...open].sort((a, b) => order(a) - order(b)).map((f) => <FlagRow key={f.id} flag={f} />)}</ul>}
-      {!!settled.length && <details><summary className="inline-block cursor-pointer list-none text-[12px] text-muted hover:text-ink"><span className="text-good">✓</span> {settled.length} settled <span aria-hidden>▾</span></summary><ul className="mt-2 space-y-2">{settled.map((f) => <FlagRow key={f.id} flag={f} />)}</ul></details>}
+      {!!settled.length && <><p className="pt-1 text-[12px] text-muted"><span className="text-good">✓</span> {settled.length} settled</p><ul aria-label="Settled flags" className="space-y-2">{settled.map((f) => <FlagRow key={f.id} flag={f} />)}</ul></>}
       {draft && !raising && <div className="flex flex-wrap items-center gap-2">
         {iMay('flag.resolve') && <Button size="sm" onClick={() => setRaising(true)}>Raise a flag</Button>}
         {model && <Button size="sm" disabled={asked} title="It suggests flags, which never stop a version" onClick={() => { setAsked(true); void prompt(LOOK).finally(() => setAsked(false)); }}>{asked ? 'Looking…' : 'Ask AI to look'}</Button>}
@@ -141,19 +142,17 @@ export function ReaderQuestions() {
   const [answering, setAnswering] = useState<string | null>(null), all = flags.filter((f) => f.source === 'reader_question'), waiting = all.filter((f) => f.status === 'open'), answered = all.filter((f) => f.status !== 'open');
   if (!product || !all.length) return null;
   return (
-    <section aria-label="Questions from readers" className="card px-4 py-3.5">
-      <h2 className="text-[13px] font-semibold">Questions from readers</h2>
-      <p className="mt-0.5 text-[12px] text-muted">{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'waits' : 'wait'} for an answer.` : 'Every one is answered.'}</p>
-      <ul className="mt-3 divide-y divide-line">
+    <Fold label="Questions from readers" says={waiting.length ? `${waiting.length} to answer` : `${answered.length} answered`} tone={waiting.length ? 'warn' : 'good'} at={waiting.length > 0}>
+      <ul className="divide-y divide-line">
         {waiting.map((f) => <Row key={f.id}>
           <div className="flex items-start gap-4"><div className="min-w-0 flex-1"><p className="whitespace-pre-wrap break-words text-[13px]">{f.title}</p><p className="text-[12px] text-muted">{f.by?.name} · reading version {f.version} · {day(f.at)}</p></div>
             {answering !== f.id && iMay('question.answer') && <Button size="sm" aria-label={`Answer "${f.title}"`} onClick={() => setAnswering(f.id)}>Answer</Button>}</div>
           {answering === f.id && <Answer flag={f} onDone={() => setAnswering(null)} />}
         </Row>)}
       </ul>
-      {!!answered.length && <details className={cx(!!waiting.length && 'mt-3')}><summary className="inline-block cursor-pointer list-none text-[12px] text-muted hover:text-ink"><span className="text-good">✓</span> {answered.length} answered <span aria-hidden>▾</span></summary>
-        <ul className="mt-2 divide-y divide-line">{answered.map((f) => <Row key={f.id}><p className="break-words text-[13px]">{f.title}</p>{f.reply && <p className="whitespace-pre-wrap break-words text-[12px] text-ink-2">{f.reply.by.name}: {f.reply.text}{f.reply.question && ` With “${f.reply.question.title || f.reply.question.question}”.`}</p>}</Row>)}</ul></details>}
-    </section>
+      {!!answered.length && <div className={cx(!!waiting.length && 'mt-3')}><p className="text-[12px] text-muted"><span className="text-good">✓</span> {answered.length} answered</p>
+        <ul className="mt-2 divide-y divide-line">{answered.map((f) => <Row key={f.id}><p className="break-words text-[13px]">{f.title}</p>{f.reply && <p className="whitespace-pre-wrap break-words text-[12px] text-ink-2">{f.reply.by.name}: {f.reply.text}{f.reply.question && ` With “${f.reply.question.title || f.reply.question.question}”.`}</p>}</Row>)}</ul></div>}
+    </Fold>
   );
 }
 

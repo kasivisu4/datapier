@@ -11,7 +11,7 @@ import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { openBrief } from '../app/products';
 import { run } from '../tools';
 import { SourcesButton } from './Sources';
-import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
+import { SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
 import { Icon } from './icons';
 import { Mark, Wordmark } from './People';
@@ -37,7 +37,7 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
   const place = useApp((s) => s.workspace);
   const settings = useApp((s) => s.settings);
   const empty = useApp((s) => s.phase === 'empty');
-  const workspace = settings ? null : picking && !(empty && place === 'brief') ? 'explore' : place;
+  const workspace = settings ? null : picking && !(empty && place !== 'explore') ? 'explore' : place;
   const loading = useApp((s) => s.phase === 'loading');
   const theme = useTheme((s) => s.theme);
   const saved = useAutosave((s) => s.status), own = useApp((s) => !isGuest(s));
@@ -58,12 +58,12 @@ export function Rail({ picking, over, onClose }: { /** No data is open yet, or o
         <nav aria-label="Workspaces" className="space-y-0.5">
           {WORKSPACES.filter((w) => w.id !== 'build' || seesBuild(role)).map((w) => (
             <button
-              key={w.id} disabled={loading || (empty && w.id === 'build')} title={empty && w.id === 'build' ? `${w.label}: open some data first` : wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
+              key={w.id} disabled={loading} title={wide ? w.about : `${w.label}: ${w.about}`} aria-label={w.label} aria-current={workspace === w.id ? 'page' : undefined}
               onClick={() => {
                 onClose();
                 if (picking) { useConnection.setState({ step: 'closed' }); useApp.setState({ choosing: false, error: null, datasetChoice: null, settings: null }); }
                 if (w.id === 'brief') void openBrief();
-                else if (!empty || w.id !== 'build') void run('layout.openWorkspace', { workspace: w.id });
+                else void run('layout.openWorkspace', { workspace: w.id });
               }}
               className={cx(ITEM, workspace === w.id ? 'border border-line bg-panel font-medium text-ink' : cx('border border-transparent', QUIET))}
             >
@@ -124,7 +124,7 @@ function SettingsNav({ wide, onGo }: { wide: boolean; onGo: () => void }) {
 }
 
 /** Quiet actions on the workspace's own line: no box until pointed at. */
-const ACTION = 'flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] text-ink-2 transition-colors duration-[120ms] hover:bg-wash hover:text-ink';
+export const ACTION = 'flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] text-ink-2 transition-colors duration-[120ms] hover:bg-wash hover:text-ink';
 
 /** On a phone the rail is put away: this opens it. Elsewhere it isn't drawn. */
 export const MenuButton = ({ onMenu }: { onMenu: () => void }) => (
@@ -132,31 +132,31 @@ export const MenuButton = ({ onMenu }: { onMenu: () => void }) => (
 );
 
 /**
- * The first line of a workspace, on its own background with no border: the data's name and where its rows are, and what
+ * The first line of Explore and Brief (Build has a bar of its own, BuildWorkspace), on its own background with no border: the data's name and where its rows are, and what
  * acts on the page. Part of the page, not a band over it. The rail already says which workspace it is.
  */
 export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /** Explore's trust goes here, and its ⋯ menu at the end. */ status: (el: HTMLElement | null) => void; more: (el: HTMLElement | null) => void }) {
-  const { phase, workspace, answersOpen: answers, fileName, built, profile, product } = useApp();
+  const { phase, workspace, answersOpen: answers, fileName, built, profile, product, repair } = useApp();
   useWorkspace(roleIn); // Promote comes and goes with it.
   return (
     <div data-workspace-line className="flex h-11 shrink-0 items-center gap-3 px-6 max-sm:px-4">
       <MenuButton onMenu={onMenu} />
       <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted">
         <span className="min-w-0 max-w-48 truncate font-medium text-ink-2" title={fileName}>{product?.title ?? fileName}</span>
-        {workspace === 'build' && <StatePill />}
-        {(product || (workspace !== 'build' && (workspace === 'brief' || profile?.live))) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
-        {profile?.totalRows && workspace !== 'build' && (
+        {(product || workspace === 'brief' || profile?.live) && <span className="shrink-0 max-md:hidden"><SourceBadge /></span>}
+        {profile?.totalRows && (
           <span className="shrink-0 rounded bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn max-md:hidden" title="Only these rows were loaded. Every chart and number is about them, not the whole dataset.">
             First {profile.rows.toLocaleString('en-US')} of {profile.totalRows.toLocaleString('en-US')} rows
           </span>
         )}
         {workspace === 'explore' && <span ref={status} className="contents" />}
+        {workspace === 'explore' && built && !product && <CombinedPill />}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <ViewingNow />
         <DiscussButton className={ACTION} />
         {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
-        {workspace === 'explore' && built && !product && <SourcesButton className={ACTION} />}
+        {workspace === 'explore' && built && (!product || repair) && <SourcesButton className={ACTION} />}
         {workspace === 'explore' && built && !product && iMay('draft.create') && (
           <button onClick={() => useApp.setState({ promoteOpen: true })} title="Make a draft of a Data Product from this dashboard" className={cx(ACTION, 'font-medium text-ink')}><Icon name="products" size={14} />Promote</button>
         )}
@@ -179,29 +179,25 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
   );
 }
 
+/** What several sources became, while nobody has checked how they were put together, and the way to have it checked. */
+export function CombinedPill({ bare = false }: { /** Without the link: Build has Promote beside it. */ bare?: boolean }) {
+  const several = useApp((s) => (s.combined?.pipeline.sources.length ?? 0) > 1);
+  useWorkspace(roleIn);
+  if (!several) return null;
+  return (
+    <span data-combined className="flex shrink-0 items-center gap-2">
+      <span title="DataPier counted every step, and nobody has checked that these sources belong together" className="rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn">Combined · Unverified</span>
+      {!bare && iMay('draft.create') && <button onClick={() => useApp.setState({ promoteOpen: true })} className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink max-md:hidden">Send to Build for review</button>}
+    </span>
+  );
+}
+
 /** Whether it is published, and how far its data is from ready, beside its name. */
 export function StatePill() {
   const product = useApp((s) => s.product), is = product?.kind === 'published' ? 'Published' : product?.at.submitted ? 'In review' : 'Draft';
   const checked = useApp((s) => s.checks.length > 0);
   const { failed, warned } = countFlags(useFlags());
   return <span className="flex h-6 shrink-0 items-center rounded-full border border-line px-2.5 text-[12px] text-ink-2">{is}{checked && (failed ? ` · ${failed} failed ${failed === 1 ? 'check' : 'checks'}` : warned ? ` · ${warnedWords(warned)}` : ' · checks passed')}</span>;
-}
-
-/** Build's tabs, over the page they change. */
-export function BuildTabs() {
-  const panel = useApp((s) => s.panel);
-  return (
-    <nav className="mb-4 flex gap-6 overflow-x-auto border-b border-line" aria-label="Panels">
-      {BUILD_PANELS.map((t) => (
-        <button
-          key={t.id} title={t.about} aria-current={panel === t.id ? 'page' : undefined} onClick={() => void run('layout.openPanel', { panel: t.id })}
-          className={cx('-mb-px h-10 cursor-pointer whitespace-nowrap border-b-2 text-[13px]', panel === t.id ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-2 hover:text-ink')}
-        >
-          {t.label}
-        </button>
-      ))}
-    </nav>
-  );
 }
 
 /**

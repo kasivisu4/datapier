@@ -7,6 +7,7 @@ import { useProducts } from '../app/products';
 import { useApp } from '../app/store';
 import { isExpired, today } from '../core/expiry';
 import { run } from '../tools';
+import { Fold } from './Fold';
 import { Button, cx } from './primitives';
 import { field } from './startStyle';
 import { Problem, useAct } from './Welcome';
@@ -55,14 +56,13 @@ export function ExpiryCard() {
   if (!product || !live) return null;
   const may = iMay('product.expiry'), past = isExpired(on), save = (to?: string) => act(() => run('product.expiry', { product: product.at.productId, ...(to ? { on: to } : {}) })).then((ok) => { if (ok) setValue(null); });
   return (
-    <section aria-label="Expiry date" className="card px-4 py-3.5">
+    <Fold label="Expiry date" tone={past ? 'bad' : undefined} says={!on ? 'None set' : past ? `Out of date since ${dayWords(on)}` : dayWords(on)} at={past}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="text-[13px] font-semibold">Expiry date</h2>
-        <p data-expiry={on ?? 'none'} className={cx('min-w-0 flex-1 text-[13px]', past ? 'text-bad' : 'text-ink-2')}>{!on ? `Version ${live.version} doesn't expire.` : past ? `Version ${live.version} is out of date for readers: it expired on ${dayWords(on)}.` : `Version ${live.version} is current until ${dayWords(on)}. After that, readers see that it is out of date.`}</p>
+        <p data-expiry={on ?? 'none'} className={cx('min-w-0 text-[13px]', past ? 'text-bad' : 'text-ink-2')}>{!on ? `Version ${live.version} doesn't expire.` : past ? `Version ${live.version} is out of date for readers: it expired on ${dayWords(on)}.` : `Version ${live.version} is current until ${dayWords(on)}. After that, readers see that it is out of date.`}</p>
         {may && value === null && <span className="flex gap-1.5"><Button size="sm" onClick={() => setValue(on ?? '')}>{on ? 'Change the date' : 'Set a date'}</Button>{on && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save()}>Take it off</Button>}</span>}
       </div>
       {value !== null && <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void save(value); }}><ExpiryField value={value} onChange={setValue} /><Button size="sm" type="submit" variant="primary" disabled={busy || !value || value === on}>Save the date</Button><Button size="sm" type="button" variant="ghost" disabled={busy} onClick={() => setValue(null)}>Cancel</Button></form>}
       {error && <Problem>{error}</Problem>}
-    </section>
+    </Fold>
   );
 }

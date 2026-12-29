@@ -83,12 +83,12 @@ describe('A draft that was sent back', () => {
     expect(banner).toContain(NOTE);
     expect(banner).toContain('Promote again…');
   });
-  it('offers only the draft over other data, and says which file to open', async () => {
+  it('offers only the draft over other data, whose data can be put right in it', async () => {
     await returned();
     await mine('day,amount\n2025-01-01,3\n2025-01-02,4\n2025-01-03,5', 'other.csv');
     const banner = drawn(SentBack);
     expect(banner).toContain('Open the draft');
-    expect(banner).toContain('open saas_subscriptions.csv again');
+    expect(banner).toContain('change its charts, its words or its data');
     expect(banner).not.toContain('Promote again…');
   });
   it('says so before any data is open, as on another computer', async () => {

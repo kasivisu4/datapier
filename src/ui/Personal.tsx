@@ -18,7 +18,7 @@ export function usePersonal() {
 export const PiiBadge = ({ why }: { why: string }) => <span data-pii-badge title={`May be ${why}, which can say who someone is`} className="ml-1.5 inline-flex rounded bg-warn-soft px-1.5 py-0.5 font-sans text-[11px] font-medium text-warn">PII</span>;
 
 /** @guide checks 20 Personal data
- * [[Schema]] and [[Review]], in Build, mark each column that may say who someone is (**PII**), such as an email address, a phone number or a customer ID. DataPier guesses from the column's name and its values, so look at the others too. None of them becomes the main category or measure by itself. You can still choose one.
+ * [[Schema & Governance]], in Build, marks each column that may say who someone is (**PII**), such as an email address, a phone number or a customer ID. DataPier guesses from the column's name and its values, so look at the others too. None of them becomes the main category or measure by itself. You can still choose one.
  *
  * In a draft or a version, a line there also names the personal columns that were left out when it was promoted.
  */

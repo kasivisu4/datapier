@@ -7,6 +7,7 @@ import { dropped, share, type Steps } from '../core/flags';
 import { leftOutSql, SILVER_VIEW, sourceOf } from '../core/pack';
 import { MAX_SILVER } from '../core/silver';
 import { run } from '../tools';
+import { Fold } from './Fold';
 import { int } from './format';
 import { openInSql } from './openInSql';
 import { Button } from './primitives';
@@ -14,8 +15,9 @@ import { Problem, useAct } from './Welcome';
 
 const START = 'SELECT *\nFROM raw\nWHERE ';
 
-export function RowsKept() {
-  const pack = usePack(), profile = useApp((s) => s.profile)!, brief = useApp((s) => s.history.present.brief), version = useApp((s) => s.viewVersion), product = useApp((s) => s.product), last = useLast((s) => s.last);
+/** The rows at each step, counted again when the definitions or the data change. */
+export function useSteps(): { steps: Steps | null; failed: string } {
+  const pack = usePack(), brief = useApp((s) => s.history.present.brief), version = useApp((s) => s.viewVersion), product = useApp((s) => s.product), last = useLast((s) => s.last);
   // A changed definition rebuilds the view a moment later, and only then is there anything new to count. Confirming one changes just the words.
   const agreed = pack.viewFilters.map((id) => brief.fields[id]?.status).join();
   const [steps, setSteps] = useState<Steps | null>(null), [failed, setFailed] = useState('');
@@ -24,14 +26,19 @@ export function RowsKept() {
     countSteps(last).then((s) => { if (alive) { setSteps(s); setFailed(''); } }, (e: Error) => { if (alive) setFailed(e.message); });
     return () => { alive = false; };
   }, [pack, version, agreed, product, last]);
+  return { steps, failed };
+}
+
+export function RowsKept({ steps, failed, open, onOpen }: ReturnType<typeof useSteps> & { open?: boolean; onOpen: (open: boolean) => void }) {
+  const pack = usePack(), profile = useApp((s) => s.profile)!, brief = useApp((s) => s.history.present.brief), product = useApp((s) => s.product);
   const raw = profile.rows, d = steps && dropped(steps), columns = profile.columns.map((c) => c.name);
   const bars = [{ label: 'In the file', n: raw }, ...(brief.silver ? [{ label: 'After cleaning', n: steps?.silver ?? null }] : []), { label: 'In the charts', n: steps?.brief ?? null }];
   const most = Math.max(raw, steps?.silver ?? 0, steps?.brief ?? 0);
   const show = (sql: string, label: string) => !profile.live && <button aria-label={label} className="cursor-pointer whitespace-nowrap font-medium text-ink underline decoration-edge underline-offset-2 hover:decoration-ink" onClick={() => void openInSql(sql)}>Show the rows left out</button>;
+  const gone = d ? d.byCleaning + d.byBrief : 0;
   return (
-    <section aria-label="1. Rows kept at each step" className="card px-4 py-3.5">
-      <h2 className="mb-3 text-[13px] font-semibold">1. Rows kept at each step</h2>
-      <dl className="space-y-3 text-[13px]">
+    <Fold id="rows-kept" label="Rows kept at each step" tone={failed ? 'bad' : d && (d.byCleaning || d.added || (d.byBrief && !d.explained)) ? 'warn' : undefined} says={failed ? "Couldn't be counted" : !steps || !d ? 'Counting…' : [`${int(steps.brief)} of ${int(raw)}`, gone && `${int(gone)} left out`, d.added && `${int(d.added)} more than the file has`].filter(Boolean).join(' · ')} at={!!failed || !!(d && (d.added || d.byCleaning || d.byBrief))} open={open} onOpen={onOpen}>
+      <dl className="max-w-2xl space-y-3 text-[13px]">
         {bars.map((b) => (
           <div key={b.label} data-step={b.label} className="flex items-center gap-3">
             <dt className="w-24 shrink-0">{b.label}</dt>
@@ -50,7 +57,7 @@ export function RowsKept() {
         </div>
       )}
       {!profile.live && <Cleaning published={product?.kind === 'published'} />}
-    </section>
+    </Fold>
   );
 }
 

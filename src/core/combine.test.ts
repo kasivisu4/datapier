@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { follow, silverColumns, startWith, taken, type Recipe } from './combine';
+import { follow, silverColumns, startFrom, startWith, taken, takenBy, takenWords, type Recipe } from './combine';
 import type { OpenSource } from './pipeline';
 
 const open = (id: string, columns: Record<string, string>): OpenSource => ({ id, name: `${id}.csv`, rows: 3, steps: [], pulled: { from: 'file', at: '2026-12-28T10:00:00.000Z' }, columns: Object.entries(columns).map(([name, type]) => ({ name, type })) });
@@ -27,7 +27,18 @@ describe('Saying how sources go together', () => {
     expect(follow(all, recipe).sources[2].steps).toMatchObject([{ op: 'dropColumn', column: 'note' }]);
     const renamed = follow(all, { ...recipe, uses: [recipe.uses[0], { ...look, both: 'rename' } as never] });
     expect(silverColumns(renamed.sources[2]).map((c) => c.name)).toEqual(['Region', 'manager', 'note_regions']);
-    expect(() => follow(all, { ...recipe, uses: [recipe.uses[0], { ...look, both: undefined } as never] })).toThrow('Both have "note"');
+    expect(() => follow(all, { ...recipe, uses: [recipe.uses[0], { ...look, both: undefined } as never] })).toThrow('"note" is there already, from y2024.csv');
+  });
+  it('says Both have only when the table started with has the column too', () => {
+    const recipe = startWith(all), look = recipe.uses[1];
+    expect(takenWords(all, recipe.from, takenBy(all, recipe, look))).toEqual(['note is there already, from y2024.csv']);
+    const extra = open('extra', { region: 'VARCHAR', amount: 'DOUBLE', manager: 'VARCHAR' }), both = startWith([y2023, extra]);
+    expect(takenWords([y2023, extra], both.from, takenBy([y2023, extra], both, both.uses[0]))).toEqual(['Both have amount']);
+  });
+  it('keeps a source that was left out when another is started with', () => {
+    const recipe: Recipe = { ...startWith(all), uses: [{ source: 'y2024', how: 'rows' }, { source: 'regions', how: 'leave' }] };
+    expect(startFrom(all, recipe, 'y2024').uses.find((u) => u.source === 'regions')).toEqual({ source: 'regions', how: 'leave' });
+    expect(startFrom(all, recipe, 'y2024').from).toBe('y2024');
   });
   it('asks for something to do, and leaves out what is left', () => {
     expect(() => follow(all, { from: 'y2023', grain: [], uses: [{ source: 'y2024', how: 'leave' }] })).toThrow('Say what to do with another source');

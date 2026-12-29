@@ -445,13 +445,13 @@ function arrowInto(con: duckdb.AsyncDuckDBConnection, schema: Uint8Array, { name
 }
 
 /**
- * Load Parquet files from web addresses into the `raw` table: at most `limit` rows, in the order given. Only the parts
+ * Load Parquet files from web addresses into the `raw` table, or into `table` beside it: at most `limit` rows, in the order given. Only the parts
  * of each file those rows need are downloaded, so the website must allow partial downloads from other sites.
  * Returns the columns that were quarters written as text, now dates.
  */
-export async function loadParquetLinks(name: string, urls: string[], limit: number, onProgress?: (text: string) => void): Promise<string[]> {
+export async function loadParquetLinks(name: string, urls: string[], limit: number, onProgress?: (text: string) => void, table: string = RAW_TABLE): Promise<string[]> {
   await loadThroughHelper({
-    name, format: 'parquet', limit, onProgress,
+    name, format: 'parquet', limit, onProgress, table,
     reader: async (helper) => {
       const files = await Promise.all(urls.map(async (url, i) => {
         const registered = `link_${i}.parquet`;
@@ -461,7 +461,7 @@ export async function loadParquetLinks(name: string, urls: string[], limit: numb
       return `read_parquet([${files.join(', ')}])`;
     },
   });
-  return readQuarters();
+  return readQuarters(table);
 }
 
 /** Where the helper reads rows from. `reader` registers the files and returns the SQL that reads them. */

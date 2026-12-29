@@ -35,7 +35,7 @@ import { asked, stores } from './workspace';
 
 type Status = 'off' | 'saving' | 'saved' | 'partly' | 'failed' | 'cleared';
 interface SavedWork { v: 1; at: number; fileName: string; profile: DatasetProfile; liveSql: string; state: SavedState; /** When the account last got it. */ synced?: string }
-interface SavedData { fingerprint: string; data: Blob; columns: SharedColumn[] }
+export interface SavedData { fingerprint: string; data: Blob; columns: SharedColumn[] }
 /** Which rows of each source are kept, by its id. */
 type SavedSources = Record<string, string>;
 
@@ -50,8 +50,8 @@ export const useAutosave = create<{
 }>(() => ({ status: 'off', why: '', account: '', waiting: null }));
 
 /** Data past either size isn't copied: writing it would stall the tab, and the browser may refuse to keep it. */
-const MAX_CELLS = 15_000_000;
-const MAX_BYTES = 200 * 1024 ** 2;
+export const MAX_CELLS = 15_000_000;
+export const MAX_BYTES = 200 * 1024 ** 2;
 const TOO_LARGE = 'The data is too large to keep in this browser. Everything else is saved: open the same file again to go on.';
 const TOO_MANY = 'The files your data was combined from are too large to keep in this browser. The combined data and everything else is saved.';
 
@@ -173,6 +173,8 @@ async function saveSources(sources: readonly OpenSource[], profile: DatasetProfi
  */
 async function sourcesBack(saved: SavedState): Promise<Pick<SavedState, 'sources' | 'combined'> & { lost?: string }> {
   const { sources = [], combined = null } = saved;
+  // What was open meanwhile may have had some of its own.
+  await dropSources().catch(() => {});
   let at: OpenSource | undefined;
   try {
     for (const x of sources) {
@@ -188,6 +190,27 @@ async function sourcesBack(saved: SavedState): Promise<Pick<SavedState, 'sources
     return { sources: [], combined, ...(at?.datasetId ? { lost: `${at.name} couldn't be opened again from the workspace. ${e instanceof Error ? e.message : String(e)}` } : {}) };
   }
 }
+
+/** The person's own work as it is kept here, while something else is open: the one file it was, with every column. */
+export async function myWorkKept() {
+  const [work, kept] = await Promise.all([read<SavedWork>('doc'), read<SavedData>('data')]);
+  if (work?.v !== 1 || work.liveSql || kept?.fingerprint !== work.profile.fingerprint) return null;
+  const { sources, combined, pulled } = work.state;
+  return { fileName: work.fileName, profile: work.profile, data: kept.data, columns: kept.columns, combined: !!combined || !!sources?.length, pulled: { from: pulled?.from ?? 'file' as const, at: pulled?.at ?? new Date(work.at).toISOString() } };
+}
+/** The rows of one source of that work: the same file, read at the same time. */
+export async function sourceKept(src: Pick<OpenSource, 'name' | 'pulled'>): Promise<Pick<SavedData, 'data' | 'columns'> | null> {
+  const x = (await read<SavedWork>('doc'))?.state.sources?.find((o) => o.name === src.name && o.pulled.at === src.pulled.at), kept = x && await read<SavedData>(`source:${x.id}`);
+  return kept?.fingerprint === (x && rowsOf(x)) && kept ? { data: kept.data, columns: kept.columns } : null;
+}
+/** Other things of this person in this workspace, beside their work. They go with it when the saved work is cleared. */
+const DRAFTS = 'drafts';
+export const keptHere = {
+  read,
+  on: () => started,
+  write: async (key: string, value: unknown) => { const keys = new Set(await read<string[]>(DRAFTS)); await transact('readwrite', (st) => { st.put(value, place + key); st.put([...keys.add(key)], place + DRAFTS); }); },
+  forget: async (gone: (key: string) => boolean) => { const keys = await read<string[]>(DRAFTS) ?? []; await transact('readwrite', (st) => { for (const k of keys.filter(gone)) st.delete(place + k); st.put(keys.filter((k) => !gone(k)), place + DRAFTS); }); },
+};
 
 const wipe = async () => {
   const sources = Object.keys(await read<SavedSources>('sources') ?? {}).map((id) => `source:${id}`);
@@ -245,6 +268,7 @@ export async function clearSaved() {
   sending = undefined;
   try {
     await wipe();
+    await keptHere.forget(() => true);
     sent = synced = '';
     const workspace = useWorkspace.getState().current?.id;
     if (workspace) await stores().metadata.deleteWork(asked(), workspace);

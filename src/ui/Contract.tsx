@@ -7,6 +7,7 @@ import { useApp } from '../app/store';
 import { contractWords, kindIn, KIND_WORDS, type Contract, type ContractKind } from '../core/contract';
 import { run } from '../tools';
 import { Dialog } from './Dialog';
+import { Fold } from './Fold';
 import { Button, cx } from './primitives';
 import { field } from './startStyle';
 import { day } from './Trust';
@@ -30,9 +31,8 @@ export function DataContract() {
   if (!of || !product || (held === undefined && !problem)) return null;
   const may = iMay('contract.set'), draft = product.kind === 'draft';
   return (
-    <section aria-label="Data contract" className="card px-4 py-3.5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold">Data contract</h2>
+    <Fold label="Data contract" says={!held ? (problem ? "Couldn't be read" : 'None yet') : broken === null ? 'Checking…' : broken.length ? `${broken.length} failing` : 'Kept'} tone={broken?.length || problem ? 'bad' : held && broken ? 'good' : undefined} at={!!broken?.length || !!problem}>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         {may && held !== undefined && <span className="flex gap-1.5"><Button size="sm" onClick={() => setOpen(true)}>{held ? 'Change the contract' : 'Set a contract'}</Button>{held && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => run('contract.remove', {}))}>Remove it</Button>}</span>}
       </div>
       {held ? (
@@ -54,7 +54,7 @@ export function DataContract() {
       ) : !problem && <p className="text-[12px] text-muted">None yet. {may ? 'Say what the data has to be like, and each refresh is checked against it.' : 'An Engineer can say what the data has to be like.'}</p>}
       {(error || problem) && <Problem>{error || problem}</Problem>}
       {open && <ContractDialog was={held?.contract ?? null} onClose={() => setOpen(false)} />}
-    </section>
+    </Fold>
   );
 }
 

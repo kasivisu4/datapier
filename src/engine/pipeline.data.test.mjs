@@ -64,8 +64,8 @@ describe('A lookup', () => {
     run('CREATE TABLE raw AS SELECT 7 AS mine');
     const sources = [orders(), open('branches', `${BRANCHES} UNION ALL SELECT 'B1', 'West' UNION ALL SELECT 'B1', 'Center'`)];
     const failed = await build(spec(sources, [lookup('branches', 'branch')])).catch((e) => e);
-    expect(failed.message).toMatch(/^1 key is there more than once in the table looked up \(branch\), so rows would be counted twice/);
-    expect(failed).toMatchObject({ step: 'look_branches', report: { steps: [{ repeated: 1, extra: 2, rowsIn: 200 }] } });
+    expect(failed.message).toMatch(/^1 key is there more than once in the table looked up \(branch\), so 200 rows would become 280 \(\+80\) and be counted twice/);
+    expect(failed).toMatchObject({ step: 'look_branches', report: { steps: [{ repeated: 1, extra: 80, rowsIn: 200, rowsOut: 280 }] } });
     expect(one('SELECT mine FROM raw').mine).toBe(7);
     expect(run('SHOW TABLES').map((t) => t.name).sort()).toEqual(['raw', 'src_branches', 'src_orders']);
   });

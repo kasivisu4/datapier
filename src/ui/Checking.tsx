@@ -1,6 +1,6 @@
 // Checking a draft in Build before it is published: each question with its SQL, each piece of writing, and where the
 // data came from. Then the last look, and Approve & Publish.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { hasChanges, loadProducts, useProducts } from '../app/products';
 import { iMay, useAccount, useWorkspace } from '../app/person';
 import { compileContext, showAnswer, useApp, usePack } from '../app/store';
@@ -9,6 +9,7 @@ import { reviewItems, uncheckedQuestions, type DraftVersion, type ReviewItem } f
 import { preflightWords, publishWords } from '../core/reviewArtifact';
 import { run } from '../tools';
 import { AutoChart } from './Charts';
+import { Fold } from './Fold';
 import { Button, cx } from './primitives';
 import { blocking, flagsOf } from '../core/flags';
 import { useFlagList } from '../app/governance';
@@ -69,9 +70,7 @@ export function CheckIt({ kind, item, label }: ReviewItem & { label: string }) {
   );
 }
 
-const Card = ({ title, says, children }: { title: string; says?: string; children: ReactNode }) => (
-  <section aria-label={title} className="card px-4 py-3.5"><h2 className="text-[13px] font-semibold">{title}</h2>{says && <p className="mt-0.5 text-[12px] text-muted">{says}</p>}<div className="mt-2">{children}</div></section>
-);
+const Says = ({ children }: { children: string }) => <p className="text-[12px] text-muted">{children}</p>;
 
 /** What Build's review has only for a draft. */
 export function DraftChecks() {
@@ -82,25 +81,29 @@ export function DraftChecks() {
     ...(layout.header?.takeaway ? [{ id: 'header', where: 'The dashboard', text: layout.header.takeaway.text }] : []),
     ...layout.tiles.flatMap((t) => (t.source.kind === 'text' || t.source.kind === 'heading' ? [{ id: t.id, where: t.source.kind === 'heading' ? 'Heading' : 'Text', text: t.source.text }] : t.takeaway ? [{ id: t.id, where: t.patch.title ?? 'A chart', text: t.takeaway.text }] : [])),
   ];
-  const { origin } = draft;
+  const { origin } = draft, left = (kind: ReviewItem['kind'], ids: string[]) => (checks ? ids.filter((id) => !draft.reviews.some((r) => r.kind === kind && r.item === id)).length : 0);
+  const unasked = left('question', reviewed.map((q) => q.id)), unread = left('text', words.map((w) => w.id)), says = (n: number, waits: number) => (!n ? 'None' : waits ? `${waits} of ${n} to check` : checks ? `${n} checked` : String(n));
   return (
     <>
-      <Card title="4. Questions" says={reviewed.length ? undefined : 'None yet. Ask one in Brief, then keep its answer: readers can ask it without a model.'}>
+      <Fold label="Questions" says={says(reviewed.length, unasked)} tone={unasked ? 'warn' : checks && reviewed.length ? 'good' : undefined} at={unasked > 0}>
+        {!reviewed.length && <Says>None yet. Ask one in Brief, then keep its answer: readers can ask it without a model.</Says>}
         <ul className="divide-y divide-line">{reviewed.map((q) => <Question key={q.id} id={q.id} checks={checks} />)}</ul>
-      </Card>
-      <Card title="5. Words" says={words.length ? 'Written by someone, so they stay as they are when the data changes.' : 'Nobody wrote any.'}>
+      </Fold>
+      <Fold label="Words" says={says(words.length, unread)} tone={unread ? 'warn' : checks && words.length ? 'good' : undefined}>
+        <Says>{words.length ? 'Written by someone, so they stay as they are when the data changes.' : 'Nobody wrote any.'}</Says>
         <ul className="divide-y divide-line">{words.map((w) => (
           <li key={w.id} className="flex items-start gap-4 py-2.5"><div className="min-w-0 flex-1"><p className="text-[12px] text-muted">{w.where}</p><p className="whitespace-pre-wrap break-words text-[13px]">{w.text}</p></div>{checks && <CheckIt kind="text" item={w.id} label={`"${w.text.slice(0, 40)}"`} />}</li>
         ))}</ul>
-      </Card>
+      </Fold>
       {origin && (origin.address || origin.query || origin.notes) && (
-        <Card title="Where the data came from" says="Only for the people who make and check drafts. It runs again only if an Engineer refreshes the data.">
-          <div className="space-y-2 text-[13px]">
+        <Fold label="Where the data came from" says={origin.query ? 'A query' : origin.address ? 'An address' : 'Notes'}>
+          <Says>Only for the people who make and check drafts. It runs again only if an Engineer refreshes the data.</Says>
+          <div className="mt-2 space-y-2 text-[13px]">
             {origin.address && <p className="break-all font-mono text-[12px]">{origin.address}</p>}
             {origin.query && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-wash px-2.5 py-2 font-mono text-[12px]">{origin.query}</pre>}
             {origin.notes && <p className="whitespace-pre-wrap">{origin.notes}</p>}
           </div>
-        </Card>
+        </Fold>
       )}
     </>
   );
