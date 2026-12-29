@@ -24,8 +24,8 @@ import { MAX_COMMENT, MAX_MENTIONS } from '../core/discussion';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
 import { recipe, type Recipe } from '../core/combine';
-import { newStep, type NewStep } from '../core/pipeline';
-import { addStep, combine, dropStep, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
+import { isPostJoin, newPostJoinStep, newStep, type NewPostJoinStep, type NewStep } from '../core/pipeline';
+import { addPostStep, addStep, combine, dropPostStep, dropStep, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -1803,6 +1803,20 @@ const source = {
     summary: 'Make one table of the open sources, by adding rows or looking up columns, and show the dashboard over it. Refused, with nothing changed, when a lookup would repeat rows or a source is not all here.',
     args: () => s.object({ recipe }),
     run: ({ recipe: how }) => combine(how),
+  }),
+  'source.addPostStep': defineTool<{ step: NewPostJoinStep }, ToolContext>({
+    id: 'source.addPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['filter joined rows', 'trim spaces', 'choose columns'],
+    summary: 'Add a step to the combined table: keep some rows by a column of any source, or choose its columns and trim spaces. Refused, with nothing changed, when it cannot run.',
+    args: () => s.object({ step: newPostJoinStep }),
+    run: ({ step }) => addPostStep(step),
+  }),
+  'source.dropPostStep': defineTool<{ step: string }, ToolContext>({
+    id: 'source.dropPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['remove filter', 'remove trim'],
+    summary: 'Take back a step of the combined table.',
+    args: (c) => s.object({ step: s.oneOf(c.state.combined?.pipeline.gold.steps.filter(isPostJoin).map((x) => x.id) ?? []) }),
+    run: ({ step }) => dropPostStep(step),
   }),
   'source.separate': defineTool({
     id: 'source.separate', group: 'source', effect: 'data', model: false,

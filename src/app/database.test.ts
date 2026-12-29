@@ -314,6 +314,17 @@ describe('The datasets registry, asked for directly', () => {
     expect((await act(t.analyst, 'register_dataset', { workspace: t.ws, dataset: { name: 'x', layer: 'gold', grain: [], lineage }, file: { sha256: OTHER, columns, pulled: { from: 'file', at: AT } } })).error!.code).toBe('PT422');
     expect((await act(t.analyst, 'remove_dataset', { dataset: raw })).data).toEqual({ workspaceId: t.ws, loose: [OTHER] });
   });
+  it('keeps a pipeline with registry ids and steps after its join, and refuses a file hash as an id', async () => {
+    const t = await team(), id = await source(t), by = { by: 'user', reason: '' };
+    const pipeline = (datasetId: string) => ({
+      v: 1, compiler: 1, request: '', silver: [],
+      sources: [{ id: 'a', name: 'a.csv', columns, pulled: { from: 'file', at: AT }, datasetId }],
+      gold: { grain: [], from: 'a', columns: [], steps: [{ ...by, id: 'k', op: 'keepRows', filter: { field: 'region', keep: ['North'] } }, { ...by, id: 't', op: 'trim', select: ['region'], trimSpaces: ['region'] }] },
+    });
+    const given = (datasetId: string) => act(t.analyst, 'register_dataset', { workspace: t.ws, dataset: { name: 'orders.csv', layer: 'raw', grain: [], lineage: { sources: [{ name: 'a.csv', dataset: id }], steps: ['keepRows', 'trim'] } }, file: { sha256: OTHER, columns, pulled: { from: 'file', at: AT } }, pipeline: pipeline(datasetId) });
+    expect((await given(id)).error).toBeNull();
+    expect((await given(HASH)).error!.code).toBe('PT422');
+  });
   it('goes with the workspace, and leaves no file behind', async () => {
     const t = await team();
     await source(t);

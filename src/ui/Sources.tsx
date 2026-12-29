@@ -46,7 +46,7 @@ function Sources({ onClose }: { onClose: () => void }) {
   const { busy, error, list, problem } = useSources();
   const sources = useOpenSources(), combined = useApp((s) => s.combined), alone = useApp((s) => whyAlone(s)), used = usedNow({ ...useApp.getState(), sources, combined });
   useEffect(() => { box.current?.showModal(); void loadDatasets(); }, []);
-  const offered = list.filter((d) => !sources.some((x) => x.dataset === d.id) && (d.file || d.snapshot));
+  const offered = list.filter((d) => !sources.some((x) => x.datasetId === d.id) && (d.file || d.snapshot));
   const lost = !!combined && !useApp.getState().sources.length;
   return (
     <dialog ref={box} aria-label="Data sources" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} onClick={(e) => { if (e.target === box.current && !busy) onClose(); }}

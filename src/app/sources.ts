@@ -5,7 +5,7 @@ import { create } from 'zustand';
 import { follow, type Recipe } from '../core/combine';
 import type { Pulled } from '../core/metadata';
 import { personalIn } from '../core/personal';
-import { goldName, MAX_SOURCES, MAX_STEPS, PipelineError, pipelineOf, sourceId, sourceTable, type BuildReport, type CleanStep, type NewStep, type OpenSource } from '../core/pipeline';
+import { goldName, isPostJoin, MAX_SOURCES, MAX_STEPS, PipelineError, pipelineOf, sourceId, sourceTable, withColumns, type BuildReport, type CleanStep, type GoldStep, type NewPostJoinStep, type NewStep, type OpenSource, type Pipeline, type PostJoinStep } from '../core/pipeline';
 import { lineageOf, type Dataset, type GoldFacts } from '../core/registry';
 import type { DraftAt } from '../core/stores';
 import { buildPipeline, dropPipeline, dropSources, exportData, holdSource, isLive, landPipeline, landSource, loadFile, loadShared, profile as runProfile, withSilver } from '../engine/duckdb';
@@ -61,7 +61,7 @@ export function whyAlone(s = get()): string | null {
 
 // ---------- What is open ----------
 
-type Told = { pulled: Pulled; origin?: OpenSource['origin']; dataset?: string; /** Columns someone marked before. */ marked?: readonly { name: string; personal?: true }[] };
+type Told = { pulled: Pulled; origin?: OpenSource['origin']; datasetId?: string; /** Columns someone marked before. */ marked?: readonly { name: string; personal?: true }[] };
 /** A table that is a source now, with its columns as they are kept and the marks on those that may say who someone is. */
 async function described(id: string, name: string, from: string | undefined, quarters: string[], told: Told): Promise<OpenSource> {
   const columns = await holdSource(id, from), seen = await runProfile(name, quarters, sourceTable(id)), personal = personalIn(seen.columns, told.marked);
@@ -69,7 +69,7 @@ async function described(id: string, name: string, from: string | undefined, qua
   const { totalRows, ...pulled } = told.pulled;
   return {
     id, name, rows: seen.rows, steps: [], columns: columns.map((c) => ({ ...c, ...(personal.has(c.name) ? { personal: true as const } : {}) })),
-    pulled: { ...pulled, ...(totalRows && totalRows > seen.rows ? { totalRows } : {}) }, ...(told.origin ? { origin: told.origin } : {}), ...(told.dataset ? { dataset: told.dataset } : {}),
+    pulled: { ...pulled, ...(totalRows && totalRows > seen.rows ? { totalRows } : {}) }, ...(told.origin ? { origin: told.origin } : {}), ...(told.datasetId ? { datasetId: told.datasetId } : {}),
   };
 }
 /** The sources, with the data the dashboard reads as the first when it is the only one. */
@@ -130,7 +130,7 @@ export const removeSource = (id: string) => working('Closing it…', async () =>
   if (usedNow().includes(id)) throw new Error(combined ? `The dashboard is made of ${gone.name}. Take the sources apart first.` : `The dashboard reads ${gone.name}. Open other data to replace it.`);
   let left = sources.filter((x) => x.id !== id);
   // The one that is left is the data the dashboard reads already, so nothing has to be kept twice.
-  if (left.length === 1 && !combined && !left[0].steps.length && !left[0].dataset) left = [];
+  if (left.length === 1 && !combined && !left[0].steps.length && !left[0].datasetId) left = [];
   useApp.setState({ sources: left });
   await dropSources(left.map((x) => x.id));
 });
@@ -161,12 +161,11 @@ export function isBehind({ sources, combined } = get()): boolean {
 
 // ---------- Combining ----------
 
-/** Makes one table of the sources and puts it where the dashboard reads. Refused, with the dashboard untouched, when its numbers would be wrong. */
-export const combine = (recipe: Recipe) => working('Combining the sources…', async () => {
-  await hold();
-  const { sources, pipeline } = follow(get().sources, recipe), before = get().profile, report = await buildPipeline(pipeline);
+/** Builds the table a pipeline describes and puts it where the dashboard reads. */
+async function land(sources: OpenSource[], pipeline: Pipeline): Promise<BuildReport> {
+  const before = get().profile, report = await buildPipeline(pipeline);
   if (get().profile !== before) { await dropPipeline(); throw new Error('Other data was opened meanwhile. Combine them again.'); }
-  const from = pipeline.sources.find((x) => x.id === recipe.from)!, all = [from, ...pipeline.sources.filter((x) => x !== from)], kinds = new Set(all.map((x) => x.pulled.from));
+  const from = pipeline.sources.find((x) => x.id === pipeline.gold.from)!, all = [from, ...pipeline.sources.filter((x) => x !== from)], kinds = new Set(all.map((x) => x.pulled.from));
   // Without an address: reading one source again would give other rows than these.
   await loadMade(goldName(all.map((x) => x.name)), 'Putting the combined rows in place…', { from: kinds.size === 1 ? from.pulled.from : 'file' }, landPipeline, {
     sources: { sources, combined: { pipeline, report } }, personal: pipeline.gold.columns.filter((c) => c.personal).map((c) => c.name),
@@ -175,7 +174,27 @@ export const combine = (recipe: Recipe) => working('Combining the sources…', a
   const { error } = get();
   if (error) throw new Error(error);
   return report;
+}
+const postJoin = () => get().combined?.pipeline.gold.steps.filter(isPostJoin) ?? [];
+
+/** Makes one table of the sources and puts it where the dashboard reads. Refused, with the dashboard untouched, when its numbers would be wrong. Steps after the join stay. */
+export const combine = (recipe: Recipe) => working('Combining the sources…', async () => {
+  await hold();
+  const { sources, pipeline } = follow(get().sources, recipe, postJoin());
+  return land(sources, pipeline);
 });
+
+/** Builds the combined table again with other steps after its join. */
+async function after(change: (steps: PostJoinStep[]) => PostJoinStep[]) {
+  const { combined, sources } = get();
+  if (!combined) throw new Error('Combine the sources first.');
+  if (!sources.length) throw new Error("The sources aren't open any more. Open them and combine them again.");
+  const { gold } = combined.pipeline, steps: GoldStep[] = [...gold.steps.filter((x) => !isPostJoin(x)), ...change(postJoin())];
+  if (steps.length > MAX_STEPS) throw new Error(`A combined table has at most ${MAX_STEPS} steps.`);
+  return land(sources, withColumns({ ...combined.pipeline, gold: { ...gold, steps } }));
+}
+export const addPostStep = (step: NewPostJoinStep) => working('Trying the step…', () => after((steps) => [...steps, { ...step, id: `step_${crypto.randomUUID().slice(0, 8)}`, by: 'user', reason: '' } as PostJoinStep]));
+export const dropPostStep = (id: string) => working('Taking the step back…', () => after((steps) => steps.filter((x) => x.id !== id)));
 
 /** The first source alone again, as it was read. The others stay open. */
 export const separate = () => working('Taking the sources apart…', async () => {
@@ -205,18 +224,20 @@ async function fetched(d: Dataset): Promise<Told & { data: Blob; columns: { name
   const { metadata, snapshots } = stores();
   if (d.snapshot) {
     const at = d.verified ? await metadata.getPublished(d.snapshot.productId) : await metadata.getDraft(d.snapshot.productId), [{ columns, pulled }] = at.metadata.datasets;
+    // The Data Product has moved on to other rows. They are another dataset, and never stand in for this one.
+    if (at.snapshots[0].sha256 !== d.snapshot.sha256) throw new Error(`${d.name} is the data of an earlier version, which can't be opened from here.`);
     const bytes = await snapshots.open(here(), at.snapshots[0].sha256);
-    return { data: new Blob([bytes as Uint8Array<ArrayBuffer>]), columns, marked: columns, dataset: d.id, pulled: { from: 'product', at: pulled?.at ?? d.readAt, ...(pulled?.totalRows ? { totalRows: pulled.totalRows } : {}) } };
+    return { data: new Blob([bytes as Uint8Array<ArrayBuffer>]), columns, marked: columns, datasetId: d.id, pulled: { from: 'product', at: pulled?.at ?? d.readAt, ...(pulled?.totalRows ? { totalRows: pulled.totalRows } : {}) } };
   }
   if (!d.file) throw new Error('Only its owner and Engineers can open this dataset.');
   const { sha256, columns, pulled } = d.file, bytes = await snapshots.open(here(), sha256);
-  return { data: new Blob([bytes as Uint8Array<ArrayBuffer>]), columns, marked: columns, pulled, dataset: d.id };
+  return { data: new Blob([bytes as Uint8Array<ArrayBuffer>]), columns, marked: columns, pulled, datasetId: d.id };
 }
 
 /** Adds a dataset of the workspace beside what is open, or opens it when nothing is. */
 export const openDataset = (id: string) => working('Opening the dataset…', async () => {
   const d = inList(id);
-  if (get().sources.some((x) => x.dataset === id)) throw new Error(`${d.name} is open already.`);
+  if (get().sources.some((x) => x.datasetId === id)) throw new Error(`${d.name} is open already.`);
   const { data, columns, ...told } = await fetched(d), into = async (table: string) => { await loadShared(data, columns, table); return []; };
   if (get().profile && !get().choosing) return void await add(d.name, told, into);
   const first = sourceId(d.name, get().sources.map((x) => x.id));
@@ -232,6 +253,19 @@ export const openDataset = (id: string) => working('Opening the dataset…', asy
 });
 
 /**
+ * Puts the rows of a registered source back in its table, after a reload that didn't keep them. Found by its registry
+ * id alone, and never by name or by file: without that dataset, or with other rows or columns in it, this throws.
+ */
+export async function reconnect(x: OpenSource): Promise<void> {
+  const d = (await stores().metadata.listDatasets(here())).find((o) => o.id === x.datasetId);
+  if (!d) throw new Error("Its dataset isn't in the workspace any more, or you can't open it.");
+  const { data, columns, ...told } = await fetched(d), table = sourceTable(x.id);
+  await loadShared(data, columns, table);
+  const got = await described(x.id, x.name, table, [], told), shape = (o: OpenSource) => JSON.stringify([o.rows, o.columns.map((c) => [c.name, c.type])]);
+  if (shape(got) !== shape(x)) throw new Error("Its dataset doesn't have the rows and columns this was made with.");
+}
+
+/**
  * Uploads one source to the workspace: raw as it was read, or Silver when it has steps, whose rows are then the cleaned
  * ones. Its owner and Engineers can open it, and never a Viewer.
  */
@@ -244,11 +278,11 @@ export const registerSource = (id: string, name: string, grain: string[] = []) =
   const saved = await snapshots.save(workspace, new Uint8Array(await data.arrayBuffer()));
   try {
     const made = await metadata.registerDataset(asked(), workspace, {
-      name: name.trim(), layer: clean ? 'silver' : 'raw', grain, lineage: lineageOf(pipeline, { [id]: x.dataset }), ...(clean ? { pipeline } : {}),
+      name: name.trim(), layer: clean ? 'silver' : 'raw', grain, lineage: lineageOf(pipeline), ...(clean ? { pipeline } : {}),
       file: { sha256: saved.sha256, columns: columns.map((c) => ({ ...c, ...(marks.has(c.name) ? { personal: true as const } : {}) })), pulled: x.pulled },
     });
     // The open rows are what was kept, unless they still have to be cleaned.
-    if (!clean) useApp.setState((s) => ({ sources: s.sources.map((o) => (o.id === id ? { ...o, dataset: made.id } : o)) }));
+    if (!clean) setDatasetIds((o) => (o.id === id ? made.id : o.datasetId));
     return made;
   } catch (e) {
     await snapshots.delete(workspace, saved.sha256).catch(() => {});
@@ -256,17 +290,23 @@ export const registerSource = (id: string, name: string, grain: string[] = []) =
   } finally { await loadDatasets(); }
 });
 
+/** Says which registered dataset each source is, in what is open and in how it was combined, so that both are saved alike. */
+function setDatasetIds(of: (source: Pipeline['sources'][number]) => string | undefined) {
+  const as = <T extends Pipeline['sources'][number]>(x: T): T => { const { datasetId: _, ...rest } = x, datasetId = of(x); return (datasetId ? { ...rest, datasetId } : rest) as T; };
+  useApp.setState(({ sources, combined }) => ({ sources: sources.map(as), combined: combined && { ...combined, pipeline: { ...combined.pipeline, sources: combined.pipeline.sources.map(as) } } }));
+}
+
 export const unregister = (id: string) => working('Removing it…', async () => {
   try { await stores().metadata.removeDataset(asked(), id); } finally { await loadDatasets(); }
-  useApp.setState((s) => ({ sources: s.sources.map(({ dataset, ...x }) => (dataset === id || !dataset ? x : { ...x, dataset })) }));
+  setDatasetIds((x) => (x.datasetId === id ? undefined : x.datasetId));
 });
 
 /** What is known of the data a draft was just made of, or null when it is one file nobody registered. */
 export function factsNow(columns: readonly string[]): GoldFacts | null {
-  const { sources, combined } = get(), datasets = Object.fromEntries(sources.map((x) => [x.id, x.dataset]));
-  if (!combined && !sources[0]?.dataset) return null;
+  const { sources, combined } = get();
+  if (!combined && !sources[0]?.datasetId) return null;
   const pipeline = combined?.pipeline ?? { ...alone({ ...sources[0], steps: [] }) }, { grain } = pipeline.gold;
-  return { grain: grain.every((g) => columns.includes(g)) ? grain : [], lineage: lineageOf(pipeline, datasets), ...(combined ? { pipeline } : {}) };
+  return { grain: grain.every((g) => columns.includes(g)) ? grain : [], lineage: lineageOf(pipeline), ...(combined ? { pipeline } : {}) };
 }
 /** Says in the registry what a new draft's data was made from. The draft is there either way, so a failure is told and not thrown. */
 export async function describeDraft(at: DraftAt, facts: GoldFacts | null): Promise<string | null> {

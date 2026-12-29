@@ -16,6 +16,7 @@ import { madeWith } from '../spec/versions';
 import { DEMO } from './demo';
 import { useAccount, useWorkspace } from './person';
 import { settledAnswers, settledChat } from './settled';
+import { reconnect } from './sources';
 import { closeData, computeImpacts, isGuest, note, onLoaded, resume, tiles, useApp, type SavedState, type State } from './store';
 import { asked, stores } from './workspace';
 
@@ -94,7 +95,7 @@ const stateToSave = (s: State): SavedState => ({
 });
 const PARTS = ['history', 'packId', 'mode', 'skipped', 'chat', 'answers', 'sqlText', 'workspace', 'buildPanel', 'profile', 'sources', 'combined'] as const;
 /** The same id can be another file later, read at another time. */
-const rowsOf = (x: OpenSource) => JSON.stringify([x.name, x.pulled.at, x.rows]);
+const rowsOf = (x: OpenSource) => JSON.stringify([x.name, x.pulled.at, x.rows, ...(x.datasetId ? [x.datasetId] : [])]);
 
 const canSave = (s: State) => s.phase === 'ready' && s.built && !!s.profile && !isGuest(s);
 
@@ -165,17 +166,27 @@ async function saveSources(sources: readonly OpenSource[], profile: DatasetProfi
   await forget(sources.map((x) => x.id), {});
   return false;
 }
-/** Puts the sources back in their tables. All of them or none: with one missing, they can't be combined another way. */
-async function sourcesBack(saved: SavedState): Promise<Pick<SavedState, 'sources' | 'combined'>> {
+/**
+ * Puts the sources back in their tables: from the copy kept here, or else from the workspace, for one that is registered.
+ * All of them or none: with one missing, they can't be combined another way. `lost`: what to say of a registered one
+ * that couldn't be had. Nothing else is put in its place.
+ */
+async function sourcesBack(saved: SavedState): Promise<Pick<SavedState, 'sources' | 'combined'> & { lost?: string }> {
   const { sources = [], combined = null } = saved;
+  let at: OpenSource | undefined;
   try {
     for (const x of sources) {
+      at = x;
       const kept = await read<SavedData>(`source:${x.id}`);
-      if (kept?.fingerprint !== rowsOf(x)) throw new Error('It was not kept.');
-      await loadShared(kept.data, kept.columns, sourceTable(x.id));
+      if (kept?.fingerprint === rowsOf(x)) await loadShared(kept.data, kept.columns, sourceTable(x.id));
+      else if (x.datasetId) await reconnect(x);
+      else throw new Error('It was not kept.');
     }
     return { sources, combined };
-  } catch { await dropSources().catch(() => {}); return { sources: [], combined }; }
+  } catch (e) {
+    await dropSources().catch(() => {});
+    return { sources: [], combined, ...(at?.datasetId ? { lost: `${at.name} couldn't be opened again from the workspace. ${e instanceof Error ? e.message : String(e)}` } : {}) };
+  }
 }
 
 const wipe = async () => {
@@ -332,8 +343,9 @@ async function openHere(work: SavedWork, newer: AccountWork | null = null) {
   // A type CSV can't carry comes back as text, as it does in a share link.
   const types = new Map(kept.columns.map((c) => [c.name, c.type]));
   const profile = { ...work.profile, columns: work.profile.columns.map((c) => ({ ...c, type: types.get(c.name) ?? c.type })) };
-  const state = { ...work.state, ...await sourcesBack(work.state) };
+  const { lost, ...back } = await sourcesBack(work.state), state = { ...work.state, ...back };
   await resume(work.fileName, profile, newer ? stateFrom(newer.metadata, profile, state) : state, work.profile.fingerprint);
+  if (lost) note(lost);
   if (!newer) return;
   synced = newer.savedAt;
   note('Brought in the changes you made on another computer.');

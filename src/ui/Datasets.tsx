@@ -72,7 +72,7 @@ function PipelineSql({ pipeline }: { pipeline: Pipeline }) {
 
 function Source({ source: x }: { source: OpenSource }) {
   const [adding, setAdding] = useState(false), [saving, setSaving] = useState(false);
-  const busy = useSources((s) => !!s.busy), counts = useSources((s) => s.counts[x.id]), known = useSources((s) => s.list.find((d) => d.id === x.dataset));
+  const busy = useSources((s) => !!s.busy), counts = useSources((s) => s.counts[x.id]), known = useSources((s) => s.list.find((d) => d.id === x.datasetId));
   const saves = useWorkspace(() => iMay('dataset.register'));
   return (
     <li data-source={x.id} className="py-3">

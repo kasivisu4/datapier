@@ -1,7 +1,7 @@
 // How several sources become the one table the dashboard reads: a list of steps, compiled to DuckDB SQL. Each source is
 // cleaned on its own (Silver), then stacked or looked up into one table (Gold), which lands where a single file's rows
 // do, so nothing after it knows the difference. The same pipeline always gives the same SQL. Pure: no DOM, no I/O.
-import { and, cast, column, cond, desc, eq, from, isNotNull, isNull, join, literal, Query, row_number, tryCast, verbatim, type ExprNode, type SelectQuery } from '@uwdata/mosaic-sql';
+import { and, cast, column, cond, desc, eq, from, isNotNull, isNull, join, literal, Query, row_number, sql, tryCast, verbatim, type ExprNode, type SelectQuery } from '@uwdata/mosaic-sql';
 import { emptyBrief } from './brief';
 import { filterCondition, FilterError, type Filter } from './filter';
 import { PULLED_FROM, type Pulled } from './metadata';
@@ -41,13 +41,20 @@ export type CleanStep = Drafted & (
   | { op: 'sql'; sql: string });
 
 export const CARDINALITIES = ['many-to-one', 'one-to-one'] as const;
-export type GoldStep = Drafted & (
+export type JoinStep = Drafted & (
   | { op: 'union'; with: string[]; /** A column that says which source each row came from. */ tag?: string }
   /** Always a LEFT JOIN, so no row is lost. `expect`: how often a key may be there on each side. */
   | { op: 'lookup'; to: string; on: { left: string; right: string }[]; expect: (typeof CARDINALITIES)[number] });
+/** What is done to the combined table, on columns of any source. These come after every union and lookup. */
+export type PostJoinStep = Drafted & (
+  | { op: 'keepRows'; filter: Filter }
+  /** `select`: the columns to keep, in this order; all when left out. `trimSpaces`: text columns that lose the white space at both ends. */
+  | { op: 'trim'; select?: string[]; trimSpaces?: string[] });
+export type GoldStep = JoinStep | PostJoinStep;
+export const isPostJoin = (step: GoldStep): step is PostJoinStep => step.op === 'keepRows' || step.op === 'trim';
 
-/** One table that was read. `personal`: the column may say who someone is. Never a password: `origin` is held to addresses. */
-export interface Source { id: string; name: string; columns: { name: string; type: string; personal?: true }[]; pulled: Pulled; origin?: { address?: string; query?: string } }
+/** One table that was read. `personal`: the column may say who someone is. Never a password: `origin` is held to addresses. `datasetId`: its id in the workspace's registry, when these rows are that dataset. */
+export interface Source { id: string; name: string; columns: { name: string; type: string; personal?: true }[]; pulled: Pulled; origin?: { address?: string; query?: string }; datasetId?: string }
 /** `from`: the columns it was made of, however they were renamed, so that a personal one stays marked. */
 export interface GoldColumn { name: string; type: string; personal?: true; from: { source: string; column: string }[] }
 
@@ -62,14 +69,14 @@ export interface Pipeline {
   gold: { grain: string[]; from: string; steps: GoldStep[]; columns: GoldColumn[] };
 }
 
-/** A source while it is open: how much of it is here, what is done to it, and the registered dataset it is, when it is one. */
-export interface OpenSource extends Source { rows: number; steps: CleanStep[]; dataset?: string }
+/** A source while it is open: how much of it is here, and what is done to it. */
+export interface OpenSource extends Source { rows: number; steps: CleanStep[] }
 /** The sources that go into one table, as the pipeline that makes it. Their columns come with it, marks included. */
 export function pipelineOf(sources: readonly OpenSource[], gold: Pick<Pipeline['gold'], 'from' | 'steps' | 'grain'>): Pipeline {
-  const used = new Set([gold.from, ...gold.steps.flatMap((x) => (x.op === 'union' ? x.with : [x.to]))]), here = sources.filter((x) => used.has(x.id));
+  const used = new Set([gold.from, ...gold.steps.flatMap((x) => (x.op === 'union' ? x.with : x.op === 'lookup' ? [x.to] : []))]), here = sources.filter((x) => used.has(x.id));
   return withColumns({
     v: 1, compiler: PIPELINE_COMPILER, request: '',
-    sources: here.map(({ id, name, columns, pulled, origin }) => ({ id, name, columns, pulled, ...(origin ? { origin } : {}) })),
+    sources: here.map(({ id, name, columns, pulled, origin, datasetId }) => ({ id, name, columns, pulled, ...(origin ? { origin } : {}), ...(datasetId ? { datasetId } : {}) })),
     silver: here.filter((x) => x.steps.length).map((x) => ({ id: `silver_${x.id}`, source: x.id, steps: x.steps })),
     gold: { grain: gold.grain, from: gold.from, steps: gold.steps, columns: [] },
   });
@@ -86,6 +93,12 @@ const SOURCE_ID = /^[a-z][a-z0-9_]{0,39}$/;
 const sourceName: Schema<string> = {
   json: { type: 'string', pattern: SOURCE_ID.source },
   parse: (v, path = '') => (typeof v === 'string' && SOURCE_ID.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't the id of a source.` }),
+};
+const DATASET_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** An id of the registry. Never the hash of a file. */
+export const registryId: Schema<string> = {
+  json: { type: 'string', pattern: DATASET_ID.source },
+  parse: (v, path = '') => (typeof v === 'string' && DATASET_ID.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't the id of a dataset.` }),
 };
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
 const time: Schema<string> = { json: { type: 'string', pattern: TIME.source }, parse: (v, path = '') => (typeof v === 'string' && TIME.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a time.` }) };
@@ -119,9 +132,17 @@ const cleanStep = cleanKinds<CleanStep>(drafted);
 /** A step as someone writes it: what says who, when and why comes with it. */
 export type NewStep = CleanStep extends infer S ? (S extends CleanStep ? Omit<S, 'id' | 'by' | 'reason'> : never) : never;
 export const newStep = cleanKinds<NewStep>({});
+export type NewPostJoinStep = PostJoinStep extends infer S ? (S extends PostJoinStep ? Omit<S, 'id' | 'by' | 'reason'> : never) : never;
+/** The shapes of the steps after a join, with or without what says who, when and why. */
+const postJoinKinds = (drafted: Record<string, Schema<unknown>>) => ({
+  keepRows: s.object({ ...drafted, op: only('keepRows'), filter }),
+  trim: s.object({ ...drafted, op: only('trim'), select: s.array(name, { maxItems: 5000 }), trimSpaces: s.array(name, { maxItems: 5000 }) }, ['select', 'trimSpaces']),
+});
+export const newPostJoinStep = byOp<NewPostJoinStep>(postJoinKinds({}));
 const goldStep = byOp<GoldStep>({
   union: s.object({ ...drafted, op: only('union'), with: s.array(sourceName, { maxItems: MAX_SOURCES }), tag: name }, ['tag']),
   lookup: s.object({ ...drafted, op: only('lookup'), to: sourceName, on: s.array(s.object({ left: name, right: name }), { maxItems: 5 }), expect: s.oneOf(CARDINALITIES) }),
+  ...postJoinKinds(drafted),
 });
 const sourceColumns = s.array(s.object({ name, type: columnType, personal: only(true) }, ['personal']), { maxItems: 5000 });
 const pipeline = s.object({
@@ -130,10 +151,11 @@ const pipeline = s.object({
     id: sourceName, name: text(), columns: sourceColumns,
     pulled: s.object({ from: s.oneOf(PULLED_FROM), at: time, totalRows: s.int({ min: 1 }) }, ['totalRows']),
     origin: s.object({ address, query: s.string({ maxLength: 100_000 }) }, ['address', 'query']),
-  }, ['origin']), { maxItems: MAX_SOURCES }),
+    datasetId: registryId,
+  }, ['origin', 'datasetId']), { maxItems: MAX_SOURCES }),
   silver: s.array(s.object({ id: s.string({ minLength: 1, maxLength: 100 }), source: sourceName, steps: s.array(cleanStep, { maxItems: MAX_STEPS }) }), { maxItems: MAX_SOURCES }),
   gold: s.object({
-    grain: s.array(name, { maxItems: 20 }), from: sourceName, steps: s.array(goldStep, { maxItems: MAX_SOURCES }),
+    grain: s.array(name, { maxItems: 20 }), from: sourceName, steps: s.array(goldStep, { maxItems: MAX_STEPS }),
     columns: s.array(s.object({ name, type: columnType, personal: only(true), from: s.array(s.object({ source: sourceName, column: name }), { maxItems: 100 }) }, ['personal']), { maxItems: 5000 }),
   }),
 });
@@ -227,6 +249,39 @@ const origins = (from: readonly GoldColumn[]) => [...new Map(from.flatMap((c) =>
 const madeOf = (c: GoldColumn) => JSON.stringify(c.from.map((f) => [f.source, f.column]));
 const picks = (columns: readonly GoldColumn[], change: Record<string, ExprNode> = {}): Record<string, ExprNode> => Object.fromEntries(columns.map((c) => [c.name, change[c.name] ?? column(c.name)]));
 
+/** A filter of rows by one column, as SQL, with every literal quoted. */
+function condition(filter: Filter, columns: readonly GoldColumn[], step: string, where: string) {
+  if (!('field' in filter)) throw new PipelineError('Rows are kept by a column, by its name.', step);
+  const c = mustBe(columns, filter.field, step, where);
+  try {
+    return { column: c, sql: filterCondition(filter, { brief: emptyBrief(), fields: Object.fromEntries(columns.map((x) => [x.name, info(x.type)])) }) };
+  } catch (e) { throw e instanceof FilterError ? new PipelineError(e.message, step) : e; }
+}
+
+/** What counts as white space at the ends of a value: DuckDB's own `trim` takes off spaces alone. */
+const SPACES = ' \t\n\r\f\v\u00a0';
+
+/** A step on the combined table. It never changes where a column came from, so a personal one stays marked. */
+function after(step: PostJoinStep, table: string, columns: GoldColumn[]): { query: SelectQuery; columns: GoldColumn[]; says: string } {
+  const where = 'The combined table', rows = Query.from(table);
+  if (step.op === 'keepRows') {
+    const { column: c, sql: test } = condition(step.filter, columns, step.id, where);
+    return { query: rows.select(picks(columns)).where(verbatim(test)), columns, says: `Keep some rows, by ${c.name}` };
+  }
+  const { select, trimSpaces = [] } = step;
+  if (select && !select.length) throw new PipelineError('Say which columns to keep.', step.id);
+  if (!select && !trimSpaces.length) throw new PipelineError('Say which columns to keep, or which to trim.', step.id);
+  if (select && new Set(select).size !== select.length) throw new PipelineError('A column is kept twice.', step.id);
+  const left = select ? select.map((n) => mustBe(columns, n, step.id, where)) : columns;
+  const change = Object.fromEntries(trimSpaces.map((n) => {
+    const c = mustBe(left, n, step.id, where);
+    if (c.type !== 'VARCHAR') throw new PipelineError(`Only text has spaces to trim, and "${c.name}" is ${c.type}.`, step.id);
+    return [c.name, sql`trim(${column(c.name)}, ${literal(SPACES)})`];
+  }));
+  const said = [...(select ? [`Keep ${left.length === 1 ? '1 column' : `${left.length} columns`}`] : []), ...(trimSpaces.length ? [`trim spaces in ${quoted(trimSpaces).replaceAll('"', '')}`] : [])].join(' and ');
+  return { query: rows.select(picks(left, change)), columns: left, says: said[0].toUpperCase() + said.slice(1) };
+}
+
 function clean(step: CleanStep, table: string, columns: GoldColumn[], where: string): { query: SelectQuery; columns: GoldColumn[]; says: string } & Pick<Stage, 'cast' | 'typed'> {
   const rows = Query.from(table);
   switch (step.op) {
@@ -245,11 +300,8 @@ function clean(step: CleanStep, table: string, columns: GoldColumn[], where: str
       return { query: rows.select(picks(left)), columns: left, says: `Leave out ${c.name}` };
     }
     case 'keepRows': {
-      if (!('field' in step.filter)) throw new PipelineError('Rows are kept by a column of the source, by its name.', step.id);
-      const c = mustBe(columns, step.filter.field, step.id, where);
-      let sql: string;
-      try { sql = filterCondition(step.filter, { brief: emptyBrief(), fields: Object.fromEntries(columns.map((x) => [x.name, info(x.type)])) }); } catch (e) { throw e instanceof FilterError ? new PipelineError(e.message, step.id) : e; }
-      return { query: rows.select(picks(columns)).where(verbatim(sql)), columns, says: `Keep some rows, by ${c.name}` };
+      const { column: c, sql: test } = condition(step.filter, columns, step.id, where);
+      return { query: rows.select(picks(columns)).where(verbatim(test)), columns, says: `Keep some rows, by ${c.name}` };
     }
     case 'mapValues': {
       const c = mustBe(columns, step.column, step.id, where);
@@ -304,10 +356,16 @@ export function compilePipeline(p: Pipeline): Compiled {
 
   const main = find(p.gold.from), used = new Set([p.gold.from]);
   const once = (id: string, step: string) => { if (used.has(id)) throw new PipelineError(`${find(id, step).name} is used twice.`, step); used.add(id); };
-  let { table, columns } = main;
+  let { table, columns } = main, joined = false;
   for (const [i, step] of p.gold.steps.entries()) {
     const to = `gold_${i + 1}`, left = columns;
-    if (step.op === 'union') {
+    if (isPostJoin(step)) {
+      const { query, columns: next, says } = after(step, table, columns);
+      stages.push({ id: step.id, op: step.op, source: '', table: to, reads: [table], sql: String(query), columns: next, says });
+      [columns, joined] = [next, true];
+    } else if (joined) {
+      throw new PipelineError('Sources are combined before rows are filtered or columns trimmed. Move this step up.', step.id);
+    } else if (step.op === 'union') {
       if (!step.with.length) throw new PipelineError('Say which sources to add the rows of.', step.id);
       const parts = [{ table, columns, name: p.gold.steps.slice(0, i).length ? 'the rows so far' : main.name }, ...step.with.map((id) => { once(id, step.id); return find(id, step.id); })];
       const names = [...new Set(parts.flatMap((x) => x.columns.map((c) => c.name)))];

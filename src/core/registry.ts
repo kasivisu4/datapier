@@ -2,7 +2,7 @@
 // each Data Product, which a reader sees once it is verified. Only metadata: the rows are files in private storage, and
 // never the ones a reader can open (ADR 0005). Pure: no DOM, no I/O.
 import { PULLED_FROM, type Pulled } from './metadata';
-import { PIPELINE_SCHEMA, PipelineError, readPipeline, type Pipeline } from './pipeline';
+import { PIPELINE_SCHEMA, PipelineError, readPipeline, registryId, type Pipeline } from './pipeline';
 import { s, type Schema } from './schema';
 import { columnType, only, text } from './share';
 import type { Person } from './stores';
@@ -17,7 +17,7 @@ export const LAYER_INFO: Record<Layer, { label: string; about: string }> = {
 };
 export const MAX_REGISTERED = 500;
 
-export const LINEAGE_STEPS = ['cast', 'rename', 'keepRows', 'mapValues', 'dedupe', 'dropColumn', 'sql', 'union', 'lookup'] as const;
+export const LINEAGE_STEPS = ['cast', 'rename', 'keepRows', 'mapValues', 'dedupe', 'dropColumn', 'sql', 'union', 'lookup', 'trim'] as const;
 /** What it was made from: names, and the kinds of steps. A reader of verified Gold sees this, so it holds no column, value, address or SQL: those are in the pipeline, which they can't read. */
 export interface Lineage { sources: { name: string; /** The dataset it is, when it came from here. */ dataset?: string }[]; steps: (typeof LINEAGE_STEPS)[number][] }
 
@@ -52,12 +52,12 @@ export interface GoldFacts { grain: string[]; lineage: Lineage; pipeline?: Pipel
 
 export class RegistryError extends Error {}
 
-const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, HASH = /^[0-9a-f]{64}$/, ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, HASH = /^[0-9a-f]{64}$/;
 const like = (re: RegExp, what: string): Schema<string> => ({ json: { type: 'string', pattern: re.source }, parse: (v, path = '') => (typeof v === 'string' && re.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't ${what}.` }) });
 const column = s.string({ minLength: 1, maxLength: 1000 });
 const facts = {
   grain: s.array(column, { maxItems: 20 }),
-  lineage: s.object({ sources: s.array(s.object({ name: s.string({ minLength: 1, maxLength: 200 }), dataset: like(ID, 'an id') }, ['dataset']), { maxItems: 12 }), steps: s.array(s.oneOf(LINEAGE_STEPS), { maxItems: 700 }) }),
+  lineage: s.object({ sources: s.array(s.object({ name: s.string({ minLength: 1, maxLength: 200 }), dataset: registryId }, ['dataset']), { maxItems: 12 }), steps: s.array(s.oneOf(LINEAGE_STEPS), { maxItems: 700 }) }),
 };
 const dataset = s.object({ name: s.string({ minLength: 1, maxLength: 200 }), layer: s.oneOf(['raw', 'silver']), ...facts });
 const file = s.object({
@@ -90,8 +90,8 @@ function grainFits(grain: string[], columns: readonly { name: string }[]) {
   if (gone !== undefined) throw new RegistryError(`This dataset can't be kept: it has no column "${gone}".`);
 }
 
-/** What readers may know of how a pipeline made its Gold. `datasets`: which source is which registered dataset. */
-export const lineageOf = (p: Pipeline, datasets: Record<string, string | undefined> = {}): Lineage => ({
-  sources: p.sources.map((x) => ({ name: x.name.slice(0, 200) || x.id, ...(datasets[x.id] ? { dataset: datasets[x.id] } : {}) })),
+/** What readers may know of how a pipeline made its Gold. */
+export const lineageOf = (p: Pipeline): Lineage => ({
+  sources: p.sources.map((x) => ({ name: x.name.slice(0, 200) || x.id, ...(x.datasetId ? { dataset: x.datasetId } : {}) })),
   steps: [...p.silver.flatMap((x) => x.steps.map((step) => step.op)), ...p.gold.steps.map((step) => step.op)],
 });

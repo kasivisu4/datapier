@@ -24,6 +24,11 @@ A question often needs more than one file: three yearly exports, or sales and th
 6. **SQL someone types is a step like the others.** It goes through the same guard, reads only the rows of the step before it, and gives back the same columns.
 7. **Each Gold column says which source columns it was made of,** so one that may say who someone is stays marked after a rename or a lookup.
 
+### After combining
+
+- **Two steps work on the combined table,** and come after every union and lookup: keep some rows by a column of any source, and trim (choose the output columns, take white space off the ends of text). They are offered as Tools, with no controls yet.
+- **A source says which registered dataset it is** (`datasetId`). After a reload, one whose copy wasn't kept is read from the workspace by that id alone. Nothing stands in for a dataset that is gone.
+
 ### Who sees what
 
 8. **A Viewer never gets a raw or Silver file,** nor hears that there is one. They see Gold alone, and only when it is the data of a published version. Row-level security and the storage rules both check it (`supabase/migrations/20261228230000_datasets_registry.sql`).

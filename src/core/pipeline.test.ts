@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commonType, compilePipeline, goldName, PIPELINE_COMPILER, PipelineError, readPipeline, sourceId, stepWarning, withColumns, type CleanStep, type GoldStep, type Pipeline, type Source } from './pipeline';
+import { commonType, compilePipeline, goldName, PIPELINE_COMPILER, PipelineError, pipelineOf, readPipeline, sourceId, stepWarning, withColumns, type CleanStep, type GoldStep, type Pipeline, type Source } from './pipeline';
 
 const AT = '2026-12-28T10:00:00.000Z', by = { by: 'user' as const, reason: '' };
 const source = (id: string, columns: Record<string, string>, personal: string[] = []): Source => ({ id, name: `${id}.csv`, pulled: { from: 'file', at: AT }, columns: Object.entries(columns).map(([name, type]) => ({ name, type, ...(personal.includes(name) ? { personal: true as const } : {}) })) });
@@ -54,6 +54,58 @@ describe('Compiling a pipeline', () => {
       [make([orders], [], { orders: [step({ op: 'sql', sql: 'SELECT * FROM input WHERE random() < 0.5' })] }), /It uses random/, 's1'],
       [make([orders], [], { orders: [step({ op: 'keepRows', filter: { field: 'amount', min: 'many' } })] }), /not a plain number/, 's1'],
     ] as [Pipeline, RegExp, string][]) { const [said, where] = wrong(p); expect(said).toMatch(message); expect(where).toBe(at); }
+  });
+});
+
+describe('Steps after the join', () => {
+  const keep = (filter: object, id = 'keep') => ({ ...by, id, op: 'keepRows', filter }) as GoldStep;
+  const trim = (x: object, id = 'trim') => ({ ...by, id, op: 'trim', ...x }) as GoldStep;
+  const wrong = (steps: GoldStep[]) => () => compilePipeline(make([orders, buyers], steps));
+  it('filters on a column of either side, with every literal quoted and stored', () => {
+    const p = withColumns(make([orders, buyers], [lookup, keep({ field: 'city', keep: ["O'Fallon"] }), keep({ field: 'amount', min: 10 }, 'big')]));
+    const all = compilePipeline(p);
+    expect(all.stages.slice(1).map((x) => [x.op, x.reads, x.sql])).toEqual([
+      ['keepRows', ['gold_1'], `SELECT "id", "buyer", "amount", "email", "city" FROM "gold_1" WHERE CAST("city" AS VARCHAR) IN ('O''Fallon')`],
+      ['keepRows', ['gold_2'], `SELECT "id", "buyer", "amount", "email", "city" FROM "gold_2" WHERE "amount" >= 10`],
+    ]);
+    expect(readPipeline(p)).toEqual(p);
+    expect(JSON.stringify(p)).toContain("O'Fallon");
+  });
+  it('chooses the columns and trims text, and keeps the mark and where each is from', () => {
+    const p = withColumns(make([orders, buyers], [lookup, trim({ select: ['email', 'id'], trimSpaces: ['email'] })]));
+    expect(p.gold.columns).toEqual([
+      { name: 'email', type: 'VARCHAR', personal: true, from: [{ source: 'buyers', column: 'email' }] },
+      { name: 'id', type: 'BIGINT', from: [{ source: 'orders', column: 'id' }] },
+    ]);
+    expect(compilePipeline(p).stages[1]).toMatchObject({ op: 'trim', says: 'Keep 2 columns and trim spaces in email' });
+    expect(compilePipeline(p).stages[1].sql).toContain('trim("email", ');
+    expect(readPipeline(p)).toEqual(p);
+  });
+  it('is refused when it cannot run, or comes before a join', () => {
+    expect(wrong([keep({ field: 'amount', min: 1 }), lookup])).toThrow('Sources are combined before');
+    expect(wrong([lookup, keep({ field: 'nope', keep: ['a'] })])).toThrow('has no column "nope"');
+    expect(wrong([lookup, keep({ role: 'r', keep: ['a'] })])).toThrow('by its name');
+    expect(wrong([lookup, trim({})])).toThrow('which columns to keep, or which to trim');
+    expect(wrong([lookup, trim({ select: [] })])).toThrow('Say which columns to keep');
+    expect(wrong([lookup, trim({ select: ['id', 'id'] })])).toThrow('kept twice');
+    expect(wrong([lookup, trim({ trimSpaces: ['amount'] })])).toThrow('Only text');
+    expect(wrong([lookup, trim({ select: ['id'], trimSpaces: ['city'] })])).toThrow('has no column "city"');
+    const p = make([orders, buyers], [lookup, trim({ select: ['city'] })]);
+    expect(() => compilePipeline({ ...p, gold: { ...p.gold, grain: ['id'] } })).toThrow('There is no column "id" to name a row by');
+  });
+});
+
+describe('The registry id of a source', () => {
+  const ID = '11111111-2222-3333-4444-555555555555';
+  it('goes into the pipeline and comes back, and a source without one has none', () => {
+    const open = [{ ...orders, datasetId: ID }, buyers].map((x) => ({ ...x, rows: 1, steps: [] }));
+    const p = pipelineOf(open, { from: 'orders', steps: [lookup], grain: [] });
+    expect(readPipeline(p).sources.map((x) => x.datasetId)).toEqual([ID, undefined]);
+    expect('datasetId' in p.sources[1]).toBe(false);
+  });
+  it('is an id of the registry, never the hash of a file', () => {
+    const p = withColumns(make([orders]));
+    for (const datasetId of ['a'.repeat(64), 'orders.csv', '']) expect(() => readPipeline({ ...p, sources: [{ ...orders, datasetId }] })).toThrow("isn't the id of a dataset");
   });
 });
 

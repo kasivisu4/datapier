@@ -12,7 +12,16 @@ vi.stubGlobal('history', { replaceState: () => {} });
 vi.stubGlobal('document', { addEventListener: () => {} });
 vi.stubGlobal('window', { addEventListener: () => {} });
 vi.stubGlobal('indexedDB', {});
-vi.mock('../engine/duckdb', async (real) => ({ ...(await real()), ...(await (await import('./engine.fixture.mjs')).nodeEngine()).engine }));
+// `large`: the copy of each source is too big for this browser to keep, so only the registry can give it back.
+const copies = vi.hoisted(() => ({ large: false }));
+vi.mock('../engine/duckdb', async (real) => {
+  const { engine } = await (await import('./engine.fixture.mjs')).nodeEngine();
+  const exportData = async (purpose, table) => {
+    const copy = await engine.exportData(purpose, table);
+    return copies.large && purpose === 'Copy a source to keep it in this browser' ? { ...copy, data: { size: 1e12 } } : copy;
+  };
+  return { ...(await real()), ...engine, exportData };
+});
 const { useApp, closeData, loadDataset, tiles, runSql, pinSql } = await import('./store');
 const { useWorkspace } = await import('./person');
 const { startWorkspaces, stores } = await import('./workspace');
@@ -40,6 +49,7 @@ beforeEach(async () => {
   closeData();
   useSources.setState({ error: '', stopped: null, counts: {} });
   useApp.setState({ llmStatus: 'offline' });
+  copies.large = false;
   await loadDataset(year(2023));
   expect(now().error).toBeNull();
 });
@@ -154,7 +164,95 @@ describe('Kept and shared', () => {
     const { id } = await does('dataset.register', { source: 'sales_2023', name: 'Sales', grain: [] });
     closeData();
     await does('source.open', { dataset: id });
-    expect([now().fileName, now().profile.rows, now().sources.map((s) => s.dataset), now().phase]).toEqual(['Sales', 40, [id], 'ready']);
+    expect([now().fileName, now().profile.rows, now().sources.map((s) => s.datasetId), now().phase]).toEqual(['Sales', 40, [id], 'ready']);
     expect(tiles().length).toBeGreaterThan(0);
+  });
+});
+
+const registered = () => useSources.getState().list;
+const register = async (source, name) => (await does('dataset.register', { source, name, grain: [] })).id;
+/** Combines two registered years, saves, and leaves this browser without a copy of either source. */
+const savedWithoutCopies = async () => {
+  await startAutosave(false);
+  await addFiles([year(2024)]);
+  const ids = [await register('sales_2023', 'Sales 2023'), await register('sales_2024', 'Sales 2024')];
+  copies.large = true;
+  await does('source.combine', { recipe: startWith(now().sources) });
+  await saveNow();
+  await expect.poll(() => useAutosave.getState().status).toBe('partly');
+  return ids;
+};
+
+describe('Steps after the join, as tools', () => {
+  it('are added, kept when combined again and over a reload, and taken back', async () => {
+    await startAutosave(false);
+    await addFiles([branches()]);
+    await fails('source.addPostStep', { step: { op: 'trim', trimSpaces: ['region'] } }, /Combine the sources first/);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    await does('source.addPostStep', { step: { op: 'keepRows', filter: { field: 'region', keep: ['North'] } } });
+    expect(now().profile.rows).toBe(20);
+    await fails('source.addPostStep', { step: { op: 'keepRows', filter: { field: 'nope', keep: ['x'] } } }, /no column "nope"/);
+    expect(now().profile.rows).toBe(20);
+    await does('source.addPostStep', { step: { op: 'trim', select: ['id', 'sold_on', 'branch', 'amount', 'region'] } });
+    expect(now().profile.columns.map((c) => c.name)).toEqual(['id', 'sold_on', 'branch', 'amount', 'region']);
+    await does('source.combine', { recipe: startWith(now().sources, now().combined.pipeline) });
+    expect(now().combined.pipeline.gold.steps.map((s) => s.op)).toEqual(['lookup', 'keepRows', 'trim']);
+    await expect.poll(() => useAutosave.getState().status).toBe('saved');
+    await saveNow();
+    const { combined } = now();
+    await backToMyWork();
+    expect([now().combined, now().profile.rows]).toEqual([combined, 20]);
+    for (const step of combined.pipeline.gold.steps.slice(1)) await does('source.dropPostStep', { step: step.id });
+    expect([now().profile.rows, now().combined.pipeline.gold.steps.map((s) => s.op)]).toEqual([40, ['lookup']]);
+    expect(now().profile.columns.map((c) => c.name)).toContain('contact');
+  });
+});
+
+describe('Reconnecting registered sources', () => {
+  it('has their rows again from the workspace, by their ids', async () => {
+    const ids = await savedWithoutCopies();
+    expect(now().combined.pipeline.sources.map((s) => s.datasetId)).toEqual(ids);
+    const { sources, combined } = now();
+    await backToMyWork();
+    expect([now().sources, now().combined, now().profile.rows]).toEqual([sources, combined, 80]);
+    expect(await tables()).toEqual(['src_sales_2023', 'src_sales_2024']);
+  });
+  it('takes nothing in the place of a dataset that is gone, not even the same file under the same name', async () => {
+    const ids = await savedWithoutCopies();
+    await saveNow();
+    const workspace = useWorkspace.getState().current.id, { metadata } = stores(), { sources } = now();
+    const { file } = (await metadata.listDatasets(workspace)).find((d) => d.id === ids[1]);
+    const lineage = { sources: [{ name: 'sales_2024.csv' }], steps: [] };
+    await metadata.removeDataset({ requestId: crypto.randomUUID(), actedBy: 'person' }, ids[1]);
+    const snapshot = new Uint8Array(await (await (await import('../engine/duckdb')).exportData('again', 'src_sales_2024')).data.arrayBuffer());
+    const { sha256 } = await stores().snapshots.save(workspace, snapshot);
+    await metadata.registerDataset({ requestId: crypto.randomUUID(), actedBy: 'person' }, workspace, { name: 'Sales 2024', layer: 'raw', grain: [], lineage, file: { sha256, columns: file.columns, pulled: sources[1].pulled } });
+    await backToMyWork();
+    expect([now().sources, await tables()]).toEqual([[], []]);
+    // The combined rows are still here, and still say which datasets they were made of.
+    expect([now().profile.rows, now().combined.pipeline.sources.map((s) => s.datasetId)]).toEqual([80, ids]);
+    expect(now().chat.at(-1).text).toMatch(/sales_2024.csv couldn't be opened again from the workspace/);
+  });
+  it('a dataset registered or removed after combining changes what is saved of the combination', async () => {
+    await addFiles([year(2024)]);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    const id = await register('sales_2024', 'Later');
+    expect(now().combined.pipeline.sources.map((s) => s.datasetId)).toEqual([undefined, id]);
+    await does('dataset.remove', { dataset: id });
+    expect(now().combined.pipeline.sources.map((s) => s.datasetId)).toEqual([undefined, undefined]);
+    expect(now().sources.map((s) => s.datasetId)).toEqual([undefined, undefined]);
+  });
+  it('a Gold dataset never opens the rows of another version', async () => {
+    await register('sales_2023', 'Sales');
+    await addFiles([branches()]);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    const offer = offerNow(), first = firstChoice(offer);
+    await prepare({ title: 'Regions', ...first });
+    const { productId } = await does('product.promote', { title: 'Regions', columns: first.columns, parts: first.parts });
+    await loadDatasets();
+    const gold = registered().find((d) => d.snapshot?.productId === productId);
+    useSources.setState({ list: [{ ...gold, snapshot: { ...gold.snapshot, sha256: '0'.repeat(64) } }] });
+    await does('source.separate');
+    await fails('source.open', { dataset: gold.id }, /data of an earlier version/);
   });
 });

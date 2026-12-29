@@ -1,7 +1,7 @@
 // Runs a pipeline (core/pipeline.ts) on whichever engine it is handed, counts what each step does, and refuses to land a
 // table whose numbers would be wrong. What is open stays as it was until the new table is complete.
 import { quoteIdent, RAW_TABLE } from '../core/pack';
-import { compilePipeline, lostSql, PipelineError, repeatsSql, rowsSql, sourceTable, truncated, unmatchedSql, type BuildReport, type Pipeline, type Stage, type StepReport } from '../core/pipeline';
+import { compilePipeline, isPostJoin, lostSql, PipelineError, repeatsSql, rowsSql, sourceTable, truncated, unmatchedSql, type BuildReport, type Pipeline, type Stage, type StepReport } from '../core/pipeline';
 import { sharedColumns, type SharedColumn } from '../core/share';
 import { silverProblem } from '../core/silver';
 
@@ -29,7 +29,7 @@ export function pipelines({ query, exec, guardedQuery }: Engine) {
     for (const src of p.sources) {
       const table = sourceTable(src.id), has = await shape(table).catch(() => { throw new PipelineError(`${src.name} isn't open. Open it again.`); });
       if (JSON.stringify(has.map((c) => [c.name, c.type])) !== JSON.stringify(src.columns.map((c) => [c.name, c.type]))) throw new PipelineError(`The columns of ${src.name} aren't the ones this was made for. Open it again.`);
-      const rows = await rowsOf(table), cut = p.gold.steps.length ? truncated(src, rows) : null;
+      const rows = await rowsOf(table), cut = p.gold.steps.some((x) => !isPostJoin(x)) ? truncated(src, rows) : null;
       if (cut) throw new PipelineError(cut);
       out.push({ id: src.id, name: src.name, rows });
     }

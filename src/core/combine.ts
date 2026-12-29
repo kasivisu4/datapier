@@ -2,7 +2,7 @@
 // its columns. It becomes a pipeline (core/pipeline.ts), whose steps are the same whoever asked for them. Pure.
 import { s, type Schema } from './schema';
 import { either, only } from './share';
-import { CARDINALITIES, commonType, PipelineError, pipelineOf, type CleanStep, type GoldColumn, type OpenSource, type Pipeline } from './pipeline';
+import { CARDINALITIES, commonType, PipelineError, pipelineOf, type CleanStep, type GoldColumn, type OpenSource, type Pipeline, type PostJoinStep } from './pipeline';
 
 /** What to do with one source, besides the first. */
 export type Use = { source: string } & (
@@ -42,8 +42,8 @@ export function taken(sources: readonly OpenSource[], recipe: Recipe, use: Use):
   return silverColumns(other).map((c) => c.name).filter((n) => !use.on.some((o) => o.right === n) && names.some((x) => same(x, n)));
 }
 
-/** The pipeline, and the sources with the steps that keep two columns from having one name. */
-export function follow(sources: readonly OpenSource[], recipe: Recipe): { sources: OpenSource[]; pipeline: Pipeline } {
+/** The pipeline, and the sources with the steps that keep two columns from having one name. `post`: steps to keep after the join. */
+export function follow(sources: readonly OpenSource[], recipe: Recipe, post: readonly PostJoinStep[] = []): { sources: OpenSource[]; pipeline: Pipeline } {
   // One source alone can still be made of its cleaned rows.
   if (!recipe.uses.some((u) => u.how !== 'leave') && !sources.find((x) => x.id === recipe.from)?.steps.length) throw new PipelineError('Say what to do with another source: add its rows, or look up its columns.');
   const next = sources.map((x) => {
@@ -61,7 +61,7 @@ export function follow(sources: readonly OpenSource[], recipe: Recipe): { source
     // The same column can clash again after it was brought back, and a step's id is its own.
     return steps.length ? { ...x, steps: [...x.steps, ...steps.map((s) => ({ ...s, id: x.steps.some((o) => o.id === s.id) ? `${s.id.slice(0, 90)}_${x.steps.length}` : s.id }))] } : x;
   });
-  return { sources: next, pipeline: pipelineOf(next, { from: recipe.from, steps: goldSteps(recipe), grain: recipe.grain }) };
+  return { sources: next, pipeline: pipelineOf(next, { from: recipe.from, steps: [...goldSteps(recipe), ...post], grain: recipe.grain }) };
 }
 
 /** What to start the choice with: how it is combined now, or else rows where the columns are the same ones, and a column both have to look the rest up by. */

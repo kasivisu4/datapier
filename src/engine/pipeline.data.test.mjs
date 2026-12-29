@@ -128,3 +128,28 @@ describe('Each cleaning step', () => {
     expect(run('DESCRIBE raw').map((c) => ({ name: c.column_name, type: c.column_type }))).toEqual(compilePipeline(p).columns.map(({ name, type }) => ({ name, type })));
   });
 });
+
+describe('Steps after the join', () => {
+  const sources = () => [orders(), open('branches', `SELECT branch, chr(9) || ' ' || region || '  ' || chr(10) AS region FROM (${BRANCHES})`)];
+  const trim = { ...by, id: 'tidy', op: 'trim', select: ['order_id', 'region', 'amount'], trimSpaces: ['region'] };
+  const north = { ...by, id: 'north', op: 'keepRows', filter: { field: 'region', keep: ['North'] } };
+  it('trims every kind of white space, then filters by a column that was looked up', async () => {
+    const report = await build(spec(sources(), [lookup('branches', 'branch'), trim, north], { grain: ['order_id'] }));
+    await land();
+    const expected = Number(one(`SELECT count(*) AS n FROM src_orders WHERE branch = 'B0'`).n);
+    expect(report).toMatchObject({ rows: expected, steps: [{ op: 'lookup', rowsOut: 200 }, { op: 'trim', rowsIn: 200, rowsOut: 200 }, { op: 'keepRows', rowsIn: 200, rowsOut: expected }] });
+    expect(run('DESCRIBE raw').map((c) => c.column_name)).toEqual(['order_id', 'region', 'amount']);
+    expect(run('SELECT DISTINCT region FROM raw').map((r) => r.region)).toEqual(['North']);
+  });
+  it('filters rows that were stacked, by a column of either side', async () => {
+    const all = [open('a', `SELECT 1 AS id, 'x' AS here`), open('b', `SELECT 2 AS id, 'y' AS there`)];
+    await build(spec(all, [{ ...by, id: 's', op: 'union', with: ['b'] }, { ...by, id: 'k', op: 'keepRows', filter: { field: 'there', keep: ['y'] } }]));
+    await land();
+    expect(run('SELECT id FROM raw').map((r) => r.id)).toEqual([2]);
+  });
+  it('with no row left is refused, and leaves what is open as it was', async () => {
+    run('CREATE TABLE raw AS SELECT 7 AS mine');
+    await expect(build(spec(sources(), [lookup('branches', 'branch'), north]))).rejects.toThrow('No rows are left');
+    expect(one('SELECT mine FROM raw').mine).toBe(7);
+  });
+});
