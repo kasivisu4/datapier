@@ -6,6 +6,7 @@ import { DiscussionError, MAX_COMMENTS, MAX_MENTIONS, MAX_NOTICES, readCard, rea
 import { ContractError, readContract, type HeldContract } from './contract';
 import { blocks, FlagError, flagKey, MAX_FLAG_TITLE, MAX_FLAGS, MAX_WAITING, readAnswer, readFlag, readFlags, sameFinding, SETTLED_BY_CHECK, waitingQuestions, type Flag, type FoundFlag, type Override } from './flags';
 import { MetadataError, readMetadata, readOrigin, type ProductMetadata } from './metadata';
+import { MAX_REGISTERED, readGoldFacts, readNewDataset, RegistryError, type Dataset, type SourceFile } from './registry';
 import { isRole, leavesNoOwner, may, type Act, type Role } from './roles';
 import { MAX_MEASURES, MeasureError, notWarnedOf, readMeasure, sameName, type MeasureSpec, type MeasureUse, type SharedMeasure } from './sharedMeasures';
 import { noteOf, readSql, readSubmission, type ReviewArtifact } from './reviewArtifact';
@@ -19,7 +20,7 @@ interface HeldProduct { id: string; public: boolean; versions: HeldVersion[]; dr
 interface HeldComment extends Omit<Comment, 'card'> { card?: { version: number; draft: boolean; content: CardContent | null } }
 interface HeldThread { id: string; chart: string | null; version: number; comments: HeldComment[] }
 interface HeldNotice { id: string; userId: string; kind: NoticeKind; productId: string; version: number; by: Person; at: string; read: boolean; threadId?: string; commentId?: string }
-interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array>; notices: HeldNotice[] }
+interface HeldWorkspace { id: string; name: string; deleted: boolean; fourEyes: boolean; members: (Member & { email: string | null })[]; invites: (Invite & { from: string })[]; works: Record<string, SavedWork>; connections: ListedConnection[]; measures: Omit<SharedMeasure, 'usedBy'>[]; datasets: Dataset[]; products: HeldProduct[]; audit: AuditEvent[]; files: Map<string, Uint8Array>; notices: HeldNotice[] }
 
 export interface MemoryCloud {
   /** Told after every change, as Realtime would tell the app. Returns how to stop. */
@@ -39,7 +40,23 @@ const counts = ({ metadata: m, snapshots }: ProductContent) => ({
 });
 const isLive = (v: HeldVersion) => v.state === 'published';
 const newest = (p: HeldProduct) => p.versions.findLast(isLive);
-const named = (w: HeldWorkspace) => new Set(w.products.flatMap((p) => [...p.versions.filter((v) => v.state !== 'purged'), ...(p.draft ? [p.draft] : [])].flatMap((v) => v.snapshots.map((f) => f.sha256))));
+const named = (w: HeldWorkspace) => new Set([...w.datasets.flatMap((d) => (d.file ? [d.file.sha256] : [])), ...w.products.flatMap((p) => [...p.versions.filter((v) => v.state !== 'purged'), ...(p.draft ? [p.draft] : [])].flatMap((v) => v.snapshots.map((f) => f.sha256)))]);
+/** One Gold for each file a draft or a version has, verified while the version readers have now is made of it. */
+function syncGold(w: HeldWorkspace, at: string, newId: () => string) {
+  const there = new Set<string>();
+  for (const p of w.products) {
+    const live = newest(p)?.snapshots[0]?.sha256;
+    for (const v of [...(p.draft ? [p.draft] : []), ...p.versions.filter((x) => x.state !== 'purged').reverse()]) {
+      const [{ sha256: hash }] = v.snapshots, [{ name, pulled }] = v.metadata.datasets, key = `${p.id} ${hash}`;
+      if (there.has(key)) continue;
+      there.add(key);
+      const held = w.datasets.find((d) => d.snapshot?.productId === p.id && d.snapshot.sha256 === hash);
+      if (held) held.verified = hash === live;
+      else w.datasets.push({ id: newId(), name: name || 'Data', layer: 'gold', grain: [], readAt: pulled?.at ?? at, updatedAt: at, owner: { userId: v.author.userId, name: v.author.name }, lineage: { sources: [{ name: name || 'Data' }], steps: [] }, verified: hash === live, snapshot: { productId: p.id, sha256: hash } });
+    }
+  }
+  w.datasets = w.datasets.filter((d) => !d.snapshot || there.has(`${d.snapshot.productId} ${d.snapshot.sha256}`));
+}
 /** The checks ran again on what was submitted: new findings are added, the same ones stay as they were decided, and the others are settled. */
 function takeFound(p: HeldProduct, version: number, found: FoundFlag[], at: string, newId: () => string) {
   const left = new Map(found.map((f) => [flagKey(f), f]));
@@ -87,6 +104,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     function act<T>(ask: Ask, from: HeldWorkspace, action: AuditAction, change: (w: HeldWorkspace) => { target: AuditTarget; details: AuditEvent['details']; result: T; /** The role to record, for the one who makes a workspace. */ role?: Role }): T {
       const w: HeldWorkspace = { ...structuredClone({ ...from, files: null }), files: new Map(from.files) };
       const { target, details, result, role = roleIn(from) } = change(w);
+      syncGold(w, now().toISOString(), newId);
       let written: AuditEvent;
       try {
         written = auditEvent({ seq: w.audit.length + 1, at: now().toISOString(), workspaceId: w.id, requestId: ask.requestId, actor: { kind: ask.by ?? 'person', id: userId }, roleAtTime: role, action, target, details });
@@ -98,7 +116,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
     }
     const allow = (role: Role, what: Act, ask: Ask, isOwn = false) => { if (!may(role, what, { own: isOwn, by: ask.by })) throw notAllowed(); };
 
-    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof ContractError || e instanceof MeasureError || e instanceof DiscussionError ? new StoreError('invalid', e.message) : e; } };
+    const stored = <T>(read: () => T): T => { try { return read(); } catch (e) { throw e instanceof MetadataError || e instanceof FlagError || e instanceof ContractError || e instanceof MeasureError || e instanceof DiscussionError || e instanceof RegistryError ? new StoreError('invalid', e.message) : e; } };
     function storable(given: ProductMetadata): ProductMetadata {
       return stored(() => readMetadata(structuredClone(given)));
     }
@@ -202,6 +220,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       return { version: card.version, draft: card.draft, state, ...(opens && card.content && state !== 'purged' ? { content: card.content } : {}) };
     }
 
+    const readsDraftsOf = (role: Role | null, d: Dataset) => may(role, 'draft.read', { own: d.owner.userId === userId });
     const metadata: MetadataStore = {
       async listPeople(workspaceId) {
         return open(workspaceId).w.members.map(({ userId, name, role }) => ({ userId, name, role }));
@@ -262,7 +281,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async createWorkspace(ask, given) {
         const title = given.trim();
         if (!title || title.length > 100) throw new StoreError('invalid', 'Give the workspace a name of up to 100 characters.');
-        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], measures: [], products: [], audit: [], files: new Map(), notices: [] };
+        const w: HeldWorkspace = { id: newId(), name: title, deleted: false, fourEyes: false, members: [], invites: [], works: {}, connections: [], measures: [], datasets: [], products: [], audit: [], files: new Map(), notices: [] };
         if ((ask.by ?? 'person') !== 'person') throw notAllowed();
         return act(ask, w, 'workspace.create', (next) => { next.members.push({ ...me, role: 'owner', email: myEmail }); return { target: { kind: 'workspace', id: w.id }, details: {}, result: { id: w.id }, role: 'owner' }; });
       },
@@ -280,7 +299,7 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
         allow(role, 'workspace.delete', ask);
         act(ask, w, 'workspace.delete', (next) => {
           const details = { members: next.members.length, products: next.products.length, files: next.files.size };
-          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], measures: [], products: [], files: new Map(), notices: [] });
+          Object.assign(next, { deleted: true, members: [], invites: [], works: {}, connections: [], measures: [], datasets: [], products: [], files: new Map(), notices: [] });
           return { target: { kind: 'workspace', id: workspaceId }, details, result: undefined };
         });
       },
@@ -400,6 +419,49 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async removeMeasure(ask, workspaceId, at, warned) {
         const { w, products } = measureAt(ask, workspaceId, at, warned);
         act(ask, w, 'measure.remove', (next) => { next.measures = next.measures.filter((m) => m.id !== at.id); return { target: { kind: 'measure', id: at.id }, details: { products }, result: undefined }; });
+      },
+
+      async listDatasets(workspaceId) {
+        const { w, role } = open(workspaceId);
+        return structuredClone(w.datasets.flatMap((d): Dataset[] => {
+          if (readsDraftsOf(role, d)) return [d];
+          const { pipeline: _, file: __, ...shown } = d;
+          return d.layer === 'gold' && d.verified && may(role, 'version.read') ? [shown] : [];
+        }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+      },
+      async registerDataset(ask, workspaceId, given) {
+        const { w, role } = open(workspaceId);
+        allow(role, 'dataset.register', ask);
+        const { file, ...spec } = stored(() => readNewDataset(structuredClone(given))), bytes = w.files.get(file.sha256)?.length;
+        if (bytes === undefined) throw new StoreError('missing', "The data wasn't uploaded, or was cleaned up. Upload it again.");
+        const same = w.datasets.find((d) => d.owner.userId === userId && d.layer === spec.layer && d.file?.sha256 === file.sha256);
+        if (!same && w.datasets.filter((d) => d.layer !== 'gold').length >= MAX_REGISTERED) throw new StoreError('conflict', `A workspace holds up to ${MAX_REGISTERED} sources. Remove one first.`);
+        const held: SourceFile = { ...file, bytes }, id = same?.id ?? newId();
+        return act(ask, w, 'dataset.register', (next) => {
+          next.datasets = [...next.datasets.filter((d) => d.id !== id), { ...spec, id, readAt: file.pulled.at, updatedAt: now().toISOString(), owner: me, verified: false, file: held }];
+          return { target: { kind: 'dataset', id }, details: { layer: spec.layer, sources: spec.lineage.sources.length, columns: file.columns.length, bytes }, result: { id } };
+        });
+      },
+      async describeGold(ask, at, given) {
+        return onDraft(ask, at, 'draft.save', 'dataset.register', (w, p, draft) => {
+          const [{ columns }] = draft.metadata.datasets, facts = stored(() => readGoldFacts(structuredClone(given), columns)), [{ sha256: hash, bytes }] = draft.snapshots;
+          const d = w.datasets.find((x) => x.snapshot?.productId === p.id && x.snapshot.sha256 === hash);
+          if (!d) throw missing('This dataset');
+          if (d.verified) throw new StoreError('conflict', 'Readers have this data already, so what is said of it stays.');
+          delete d.pipeline;
+          Object.assign(d, facts, { updatedAt: now().toISOString() });
+          return { target: { kind: 'dataset', id: d.id }, details: { layer: 'gold', sources: facts.lineage.sources.length, columns: columns.length, bytes }, result: { id: d.id } };
+        });
+      },
+      async removeDataset(ask, datasetId) {
+        const w = [...workspaces.values()].find((x) => !x.deleted && roleIn(x) && x.datasets.some((d) => d.id === datasetId)), d = w?.datasets.find((x) => x.id === datasetId);
+        if (!w || !d || !readsDraftsOf(roleIn(w), d)) throw missing('This dataset');
+        allow(roleIn(w)!, 'dataset.remove', ask, d.owner.userId === userId);
+        if (d.layer === 'gold') throw new StoreError('conflict', 'This is the data of a Data Product, and goes with it.');
+        act(ask, w, 'dataset.remove', (next) => {
+          next.datasets = next.datasets.filter((x) => x.id !== datasetId);
+          return { target: { kind: 'dataset', id: datasetId }, details: { layer: d.layer, files: dropUnnamed(next, [d.file!]) }, result: undefined };
+        });
       },
 
       async listProducts(workspaceId) {
@@ -665,7 +727,8 @@ export function memoryCloud({ now = () => new Date(), newId = () => crypto.rando
       async open(workspaceId, hash) {
         const w = workspaces.get(workspaceId), role = w && !w.deleted ? roleIn(w) : null;
         const names = (v: ProductContent) => v.snapshots.some((f) => f.sha256 === hash);
-        const allowed = w && !w.deleted && w.products.some((p) => p.versions.some((v) => names(v) && mayOpen(w, p, v)) || (p.draft && names(p.draft) && may(role, 'draft.read', { own: own(p.draft) })));
+        const allowed = w && !w.deleted && w.products.some((p) => p.versions.some((v) => names(v) && mayOpen(w, p, v)) || (p.draft && names(p.draft) && may(role, 'draft.read', { own: own(p.draft) })))
+          || !!w && !w.deleted && w.datasets.some((d) => d.file?.sha256 === hash && readsDraftsOf(role, d));
         const file = allowed ? w.files.get(hash) : undefined;
         if (!file) throw missing('This data');
         return checked(file.slice(), hash);

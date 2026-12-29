@@ -2,6 +2,7 @@
 // and turns its answers into the errors of core/stores.ts. Data is sent only by `snapshots.save`.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readMetadata } from '../core/metadata';
+import type { Dataset } from '../core/registry';
 import { readSql } from '../core/reviewArtifact';
 import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SavedWork, type SnapshotStore, type StoreProblem, type Stores, type VersionReview } from '../core/stores';
 
@@ -74,6 +75,11 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     addMeasure: (ask, workspace, measure) => act('add_measure', ask, { workspace, measure }),
     updateMeasure: (ask, workspace, { id, revision }, measure, warned) => act('update_measure', ask, { workspace, id, revision, measure, warned }),
     removeMeasure: (ask, workspace, { id, revision }, warned) => act('remove_measure', ask, { workspace, id, revision, warned }),
+
+    listDatasets: async (workspace) => (await rpc<Dataset[]>('list_datasets', { workspace })).map((d) => ({ ...d, readAt: new Date(d.readAt).toISOString(), updatedAt: new Date(d.updatedAt).toISOString() })),
+    registerDataset: (ask, workspace, { file, pipeline, ...dataset }) => act('register_dataset', ask, { workspace, dataset, file, ...(pipeline ? { pipeline } : {}) }),
+    describeGold: (ask, { productId, revision }, { pipeline, ...gold }) => act('describe_gold', ask, { product: productId, revision, gold, ...(pipeline ? { pipeline } : {}) }),
+    async removeDataset(ask, dataset) { const r = await act<{ workspaceId: string; loose: string[] }>('remove_dataset', ask, { dataset }); await drop(r.workspaceId, r.loose); },
 
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {

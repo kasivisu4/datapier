@@ -5,7 +5,7 @@ import { ACTOR_KINDS, ROLES, type ActorKind, type Role } from './roles';
 import { s, type Schema } from './schema';
 
 /** What was acted on. */
-export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'measure', 'product', 'version'] as const;
+export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'measure', 'dataset', 'product', 'version'] as const;
 export interface AuditTarget { kind: (typeof TARGET_KINDS)[number]; id: string; /** The number of the version. */ version?: number }
 
 export interface AuditEvent {
@@ -56,6 +56,8 @@ const DETAILS = {
   /** `products`: how many Data Products used it then, which the person was warned of. */
   'measure.change': s.object({ revision: count, products: count }),
   'measure.remove': s.object({ products: count }),
+  'dataset.register': s.object({ layer: s.oneOf(['raw', 'silver', 'gold']), sources: count, columns: count, bytes: count }),
+  'dataset.remove': s.object({ layer: s.oneOf(['raw', 'silver', 'gold']), files: count }),
   'draft.create': s.object(held),
   'draft.save': s.object({ ...held, checksDropped: count }),
   /** `releaseNote`: whether there is one. What it says is in the sign-off. */

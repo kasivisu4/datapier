@@ -9,6 +9,7 @@ import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
 import type { QuestionSpec } from './questionSpec';
+import type { Dataset, GoldFacts, NewDataset } from './registry';
 import type { ActorKind, Role } from './roles';
 import type { MeasureSpec, SharedMeasure } from './sharedMeasures';
 
@@ -172,6 +173,15 @@ export interface MetadataStore {
   updateMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, measure: MeasureSpec, warned: string[]): Promise<{ revision: number }>;
   removeMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, warned: string[]): Promise<void>;
 
+  /** The registry, the last changed first: verified Gold for every member, and the rest for who may read a draft of its owner's. */
+  listDatasets(workspaceId: string): Promise<Dataset[]>;
+  /** Keeps a raw or Silver dataset. Its file is saved first. The same file again is the same dataset. */
+  registerDataset(ask: Ask, workspaceId: string, dataset: NewDataset): Promise<{ id: string }>;
+  /** Says what the Gold in a draft was made from. Refused once readers have it. */
+  describeGold(ask: Ask, at: DraftAt, facts: GoldFacts): Promise<{ id: string }>;
+  /** A raw or Silver dataset, with its file. Gold goes with its Data Product. */
+  removeDataset(ask: Ask, datasetId: string): Promise<void>;
+
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
@@ -243,9 +253,9 @@ export interface MetadataStore {
 export interface SnapshotStore {
   /** The same bytes twice are one file. */
   save(workspaceId: string, bytes: Uint8Array): Promise<{ sha256: string; bytes: number }>;
-  /** Only if you may read a draft or a version that names it. Checked: these are the bytes that were saved. */
+  /** Only if you may read a draft or a version that names it, or a draft of whoever registered it as a source. Checked: these are the bytes that were saved. */
   open(workspaceId: string, sha256: string): Promise<Uint8Array>;
-  /** Only a file no draft or version names, such as one left by an upload that was given up. */
+  /** Only a file no draft, version or registered source names, such as one left by an upload that was given up. */
   delete(workspaceId: string, sha256: string): Promise<void>;
 }
 

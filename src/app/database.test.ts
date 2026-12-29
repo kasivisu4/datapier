@@ -8,7 +8,7 @@ import { localDatabase, type LocalDatabase, type SignedIn } from './__fixtures__
 let local: LocalDatabase;
 beforeAll(async () => { local = await localDatabase(); }, 60_000);
 
-const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'measures', 'contracts', 'audit_events', 'threads', 'comments', 'comment_cards', 'notifications'];
+const TABLES = ['workspaces', 'members', 'invites', 'works', 'connections', 'products', 'versions', 'version_files', 'origins', 'reviews', 'submissions', 'sql_evidence', 'sign_offs', 'flags', 'visits', 'measures', 'contracts', 'datasets', 'source_files', 'dataset_pipelines', 'audit_events', 'threads', 'comments', 'comment_cards', 'notifications'];
 const HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', OTHER = 'a'.repeat(64);
 const doc = (): ProductMetadata => ({
   v: 1, made: { format: 1, compiler: 1, pack: { id: 'generic', version: 1 } }, datasets: [{ id: 'main', name: 'orders.csv', columns: [{ name: 'region', type: 'VARCHAR' }] }],
@@ -266,6 +266,61 @@ describe('Discussion, asked for directly', () => {
     expect([await join(t.viewer), await join(t.engineer), await join(t.outsider), await join(t.guest)]).toEqual([true, true, false, false]);
     const { rows: sent } = await local.db.query<{ tablename: string }>(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' order by 1`);
     expect(sent.map((r) => r.tablename)).toEqual(['comments', 'notifications']);
+  });
+});
+
+describe('The datasets registry, asked for directly', () => {
+  const AT = '2026-12-28T10:00:00.000Z', columns = [{ name: 'region', type: 'VARCHAR' }, { name: 'email', type: 'VARCHAR', personal: true }];
+  const lineage = { sources: [{ name: 'orders.csv' }], steps: [] };
+  /** Registers a file of its own as a raw source of the analyst. */
+  const source = async (t: Awaited<ReturnType<typeof team>>) => {
+    expect((await upload(t.analyst, `${t.ws}/${OTHER}`)).code).toBe('');
+    const made = await act(t.analyst, 'register_dataset', { workspace: t.ws, dataset: { name: 'orders.csv', layer: 'raw', grain: [], lineage }, file: { sha256: OTHER, columns, pulled: { from: 'file', at: AT } } });
+    expect(made.error).toBeNull();
+    return made.data.id as string;
+  };
+  const files = async (ws: string, who: SignedIn | null) => (await sql(who, `select name from storage.objects where bucket_id = 'snapshots' and name like $1`, [`${ws}/%`], 'storage.object.get_authenticated')).rows.map((r) => r.name.split('/')[1]);
+
+  it('a viewer sees verified Gold only, in every table, and can\'t open a raw source or a draft\'s file', async () => {
+    const t = await team();
+    await source(t);
+    expect((await act(t.analyst, 'describe_gold', { ...t.at, gold: { grain: ['region'], lineage } , pipeline: null })).error).toBeNull();
+    for (const table of ['datasets', 'source_files', 'dataset_pipelines']) expect((await sql(t.viewer, `select * from public.${table}`)).rows, table).toEqual([]);
+    expect(await files(t.ws, t.viewer)).toEqual([]);
+    await t.publish();
+    expect((await sql(t.viewer, 'select layer, verified, sha256 from public.datasets')).rows).toEqual([{ layer: 'gold', verified: true, sha256: HASH }]);
+    for (const table of ['source_files', 'dataset_pipelines']) expect((await sql(t.viewer, `select * from public.${table}`)).rows, table).toEqual([]);
+    // Only the snapshot of the version, whatever name they ask for.
+    expect(await files(t.ws, t.viewer)).toEqual([HASH]);
+    for (const who of [t.outsider, t.guest, null]) expect(await files(t.ws, who)).toEqual([]);
+    for (const who of [t.analyst, t.engineer, t.owner]) expect((await files(t.ws, who)).sort()).toEqual([OTHER, HASH].sort());
+    await act(t.owner, 'set_role', { workspace: t.ws, person: t.analyst.userId, new_role: 'viewer' });
+    expect(await files(t.ws, t.analyst)).toEqual([HASH]);
+    expect((await sql(t.analyst, 'select * from public.source_files')).rows).toEqual([]);
+  });
+  it('a public product opens its version to others, and nothing of the registry', async () => {
+    const t = await team();
+    await source(t);
+    await t.publish();
+    await act(t.owner, 'set_public', { product: t.product, is_public: true });
+    expect(await files(t.ws, t.outsider)).toEqual([HASH]);
+    for (const table of ['datasets', 'source_files', 'dataset_pipelines']) expect((await sql(t.outsider, `select * from public.${table}`)).rows, table).toEqual([]);
+  });
+  it('verified can\'t be claimed, not even with the server\'s own key', async () => {
+    const t = await team(), raw = await source(t);
+    for (const who of [t.owner, t.analyst]) expect((await sql(who, 'update public.datasets set verified = true')).code).toBe('42501');
+    await local.db.query('update public.datasets set verified = true where workspace_id = $1', [t.ws]);
+    expect((await local.db.query('select 1 from public.datasets where workspace_id = $1 and verified', [t.ws])).rows).toEqual([]);
+    expect((await act(t.analyst, 'register_dataset', { workspace: t.ws, dataset: { name: 'x', layer: 'gold', grain: [], lineage }, file: { sha256: OTHER, columns, pulled: { from: 'file', at: AT } } })).error!.code).toBe('PT422');
+    expect((await act(t.analyst, 'remove_dataset', { dataset: raw })).data).toEqual({ workspaceId: t.ws, loose: [OTHER] });
+  });
+  it('goes with the workspace, and leaves no file behind', async () => {
+    const t = await team();
+    await source(t);
+    await t.publish();
+    expect((await act(t.owner, 'delete_workspace', { workspace: t.ws })).data.loose.sort()).toEqual([OTHER, HASH].sort());
+    for (const table of ['datasets', 'source_files']) expect((await local.db.query(`select 1 from public.${table} where workspace_id = $1`, [t.ws])).rows, table).toEqual([]);
+    expect((await sql(t.owner, `delete from storage.objects where bucket_id = 'snapshots' and name like '${t.ws}/%'`, [], 'storage.object.delete_many')).count).toBe(2);
   });
 });
 

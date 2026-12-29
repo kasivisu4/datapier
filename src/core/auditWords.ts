@@ -28,6 +28,8 @@ export function eventWords(e: AuditEvent, names: Names): { what: string; more: s
     'measure.add': () => 'defined a shared measure',
     'measure.change': () => ['changed a shared measure', d.products ? `${count(d.products, 'Data Product')} used it` : ''],
     'measure.remove': () => ['removed a shared measure', d.products ? `${count(d.products, 'Data Product')} used it` : ''],
+    'dataset.register': () => [d.layer === 'gold' ? 'wrote down what a Gold dataset was made from' : `added a ${d.layer} dataset to the workspace`, [count(d.sources, 'source'), count(d.columns, 'column')].join(', ')],
+    'dataset.remove': () => `removed a ${d.layer} dataset from the workspace`,
     'draft.create': () => [`made a draft of ${version}`, holds()],
     'draft.save': () => [`saved the draft of ${version}`, [holds(), ...(d.checksDropped ? [`${count(d.checksDropped, 'check')} to do again`] : [])].join('. ')],
     'draft.submit': () => [`submitted the draft of ${version} for review`, [...(d.releaseNote ? ['With a release note'] : []), ...(d.errors ? [`${count(d.errors, 'error')} found`] : []), ...(d.warnings ? [`${count(d.warnings, 'warning')} found`] : [])].join('. ')],

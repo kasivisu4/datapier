@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FoundFlag } from './flags';
 import type { ProductMetadata } from './metadata';
+import { PIPELINE_COMPILER, type Pipeline } from './pipeline';
+import type { NewDataset } from './registry';
 import type { Role } from './roles';
 import { makeReview, readSql, type Submission } from './reviewArtifact';
 import { isReturned, isReworked, sha256, type Ask, type DraftAt, type Person, type ProductContent, type StoreProblem, type Stores } from './stores';
@@ -812,6 +814,112 @@ export function storesContract(name: string, make: () => StoresUnderTest | Promi
       await m.recordReview(ask(), at, { kind: 'question', item: 'q1' }, true); await m.recordReview(ask(), at, { kind: 'definition', item: 'category' }, true);
       await t.analyst.metadata.saveDraft(ask(), at, { ...given, metadata: using(uuid('m'), 2) });
       expect((await m.getDraft(at.productId)).reviews.map((r) => r.kind)).toEqual(['definition']);
+    });
+  });
+
+  describe(`${name}: the datasets registry`, () => {
+    const AT = '2026-12-28T10:00:00.000Z';
+    const columns = [{ name: 'region', type: 'VARCHAR' }, { name: 'email', type: 'VARCHAR', personal: true as const }];
+    const pipeline: Pipeline = { v: 1, compiler: PIPELINE_COMPILER, request: '', sources: [{ id: 'orders', name: 'orders.csv', columns, pulled: { from: 'file', at: AT } }], silver: [{ id: 's', source: 'orders', steps: [{ id: 'k', by: 'user', reason: '', op: 'keepRows', filter: { field: 'region', keep: ['a secret value'] } }] }], gold: { grain: [], from: 'orders', steps: [], columns: [] } };
+    const raw = async (by: Stores, ws: string, words = 'region,email\nnorth,a@b.co', more: object = {}): Promise<NewDataset> => ({
+      name: 'orders.csv', layer: 'raw', grain: ['region'], lineage: { sources: [{ name: 'orders.csv' }], steps: [] }, file: { sha256: (await by.snapshots.save(ws, bytes(words))).sha256, columns, pulled: { from: 'file', at: AT } }, ...more,
+    });
+
+    it('keeps raw and Silver for their owner and Engineers: a viewer gets neither the line nor the file', async () => {
+      const t = await team(make), given = await raw(t.analyst, t.ws), hash = given.file.sha256;
+      const { id } = await t.analyst.metadata.registerDataset(ask(), t.ws, given);
+      const silver = await t.analyst.metadata.registerDataset(ask(), t.ws, await raw(t.analyst, t.ws, 'region,email\nnorth,', { layer: 'silver', name: 'orders, cleaned', lineage: { sources: [{ name: 'orders.csv', dataset: id }], steps: ['keepRows'] }, pipeline }));
+      const kept = { id, name: 'orders.csv', layer: 'raw', grain: ['region'], readAt: AT, updatedAt: expect.any(String), owner: t.whom('analyst'), lineage: given.lineage, verified: false, file: { ...given.file, bytes: 25 } };
+      for (const who of [t.analyst, t.engineer, t.owner]) {
+        const list = await who.metadata.listDatasets(t.ws);
+        expect(list.find((d) => d.id === id)).toEqual(kept);
+        expect(list.find((d) => d.id === silver.id)).toMatchObject({ layer: 'silver', pipeline, lineage: { sources: [{ name: 'orders.csv', dataset: id }], steps: ['keepRows'] } });
+        expect(await who.snapshots.open(t.ws, hash)).toEqual(bytes('region,email\nnorth,a@b.co'));
+      }
+      for (const who of [t.viewer, t.other]) {
+        expect(await who.metadata.listDatasets(t.ws)).toEqual([]);
+        await fails(who.snapshots.open(t.ws, hash), 'missing');
+        await fails(who.metadata.removeDataset(ask(), id), 'missing');
+      }
+      await fails(t.outsider.metadata.listDatasets(t.ws), 'missing');
+      await fails(t.outsider.snapshots.open(t.ws, hash), 'missing');
+    });
+    it('shows a viewer the Gold of a version once it is verified, and never how it was made', async () => {
+      const t = await team(make), given = await t.content(), at = await t.draft(given), file = given.snapshots[0].sha256;
+      const lineage = { sources: [{ name: '2023.csv' }, { name: '2024.csv' }], steps: ['union' as const] };
+      expect(await t.analyst.metadata.listDatasets(t.ws)).toMatchObject([{ name: 'orders.csv', layer: 'gold', verified: false, grain: [], owner: t.whom('analyst'), snapshot: { productId: at.productId, sha256: file }, lineage: { sources: [{ name: 'orders.csv' }], steps: [] } }]);
+      await fails(t.other.metadata.describeGold(ask(), at, { grain: [], lineage }), 'missing');
+      const { id } = await t.analyst.metadata.describeGold(ask(), at, { grain: ['region'], lineage, pipeline });
+      expect(await t.viewer.metadata.listDatasets(t.ws)).toEqual([]);
+      await t.publish(at);
+      const [seen, ...more] = await t.viewer.metadata.listDatasets(t.ws);
+      expect(more).toEqual([]);
+      expect(seen).toEqual({ id, name: 'orders.csv', layer: 'gold', grain: ['region'], readAt: expect.any(String), updatedAt: expect.any(String), owner: t.whom('analyst'), lineage, verified: true, snapshot: { productId: at.productId, sha256: file } });
+      expect((await t.engineer.metadata.listDatasets(t.ws))[0].pipeline).toEqual(pipeline);
+      expect(await t.viewer.snapshots.open(t.ws, seen.snapshot!.sha256)).toEqual(bytes('region\nnorth'));
+      // Said once, it stays: another version of the same data can't change it for the one readers have.
+      const next = await t.draft(given, t.analyst, at.productId);
+      await fails(t.analyst.metadata.describeGold(ask(), next, { grain: [], lineage: { sources: [], steps: [] } }), 'conflict');
+    });
+    it('follows the versions: Gold is verified while readers have it, and gone with its data', async () => {
+      const t = await team(make), at = await t.draft(), id = at.productId, gold = async (who: Stores) => (await who.metadata.listDatasets(t.ws)).map((d) => [d.snapshot!.sha256.slice(0, 4), d.verified]).sort();
+      const [a, b] = await Promise.all(['region\nnorth', 'region\nsouth'].map(async (x) => (await sha256(bytes(x))).slice(0, 4)));
+      await t.publish(at);
+      const next = await t.draft(await t.content(doc(), 'region\nsouth'), t.analyst, id);
+      expect(await gold(t.viewer)).toEqual([[a, true]]);
+      expect(await gold(t.engineer)).toEqual([[a, true], [b, false]].sort());
+      await t.publish(next);
+      expect(await gold(t.viewer)).toEqual([[b, true]]);
+      await t.owner.metadata.withdraw(ask(), id, 2);
+      expect(await gold(t.viewer)).toEqual([[a, true]]);
+      await t.owner.metadata.purge(ask(), id, 2);
+      expect(await gold(t.engineer)).toEqual([[a, true]]);
+      const gone = await t.draft(await t.content(doc(), 'region\neast'));
+      await t.analyst.metadata.deleteDraft(ask(), gone);
+      expect(await gold(t.engineer)).toEqual([[a, true]]);
+    });
+    it('is written to by an analyst for themselves, and a source goes with its file', async () => {
+      const t = await team(make), given = await raw(t.analyst, t.ws), hash = given.file.sha256;
+      await fails(t.viewer.metadata.registerDataset(ask(), t.ws, given), 'refused');
+      await fails(t.outsider.metadata.registerDataset(ask(), t.ws, given), 'missing');
+      await fails(t.analyst.metadata.registerDataset(ask('agent'), t.ws, given), 'refused');
+      const { id } = await t.analyst.metadata.registerDataset(ask(), t.ws, given);
+      expect(await t.analyst.metadata.registerDataset(ask(), t.ws, { ...given, name: 'Orders' })).toEqual({ id });
+      expect((await t.analyst.metadata.listDatasets(t.ws)).map((d) => d.name)).toEqual(['Orders']);
+      // It is in use, so it isn't cleaned up, or deleted by who knows its name.
+      await fails(t.owner.snapshots.delete(t.ws, hash), 'conflict');
+      await t.engineer.metadata.removeDataset(ask(), id);
+      await fails(t.analyst.snapshots.open(t.ws, hash), 'missing');
+      expect((await t.events()).slice(-3).map((e) => [e.action, e.target, e.details])).toEqual([
+        ['dataset.register', { kind: 'dataset', id }, { layer: 'raw', sources: 1, columns: 2, bytes: 25 }], ['dataset.register', { kind: 'dataset', id }, { layer: 'raw', sources: 1, columns: 2, bytes: 25 }],
+        ['dataset.remove', { kind: 'dataset', id }, { layer: 'raw', files: 1 }]]);
+      const at = await t.draft();
+      await fails(t.owner.metadata.removeDataset(ask(), (await t.owner.metadata.listDatasets(t.ws))[0].id), 'conflict');
+      expect(at.version).toBe(1);
+    });
+    it('keeps the file a version is made of when the same file was a source, and the other way round', async () => {
+      const t = await team(make), given = await t.content(), file = given.snapshots[0].sha256, at = await t.draft(given);
+      const { id } = await t.analyst.metadata.registerDataset(ask(), t.ws, await raw(t.analyst, t.ws, 'region\nnorth', { grain: [], lineage: { sources: [], steps: [] } }));
+      await t.publish(at);
+      await t.analyst.metadata.removeDataset(ask(), id);
+      expect(await t.viewer.snapshots.open(t.ws, file)).toEqual(bytes('region\nnorth'));
+      await t.analyst.metadata.registerDataset(ask(), t.ws, await raw(t.analyst, t.ws, 'region\nnorth', { grain: [] }));
+      expect(await t.owner.metadata.purge(ask(), at.productId, 1)).toEqual({ files: 0, filesKept: 1 });
+      // Purged, the version is gone for a reader, though its owner has the source still.
+      await fails(t.viewer.snapshots.open(t.ws, file), 'missing');
+      expect(await t.analyst.snapshots.open(t.ws, file)).toEqual(bytes('region\nnorth'));
+    });
+    it('holds names and steps only: no rows, unknown fields or passwords', async () => {
+      const t = await team(make), given = await raw(t.analyst, t.ws), add = (m: object) => t.analyst.metadata.registerDataset(ask(), t.ws, { ...given, ...m });
+      await fails(add({ rows: [1] }), 'invalid');
+      await fails(add({ verified: true }), 'invalid');
+      await fails(add({ layer: 'gold' }), 'invalid');
+      await fails(add({ grain: ['nope'] }), 'invalid');
+      await fails(add({ lineage: { sources: [{ name: 'a', address: 'https://x.y' }], steps: [] } }), 'invalid');
+      await fails(add({ file: { ...given.file, sample: 'north' } }), 'invalid');
+      await fails(add({ file: { ...given.file, sha256: 'a'.repeat(64) } }), 'missing');
+      await fails(add({ pipeline: { ...pipeline, sources: [{ ...pipeline.sources[0], origin: { address: 'https://me:secret@example.com/x.csv' } }] } }), 'invalid');
+      expect(await t.analyst.metadata.listDatasets(t.ws)).toEqual([]);
     });
   });
 
