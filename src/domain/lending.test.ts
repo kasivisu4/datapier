@@ -72,3 +72,21 @@ describe('generic pack', () => {
     expect(genericPack.kpis(g).map((k) => k.label)).toEqual(['Rows', 'Total revenue', 'Average revenue']);
   });
 });
+
+describe('A column that may say who someone is', () => {
+  const tickets: DatasetProfile = {
+    table: 'raw', fileName: 'tickets.csv', rows: 180, fingerprint: 'z',
+    columns: [
+      { name: 'agent_email', type: 'VARCHAR', nullPct: 0, distinct: 6 },
+      { name: 'queue', type: 'VARCHAR', nullPct: 0, distinct: 4 },
+      { name: 'customer_number', type: 'BIGINT', nullPct: 0, distinct: 170 },
+      { name: 'cost', type: 'DOUBLE', nullPct: 0, distinct: 90 },
+    ],
+  };
+  const drafted = (columns = tickets.columns) => Object.fromEntries(genericPack.draftFields({ ...tickets, columns }).map((f) => [f.id, f]));
+  it('is never the main category or measure by itself, nor offered as one', () => {
+    expect([drafted().category.value, drafted().measure.value]).toEqual(['queue', 'cost']);
+    expect(drafted().category.options.map((o) => o.id)).toEqual(['queue']);
+    expect([drafted(tickets.columns.filter((c) => c.name !== 'queue')).category.value, drafted([tickets.columns[2]]).measure.value]).toEqual([null, null]);
+  });
+});

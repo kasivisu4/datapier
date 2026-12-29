@@ -2,6 +2,7 @@
 // Every query is sent with the dataset's views written in (core/live) and read-only (app/connection).
 import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { liveProfileSql, liveType } from '../core/live';
+import { countsExactly, distinctSql } from '../core/distinct';
 import { copyColumn } from '../core/clickhouse';
 import { holdsYears } from '../core/period';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
@@ -68,13 +69,14 @@ export async function liveProfile(fileName: string, body: string): Promise<Datas
   const described = await liveColumns(body);
   const [r] = (await liveRows(liveProfileSql(described, from), 'Profile')).rows;
   const rows = Number(r.n);
+  const [exact] = described.length && countsExactly(rows) ? (await liveRows(distinctSql(described.map((c) => c.name), from, (c) => `uniqExact(${c})`), 'Profile')).rows : [];
   const columns: ColumnProfile[] = [];
   for (const [i, c] of described.entries()) {
     const type = liveType(c.type);
     const col: ColumnProfile = {
       name: c.name, type,
       nullPct: rows ? Math.round((Number(r[`null_${i}`]) * 10000) / rows) / 100 : 0,
-      distinct: Number(r[`distinct_${i}`]) || 0,
+      ...(exact ? { distinct: Number(exact[`distinct_${i}`]) || 0 } : { distinct: Number(r[`distinct_${i}`]) || 0, approx: true as const }),
       min: r[`min_${i}`] == null ? undefined : String(r[`min_${i}`]),
       max: r[`max_${i}`] == null ? undefined : String(r[`max_${i}`]),
       avg: r[`avg_${i}`] == null || !Number.isFinite(Number(r[`avg_${i}`])) ? undefined : Number(r[`avg_${i}`]),

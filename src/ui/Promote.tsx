@@ -36,7 +36,7 @@ import { field, linkMuted } from './startStyle';
  */
 
 /** @guide products 5 What is kept with it
- * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them, and DataPier never runs them.
+ * The draft keeps where its data came from and when it was read. The address and the query are for you and the Engineers: readers never see them. DataPier reads them again only when an Engineer [refreshes the data](products#refresh), after showing them what it will read.
  *
  * Rows from a live ClickHouse connection are copied, so the draft keeps the same numbers whatever happens on the server.
  */
@@ -146,7 +146,7 @@ function Choose({ offer, chosen, onChange, next, onNext, same, onSame }: { offer
       {next && (
         <fieldset className="mt-5 space-y-2 text-[13px]">
           <legend className="mb-1.5 font-semibold">What is new in it</legend>
-          {[{ is: true, label: 'Only the data', about: `The charts, questions and definitions stay those of the ${of ? 'draft' : 'last version'}. Each has to be checked again on this data.` }, { is: false, label: 'The whole dashboard', about: of ? 'What you tick here takes the place of the draft. What was changed only in the draft goes, such as a question kept in it.' : 'What you tick here takes the place of the last version.' }].map((o) => (
+          {[{ is: true, label: 'Only the data', about: `The charts, questions and definitions stay those of the ${of ? 'draft' : 'last version'}. What changed or is new has to be checked again.` }, { is: false, label: 'The whole dashboard', about: of ? 'What you tick here takes the place of the draft. What was changed only in the draft goes, such as a question kept in it.' : 'What you tick here takes the place of the last version.' }].map((o) => (
             <label key={o.label} className="flex cursor-pointer items-start gap-2.5"><input type="radio" name="new-in-it" checked={same === o.is} onChange={() => onSame(o.is)} className="mt-0.5 accent-[var(--color-button)]" /><span>{o.label}<span className="block text-[12px] text-muted">{o.about}</span></span></label>
           ))}
         </fieldset>
@@ -230,7 +230,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
   const team = useWorkspace((s) => s.current?.name);
   const { metadata: m, rows, file, origin, leftOut } = ready, [{ columns, pulled }] = m.datasets;
   const charts = m.layout.tiles.filter((t) => t.datasetId).length, words = m.layout.tiles.length - charts;
-  const away = useMemo(() => offer.columns.filter((c) => !chosen.columns.includes(c.name)).map((c) => c.name), [offer, chosen]);
+  const away = useMemo(() => (ready.origin.leftOut ?? offer.columns.filter((c) => !chosen.columns.includes(c.name))).map((c) => c.name), [ready, offer, chosen]);
   const unticked = offer.parts.filter((p) => !p.stays && p.kind !== 'note' && !chosen.parts.includes(p.id) && !leftOut.some((l) => l.id === p.id)).map((p) => p.title);
   const titled = (id: string) => offer.parts.find((p) => p.id === id)?.title ?? id;
   const personal = columns.filter((c) => c.personal).map((c) => c.name);
@@ -244,6 +244,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
         {!!personal.length && <p className="mt-1 text-warn">{list(personal)} may say who someone is.</p>}
         <p className="mt-1">{[some(charts, 'chart'), words ? some(words, 'heading or text', 'headings and texts') : '', m.questions.length ? some(m.questions.length, 'question') : ''].filter(Boolean).join(', ')}, and what the numbers mean</p>
       </Row>
+      {m.silver && <Row label="Cleaning query"><pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-wash px-2.5 py-2 font-mono text-[12px]">{m.silver}</pre><p className="mt-1">It goes with the draft and runs again for everyone who opens it, so whoever can read the version can read it. Look for a name or an address in it.</p></Row>}
       <Row label="Who can read it">
         {LOCAL ? <p>Only you. {DEMO ? 'This is the demo' : "This copy of DataPier isn't connected to Supabase"}, so nothing is uploaded: the draft stays in this tab, and is gone when you reload.</p> : <>
         <p><b className="font-medium text-ink">Now:</b> you, and the Engineers and Owners of {team}. Viewers can't open a draft.</p>
@@ -258,7 +259,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
           {!!unticked.length && <p className="mt-1">{list(unticked)}</p>}
           {leftOut.map((l) => <p key={l.id} className="mt-1">“{titled(l.id)}”. {l.why}</p>)}
         </> : null}
-        <p className={away.length || unticked.length || leftOut.length ? 'mt-1' : undefined}>{offer.parts.some((p) => p.kind === 'note' && !chosen.parts.includes(p.id)) ? 'Your notes, the' : 'The'} conversation, and SQL you wrote.</p>
+        <p className={away.length || unticked.length || leftOut.length ? 'mt-1' : undefined}>{offer.parts.some((p) => p.kind === 'note' && !chosen.parts.includes(p.id)) ? 'Your notes, the' : 'The'} conversation, and {m.silver ? 'any other ' : ''}SQL you wrote.</p>
       </Row>
       {(origin.address || origin.query || origin.notes) && (
         <Row label="For Engineers only">

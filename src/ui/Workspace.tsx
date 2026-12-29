@@ -11,6 +11,7 @@ import { may, ROLE_INFO, ROLES, type Role } from '../core/roles';
 import type { Invite, Member } from '../core/stores';
 import { run } from '../tools';
 import { Avatar } from './People';
+import { useDot } from './Presence';
 import { InviteRow, NewWorkspace, Problem, useAct } from './Welcome';
 import { AuditLog, DeleteWorkspace, ProductsSettings } from './Versions';
 import { Button, cx, useDismiss } from './primitives';
@@ -92,6 +93,7 @@ export function WorkspaceSettings() {
       </div>
       {LOCAL && <p className="text-[12px] text-muted">{DEMO ? 'This is the demo: nothing is uploaded, and all of it is gone when you reload or sign in.' : 'This copy of DataPier has no accounts. What a workspace keeps is gone when you reload.'}</p>}
       {may(current.role, 'member.manage') && <People key={current.id} workspace={current.id} me={user.id} />}
+      {may(current.role, 'workspace.settings') && <OtherReviewer on={!!current.fourEyes} />}
       {may(current.role, 'version.withdraw') && <ProductsSettings />}
       {may(current.role, 'audit.read') && <AuditLog key={`log-${current.id}`} workspace={current.id} />}
       {!LOCAL && <div className="flex flex-wrap items-start gap-3">{leaving ? (
@@ -102,6 +104,22 @@ export function WorkspaceSettings() {
         {may(current.role, 'workspace.delete') && <DeleteWorkspace />}</div>}
       {error && <Problem>{error}</Problem>}
     </>
+  );
+}
+
+/** @guide workspace 15 Require a different reviewer
+ * By default someone may approve a draft they made, and readers are told so. An Owner can turn on [[Require a different reviewer]] in [[Settings]], under [[Workspace]]. From then on nobody can publish a draft they submitted or changed, Owners too. The database holds everyone to it, and turning it on or off leaves a line in the audit log.
+ *
+ * It needs two people who can publish. With only one, nobody can publish what that person made.
+ */
+function OtherReviewer({ on }: { on: boolean }) {
+  const { busy, error, act } = useAct();
+  return (
+    <div>
+      <label className="flex cursor-pointer items-start gap-2.5 text-[13px]"><input type="checkbox" checked={on} disabled={busy} onChange={(e) => void act(() => run('people.requireOtherReviewer', { on: e.target.checked }))} className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-button)]" />
+        <span><span className="font-semibold">Require a different reviewer</span><span className="block text-[12px] text-muted">Nobody can publish a draft they submitted or changed, Owners too.</span></span></label>
+      {error && <Problem>{error}</Problem>}
+    </div>
   );
 }
 
@@ -123,7 +141,7 @@ function People({ workspace, me }: { workspace: string; me: string }) {
     if (ok) void loadWorkspaces();
     return ok;
   };
-  const owners = members?.filter((m) => m.role === 'owner').length ?? 0;
+  const owners = members?.filter((m) => m.role === 'owner').length ?? 0, dot = useDot();
   return (
     <div>
       <h3 className="text-[13px] font-semibold">People</h3>
@@ -133,7 +151,7 @@ function People({ workspace, me }: { workspace: string; me: string }) {
           const last = m.role === 'owner' && owners === 1;
           return (
             <li key={m.userId} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-[13px]">
-              <Avatar person={{ id: m.userId, name: m.name }} size={24} />
+              <Avatar person={{ id: m.userId, name: m.name }} size={24} presence={dot(m.userId)} />
               <span className="min-w-0 flex-1 truncate">{m.name}{m.userId === me && <span className="text-muted"> (you)</span>}</span>
               {removing === m.userId ? (
                 <span className="flex flex-wrap items-center gap-2">Remove {m.name}? They lose access at once.

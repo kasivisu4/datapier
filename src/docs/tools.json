@@ -55,6 +55,804 @@
       }
     },
     {
+      "id": "source.open",
+      "group": "source",
+      "summary": "Open a dataset of the workspace beside what is open, or on its own when nothing is. The dashboard stays as it is until sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataset"
+        ],
+        "properties": {
+          "dataset": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.addLink",
+      "group": "source",
+      "summary": "Add the data behind a link beside what is open: a CSV, Parquet or JSON file on the web, or a Hugging Face dataset, with `part` and the most `rows` to load. The dashboard stays as it is until sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "part": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "source.openAlone",
+      "group": "source",
+      "summary": "Show one of the open sources on the dashboard, on its own. The others stay beside it, to be combined or switched to.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.remove",
+      "group": "source",
+      "summary": "Close a source the dashboard is not made of.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.addStep",
+      "group": "source",
+      "summary": "Add a cleaning step to one source. It is tried on the rows first, and refused when it cannot run. The dashboard has it once the sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "step"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "to"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "cast"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "DATE",
+                      "DOUBLE",
+                      "BIGINT",
+                      "VARCHAR"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "to"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "rename"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "filter"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "keepRows"
+                  },
+                  "filter": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "field": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "keep": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "drop": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "min": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "contains": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "missing": {
+                        "type": "string",
+                        "enum": [
+                          "drop",
+                          "only"
+                        ]
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "map"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "mapValues"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "map": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "to": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      }
+                    },
+                    "maxItems": 500
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "key",
+                  "keepLatestBy"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "dedupe"
+                  },
+                  "key": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "maxItems": 20
+                  },
+                  "keepLatestBy": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "dropColumn"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "sql"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "sql"
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  }
+                }
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "id": "source.dropStep",
+      "group": "source",
+      "summary": "Take a cleaning step of a source back.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "step"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "step": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.combine",
+      "group": "source",
+      "summary": "Make one table of the open sources, by adding rows or looking up columns, and show the dashboard over it. Refused, with nothing changed, when a lookup would repeat rows or a source is not all here.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recipe"
+        ],
+        "properties": {
+          "recipe": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "grain",
+              "uses"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "tag": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "grain": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "maxItems": 20
+              },
+              "uses": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "source",
+                        "how"
+                      ],
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "how": {
+                          "type": "string",
+                          "enum": [
+                            "rows",
+                            "leave"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "source",
+                        "how",
+                        "on",
+                        "expect"
+                      ],
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "how": {
+                          "const": "columns"
+                        },
+                        "on": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "left",
+                              "right"
+                            ],
+                            "properties": {
+                              "left": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              },
+                              "right": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            }
+                          },
+                          "maxItems": 5
+                        },
+                        "expect": {
+                          "type": "string",
+                          "enum": [
+                            "many-to-one",
+                            "one-to-one"
+                          ]
+                        },
+                        "both": {
+                          "type": "string",
+                          "enum": [
+                            "leaveOut",
+                            "rename"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "maxItems": 11
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "source.addPostStep",
+      "group": "source",
+      "summary": "Add a step to the combined table: keep some rows by a column of any source, or choose its columns and trim spaces. Refused, with nothing changed, when it cannot run.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step"
+        ],
+        "properties": {
+          "step": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "filter"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "keepRows"
+                  },
+                  "filter": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "field": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "keep": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "drop": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "min": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "contains": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "missing": {
+                        "type": "string",
+                        "enum": [
+                          "drop",
+                          "only"
+                        ]
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "trim"
+                  },
+                  "select": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "maxItems": 5000
+                  },
+                  "trimSpaces": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "maxItems": 5000
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "source.dropPostStep",
+      "group": "source",
+      "summary": "Take back a step of the combined table.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step"
+        ],
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.separate",
+      "group": "source",
+      "summary": "Show the dashboard over the first source alone again. The other sources stay open.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "dataset.register",
+      "group": "dataset",
+      "summary": "Upload an open source to the workspace: raw, or Silver when it has cleaning steps. You and the Engineers can open it, and Viewers never can.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "name",
+          "grain"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "grain": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "dataset.remove",
+      "group": "dataset",
+      "summary": "Delete a raw or Silver dataset of the workspace, with its file. Your own, or any of them as an Engineer.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataset"
+        ],
+        "properties": {
+          "dataset": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "data.query",
       "group": "data",
       "summary": "Check something for yourself with one read-only SELECT. The person does NOT see this result; to answer their question, use answer.show.",
@@ -730,6 +1528,26 @@
       }
     },
     {
+      "id": "brief.clean",
+      "group": "brief",
+      "summary": "Run one read-only SELECT on the file before the definitions, such as to drop test rows. It gives back the same columns, and every chart then reads what it gives. Without `sql`, take it away.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          }
+        }
+      }
+    },
+    {
       "id": "brief.groupings",
       "group": "brief",
       "summary": "Replace the groupings saved in the Brief: a column's values put in named groups, which suggested filters are made from. The Domain pack's own stay. Changes no number.",
@@ -863,7 +1681,7 @@
     {
       "id": "layout.openPanel",
       "group": "layout",
-      "summary": "Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.",
+      "summary": "Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, datasets (the open sources and the workspace's datasets), sql, spec, profile (the schema: every column) or privacy.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -879,6 +1697,7 @@
             "enum": [
               "summary",
               "dashboard",
+              "datasets",
               "sql",
               "spec",
               "profile",
@@ -2862,6 +3681,46 @@
       }
     },
     {
+      "id": "block.controls",
+      "group": "block",
+      "summary": "Add a control bar, or change it: date range buttons, segment pills and Reset in one row on the dashboard. It sets the same filters as the ones beside the charts. Leave out date and segment to use the columns offered there.",
+      "effect": "view",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "add a control bar with region buttons",
+          "args": {
+            "segment": "region"
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "date": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "a date column or a Brief role"
+          },
+          "segment": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "a column with a few values, or a Brief role"
+          },
+          "block": {
+            "type": "string",
+            "description": "Leave out: there is none to change yet"
+          },
+          "above": {
+            "type": "string",
+            "description": "Put it above this tile. Leave out to add it at the end. One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "block.accept",
       "group": "block",
       "summary": "Accept words an AI wrote: a takeaway or a text block. They no longer say \"Suggested\".",
@@ -3018,6 +3877,46 @@
           "column": {
             "type": "string",
             "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "id": "export.png",
+      "group": "export",
+      "summary": "Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tile"
+        ],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "export.csv",
+      "group": "export",
+      "summary": "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "tile": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
           }
         }
       }
@@ -3441,6 +4340,26 @@
       }
     },
     {
+      "id": "people.requireOtherReviewer",
+      "group": "people",
+      "summary": "Require that whoever approves a draft neither submitted it nor changed it, Owners too, or let people approve their own.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
       "id": "people.deleteWorkspace",
       "group": "people",
       "summary": "Delete the workspace that is open for everyone, with its Data Products and their data. Its name confirms it.",
@@ -3574,7 +4493,25 @@
     {
       "id": "product.close",
       "group": "product",
-      "summary": "Close the Data Product that is open, and go back to your own work.",
+      "summary": "Close the Data Product that is open, and go back to your own work. What you changed in a draft waits in this browser, unless `discard` is true.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "discard": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.discard",
+      "group": "product",
+      "summary": "Let go of what you changed in the open draft, and show it as it was saved.",
       "effect": "data",
       "who": "person",
       "examples": [],
@@ -3583,6 +4520,44 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      }
+    },
+    {
+      "id": "product.repair",
+      "group": "product",
+      "summary": "Open the sources of your own draft that was sent back, to put its data right in place: its files, their cleaning, and which columns are in it. Nothing changes for others until you save it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.leaveOut",
+      "group": "product",
+      "summary": "Say which columns stay out of the draft whose data you are putting right. Refused when a chart, question or definition reads one.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columns"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          }
+        }
       }
     },
     {
@@ -3664,7 +4639,7 @@
     {
       "id": "product.newData",
       "group": "product",
-      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.",
+      "summary": "Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3678,6 +4653,35 @@
           "product": {
             "type": "string",
             "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.refresh",
+      "group": "product",
+      "summary": "Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product",
+          "from"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "source",
+              "file"
+            ]
           }
         }
       }
@@ -3795,7 +4799,7 @@
     {
       "id": "product.publish",
       "group": "product",
-      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.",
+      "summary": "Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.",
       "effect": "meaning",
       "who": "person",
       "examples": [],
@@ -3803,7 +4807,75 @@
         "type": "object",
         "additionalProperties": false,
         "required": [],
+        "properties": {
+          "expiresOn": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
+      }
+    },
+    {
+      "id": "product.expiry",
+      "group": "product",
+      "summary": "Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product"
+        ],
+        "properties": {
+          "product": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "on": {
+            "type": "string",
+            "maxLength": 10
+          }
+        }
+      }
+    },
+    {
+      "id": "product.seen",
+      "group": "product",
+      "summary": "Say that you have read what is new in the published version that is open.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
         "properties": {}
+      }
+    },
+    {
+      "id": "product.packet",
+      "group": "product",
+      "summary": "Save the review, flags, overrides and sign-off of the open version as one file: JSON, or a page to print as a PDF. It has no rows of the data.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "as"
+        ],
+        "properties": {
+          "as": {
+            "type": "string",
+            "enum": [
+              "json",
+              "pdf"
+            ]
+          }
+        }
       }
     },
     {
@@ -3929,6 +5001,695 @@
           "connection": {
             "type": "string",
             "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.define",
+      "group": "product",
+      "summary": "Define a measure for every Data Product of the workspace, or with `id` change one. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "unit",
+              "formula"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "count",
+                  "%"
+                ]
+              },
+              "formula": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "top"
+                ],
+                "properties": {
+                  "top": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "per": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "aggregate"
+                    ],
+                    "properties": {
+                      "aggregate": {
+                        "type": "string",
+                        "enum": [
+                          "count",
+                          "sum",
+                          "mean",
+                          "median",
+                          "min",
+                          "max",
+                          "distinct"
+                        ]
+                      },
+                      "column": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "where": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "column",
+                          "is"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          },
+                          "is": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "maxItems": 100
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.delete",
+      "group": "product",
+      "summary": "Take a measure off the workspace's list. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "warned": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "maxItems": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.use",
+      "group": "product",
+      "summary": "Use a shared measure on the dashboard that is open: among its headline numbers, and in charts and questions. When it has an older one, take the newer.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "measure.drop",
+      "group": "product",
+      "summary": "Stop using a shared measure on the dashboard that is open. Refused while a chart or question needs it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "measure"
+        ],
+        "properties": {
+          "measure": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "contract.set",
+      "group": "product",
+      "summary": "Say what the data of the open Data Product has to be like, now and in every next version: its columns, key, missing values, rows and how new it is. Each break is an error that stops publishing.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contract"
+        ],
+        "properties": {
+          "contract": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "columns"
+            ],
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "kind"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "number",
+                        "date",
+                        "text",
+                        "other"
+                      ]
+                    },
+                    "missing": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  }
+                },
+                "maxItems": 5000
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "maxItems": 10
+              },
+              "rows": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "min": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  },
+                  "max": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
+                  }
+                }
+              },
+              "fresh": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "days"
+                ],
+                "properties": {
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "contract.remove",
+      "group": "product",
+      "summary": "Take the data contract of the open Data Product away. Its next versions are no longer checked against it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "flag.suggest",
+      "group": "flag",
+      "summary": "Flag something in the open draft for the person who checks it: a definition by its ID, or \"draft\" for anything else. It is only a suggestion and never stops a version. Say what to look at in words and counts. Never put a row or a value of the data in it.",
+      "effect": "read",
+      "who": "model",
+      "examples": [
+        {
+          "prompt": "look for problems in this draft",
+          "args": {
+            "about": "draft",
+            "severity": "warning",
+            "title": "Two charts count the same rows twice",
+            "detail": "Compare their filters."
+          }
+        }
+      ],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "about",
+          "severity",
+          "title"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "warning",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.raise",
+      "group": "flag",
+      "summary": "Flag a definition of the open draft, or the draft. An error keeps it from being published until it is resolved or an Owner overrides it.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "about",
+          "severity",
+          "title"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.resolve",
+      "group": "flag",
+      "summary": "Settle an open flag of the draft, with a note if you like. An error a check found is settled by fixing it, not here.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.override",
+      "group": "flag",
+      "summary": "As an Owner, let the draft be published with an error, and say why. Readers see your note and your name.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "note"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.ask",
+      "group": "flag",
+      "summary": "Send a question about the published version that is open to its Engineers. Their answer shows here, in Brief.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.answer",
+      "group": "flag",
+      "summary": "Answer a reader's question, for the reader who asked. `answer` adds a chart: a question kept here or one just answered. How it is worked out is kept, never its result, and it runs again on every version.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag",
+          "text"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "answer": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "flag.showAnswer",
+      "group": "flag",
+      "summary": "Work an Engineer's answer to your question out on the version that is open.",
+      "effect": "read",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "discussion.open",
+      "group": "discussion",
+      "summary": "Show the threads of the open Data Product, beside it. With `chart`, a new thread is about that chart.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "chart": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "discussion.comment",
+      "group": "discussion",
+      "summary": "Start a thread on the open Data Product or one of its charts, or reply in one. `attach` adds a chart as a card: its settings and filters, never its rows. It verifies nothing.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "thread": {
+            "type": "string"
+          },
+          "chart": {
+            "type": "string"
+          },
+          "attach": {
+            "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "discussion.openCard",
+      "group": "discussion",
+      "summary": "Open a chart card's version, with its filters and its chart.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "thread",
+          "comment"
+        ],
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "notification.open",
+      "group": "discussion",
+      "summary": "Go to what a notification is about, and mark it read.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "notification"
+        ],
+        "properties": {
+          "notification": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "notification.markRead",
+      "group": "discussion",
+      "summary": "Mark one of your notifications as read, or all of them.",
+      "effect": "view",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "notification": {
+            "type": "string"
           }
         }
       }

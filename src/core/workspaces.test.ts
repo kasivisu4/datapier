@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { leftOutSql } from './pack';
-import { BUILD_PANELS, goTo, PANEL_IDS, showAnswers, showPanel, showSettings, startPlace, stepBack } from './workspaces';
+import { BUILD_PANELS, goTo, PANEL_IDS, showAnswers, showPanel, showSettings, startPlace, stepBack, tabOf } from './workspaces';
 
 describe('Workspaces', () => {
   it('starts in Explore, on the dashboard', () => {
     expect(startPlace()).toMatchObject({ workspace: 'explore', panel: 'dashboard', focus: false });
   });
-  it('has every Panel in Build, apart from the dashboard', () => {
-    expect([...BUILD_PANELS.map((p) => p.id), 'dashboard', 'privacy'].sort()).toEqual([...PANEL_IDS].sort());
+  it('has three tabs in Build, and a place on one of them for every Panel that isn\'t the dashboard or a setting', () => {
+    expect(BUILD_PANELS.map((p) => p.label)).toEqual(['Verdict & Gates', 'Pipeline & Sources', 'Schema & Governance']);
+    expect(PANEL_IDS.filter((p) => p !== 'dashboard' && p !== 'privacy').map((p) => [p, tabOf(p)])).toEqual([['summary', 'summary'], ['datasets', 'datasets'], ['sql', 'datasets'], ['spec', 'profile'], ['profile', 'profile']]);
   });
   it('comes back to the Build tab that was open', () => {
     const at = goTo(goTo(showPanel(startPlace(), 'profile'), 'explore'), 'build');
@@ -43,12 +44,13 @@ describe('Workspaces', () => {
 });
 
 describe('Build', () => {
-  it('opens on the review, and goes back to its tab after a look at privacy', () => {
+  it('opens on the verdict, and goes back to its tab after a look at privacy, which is in the settings', () => {
     const at = goTo(startPlace(), 'build');
     expect(at.panel).toBe('summary');
     const aside = showPanel(showPanel(at, 'sql'), 'privacy');
-    expect(aside).toMatchObject({ workspace: 'build', panel: 'privacy' });
-    expect(goTo(goTo(aside, 'explore'), 'build').panel).toBe('sql');
+    expect(aside).toMatchObject({ workspace: 'build', panel: 'sql', settings: 'privacy' });
+    expect(stepBack(aside)).toEqual(showPanel(at, 'sql'));
+    expect(showPanel(startPlace(), 'privacy')).toMatchObject({ workspace: 'explore', settings: 'privacy' });
   });
   it('asks for the rows a view leaves out, copies included', () => {
     expect(leftOutSql('loans', ['id', 'a "b"'])).toBe('SELECT "id", "a ""b"""\nFROM raw\nEXCEPT ALL\nSELECT "id", "a ""b"""\nFROM "loans"');

@@ -19,7 +19,8 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 ### Storage
 
 1. **`MetadataStore` holds metadata only.** Chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews and audit events. A strict schema lists each field allowed in; an unknown one is refused. The local autosave blob (`src/app/autosave.ts`) is never sent.
-2. **`SnapshotStore` holds the data,** as compressed files in private Supabase Storage, each named by the SHA-256 of the exact bytes stored. A reader's browser checks the hash after downloading.
+   _Extended by [ADR 0005](./0005-several-sources-and-a-datasets-registry.md): it also lists a workspace's datasets, still without rows._
+2. **`SnapshotStore` holds the data,** _and since [ADR 0005](./0005-several-sources-and-a-datasets-registry.md) raw and cleaned source files, which no Viewer can open,_ as compressed files in private Supabase Storage, each named by the SHA-256 of the exact bytes stored. A reader's browser checks the hash after downloading.
 3. **Both are interfaces in `src/core`,** with a Supabase version and an in-memory one for tests.
 4. **ClickHouse stays live in Explore,** and Promote copies the chosen columns into a snapshot.
 5. **A published Version never changes.** New data or an edit makes the next one.
@@ -65,7 +66,7 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 
 ### Maker and checker
 
-**Added to phase 2 on 25 December 2026, after the rest was built.** Rules 22 to 27 are built, with the [defaults below](#from-maker-and-checker-rules-22-to-28). Rule 28 is for phase 3.
+**Added to phase 2 on 25 December 2026, after the rest was built.** Rules 22 to 27 are built, with the [defaults below](#from-maker-and-checker-rules-22-to-28). Rule 28 was left for phase 3, and is [built now](#review-and-governance-added-27-december-2026).
 
 The **maker** submits a draft and the **checker** decides on it. They are parts someone plays on one version, not roles: the four roles stay as they are. An Analyst or above can be the maker, and an Engineer or Owner the checker.
 
@@ -123,7 +124,7 @@ These are where the new rules meet a rule above, or the code as built. They are 
 9. **May the names of left-out columns be uploaded?** Before this they never left the browser, and only the columns that go in were stored. The manifest needs them. Default: the name and whether it may identify a person, never a value or a type, and Promote says so before uploading.
 10. **How are missing values recorded?** Column statistics are refused in the metadata. Default: the artifact stores the column's name and pass, warn or fail, not the percentage. The thresholds are provisional: over half of the values missing warns, and all of them fails.
 11. **When is "before anything is uploaded"?** Today Promote uploads the data and asks for confirmation first, and Submit for review comes later and uploads nothing. Default: the confirmation stays in Promote, and Submit repeats what is already uploaded and who can read it.
-12. **Does a failed pre-flight check block publishing?** Only an unchecked question does, and phase 3 brings errors that block. Default: the same in phase 2, and the last confirmation names each failure.
+12. **Does a failed pre-flight check block publishing?** Only an unchecked question does, and phase 3 brings errors that block. Default: the same in phase 2, and the last confirmation names each failure. Since phase 3 an open error flag blocks; a failed pre-flight check on its own still doesn't.
 13. **Must a draft be submitted before it is published?** Before this an Engineer could publish a draft nobody submitted. Default: yes, and someone working alone does both steps.
 14. **Who is the maker when several people edited a draft?** Today a version is marked as the publisher's own work if they edited any of it. Default: the maker is whoever submitted it, and `self_verified` is true if the publisher edited any of it or submitted it.
 15. **Where do the free-text notes go?** Audit events hold only fixed words. Default: the release note is in the sign-off record and the change note is with the draft; the audit events say only that they happened.
@@ -146,3 +147,20 @@ Known and left: anyone who signs in can make workspaces and fill the shared stor
 Kasi's decision: a visitor can look around before they make an account. **Try the demo** on the sign-in screen opens the sample in a workspace in memory, for that tab only. It works as a copy without a Supabase project does, so the database rules don't change and nothing in it can reach the project.
 
 We didn't choose one demo account that everybody signs in to: its visitors would see and change each other's work, and could fill the shared storage.
+
+## Review and governance (added 27 December 2026)
+
+The first part of phase 3, in `supabase/migrations/20261227160000_review_and_governance.sql`.
+
+- **The cleaning query is the one SQL kept in the metadata that runs.** An engineer writes it, it is stored with the draft, and it goes through the read-only guard every time it runs, on every computer. It has to give back the file's own columns, and the same rows each time, so `random()` and `now()` are refused. Rules 1 and 13 still hold for everything else: no other SQL in the metadata is run.
+- **A flag holds names, counts and words someone wrote.** There is no column for rows or results. **Show the rows left out** runs in the browser of the person who clicks it.
+- **The fixed checks run in a browser,** like the Review Artifact (rule 21): the maker's when they submit, and again in the checker's when they publish. The database can't count rows. It refuses to publish over an open error it knows of.
+- **How much is unexplained decides, not each part.** Rows a confirmed definition leaves out are listed and not flagged. If the rest is over 5% of the file, each part of it is an error, however small.
+- **An error a check found can't be closed by hand.** It goes when the reason goes, when someone confirms the definition behind it, or when an Owner overrides it with a note. A person's own flag can be resolved by hand.
+- **A model's flags never block,** whatever severity it gives them. The database holds this, not only the app.
+- **Only an Owner overrides.** The note is with the version, where its readers see it. The audit event says only that it happened, as in question 15.
+- **A confirmed definition stays confirmed in the next version while it says the same.** Changed, it is assumed again.
+- **A reader's question is seen by the reader and the people who review.** The reply may carry a question spec, never SQL or a result. It is not in the compliance packet.
+- **Visits aren't audited.** The database keeps only the newest version each person saw, and only they can read it.
+- **"Require a different reviewer" is off by default.** On, the database refuses an approval by anyone who submitted or edited the draft, Owners too.
+- **The compliance packet is made in the browser** from what the person may already read. The PDF is a page the browser prints, so no library is added.

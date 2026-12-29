@@ -19,6 +19,10 @@ import { dashboardFilter } from './Charts';
 import { dragging } from './Kpis';
 import { filterTurns, type FilterChange } from './filterTurns';
 import { PresetReview, ReviewButton } from './PresetReview';
+import { IconButton } from './Blocks';
+import { dateColumn } from '../core/freshness';
+import type { BlockSource } from '../core/layout';
+import type { CardTile } from './primitives';
 import { rowsOf, usePresets, type Presets as PresetList } from './usePresets';
 import { liveRange, type LiveRange } from './liveRange';
 import { Icon } from './icons';
@@ -315,6 +319,53 @@ export function FilterStrip() {
   );
 }
 
+/**
+ * The control bar block: date range buttons, segment pills and Reset in one row. It sets the dashboard's filters, the
+ * same ones as beside the charts, so the two always agree. A column the block doesn't name is the first of its kind
+ * among the filters offered there.
+ */
+export function ControlBar({ tile, source, card, className }: { tile: string; source: Extract<BlockSource, { kind: 'controls' }>; card: CardTile; className?: string }) {
+  const filters = useFilters();
+  const selecting = useApp((s) => s.filterActive);
+  const brief = useApp((s) => s.history.present.brief), profile = useApp((s) => s.profile);
+  const of = useControls();
+  const offers = (kind: ControlKind) => of.list.find((c) => c.as === kind)?.column ?? of.offered.find((o) => o.controls[0] === kind)?.column;
+  const date = source.date ?? offers('dates') ?? dateColumn(brief, profile) ?? undefined;
+  const segment = source.segment ?? offers('chips') ?? offers('toggle');
+  const has = (column?: string): column is string => !!column && !!profile?.columns.some((c) => c.name === column);
+  return (
+    <section data-tile={tile} data-block="controls" aria-label="Control bar" style={card.place} className={cx('group/card relative min-w-0', className)} {...of.hold}>
+      <div data-body className="flex flex-wrap items-center gap-x-5 gap-y-2 pr-16">
+        {has(date) && <DateButtons column={date} />}
+        {has(segment) && <div data-control="chips" role="group" aria-label={nameOf(segment)} className="flex min-w-0 items-center gap-2"><span className="text-[12px] text-muted">{nameOf(segment)}</span><Control column={segment} as="chips" compact /></div>}
+        {!has(date) && !has(segment) && <p className="text-[12px] text-muted">This data has no dates or groups to filter by.</p>}
+        <button data-reset disabled={!filters.length && !selecting} className="h-6.5 cursor-pointer rounded-md border border-line px-2.5 text-[12px] text-ink-2 hover:bg-wash hover:text-ink disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent" title="Show all rows again" onClick={() => clearAll(filters)}>Reset</button>
+      </div>
+      {card.grab && (
+        <div className="quiet">
+          <span data-grip onPointerDown={card.grab} title="Drag to move" className="flex h-6 w-5 cursor-grab touch-none items-center justify-center text-muted hover:text-ink"><Icon name="grip" size={14} /></span>
+          <IconButton icon="bin" label="Remove the control bar" onClick={() => void run('layout.removeTile', { tile })} />
+        </div>
+      )}
+      {card.edges}
+    </section>
+  );
+}
+
+/** A date column's spans as buttons, ending where the data ends. */
+function DateButtons({ column }: { column: string }) {
+  const own = useFilters().find((f) => columnIn(f) === column);
+  const spans = useSpans(column);
+  const now = spanOf(own, spans);
+  return (
+    <div data-control="dates" role="group" aria-label={nameOf(column)} className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-0.5 text-[12px] text-muted">{nameOf(column)}</span>
+      <Pill on={!own} label={`${nameOf(column)}: all`} onClick={() => own && clear(column)}>All</Pill>
+      {spans.map((s) => <Pill key={s.id} on={now === s} label={`${nameOf(column)}: ${s.label}`} title={`${s.min} to ${s.max ?? 'the end of the data'}`} onClick={() => set(column, { min: s.min, ...(s.max ? { max: s.max } : {}) })}>{s.label}</Pill>)}
+    </div>
+  );
+}
+
 const InLine = ({ control: c }: { control: FilterControl }) => (
   <div data-control={c.as} role="group" aria-label={nameOf(c.column)} className="flex items-center gap-2"><span className="text-[12px] text-muted">{nameOf(c.column)}</span><Control {...c} compact /></div>
 );
@@ -337,7 +388,7 @@ function says(f: Filter | undefined): string {
   const values = filterValues(f).map(String);
   if (values.length) return `${f.drop?.length ? 'not ' : ''}${values.length > 2 ? `${values[0]} +${values.length - 1}` : values.join(', ')}`;
   if (f.contains) return `“${f.contains}”`;
-  if (f.missing) return f.missing === 'only' ? 'missing' : 'not missing';
+  if (f.missing) return f.missing === 'only' ? '(blank)' : 'not missing';
   let as: RangeWords = 'grouped';
   try { if (fieldTypes()[filterColumn(f, currentBrief())]?.grain === 'year') as = 'year'; } catch { /* It no longer fits the data: written as any number. */ }
   return f.min !== undefined && f.max !== undefined ? `${filterEnd(f.min, as)} – ${filterEnd(f.max, as)}` : f.min !== undefined ? `from ${filterEnd(f.min, as)}` : `up to ${filterEnd(f.max, as)}`;
@@ -424,6 +475,25 @@ function useValues(column: string, find: string, limit: number): Value[] | null 
   return useMemo(() => rows?.map((x) => ({ v: String(x.v), n: Number(x.n) })) ?? null, [rows]);
 }
 
+/** How many rows have no value, under the other filters. Looked-up columns are empty where nothing matched. */
+function useMissing(column: string): number {
+  const pack = usePack(), others = useOthers(column);
+  const c = quoteIdent(column), where = [`${c} IS NULL`, others].filter(Boolean).join(' AND ');
+  const rows = useRows(`SELECT count(*) AS n FROM "${pack.viewName}" WHERE ${where}`, `Filter: ${column} missing`);
+  return Number(rows?.[0]?.n ?? 0);
+}
+
+/** Rows with no value, as "(blank)". One click keeps only them. */
+function Blank({ column, own, compact }: Of) {
+  const n = useMissing(column), on = own?.missing === 'only';
+  if (!n && !on) return null;
+  return (
+    <Pill on={on} label={`${nameOf(column)}: (blank)`} title={`${int(n)} rows`} onClick={() => (on ? clear(column) : set(column, { missing: 'only' }))}>
+      <span>(blank)</span>{!compact && <span className={cx('text-[11px] tabular-nums', on ? 'opacity-75' : 'text-muted')}>{int(n)}</span>}
+    </Pill>
+  );
+}
+
 /** Keep one more value, or one fewer. A filter that leaves values out starts again from the one clicked. */
 function toggle(column: string, own: Filter | undefined, v: string) {
   void turns.toggle(column, (own?.keep ?? []).map(String), v);
@@ -448,12 +518,15 @@ function Toggle({ column, own, compact }: Of) {
   const side = 'flex h-6 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px]';
   const look = (picked: boolean) => cx(side, !compact && 'flex-1', picked ? 'bg-panel font-medium text-ink shadow-sm' : 'text-ink-2 hover:text-ink');
   return (
-    <div role="radiogroup" aria-label={nameOf(column)} className={cx('rounded-full bg-wash p-0.5', compact ? 'inline-flex' : 'flex')}>
-      <button role="radio" aria-checked={now === undefined} className={look(now === undefined)} onClick={() => own && clear(column)}>All</button>
-      {sides.map((x) => {
-        const n = counts?.find((v) => v.v === x.value)?.n;
-        return <button key={x.value} role="radio" aria-checked={now === x.value} title={n === undefined ? undefined : `${int(n)} rows`} className={look(now === x.value)} onClick={() => set(column, { keep: [x.value] })}><span className="truncate">{x.label}</span></button>;
-      })}
+    <div className={cx('flex flex-wrap items-center gap-1.5', compact && 'inline-flex')}>
+      <div role="radiogroup" aria-label={nameOf(column)} className={cx('rounded-full bg-wash p-0.5', compact ? 'inline-flex' : 'flex')}>
+        <button role="radio" aria-checked={now === undefined && own?.missing !== 'only'} className={look(now === undefined && own?.missing !== 'only')} onClick={() => own && clear(column)}>All</button>
+        {sides.map((x) => {
+          const n = counts?.find((v) => v.v === x.value)?.n;
+          return <button key={x.value} role="radio" aria-checked={now === x.value} title={n === undefined ? undefined : `${int(n)} rows`} className={look(now === x.value)} onClick={() => set(column, { keep: [x.value] })}><span className="truncate">{x.label}</span></button>;
+        })}
+      </div>
+      <Blank column={column} own={own} compact={compact} />
     </div>
   );
 }
@@ -470,6 +543,7 @@ function Chips({ column, own, compact }: Of) {
           <span className="max-w-40 truncate">{r.v || 'Blank'}</span>{!compact && <span className={cx('text-[11px] tabular-nums', on.has(r.v) ? 'opacity-75' : 'text-muted')}>{int(r.n)}</span>}
         </Pill>
       ))}
+      <Blank column={column} own={own} compact={compact} />
     </div>
   );
 }
@@ -490,6 +564,7 @@ function Picker({ column, own }: Of) {
   return (
     <>
       <input type="search" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => letGo(e, () => setFind(''))} aria-label={`Search ${nameOf(column)}`} placeholder="Search" className={box} />
+      <div className="mt-1.5"><Blank column={column} own={own} compact={false} /></div>
       <ul className="mt-1.5 max-h-72 space-y-0.5 overflow-y-auto">
         {shown.map((r) => (
           <li key={r.v}>
@@ -539,8 +614,8 @@ function Range({ column, own }: Of) {
   const q = useRows(`SELECT min(${c}) AS a, max(${c}) AS b, ${quantileContSql(c, 0.005)} AS lo, ${quantileContSql(c, 0.995)} AS hi FROM "${pack.viewName}" WHERE ${c} IS NOT NULL`, `Filter: ${column}`)?.[0];
   const r = useMemo(() => (q ? rangeScale({ min: Number(q.a), max: Number(q.b), low: Number(q.lo), high: Number(q.hi) }, /INT/i.test(type)) : null), [q, type]);
   if (!q) return <div aria-hidden className="shimmer h-16 rounded-lg" />;
-  if (!r) return <p className="text-[12px] text-muted">Every row has the same value.</p>;
-  return <RangeOver column={column} own={own} r={r} others={others} past={{ low: Number(q.a) < r.lo, high: Number(q.b) > r.hi }} />;
+  if (!r) return <><p className="text-[12px] text-muted">Every row has the same value.</p><div className="mt-1.5"><Blank column={column} own={own} compact={false} /></div></>;
+  return <><RangeOver column={column} own={own} r={r} others={others} past={{ low: Number(q.a) < r.lo, high: Number(q.b) > r.hi }} /><div className="mt-1.5"><Blank column={column} own={own} compact={false} /></div></>;
 }
 
 function RangeOver({ column, own, r, others, past }: { column: string; own?: Filter; r: RangeScale; others: string; /** Whether the data goes on past the ends. */ past: { low: boolean; high: boolean } }) {
@@ -630,11 +705,17 @@ function Dates({ column, own }: Of) {
         <span aria-hidden>–</span>
         <input type="date" aria-label={`${nameOf(column)}, to`} min={first} max={last} value={to} onChange={(e) => change([from, e.target.value])} className={field} />
       </div>
+      <div className="mt-1.5"><Blank column={column} own={own} compact={false} /></div>
     </div>
   );
 }
 
 function TextSearch({ column, own, compact }: Of) {
   const [text, change] = useDraft(own?.contains ?? '', (v) => { if (v.trim()) set(column, { contains: v.trim() }); else if (own) clear(column); });
-  return <input type="search" value={text} onChange={(e) => change(e.target.value)} onKeyDown={(e) => letGo(e, () => change(''))} aria-label={`${nameOf(column)} contains`} placeholder="Contains…" className={compact ? 'h-7 w-40 rounded-full border border-line bg-panel px-3 text-[12px] outline-none placeholder:text-muted focus:border-select' : box} />;
+  return (
+    <div>
+      <input type="search" value={text} onChange={(e) => change(e.target.value)} onKeyDown={(e) => letGo(e, () => change(''))} aria-label={`${nameOf(column)} contains`} placeholder="Contains…" className={compact ? 'h-7 w-40 rounded-full border border-line bg-panel px-3 text-[12px] outline-none placeholder:text-muted focus:border-select' : box} />
+      <div className={compact ? 'mt-1' : 'mt-1.5'}><Blank column={column} own={own} compact={compact} /></div>
+    </div>
+  );
 }

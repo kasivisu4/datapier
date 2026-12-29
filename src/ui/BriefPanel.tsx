@@ -4,12 +4,13 @@ import { isAssumed } from '../core/brief';
 import { run } from '../tools';
 import { columnsFor, kindOf } from '../domain/shared';
 import type { BriefField } from '../core/types';
+import { usePersonal } from './Personal';
 import { Button, StatusBadge } from './primitives';
 
 export function BriefPanel() {
   const brief = useApp((s) => s.history.present.brief);
   const profile = useApp((s) => s.profile);
-  const pack = usePack();
+  const pack = usePack(), { here: personal } = usePersonal();
   const fields = brief.order.map((id) => brief.fields[id]);
   const defs = fields.filter((f) => f.kind !== 'role');
   const roles = fields.filter((f) => f.kind === 'role');
@@ -33,7 +34,7 @@ export function BriefPanel() {
         {roles.map((f) => {
           const kind = pack.roles.find((r) => r.id === f.id)?.kind ?? 'any';
           const cols = profile ? columnsFor(kind, profile.columns) : [];
-          const options = cols.map((c) => ({ id: c.name, label: c.name, detail: kindOf(c.type) }));
+          const options = [...cols].sort((a, b) => Number(personal.has(a.name)) - Number(personal.has(b.name))).map((c) => ({ id: c.name, label: personal.has(c.name) ? `${c.name} (PII)` : c.name, detail: kindOf(c.type) }));
           return <FieldRow key={f.id} field={{ ...f, options }} />;
         })}
       </div>

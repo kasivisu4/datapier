@@ -11,10 +11,15 @@ import type { ChartSpec, TimeUnit } from './chartSpec';
 /** The table every loaded file becomes. Never changed after loading. */
 export const RAW_TABLE = 'raw';
 
-/** The file's rows that a pack's view leaves out. Copies count: a row kept once of two is left out once. */
-export const leftOutSql = (view: string, columns: string[]) => {
+/** The view of the cleaning query, when there is one. The definitions then read it, and not the file. */
+export const SILVER_VIEW = 'silver';
+/** What a pack's SQL reads: the file, or what the cleaning query makes of it. */
+export const sourceOf = (brief: Pick<Brief, 'silver'>) => (brief.silver ? SILVER_VIEW : RAW_TABLE);
+
+/** The rows one step has that the next leaves out. Copies count: a row kept once of two is left out once. */
+export const leftOutSql = (view: string, columns: string[], from: string = RAW_TABLE) => {
   const list = columns.map(quoteIdent).join(', ');
-  return `SELECT ${list}\nFROM ${RAW_TABLE}\nEXCEPT ALL\nSELECT ${list}\nFROM ${quoteIdent(view)}`;
+  return `SELECT ${list}\nFROM ${from}\nEXCEPT ALL\nSELECT ${list}\nFROM ${quoteIdent(view)}`;
 };
 
 export type ColumnKind = 'date' | 'number' | 'text' | 'any';

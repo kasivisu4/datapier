@@ -18,6 +18,8 @@ describe("A headline number's change", () => {
     const card = kpis.slice(kpis.indexOf('data-kpi={k.id}'), kpis.indexOf('<Trend points'));
     expect(card).toContain('data-value');
     expect(card).not.toMatch(/text-(up|down|good|bad)\b/);
-    expect(kpis).toMatch(/<KpiChange change=\{context\.change\}/);
+    // Every comparison goes through the one that colors it.
+    expect(kpis).toMatch(/<KpiChange change=\{change\}/);
+    expect(kpis).toMatch(/moved\(context\.change/);
   });
 });

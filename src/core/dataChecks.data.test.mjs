@@ -44,7 +44,7 @@ describe('A few negative values', () => {
     await open(TICKETS, 'support_tickets.csv');
     expect(check('negative:first_response_mins')).toMatchObject({ status: 'warning', examples: '-21.9 (ticket_id T-0), -20.9 (ticket_id T-1), -19.9 (ticket_id T-2), -18.9 (ticket_id T-3), -17.9 (ticket_id T-4)' });
     const page = drawn(ReviewPanel);
-    expect(page).toContain('1 warning');
+    expect(page).toContain('1 to look at');
     expect(page).not.toMatch(/Checks passed|Nothing to look at/);
     expect(page).toContain('For example: -21.9 (ticket_id T-0)');
     expect(drawn(StatePill)).toContain('Draft · 1 warning');

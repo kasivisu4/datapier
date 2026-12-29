@@ -19,6 +19,9 @@ export interface QuestionSpec {
   explanation: string;
 }
 
+/** Only what a question is, whatever else is kept beside it. */
+export const questionFields = ({ question, title, explanation, chart }: QuestionSpec): QuestionSpec => ({ question, title, explanation, chart });
+
 /** The question as a Tile: a chart like any other, that remembers what was asked. */
 export const questionTile = (id: string, q: QuestionSpec): Tile => ({
   id, source: { kind: 'chart', asked: { question: q.question, explanation: q.explanation } }, patch: cleanPatch({ ...q.chart, title: q.title || q.question }),

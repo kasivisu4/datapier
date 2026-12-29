@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { completeMention, mentionAt } from '../core/mentions';
-import { loadDataset, loadLink, useApp } from '../app/store';
+import { loadLink, useApp } from '../app/store';
+import { openFiles } from '../app/sources';
 import { useConnection } from '../app/connection';
 import { Icon } from './icons';
 import { cx, useDismiss } from './primitives';
@@ -133,11 +134,11 @@ function PlusMenu() {
       <button type="button" aria-label="Open other data" title="Open other data" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 transition-colors duration-[120ms] hover:bg-wash hover:text-ink">
         <Icon name="plus" />
       </button>
-      <input ref={picker} type="file" accept={ACCEPTED_FILES} aria-label="Other data file" className="sr-only" tabIndex={-1} onChange={(e) => { const f = e.target.files?.[0]; close(); if (f) { useApp.setState({ choosing: true }); void loadDataset(f); } }} />
+      <input ref={picker} type="file" multiple accept={ACCEPTED_FILES} aria-label="Other data file" className="sr-only" tabIndex={-1} onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; close(); if (files.length) openFiles(files); }} />
       {open && (
         <div className="menu absolute bottom-10 left-0 z-30 w-72 p-1.5">
-          <p className="px-2 pb-1 pt-0.5 text-[12px] text-muted">Open other data. It replaces what is open now.</p>
-          <button type="button" className={item} onClick={() => picker.current?.click()}><Icon name="file" />File</button>
+          <p className="px-2 pb-1 pt-0.5 text-[12px] text-muted">Open other data. One file replaces what is open; several go beside it.</p>
+          <button type="button" className={item} onClick={() => picker.current?.click()}><Icon name="file" />Add files</button>
           {link === null ? <button type="button" className={item} onClick={() => setLink('')}><Icon name="link" />Link</button> : (
             <div className="flex items-center gap-1.5 px-2 py-1">
               <input autoFocus aria-label="Link to other data" value={link} placeholder="https://…" onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openLink(); } }} className="h-8 min-w-0 flex-1 rounded-md border border-edge bg-transparent px-2 text-[13px]" />

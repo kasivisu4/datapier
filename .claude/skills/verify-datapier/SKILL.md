@@ -37,11 +37,17 @@ node .claude/skills/verify-datapier/drive.mjs matrix
 node .claude/skills/verify-datapier/drive.mjs matrix --chart grade
 node .claude/skills/verify-datapier/drive.mjs files
 node .claude/skills/verify-datapier/drive.mjs datasets
+node .claude/skills/verify-datapier/drive.mjs dashboard
+node .claude/skills/verify-datapier/drive.mjs bench [--rows 1000000,10000000] [--loads 3] [--single-thread]
 node .claude/skills/verify-datapier/drive.mjs loading
 node .claude/skills/verify-datapier/drive.mjs palettes
 node .claude/skills/verify-datapier/drive.mjs people
 node .claude/skills/verify-datapier/drive.mjs products
 node .claude/skills/verify-datapier/drive.mjs publish
+node .claude/skills/verify-datapier/drive.mjs govern
+node .claude/skills/verify-datapier/drive.mjs discussion
+node .claude/skills/verify-datapier/drive.mjs datalayer
+node .claude/skills/verify-datapier/drive.mjs sources [--dark]
 node .claude/skills/verify-datapier/drive.mjs read
 node .claude/skills/verify-datapier/drive.mjs own
 node .claude/skills/verify-datapier/drive.mjs story [--dark]
@@ -65,6 +71,10 @@ node .claude/skills/verify-datapier/drive.mjs steps "menu Default rate by grade"
 - `people` signs in, saves to the account, comes back on another computer, invites someone and changes their role. The stand-in runs the real `supabase/migrations`. Use it after changing `app/workspace.ts`, `app/autosave.ts`, `app/cloud*.ts`, `ui/Welcome.tsx`, `ui/Workspace.tsx` or a migration.
 - `products` promotes the sample, reads the uploaded file for columns that were left out, and opens, changes, submits and deletes the draft. Use it after changing `spec/promote.ts`, `app/products.ts`, `ui/Promote.tsx`, `ui/Product.tsx` or a migration.
 - `publish` keeps a question, submits a draft, sends it back with a note, opens it in Explore, promotes corrected data in its place and submits it again, checks and previews it, publishes it, looks at it read-only in Build, and makes the next version on the same data and on new data. Use it after changing `ui/Checking.tsx`, `ui/VersionReview.tsx` or `core/reviewArtifact.ts` as well.
+- `govern` writes a cleaning query, is stopped by its flags, overrides them as an Owner, requires a different reviewer, sends a reader's question to Build and back, shows what is new since a visit, and exports the compliance packet. Use it after changing `core/flags.ts`, `core/silver.ts`, `core/packet.ts`, `engine/cleaning.ts`, `app/governance.ts` or `ui/Flags.tsx`.
+- `datalayer` checks the PII marks and counted or estimated distinct values in Build, a shared measure, a data contract, an expiry date, and Refresh from a new file and from a link. Refresh from ClickHouse needs a server and isn't driven. Use it after changing `app/refresh.ts`, `app/contracts.ts`, `app/measures.ts`, `app/expiry.ts`, `core/distinct.ts`, `core/personal.ts` or their screens.
+- `sources` opens three yearly files at once, combines them, looks up a fourth, is refused for a repeated key and fixes it in Build's Pipeline & Sources tab, saves sources to the workspace, checks that a Viewer can list and download none of them, reloads, and opens one again. Use it after changing `core/pipeline.ts`, `core/combine.ts`, `engine/pipeline.ts`, `app/sources.ts`, `app/autosave.ts`, `ui/Sources.tsx`, `ui/Pipeline.tsx`, `ui/Datasets.tsx` or the registry's migration.
+- `discussion` has a Viewer mention an Engineer on a chart, attaches a chart card, watches the Engineer's bell change without a reload, opens the card, and checks that a Viewer sees nothing of a draft's thread. Realtime is `fake-realtime.mjs`, so nothing here says how Supabase's own behaves. Use it after changing `app/discussion.ts`, `app/live.ts`, `app/cards.ts`, `core/discussion.ts`, `ui/Discussion.tsx`, `ui/Bell.tsx` or `ui/Presence.tsx`.
 - `read` opens a published version as a Viewer without a model, and checks its numbers, its trust lines, its link, and that an altered file isn't opened.
 - `own` is an Owner's side: going public, withdrawing, deleting data, the audit log and deleting the workspace, each refused to the other roles.
 - `demo` is the app without an account, from the sign-in screen to a published dashboard, and checks that nothing reaches the project and that leaving asks first.

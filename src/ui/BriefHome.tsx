@@ -4,7 +4,9 @@ import { useState } from 'react';
 import { loadProducts, useProducts } from '../app/products';
 import { iMay, roleIn, useWorkspace } from '../app/person';
 import { useApp } from '../app/store';
+import { isExpired } from '../core/expiry';
 import { run } from '../tools';
+import { expiredWords } from './Expiry';
 import { Button } from './primitives';
 import { day } from './Trust';
 import { Problem, useAct } from './Welcome';
@@ -35,6 +37,7 @@ export function BriefHome() {
           {ready.map((l) => (
             <li key={l.id}><button disabled={busy} onClick={() => { setOpening(l.id); void act(() => run('product.open', { product: l.id })); }} className="flex min-h-16 w-full cursor-pointer items-center gap-4 px-4 py-3 text-left hover:bg-wash disabled:cursor-default">
               <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-medium">{l.title}</span><span className="block truncate text-[12px] text-muted">Verified by {l.v.publishedBy.name} · {day(l.v.publishedAt)}</span></span>
+              {isExpired(l.expiresOn) && <span data-out-of-date title={expiredWords(l.expiresOn!)} className="shrink-0 rounded bg-bad-soft px-1.5 py-0.5 text-[12px] font-medium text-bad">Out of date</span>}
               <span className="shrink-0 text-[12px] text-muted">{busy && opening === l.id ? 'Opening…' : `v${l.v.version}`}</span>
             </button></li>
           ))}

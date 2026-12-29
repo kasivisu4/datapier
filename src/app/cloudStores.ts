@@ -2,6 +2,7 @@
 // and turns its answers into the errors of core/stores.ts. Data is sent only by `snapshots.save`.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readMetadata } from '../core/metadata';
+import type { Dataset } from '../core/registry';
 import { readSql } from '../core/reviewArtifact';
 import { checked, sha256, StoreError, type Ask, type MetadataStore, type ProductContent, type SavedWork, type SnapshotStore, type StoreProblem, type Stores, type VersionReview } from '../core/stores';
 
@@ -50,6 +51,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
   const metadata: MetadataStore = {
     createWorkspace: (ask, name) => act('create_workspace', ask, { name }),
     listWorkspaces: () => rpc('list_workspaces'),
+    setFourEyes: (ask, workspace, on) => act('set_four_eyes', ask, { workspace, different_reviewer: on }),
     async deleteWorkspace(ask, workspace) { await drop(workspace, (await act<{ loose: string[] }>('delete_workspace', ask, { workspace })).loose); },
 
     listMembers: (workspace) => rpc('list_members', { workspace }),
@@ -69,6 +71,16 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
     addConnection: (ask, workspace, { name, url }) => act('add_connection', ask, { workspace, name, url }),
     removeConnection: (ask, workspace, connection) => act('remove_connection', ask, { workspace, connection }),
 
+    listMeasures: (workspace) => rpc('list_measures', { workspace }),
+    addMeasure: (ask, workspace, measure) => act('add_measure', ask, { workspace, measure }),
+    updateMeasure: (ask, workspace, { id, revision }, measure, warned) => act('update_measure', ask, { workspace, id, revision, measure, warned }),
+    removeMeasure: (ask, workspace, { id, revision }, warned) => act('remove_measure', ask, { workspace, id, revision, warned }),
+
+    listDatasets: async (workspace) => (await rpc<Dataset[]>('list_datasets', { workspace })).map((d) => ({ ...d, readAt: new Date(d.readAt).toISOString(), updatedAt: new Date(d.updatedAt).toISOString() })),
+    registerDataset: (ask, workspace, { file, pipeline, ...dataset }) => act('register_dataset', ask, { workspace, dataset, file, ...(pipeline ? { pipeline } : {}) }),
+    describeGold: (ask, { productId, revision }, { pipeline, ...gold }) => act('describe_gold', ask, { product: productId, revision, gold, ...(pipeline ? { pipeline } : {}) }),
+    async removeDataset(ask, dataset) { const r = await act<{ workspaceId: string; loose: string[] }>('remove_dataset', ask, { dataset }); await drop(r.workspaceId, r.loose); },
+
     listProducts: (workspace) => rpc('list_products', { workspace }),
     async createDraft(ask, workspace, given, product) {
       const made = await act<{ productId: string; revision: number; version: number }>('create_draft', ask, { workspace, ...content(given), ...(product ? { product } : {}) });
@@ -81,7 +93,7 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(r.workspaceId, r.loose);
       return { productId, revision: r.revision };
     },
-    submitForReview: (ask, { productId, revision }, { artifact, sql, releaseNote }) => act('submit_draft', ask, { product: productId, revision, artifact, evidence: sql, ...(releaseNote ? { note: releaseNote } : {}) }),
+    submitForReview: (ask, { productId, revision }, { artifact, sql, releaseNote, flags }) => act('submit_draft', ask, { product: productId, revision, artifact, evidence: sql, flags, ...(releaseNote ? { note: releaseNote } : {}) }),
     requestChanges: (ask, { productId, revision }, note) => act('request_changes', ask, { product: productId, revision, note }),
     async getReview(product, version) { const { sql, ...review } = await rpc<Omit<VersionReview, 'sql'> & { sql: string | null }>('get_review', { product, version }); return { ...review, sql: sql === null ? null : readSql(sql) }; },
     recordReview: (ask, { productId, revision }, { kind, item }, ok) => act('record_review', ask, { product: productId, revision, kind, item, ok }),
@@ -90,7 +102,18 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(r.workspaceId, r.loose);
     },
 
-    publish: (ask, { productId, revision }) => act('publish_draft', ask, { product: productId, revision }),
+    listFlags: (product) => rpc('list_flags', { product }),
+    raiseFlag: (ask, { productId, revision }, { source, ...flag }) => act('raise_flag', ask, { product: productId, revision, flag_source: source, flag }),
+    resolveFlag: (ask, flag, note) => act('resolve_flag', ask, { flag, ...(note ? { note } : {}) }),
+    overrideFlag: (ask, flag, note) => act('override_flag', ask, { flag, note }),
+    sendQuestion: (ask, product, version, question) => act('send_question', ask, { product, version, question }),
+    answerQuestion: (ask, flag, { text, question }) => act('answer_question', ask, { flag, answer: text, ...(question ? { question } : {}) }),
+    getContract: (product) => rpc('get_contract', { product }),
+    setContract: (ask, product, contract, seen) => act('set_contract', ask, { product, contract, seen }),
+    lastSeen: (product) => rpc('last_seen', { product }),
+    markSeen: (product, version) => rpc('mark_seen', { product, version }),
+
+    publish: (ask, { productId, revision }, expires) => act('publish_draft', ask, { product: productId, revision, ...(expires === undefined ? {} : { expires }) }),
     getPublished: async (product, version) => known(await rpc('get_published', { product, ...(version === undefined ? {} : { wanted: version }) })),
     withdraw: (ask, product, version) => act('withdraw_version', ask, { product, version }),
     async purge(ask, product, version) {
@@ -98,7 +121,14 @@ export function cloudStores(client: () => Promise<StoresClient>, asking: (what: 
       await drop(workspaceId, loose);
       return done;
     },
+    setExpiry: (ask, product, expires) => act('set_expiry', ask, { product, expires }),
     setPublic: (ask, product, isPublic) => act('set_public', ask, { product, is_public: isPublic }),
+
+    listPeople: (workspace) => rpc('list_people', { workspace }),
+    listThreads: (product) => rpc('list_threads', { product }),
+    addComment: (ask, product, { version, thread, chart }, { text, mentions = [], card }) => act('add_comment', ask, { product, version, body: text, mentions, ...(thread ? { thread } : {}), ...(chart ? { chart } : {}), ...(card ? { card } : {}) }),
+    listNotices: (workspace) => rpc('list_notifications', { workspace }),
+    markRead: (workspace, ids) => rpc('mark_notifications', { workspace, ...(ids ? { ids } : {}) }),
 
     auditLog: (workspace, { after = 0, before, limit = 200 } = {}) => rpc('audit_log', { workspace, after, most: limit, ...(before === undefined ? {} : { before }) }),
   };

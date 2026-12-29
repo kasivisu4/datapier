@@ -1,6 +1,6 @@
 // Checks that need to know nothing about a field, and how a check names the rows that didn't pass. Pure: no DOM, no I/O.
 import { readable } from './number';
-import { kindOf, quoteIdent as q, RAW_TABLE, type CheckSpec, type DomainPack } from './pack';
+import { kindOf, quoteIdent as q, sourceOf, type CheckSpec, type DomainPack } from './pack';
 import type { Brief, ColumnProfile, DatasetProfile } from './types';
 
 /** How many rows a check names as examples. */
@@ -40,17 +40,17 @@ export function valuesOf(rows: Record<string, unknown>[], column: string): strin
 }
 
 /** One for each amount, count or duration that has a negative value: a few of them are worth a look, many are how the column is. */
-function negatives(columns: ColumnProfile[], known: ReadonlySet<string | undefined>): CheckSpec[] {
+function negatives(columns: ColumnProfile[], known: ReadonlySet<string | undefined>, from: string): CheckSpec[] {
   return columns.filter((c) => kindOf(c.type) === 'number' && normallyPositive(c.name) && !known.has(c.name) && !(c.min != null && Number(c.min) >= 0)).map(({ name }) => ({
     id: `negative:${name}`, label: `No unexpected negative values in ${name}`,
-    sql: `SELECT count(*) FILTER (WHERE ${q(name)} < 0) AS below, count(${q(name)}) AS filled FROM ${RAW_TABLE}`,
+    sql: `SELECT count(*) FILTER (WHERE ${q(name)} < 0) AS below, count(${q(name)}) AS filled FROM ${from}`,
     evaluate: (r) => {
       const below = Number(r.below ?? 0), filled = Number(r.filled ?? 0);
       if (!below) return { status: 'passed', detail: 'None is below zero.' };
       if (below / filled >= SIGNED_SHARE) return { status: 'passed', detail: `${readable(below)} of ${readable(filled)} values are below zero, so it seems to go both ways.` };
       return { status: 'warning', detail: `${readable(below)} of ${readable(filled)} values ${below === 1 ? 'is' : 'are'} below zero. They may be corrections or mistakes, and they lower its totals and averages.` };
     },
-    rows: { sql: `SELECT *\nFROM ${RAW_TABLE}\nWHERE ${q(name)} < 0\nORDER BY ${q(name)}`, say: (rows) => valuesOf(rows, name) },
+    rows: { sql: `SELECT *\nFROM ${from}\nWHERE ${q(name)} < 0\nORDER BY ${q(name)}`, say: (rows) => valuesOf(rows, name) },
   }));
 }
 
@@ -64,8 +64,8 @@ const ESTIMATE_OFF = 0.2;
  * One for each ID that is nearly one per row: a few that repeat are often rows counted twice, or a wrong idea of what a
  * row is. Rows that are the same in every column are left to the check for copies.
  */
-function repeatedIds({ columns, rows }: Pick<DatasetProfile, 'columns' | 'rows'>, known: ReadonlySet<string | undefined>): CheckSpec[] {
-  const differing = `(SELECT DISTINCT * FROM ${RAW_TABLE}) AS differing`;
+function repeatedIds({ columns, rows }: Pick<DatasetProfile, 'columns' | 'rows'>, known: ReadonlySet<string | undefined>, from: string): CheckSpec[] {
+  const differing = `(SELECT DISTINCT * FROM ${from}) AS differing`;
   return columns.filter((c) => isId(c.name) && !known.has(c.name) && c.distinct > (ONE_EACH - ESTIMATE_OFF) * rows * (1 - c.nullPct / 100)).map(({ name }) => {
     const repeated = `FROM ${differing}\nWHERE ${q(name)} IS NOT NULL\nGROUP BY ${q(name)}\nHAVING count(*) > 1`;
     return {
@@ -77,14 +77,14 @@ function repeatedIds({ columns, rows }: Pick<DatasetProfile, 'columns' | 'rows'>
         if (ids / filled <= ONE_EACH) return { status: 'passed', detail: `${readable(ids)} different ones in ${readable(filled)} rows, so it isn't meant to be one per row.` };
         return { status: 'warning', detail: `${readable(filled)} rows have only ${readable(ids)} different ones. If a row should be one ${wordsIn(name).slice(0, -1).join(' ') || 'thing'}, some are counted more than once.` };
       },
-      rows: { sql: `SELECT *\nFROM ${RAW_TABLE}\nWHERE ${q(name)} IN (\nSELECT ${q(name)}\n${repeated}\n)\nORDER BY ${q(name)}`, few: `SELECT ${q(name)}, count(*) AS copies\n${repeated}\nORDER BY ${q(name)}`, say: (rows) => namesOf(rows, name) },
+      rows: { sql: `SELECT *\nFROM ${from}\nWHERE ${q(name)} IN (\nSELECT ${q(name)}\n${repeated}\n)\nORDER BY ${q(name)}`, few: `SELECT ${q(name)}, count(*) AS copies\n${repeated}\nORDER BY ${q(name)}`, say: (rows) => namesOf(rows, name) },
     };
   });
 }
 
 /** Every check of the data that is open: the pack's, and the ones for any table. */
 export function checksOf(pack: DomainPack, brief: Brief, profile: DatasetProfile | null): CheckSpec[] {
-  const own = pack.checks(brief);
+  const own = pack.checks(brief), from = sourceOf(brief);
   if (!profile) return own;
-  return [...own, ...repeatedIds(profile, new Set(own.map((c) => c.looksForRepeats))), ...negatives(profile.columns, new Set(own.map((c) => c.looksBelowZero)))];
+  return [...own, ...repeatedIds(profile, new Set(own.map((c) => c.looksForRepeats)), from), ...negatives(profile.columns, new Set(own.map((c) => c.looksBelowZero)), from)];
 }

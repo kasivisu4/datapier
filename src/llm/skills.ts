@@ -2,6 +2,7 @@
 import { NO_FORECAST, nextQuestions } from './turns';
 import { databaseName } from '../core/dialect';
 import type { Brief, BriefField, DatasetProfile, SavedGrouping } from '../core/types';
+import { mayIdentify, personalIn } from '../core/personal';
 import { describeForModel } from '../core/privacy';
 import { optionLabel } from '../core/brief';
 import { RAW_TABLE, type DomainPack } from '../core/pack';
@@ -27,7 +28,9 @@ interface DraftReply {
  */
 export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, profile: DatasetProfile, candidates: BriefField[]): Promise<BriefField[]> {
   const ROLES = pack.roles;
-  const names = profile.columns.map((c) => c.name);
+  const names = profile.columns.map((c) => c.name), personal = personalIn(profile.columns);
+  // By their names alone: what a guess from the values would tell a model that may not see any.
+  const toldPersonal = names.filter((name) => mayIdentify({ name }));
   // Every definition with every option it can have, as if each role had a column; which fit is known after the reply.
   const DEFS = pack.definitionFields(Object.fromEntries(ROLES.map((r) => [r.id, r.id])), profile).filter((f) => f.options.length);
   const map = (ids: string[], value: (id: string) => object) => ({ type: 'object', additionalProperties: false, required: ids, properties: Object.fromEntries(ids.map((id) => [id, value(id)])) });
@@ -54,7 +57,7 @@ export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, prof
   const reply = await chatJson<DraftReply>(s, [
     {
       role: 'system',
-      content: `You map the columns of a dataset to roles${pack.id === 'generic' ? '' : ` for the ${pack.label} Domain pack`}${DEFS.length ? ', and pick the definition that fits this data best for each question' : ''}. Use only column names that exist. Use null when no column fits. A definition that needs a column you left null does not fit. Give a short reason (under 15 words) for each choice, citing the evidence.`,
+      content: `You map the columns of a dataset to roles${pack.id === 'generic' ? '' : ` for the ${pack.label} Domain pack`}${DEFS.length ? ', and pick the definition that fits this data best for each question' : ''}. Use only column names that exist. Use null when no column fits. A definition that needs a column you left null does not fit. ${toldPersonal.length ? `These columns may say who someone is, so none of them is a category or a measure: ${toldPersonal.join(', ')}. ` : ''}Give a short reason (under 15 words) for each choice, citing the evidence.`,
     },
     {
       role: 'user',
@@ -70,6 +73,8 @@ export async function draftBriefWithModel(s: LlmSettings, pack: DomainPack, prof
     // A Tool checks the model: the column must exist. No column, or one that doesn't exist, leaves the role open.
     if (proposed == null) return { ...field, value: null, source: 'model' as const, reason: reason || 'No column fits.' };
     if (!names.includes(proposed)) return { ...field, value: null, source: 'model' as const, reason: `The model named "${proposed}", which isn't a column.` };
+    // "Main category" can be any column. A pack's own role, such as an ID, says itself what it wants.
+    if (field.anyColumn && r.kind !== 'date' && personal.has(proposed)) return { ...field, reason: `The model named "${proposed}", which may say who someone is.${field.value ? ` ${field.reason ?? ''}` : ''}` };
     const options = field.options.some((o) => o.id === proposed) ? field.options : [...field.options, { id: proposed, label: proposed }];
     return { ...field, value: proposed, options, source: 'model' as const, reason: reason || field.reason };
   });

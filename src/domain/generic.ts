@@ -4,7 +4,8 @@ import type { Brief, BriefField, ColumnProfile, DatasetProfile } from '../core/t
 import { valueOf } from '../core/brief';
 import { dateCastSql, makeDateSql, nullDateSql, truncSql } from '../core/dialect';
 import { periodName } from '../core/period';
-import { RAW_TABLE, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
+import { sourceOf, quoteIdent as q, type CheckSpec, type DomainPack, type Measure, type PackChart, type RoleSpec } from '../core/pack';
+import { mayIdentify } from '../core/personal';
 import { namesOf, wordsIn } from '../core/dataChecks';
 import { columnsFor, fmt, n } from './shared';
 
@@ -52,12 +53,13 @@ function draftFields(profile: DatasetProfile): BriefField[] {
     const rank = (c: ColumnProfile) => measureRank(c, named.includes(c));
     // The first of the best: the order of the columns decides between equals.
     const ordered = r.id === 'measure' ? [...candidates].sort((a, b) => rank(a) - rank(b)) : [...named, ...candidates];
-    const pick = ordered.find((c) => !used.has(c.name)) ?? null;
+    // Who someone is isn't a group to compare by, nor an amount. A person can still choose it.
+    const pick = ordered.find((c) => !used.has(c.name) && (r.id === 'date' || !mayIdentify(c))) ?? null;
     if (pick) used.add(pick.name);
     return {
       id: r.id, label: r.label, anyColumn: true, kind: 'role', affectsNumbers: r.affectsNumbers,
       value: pick?.name ?? null,
-      options: candidates.map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
+      options: candidates.filter((c) => r.id !== 'category' || !mayIdentify(c)).map((c) => ({ id: c.name, label: c.name, detail: c.type, ...(c.grain ? { grain: c.grain } : {}) })),
       status: 'open', source: pick ? 'rule' : undefined,
       reason: pick ? (named.includes(pick) || (r.id === 'measure' && rank(pick) < NO_FIT) ? `Column name "${pick.name}" fits.` : `First ${r.kind} column.`) : undefined,
     };
@@ -84,7 +86,7 @@ function compileSelect(brief: Brief): string {
   return [
     'SELECT *,',
     `  ${date ? dateCastSql(truncSql('month', asDate(brief, date))) : nullDateSql()} AS period_month`,
-    `FROM ${RAW_TABLE}`,
+    `FROM ${sourceOf(brief)}`,
   ].join('\n');
 }
 
@@ -115,9 +117,9 @@ function checks(brief: Brief): CheckSpec[] {
   const list: CheckSpec[] = [
     {
       id: 'duplicates', label: 'No fully duplicated rows',
-      sql: `SELECT (SELECT count(*) FROM ${RAW_TABLE}) - (SELECT count(*) FROM (SELECT DISTINCT * FROM ${RAW_TABLE})) AS dupes`,
+      sql: `SELECT (SELECT count(*) FROM ${sourceOf(brief)}) - (SELECT count(*) FROM (SELECT DISTINCT * FROM ${sourceOf(brief)})) AS dupes`,
       evaluate: (r) => (n(r.dupes) === 0 ? { status: 'passed', detail: 'Every row is unique.' } : { status: 'failed', detail: `${fmt(n(r.dupes))} rows are exact copies of another row.` }),
-      rows: { sql: `SELECT *, count(*) AS copies\nFROM ${RAW_TABLE}\nGROUP BY ALL\nHAVING count(*) > 1`, say: namesOf },
+      rows: { sql: `SELECT *, count(*) AS copies\nFROM ${sourceOf(brief)}\nGROUP BY ALL\nHAVING count(*) > 1`, say: namesOf },
     },
   ];
   if (date) list.push({

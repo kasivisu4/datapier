@@ -2,6 +2,7 @@
 // the columns, the data's fingerprint, what changed since the last version, the pre-flight checks, and the SQL as
 // evidence. It holds names, counts and titles, never a value or a statistic of a column. The SQL is kept apart from it,
 // and nothing runs it. Pure: no DOM, no I/O.
+import type { FoundFlag, Steps } from './flags';
 import { MAX_DATASETS, MetadataError, PULLED_FROM, type LeftOutColumn, type MetaTile, type ProductMetadata } from './metadata';
 import { s, type Infer, type Schema } from './schema';
 import { only, text } from './share';
@@ -21,14 +22,16 @@ const changes = s.object({ added: titles, removed: titles, changed: titles });
 const artifact = s.object({
   v: one,
   data: s.object({ name: text(), rows: count, totalRows: count, sha256: hash, from: s.oneOf(PULLED_FROM), at: like(TIME, 'a time') }, ['totalRows', 'from', 'at']),
+  /** The rows at each step, and the labels of the confirmed definitions that leave some out. Not there for a draft reviewed before they were counted. */
+  steps: s.object({ raw: count, silver: count, brief: count, by: titles }, ['silver']),
   /** `missing`: how many of its values are, as a verdict and not a number. */
   columns: s.array(s.object({ name, personal: yes, missing: result }, ['personal']), { maxItems: 5000 }),
   /** Not there for a draft made before they were kept. */
   leftOut: s.array(s.object({ name, personal: yes }, ['personal']), { maxItems: 5000 }),
-  since: s.object({ version: s.int({ min: 1 }), newData: s.bool(), filters: s.bool(), columns: s.object({ added: names, removed: names }), definitions: titles, charts: changes, words: changes, questions: changes }),
+  since: s.object({ version: s.int({ min: 1 }), newData: s.bool(), filters: s.bool(), columns: s.object({ added: names, removed: names }), definitions: titles, measures: changes, charts: changes, words: changes, questions: changes }, ['measures']),
   specs: s.array(s.object({ kind: s.oneOf(['chart', 'question']), id: text(), title: text() }), { maxItems: 5000 }),
   preflight: s.array(s.object({ id: s.oneOf(PREFLIGHT), result, count, items: s.array(name, { maxItems: 100 }) }), { maxItems: PREFLIGHT.length }),
-}, ['leftOut', 'since']);
+}, ['leftOut', 'since', 'steps']);
 export type ReviewArtifact = Infer<typeof artifact>;
 export type PreflightLine = ReviewArtifact['preflight'][number];
 export type Since = NonNullable<ReviewArtifact['since']>;
@@ -44,7 +47,7 @@ export const MAX_SQL_CHARS = 2_000_000;
 export const MAX_NOTE = 2000;
 
 /** What the maker sends when they submit. The SQL is one piece of text, so that its hash is the same wherever it is worked out. */
-export interface Submission { artifact: ReviewArtifact; sql: string; releaseNote?: string }
+export interface Submission { artifact: ReviewArtifact; sql: string; releaseNote?: string; /** What the fixed checks found on this data, with this review. */ flags: FoundFlag[] }
 
 const bad = (why: string) => new MetadataError(`This can't be submitted: ${why}`);
 export const writeSql = (sql: SqlEvidence[]): string => JSON.stringify(sql);
@@ -87,6 +90,7 @@ export interface ArtifactFrom {
   metadata: ProductMetadata;
   sha256: string;
   rows: number;
+  steps?: Steps;
   /** How much of each column is missing, in percent. Only the verdict on it is kept. */
   nullPct: Readonly<Record<string, number>>;
   leftOut?: LeftOutColumn[];
@@ -128,10 +132,12 @@ const wordsOf = (m: ProductMetadata, titleOf: ArtifactFrom['titleOf']): (Said & 
 export function changesSince(last: NonNullable<ArtifactFrom['last']>, now: Pick<ArtifactFrom, 'metadata' | 'sha256' | 'titleOf' | 'labelOf'>): Since {
   const { metadata: a } = last, { metadata: b, titleOf, labelOf } = now, columns = (m: ProductMetadata) => m.datasets.flatMap((d) => d.columns.map((c) => c.name));
   const was = new Map(a.brief.map((f) => [f.id, f.value])), asked = (m: ProductMetadata): Said[] => m.questions.map((q) => ({ id: q.id, title: q.question, is: [q.question, q.title, q.explanation, q.chart] }));
+  const measured = (m: ProductMetadata): Said[] => (m.measures ?? []).map((x) => ({ id: x.id, title: x.name, is: [x.name, x.unit, x.formula] })), measures = compared(measured(a), measured(b));
   return {
     version: last.version, newData: last.sha256 !== now.sha256, filters: !same(a.layout.filters ?? [], b.layout.filters ?? []),
     columns: { added: columns(b).filter((c) => !columns(a).includes(c)), removed: columns(a).filter((c) => !columns(b).includes(c)) },
     definitions: b.brief.filter((f) => (was.get(f.id) ?? null) !== f.value).map((f) => short(labelOf(f.id))),
+    ...([measures.added, measures.removed, measures.changed].some((l) => l.length) ? { measures } : {}),
     charts: compared(chartsOf(a, titleOf), chartsOf(b, titleOf)), words: compared(wordsOf(a, titleOf), wordsOf(b, titleOf)), questions: compared(asked(a), asked(b)),
   };
 }
@@ -151,6 +157,7 @@ export function makeReview(from: ArtifactFrom): { artifact: ReviewArtifact; sql:
   const made: ReviewArtifact = {
     v: 1,
     data: { name: main.name, rows: from.rows, sha256: from.sha256, ...(main.pulled ? { from: main.pulled.from, at: main.pulled.at, ...(main.pulled.totalRows ? { totalRows: main.pulled.totalRows } : {}) } : {}) },
+    ...(from.steps ? { steps: { raw: from.steps.raw, ...(from.steps.silver === undefined ? {} : { silver: from.steps.silver }), brief: from.steps.brief, by: from.steps.filters.filter((f) => f.confirmed).map((f) => short(f.label)) } } : {}),
     columns,
     ...(from.leftOut ? { leftOut: from.leftOut } : {}),
     ...(last ? { since: changesSince(last, from) } : {}),
@@ -180,7 +187,7 @@ export const PREFLIGHT_WORDS: Record<PreflightId, { pass: string; found: (n: num
 export const preflightWords = (l: PreflightLine) => (l.result === 'pass' ? PREFLIGHT_WORDS[l.id].pass : PREFLIGHT_WORDS[l.id].found(l.count));
 
 /** Whether anything in it changed. */
-export const nothingNew = (x: Since) => !x.newData && !x.filters && ![x.columns.added, x.columns.removed, x.definitions, ...[x.charts, x.words, x.questions].flatMap((c) => [c.added, c.removed, c.changed])].some((l) => l.length);
+export const nothingNew = (x: Since) => !x.newData && !x.filters && ![x.columns.added, x.columns.removed, x.definitions, ...[x.charts, x.words, x.questions, ...(x.measures ? [x.measures] : [])].flatMap((c) => [c.added, c.removed, c.changed])].some((l) => l.length);
 
 /** The last thing said before it is published, in one line. */
 export function publishWords({ version, audience, artifact: a, questions }: { version: number; audience: string; artifact: Pick<ReviewArtifact, 'leftOut'>; questions: number }): string {

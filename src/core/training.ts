@@ -1,5 +1,5 @@
 // Training a model by reference: what is saved for the model runner, and what comes back. Pure.
-import { quoteIdent, RAW_TABLE } from './pack';
+import { quoteIdent, RAW_TABLE, SILVER_VIEW } from './pack';
 
 /** Stands for a snapshot saved beside the runner. `kind` leaves room for one on another machine. */
 export interface DataRef { kind: 'local'; id: string; hash: string; rows: number }
@@ -65,8 +65,10 @@ const TYPES: Record<SnapshotColumn['type'], string> = { number: 'DOUBLE', whole:
 /** The rows of the Brief's view with only these columns, and each row's place in the file. `select` is what the view is made from. */
 export function snapshotSql(select: string, columns: SnapshotColumn[]): string {
   if (columns.some((c) => c.name === ROW)) throw new Error(`A column can't be called ${ROW}: DataPier uses that name for the row's place.`);
+  // With a cleaning query the definitions read what it gives, whose rows have places of their own.
+  const from = new RegExp(`\\bFROM ${SILVER_VIEW}\\b`).test(select) ? SILVER_VIEW : RAW_TABLE;
   return [
-    `WITH ${RAW_TABLE} AS (SELECT rowid AS ${PLACE}, * FROM main.${RAW_TABLE}), brief AS (${select})`,
+    `WITH ${from} AS (SELECT rowid AS ${PLACE}, * FROM main.${from}), brief AS (${select})`,
     `SELECT ${[`${PLACE} AS ${ROW}`, ...columns.map((c) => `CAST(${c.sql ?? quoteIdent(c.name)} AS ${TYPES[c.type]}) AS ${quoteIdent(c.name)}`)].join(', ')} FROM brief`,
   ].join('\n');
 }

@@ -4,7 +4,7 @@ import { keymap } from '@codemirror/view';
 import { sql, PostgreSQL } from '@codemirror/lang-sql';
 import { useApp, usePack } from '../app/store';
 import { run as runTool } from '../tools';
-import { RAW_TABLE } from '../core/pack';
+import { RAW_TABLE, SILVER_VIEW } from '../core/pack';
 import { ResultTable } from './Charts';
 import { CODE_COLORS } from './codeColors';
 import { Button, Card, CheckBadge } from './primitives';
@@ -20,7 +20,7 @@ export function SqlExplorer() {
   const brief = useApp((s) => s.history.present.brief);
   const pack = usePack();
   const examples = pack.sqlExamples(brief);
-  const derived = pack.derivedColumns;
+  const derived = pack.derivedColumns, silver = !!brief.silver;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [title, setTitle] = useState('');
@@ -34,7 +34,7 @@ export function SqlExplorer() {
 
   useEffect(() => {
     const cols = profile?.columns.map((c) => c.name) ?? [];
-    const schema = { [pack.viewName]: [...cols, ...derived.map((c) => c.name)], [RAW_TABLE]: cols };
+    const schema = { [pack.viewName]: [...cols, ...derived.map((c) => c.name)], [RAW_TABLE]: cols, ...(silver ? { [SILVER_VIEW]: cols } : {}) };
     view.current = new EditorView({
       parent: host.current!,
       doc: useApp.getState().sqlText,
@@ -101,6 +101,7 @@ export function SqlExplorer() {
             <p className="text-[11px] text-muted">{derived.length ? 'The file plus columns the Brief computes:' : 'The file, as the Brief shapes it.'}</p>
             <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-accent">{derived.map((c) => <li key={c.name} title={c.meaning}>{c.name}</li>)}</ul>
           </div>
+          {silver && <div><div className="font-mono font-medium">{SILVER_VIEW}</div><p className="text-[11px] text-muted">What the cleaning query gives, with the same columns as the file.</p></div>}
           <div>
             <div className="font-mono font-medium">{RAW_TABLE}</div>
             <p className="text-[11px] text-muted">The file as loaded. Never changed.</p>

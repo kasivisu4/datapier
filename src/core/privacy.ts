@@ -11,6 +11,7 @@ import type { DatasetProfile } from './types';
  * | Use a cloud model | Column names and types. Values only if you allow it | The company behind the model |
  * | Connect [an agent](agents) | Column names, types and counts. Values only if you allow it | The company behind the agent |
  * | [Promote a dashboard](products) | The columns you tick, all rows | The database of your workspace |
+ * | [Save a source to the workspace](data#clean-a-source-and-keep-it-in-the-workspace) | All its rows and columns, after your cleaning steps | The private files of your workspace, for you, Engineers and Owners |
  * | [Share a link](share) | A copy of the whole file | The database that holds the links |
  *
  * Your own words are always sent as you typed them, with any values in them.
@@ -53,7 +54,7 @@ export function describeForModel(profile: DatasetProfile, opts: { trust: Trust; 
   const withValues = opts.trust === 'local' || opts.shareValues;
   const lines = profile.columns.map((c) => {
     if (!withValues) return `- ${c.name} (${c.type})`;
-    const bits = [`${c.nullPct.toFixed(1)}% null`, `~${c.distinct} distinct`];
+    const bits = [`${c.nullPct.toFixed(1)}% null`, `${c.approx ? '~' : ''}${c.distinct} distinct`];
     if (c.min != null) bits.push(`min ${c.min}`, `max ${c.max}`);
     if (c.top?.length) bits.push(`top: ${c.top.slice(0, 5).map((t) => `"${t.value}"`).join(', ')}`);
     return `- ${c.name} (${c.type}): ${bits.join('; ')}`;

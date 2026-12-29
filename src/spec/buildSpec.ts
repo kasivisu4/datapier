@@ -7,7 +7,7 @@ import type { FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
 import type { TileFacts } from '../core/tileFacts';
 import { applyPatch, drawnSpec, refKind, refName, type Channel, type ChartSpec, type Look, type Scales, HUES, LINE, PRIMARY, SERIES, rampRange } from '../core/chartSpec';
-import { autoTitle, compile, compileQuery, type DrawLook } from './compile';
+import { autoTitle, compile, compileQuery, type DrawLook, compileShares, type ShareTable } from './compile';
 import { axis, powerTicks, rangeOf } from './axes';
 import { arrange, CHROME, RAMP, rowsForWords, WORDS, cardWidth, frameOf, nest, type Cell, type Frame, type Nest, type Slot } from './arrange';
 import { isBlock, type BlockSource } from '../core/layout';
@@ -37,6 +37,8 @@ export interface ChartInfo {
   spec: Spec;
   /** For number and table charts: the SQL whose rows are drawn, instead of a Mosaic plot. */
   query?: string;
+  /** For a table of one group and one number: what its share bars are drawn from. */
+  shares?: ShareTable;
   /** A bar chart drawn as a list (look.as): what the list asks for. `spec` still holds its bars. */
   list?: ListQuery;
 }
@@ -458,6 +460,7 @@ const tidy = (spec: Spec): Spec => JSON.parse(JSON.stringify(spec));
 
 /** How tall a block of words is before it has been measured, in pixels: enough for its lines at this share of the page. */
 export function blockHeight(source: BlockSource, width = 100): number {
+  if (source.kind === 'controls') return 32;
   if (source.kind === 'heading') return Math.ceil(source.text.length / 90) * 24;
   const line = Math.max(20, width * 1.5);
   const lines = source.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / line)), 0);
@@ -518,7 +521,10 @@ export function buildSpec(
     if (spec.mark === 'number' || spec.mark === 'table') {
       const q = compileQuery(spec, ctx, view);
       if (!q.ok) failed.push({ id: t.id, title, error: q.error, ...(q.missing ? { missing: q.missing } : {}) });
-      else charts.push({ id: t.id, title, uses: [...new Set([...(c?.uses ?? []), ...q.uses])], spec: {}, query: q.sql });
+      else {
+        const shares = compileShares(spec, ctx, view);
+        charts.push({ id: t.id, title, uses: [...new Set([...(c?.uses ?? []), ...q.uses])], spec: {}, query: q.sql, ...(shares ? { shares } : {}) });
+      }
       continue;
     }
     const out = compile(spec, ctx);

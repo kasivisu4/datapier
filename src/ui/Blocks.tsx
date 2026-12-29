@@ -1,12 +1,15 @@
 // Words on the dashboard: its header, the headings, text and notes between the charts, and the line under a chart's title.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { sqlBehind, useApp } from '../app/store';
+import { trustWords } from '../core/trust';
+import { useTrust } from './Trust';
 import { run, titleOf } from '../tools';
 import { optionLabel } from '../core/brief';
 import { dataThrough } from '../core/freshness';
 import { MAX_TEXT, type BlockSource, type TextStyle, type Tile } from '../core/layout';
 import type { ShownTakeaway } from '../core/takeaway';
 import type { BriefField } from '../core/types';
+import { create } from 'zustand';
 import type { CardTile } from './primitives';
 import { Icon, type IconName } from './icons';
 import { KpiDetailPicker } from './Kpis';
@@ -14,6 +17,10 @@ import { SqlBlock } from './SqlBlock';
 import { cx, useDismiss, keptIn } from './primitives';
 import { Words } from './Words';
 import { int } from './format';
+
+/** @guide arrange 42 A control bar
+ * In the ⋯ menu, [[Add]] a **Control bar**: date range buttons, segment pills and [[Reset]] in one row, for the few filters people use most. It sets the same filters as the ones beside the charts, so every chart and number follows. It is moved and removed like a chart.
+ */
 
 /** @guide arrange 40 Make it read like a report
  * - **Title and takeaway.** Open the ⋯ at the top right of the dashboard. Under [[Add]], a **Title** names it, and a **Takeaway** is one line under that: what someone should remember.
@@ -31,7 +38,9 @@ import { int } from './format';
 
 const LABEL = { heading: 'Heading', plain: 'Text', callout: 'Callout', note: 'Note' } as const;
 type Kind = keyof typeof LABEL;
-const kindOf = (s: BlockSource): Kind => (s.kind === 'heading' ? 'heading' : s.style);
+/** The blocks that hold words. A control bar is drawn by Filters.tsx. */
+export type WordsSource = Exclude<BlockSource, { kind: 'controls' }>;
+const kindOf = (s: WordsSource): Kind => (s.kind === 'heading' ? 'heading' : s.style);
 
 export const IconButton = ({ icon, label, onClick, expanded }: { icon: IconName; label: string; onClick: () => void; expanded?: boolean }) => (
   <button type="button" aria-label={label} title={label} aria-expanded={expanded} onClick={onClick} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-wash hover:text-ink"><Icon name={icon} size={14} /></button>
@@ -91,7 +100,7 @@ export function NewBlock({ kind, above, close }: { kind: Kind; above?: string; c
 }
 
 /** A heading, text or note on the grid. */
-export function BlockTile({ tile, source, card, className }: { tile: Tile; source: BlockSource; card: CardTile; className?: string }) {
+export function BlockTile({ tile, source, card, className }: { tile: Tile; source: WordsSource; card: CardTile; className?: string }) {
   const [editing, setEditing] = useState(false);
   const kind = kindOf(source);
   const suggested = source.kind === 'text' && source.suggested;
@@ -240,6 +249,41 @@ export function SourceDetails({ fileName, facts, fields, sql, asked }: { fileNam
   );
 }
 
+/** What the last download did, said at the foot of the screen for a few seconds. */
+const useSaid = create<{ words: string; bad?: boolean; at: number }>(() => ({ words: '', at: 0 }));
+export async function download(tool: 'export.png' | 'export.csv', tile?: string) {
+  const r = await run(tool, (tile ? { tile } : {}) as { tile: string });
+  const got = r.ok ? (r.result as { file: string; rows?: number; leftOut?: string[] }) : null;
+  const words = !got ? (r as { error: string }).error
+    : `Saved ${got.file}${got.rows === undefined ? '' : ` · ${int(got.rows)} rows`}${got.leftOut?.length ? ` · without ${got.leftOut.join(', ')}, which may say who someone is` : ''}`;
+  useSaid.setState({ words, bad: !got, at: Date.now() });
+}
+export function DownloadSaid() {
+  const { words, bad, at } = useSaid();
+  useEffect(() => {
+    if (!at) return;
+    const wait = setTimeout(() => useSaid.setState({ words: '', at: 0 }), 6000);
+    return () => clearTimeout(wait);
+  }, [at]);
+  return <div role="status" data-download-said className={cx('menu fixed bottom-24 left-1/2 z-50 max-w-[calc(100vw-32px)] -translate-x-1/2 px-3 py-2 text-[12px]', bad ? 'text-bad' : 'text-ink', !words && 'hidden')}>{words}</div>;
+}
+
+/** In Brief, where there is no ⋯ menu: the chart as a picture or a table. */
+export function DownloadMenu({ tile }: { tile: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
+  return (
+    <div ref={box} className="relative">
+      <IconButton icon="download" label="Download this chart" expanded={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <div className="menu absolute right-0 top-7 z-30 min-w-36 p-1">
+          {(['png', 'csv'] as const).map((as) => <button key={as} className="block w-full cursor-pointer whitespace-nowrap rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-wash" onClick={() => { setOpen(false); void download(`export.${as}`, tile); }}>Download {as.toUpperCase()}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A chart's own menu: what is used less often than Ask and Edit. */
 export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile: string; takeaway: boolean; changed: boolean; onTakeaway?: () => void; onSpec?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -253,6 +297,8 @@ export function CardMenu({ tile, takeaway, changed, onTakeaway, onSpec }: { tile
         <div className="menu absolute right-0 top-7 z-30 min-w-44 p-1">
           {onTakeaway && <button className={item} onClick={pick(onTakeaway)}>{takeaway ? 'Edit the takeaway' : 'Add a takeaway'}</button>}
           {onSpec && <button className={item} onClick={pick(onSpec)}>Edit as spec…</button>}
+          <button className={item} onClick={pick(() => void download('export.png', tile))}>Download PNG</button>
+          <button className={item} onClick={pick(() => void download('export.csv', tile))}>Download CSV</button>
           <button className={item} onClick={pick(() => void run('tile.hide', { tile, hidden: 'yes' }))}>Hide this chart</button>
           {changed && <button className={item} onClick={pick(() => void run('tile.reset', { tile }))}>Reset to default</button>}
         </div>
@@ -281,7 +327,7 @@ export function DashboardTitle({ takeaway, writing, done }: { /** As it reads no
 }
 
 /**
- * How far to trust the dashboard: "Draft", always in sight, with what is behind it one click away. A check that failed
+ * How far to trust the dashboard: "Draft", or the published version, always in sight, with what is behind it one click away. A check that failed
  * is said beside it, never only inside.
  */
 export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; /** Not for a Viewer: the checks are in Build. */ onChecks?: () => void }) {
@@ -289,17 +335,18 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   const [left, setLeft] = useState(0);
   const { profile, brief, kept, focus } = { profile: useApp((s) => s.profile), brief: useApp((s) => s.history.present.brief), kept: useApp((s) => s.keptRows), focus: useApp((s) => s.focus) };
-  const through = dataThrough(brief, profile);
+  const through = dataThrough(brief, profile), trust = useTrust(), words = trustWords(trust, through), draft = trust.kind === 'draft';
+  const badge = draft ? 'Draft' : trust.kind === 'verified' ? `✓ v${trust.at.version}` : `v${trust.at.version}`;
   const pick = (go: () => void) => () => { setOpen(false); go(); };
   const row = 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-ink hover:bg-wash';
   const next = <span aria-hidden className="text-muted">›</span>;
   return (
     <span ref={box} className="relative flex shrink-0 items-center gap-2 text-[12px]" role="status">
-      <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
+      <button aria-expanded={open} aria-label={words} title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className={cx('cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium hover:underline hover:underline-offset-2', draft ? 'bg-warn-soft text-warn' : 'bg-good-soft text-good')}>{badge}</button>
       {failed && (onChecks ? <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button> : <span className="whitespace-nowrap text-bad">{failed}</span>)}
       {open && (
         <span style={{ left }} className="menu absolute top-7 z-40 block w-72 p-1 text-[12px]">
-          <span className="block px-2 pb-1 pt-1.5 font-medium text-warn">Draft — not verified</span>
+          <span className={cx('block px-2 pb-1 pt-1.5 font-medium', draft ? 'text-warn' : 'text-good')}>{words}</span>
           {!focus && <button className={row} title="What the numbers mean" onClick={pick(onDefinitions)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}{next}</button>}
           {!focus && (asking || questions > 0) && <button className={row} onClick={pick(onQuestions)}>{asking ? 'Close the questions' : `Answer ${questions} question${questions > 1 ? 's' : ''}`}{next}</button>}
           {onChecks && <button className={row} title="See every check" onClick={pick(onChecks)}>{checks}{next}</button>}
@@ -315,13 +362,14 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
  */
 
 /** What is used now and then, in one menu: add something, predict something, or put the menus away. */
-export function DashboardMenu({ onAdd, onChart, onLine, onPredict, live, fixes }: { onAdd: (kind: Kind) => void; onChart: () => void; onLine: (line: 'title' | 'takeaway') => void; onPredict?: () => void; live: boolean; /** How many charts have a readability fix waiting. */ fixes: number }) {
+export function DashboardMenu({ onAdd, onChart, onControls, onLine, onPredict, live, fixes }: { onAdd: (kind: Kind) => void; onChart: () => void; /** Left out when there is one already. */ onControls?: () => void; onLine: (line: 'title' | 'takeaway') => void; onPredict?: () => void; live: boolean; /** How many charts have a readability fix waiting. */ fixes: number }) {
   const header = useApp((s) => s.history.present.layout.header);
   const [open, setOpen] = useState(false);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
   type Item = { label: string; about: string; go: () => void; name?: string; off?: boolean };
   const add: Item[] = [
     { label: 'Chart', about: 'Then choose what it shows', go: onChart },
+    ...(onControls ? [{ label: 'Control bar', about: 'Dates, segments and Reset', go: onControls }] : []),
     { label: 'Heading', about: 'Starts a section', go: () => onAdd('heading') },
     { label: 'Text', about: 'Explains, for everyone', go: () => onAdd('plain') },
     { label: 'Note', about: 'Only for you, never shared', go: () => onAdd('note') },
@@ -330,6 +378,7 @@ export function DashboardMenu({ onAdd, onChart, onLine, onPredict, live, fixes }
   ].map((x) => ({ ...x, name: `Add ${x.label.toLowerCase()}` }));
   const rest: Item[] = [
     ...(onPredict ? [{ label: 'Predict…', about: live ? 'Copy the rows into this browser first' : 'A model that predicts something for each row', go: onPredict, off: live }] : []),
+    ...(live ? [] : [{ label: 'Download rows (CSV)', about: 'What the filters leave', go: () => void download('export.csv') }]),
     ...(fixes ? [{ label: 'Apply suggested fixes', about: `Makes ${fixes} ${fixes === 1 ? 'chart' : 'charts'} easier to read`, go: () => void run('tile.applySuggestions', {}) }] : []),
   ];
   const row = (x: Item) => (

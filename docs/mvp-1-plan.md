@@ -17,7 +17,8 @@ Much of what the doc describes on screen exists in some form. What doesn't exist
 | 2.5. Usability fixes | The nine places where today's screens break the UX principles | New |
 | 3. Review | Row-count funnel, definitions diff, flags that block publishing; shared measures, data contracts and refresh; then discussion threads | Rest of phase 3; measures, contracts, refresh and discussion are new |
 | 4. Full dashboard | Headline numbers with trends, control bar, filter rail, links that keep filters, "What's running" | Phase 2 |
-| 5. Forecasts, then acceptance | Published forecasts; lookup tables joined in Silver; all eight criteria checked | End of phase 3; joins are new |
+| 5. Forecasts, then acceptance | Published forecasts; what is left of joins; all eight criteria checked | End of phase 3; joins are new |
+| Several sources | A workspace's registry of datasets; several sources cleaned and combined into one table. Pulled forward on 28 December 2026 ([ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md)) | New |
 
 **Why publish before the dashboard work:** the trust footer needs a real reviewer, version and date. Until phase 2 it can only truthfully say "Draft — not verified".
 
@@ -121,7 +122,7 @@ Walking each persona through the design doc turned up steps it leaves out. They 
 | Engineer | Nothing says what a product's data must look like | A data contract per product, checked on every new version | 3 |
 | Executive | Old numbers look current | An expiry date, and one-click refresh for the engineer | 3 |
 | Everyone | Talk about a number happens elsewhere, over screenshots with no version | Threads on products and charts, with live chart cards and a notification bell | 3b |
-| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Join lookup tables in Silver, with declared keys and checks (decision 11) | 5 |
+| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Combine several sources, with declared keys and checks (decision 11) | Several sources |
 
 These parts of the project change with it:
 
@@ -161,7 +162,7 @@ The rail isn't drawn here. It is the same as in Build.
 
 1. Opens Brief and the full dashboard as an executive will see them, from the exact data about to be published.
 2. Unavailable while an error is open in any dataset. Warnings don't block.
-3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The lookup table arrives in phase 5.
+3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The sources it was made from are in the Datasets tab.
 4. Rows at each step, with the unexplained drop called out.
 5. Only changed definitions ask for a decision.
 6. Checks, AI suggestions and readers' questions in one list, each saying where it came from.
@@ -206,8 +207,8 @@ Viewers don't see Build in the rail.
 | What's running | Logs drawer has the queries | A view of it per chart, with raw and rollup rows |
 | Semantic definitions | The Brief: open, assumed or confirmed; only a person confirms | Comparing two versions |
 | Deterministic checks | Domain pack Checks (missing dates, bad amounts) | Row-drop, join and null checks; flags that block |
-| Raw → Silver → Gold | `raw` → one view compiled from the Brief | A Silver step |
-| Several tables | One dataset at a time, always the table `raw` | Lookup tables, and joins with declared keys |
+| Raw → Silver → Gold | Built: sources, their cleaning steps, and one Gold table that the charts read as `raw` | Recognizing sources, and an agent that drafts the steps |
+| Several tables | Built: rows added and columns looked up, with declared keys | Refresh of every source |
 | Versions, publishing | Undo history in memory; share links are frozen copies | All of it |
 | Postgres with row-level security | Supabase, used only for share links | Workspaces, members, products, versions, reviews, audit events, flags, measures |
 | Unfinished work | In memory only; lost on reload | Autosave in the browser |
@@ -266,13 +267,19 @@ Today each person connects their own model. Many executives won't, and nobody el
 
 ### 4. Where does published data live?
 
+**Added by Kasi on 28 December 2026:** raw and cleaned source files may be kept there too, for their owner, Engineers and Owners only. A Viewer never gets one ([ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md)).
+
 **Locked on 25 December:** a frozen snapshot in private Supabase Storage, behind `SnapshotStore`. It holds only the columns chosen in Promote, compressed, in a file named by its SHA-256. ClickHouse stays live in Explore and is copied into a snapshot on Promote. Live ClickHouse products wait, since readers would need credentials held on a server. Share links are capped at 10 MB compressed on the free plan, so publishing at that size suits rollups, not large raw tables. A higher cap means a paid plan.
 
 A reader gets the whole snapshot, so access is per product, not per row. Anything some readers mustn't see is left out before publishing.
 
 ### 5. What is Silver?
 
-**Recommended:** one optional step between `raw` and the Brief's view, made of a cleaning query and any declared joins (decision 11, deferred to phase 5). With neither, the funnel shows two bars. No multi-step pipelines in the MVP.
+**Overturned by Kasi on 28 December 2026.** Pipelines of several steps are in the MVP. Silver is one source after its own cleaning steps, and Gold is the one table made of them, which the dashboard reads. The rules are in [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md).
+
+The cleaning query of phase 3 stays: it is one optional step between the open data and the Brief's view, and with none the funnel shows two bars.
+
+_Before:_ one optional step made of a cleaning query and any declared joins, and no multi-step pipelines in the MVP.
 
 ### 6. Which row drops raise a flag?
 
@@ -300,7 +307,7 @@ The doc doesn't say. **Locked on 25 December:** yes, since small teams have no s
 
 ### 11. How far do multi-table joins go?
 
-**Deferred to phase 5 on 27 December 2026.** The rules below are unchanged; the work is under [phase 5](#joins-in-silver-moved-from-phase-3b).
+**Overturned by Kasi on 28 December 2026:** the deferral to phase 5 of the day before no longer holds. Sources are combined now, by hand, as [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md) says. Three things changed in the rules below: rows can be added as well as columns looked up, up to 12 sources can be open instead of a main table and three lookup tables, and the result is a table of its own (Gold) instead of a part of Silver. The rest holds.
 
 Most real questions need a second table, such as applications plus branches. But a wrong join silently repeats rows and inflates every total, so a join has to be declared and checked, not just written.
 
@@ -318,7 +325,7 @@ This is stricter than the doc's 1% fan-out limit. With a declared many-to-one jo
 **Locked:** two small interfaces in `src/core`, so the storage can change later without touching the app.
 
 - **`MetadataStore`** is written as actions, not tables: `saveDraft`, `submitForReview`, `recordReview`, `publish`, `withdraw`, `getPublished`, `listProducts`. Each write fully succeeds or changes nothing, and is refused if someone else changed the draft first. Who is acting comes from the sign-in, never from the caller.
-- **It holds metadata only, never rows** (25 December): chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews and audit events. A strict schema lists every field allowed in; anything else is refused, not dropped quietly.
+- **It holds metadata only, never rows** (25 December): chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews, audit events, and the comments people write with their chart cards' settings and filters. A strict schema lists every field allowed in; anything else is refused, not dropped quietly.
 - **`SnapshotStore`** saves, opens and deletes the data files, each named by its SHA-256.
 - **Two versions of each:** Supabase in `src/app`, and in-memory for tests.
 - **Reviews and flags have their own tables.** Reviewed questions are part of the version they were published with.
@@ -585,26 +592,26 @@ For: everyone.
 
 For: Engineer and Executive (G2, G1).
 
-- [ ] Flags table, with the same row-level security
-- [ ] Optional Silver query, and row counts at each step
-- [ ] Funnel with the dropped rows one click away
-- [ ] Definitions compared with the last published version, with Confirm and Flag
-- [ ] Fixed checks: rows dropped, fan-out over 1% in hand-written joins, missing values up 10 points
-- [ ] Flags suggested by a model, marked as such; these never block on their own
-- [ ] Errors block publishing. An owner can override with a note, which readers can see
-- [ ] Out-of-scope questions arrive in Build as flags. The reader is told the question is sent
-- [ ] **(new)** A reply to a sent question becomes a reviewed question, shown to the reader who asked
-- [ ] **(new)** Reviewed questions rerun on each new version; one that fails raises a flag
-- [ ] **(new)** "v3 since your last visit", with what changed
-- [ ] **(new)** Strict four-eyes: a workspace setting, "Require a different reviewer"
-- [ ] **(new)** Compliance packets: a version's Review Artifact and sign-off, exported as PDF or JSON
+- [x] Flags table, with the same row-level security
+- [x] Optional Silver query, and row counts at each step
+- [x] Funnel with the dropped rows one click away
+- [x] Definitions compared with the last published version, with Confirm and Flag
+- [x] Fixed checks: rows dropped, fan-out over 1% in hand-written joins, missing values up 10 points
+- [x] Flags suggested by a model, marked as such; these never block on their own
+- [x] Errors block publishing. An owner can override with a note, which readers can see
+- [x] Out-of-scope questions arrive in Build as flags. The reader is told the question is sent
+- [x] **(new)** A reply to a sent question becomes a reviewed question, shown to the reader who asked
+- [x] **(new)** Reviewed questions rerun on each new version; one that fails raises a flag
+- [x] **(new)** "v3 since your last visit", with what changed
+- [x] **(new)** Strict four-eyes: a workspace setting, "Require a different reviewer"
+- [x] **(new)** Compliance packets: a version's Review Artifact and sign-off, exported as PDF or JSON
 
 Then the data layer, in this order:
 
-- [ ] **(new)** **Measures** the team defines once: name, formula and unit, confirmed by a person and reused across products. Each version keeps its own copy, so a later change never alters published numbers
-- [ ] **(new)** **Data contract** per product: columns and types, the unique key, allowed missing values and how long the data stays current. A model may suggest it; an engineer confirms it. A break is an error flag
-- [ ] **(new)** **One-click refresh:** pulls the source again with the engineer's own sign-in (or asks for the new file), checks the contract, reruns the reviewed questions and makes a draft. A person still publishes it
-- [ ] **(new)** **Expiry date** from the contract. After it, every answer says the data is out of date, and the engineer sees it in Build
+- [x] **(new)** **Measures** the team defines once: name, formula and unit, confirmed by a person and reused across products. Each version keeps its own copy, so a later change never alters published numbers
+- [x] **(new)** **Data contract** per product: columns and types, the unique key, allowed missing values and how long the data stays current. A model may suggest it; an engineer confirms it. A break is an error flag
+- [x] **(new)** **One-click refresh:** pulls the source again with the engineer's own sign-in (or asks for the new file), checks the contract, reruns the reviewed questions and makes a draft. A person still publishes it
+- [x] **(new)** **Expiry date** from the contract. After it, every answer says the data is out of date, and the engineer sees it in Build
 
 **Done when:** a 6% unexplained drop blocks publishing, a 3.6% one warns, and an override shows its note. A question sent by a reader comes back to them answered. Two products share one measure, a refresh with a missing column is blocked, and an expired product says so to its readers.
 
@@ -614,14 +621,15 @@ Then the data layer, in this order:
 
 People can talk about the numbers where the numbers are. It needs only the products and roles from phase 2, so it doesn't wait for the rest of phase 3.
 
-- [ ] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the workspace's members. The same thread shows in Explore, Build and Brief
-- [ ] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
-- [ ] **(new)** A card stores the chart's settings and filters, never its rows. It opens with the reader's own access, so someone who can't open the draft sees only that a draft was attached
-- [ ] **(new)** A bell with an unread count, for @mentions, replies, drafts promoted to Build and new versions published
-- [ ] **(new)** Supabase tables for threads, comments and notifications, with Realtime for live updates. The same members-table rules apply: viewers see threads on published versions only
-- [ ] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only the workspace's members see it, and it isn't recorded
-- [ ] **(new)** Online dots, emoji reactions, instant replies and a toast for new versions, as the [style guidelines](./style-guidelines.md#liveness-between-people) describe
-- [ ] **(new)** Work not yet promoted has no thread, because it never leaves the browser
+- [x] **(new)** A thread on each Data Product and each of its charts, with replies and @mentions of the workspace's members. The same thread shows in Explore, Build and Brief
+- [x] **(new)** **Chart cards** in comments: a live chart instead of a screenshot, stamped with the product, version, active filters, and Verified or Draft. It stays on that version when a newer one is published, and says so if the version is withdrawn
+- [x] **(new)** A card stores the chart's settings and filters, never its rows. It opens with the reader's own access, so someone who can't open the draft sees only that a draft was attached
+- [x] **(new)** A bell with an unread count, for @mentions, replies, drafts promoted to Build and new versions published
+- [x] **(new)** Supabase tables for threads, comments and notifications, with Realtime for live updates. The same members-table rules apply: viewers see threads on published versions only
+- [x] **(new)** Who is viewing now, in the header of published products, using Supabase Presence. Only the workspace's members see it, and it isn't recorded
+- [x] **(new)** Online dots and instant replies, as the [style guidelines](./style-guidelines.md#liveness-between-people) describe
+- [ ] **(new)** Emoji reactions and a toast for new versions, as the same guidelines describe. Both were optional in the first build. The bell already announces a new version
+- [x] **(new)** Work not yet promoted has no thread, because it never leaves the browser
 
 A comment never verifies anything. A question sent from Brief still goes to Build as a flag, and its answer still becomes a reviewed question.
 
@@ -631,14 +639,14 @@ A comment never verifies anything. A question sent from Brief still goes to Buil
 
 For: Executive and Analyst (G1, G3).
 
-- [ ] Headline number blocks: big number, change, what it is compared with, and a small trend line
-- [ ] **(new)** Control bar block: date range buttons, segment pills and Reset. It sets the same filters as the rail
+- [x] Headline number blocks: big number, change, what it is compared with, and a small trend line
+- [x] **(new)** Control bar block: date range buttons, segment pills and Reset. It sets the same filters as the rail
 - [x] Filter rail with search, counts and share bars. The model or a person chooses its columns; no fixed rule does
-- [ ] Filters in the address, so a link reopens the same view
-- [ ] Table with share bars and a "<50% measured" badge
-- [ ] "What's running" drawer: each chart's query and time, raw and rollup rows
-- [ ] PNG and CSV export
-- [ ] Measure cross-filtering on 1 and 10 million rows against the 100 ms target
+- [x] Filters in the address, so a link reopens the same view
+- [x] Table with share bars and a "<50% measured" badge
+- [x] "What's running" drawer: each chart's query and time, raw and rollup rows
+- [x] PNG and CSV export
+- [x] Measure cross-filtering on 1 and 10 million rows against the 100 ms target ([timings](reports/2026-12-27-crossfilter-benchmark.md): mostly not met)
 
 **Done when:** a filtered link opens the same view for another reader, and the timings are written down, met or not.
 
@@ -657,12 +665,12 @@ For: everyone (G1–G4).
 
 Moved here from phase 3 by Kasi's decision on 27 December 2026. The rules are in [decision 11](#11-how-far-do-multi-table-joins-go).
 
-Starts once the funnel, flags, measures and contracts from [phase 3](#phase-3-review) work, because joins build on them. It can ship on its own, and slip without holding up the rest of phase 5.
+**Pulled forward by Kasi on 28 December 2026.** The ticked items came with [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md); the others stay here.
 
-- [ ] **(new)** Load up to three lookup tables beside `raw`. Files and copied ClickHouse queries only, not Live datasets
-- [ ] **(new)** Domain packs read Silver instead of `raw`. Today `raw` is named directly in the packs, engine, store and prompts, so this is the largest piece
-- [ ] **(new)** Declare a join in Build: lookup table, keys, many-to-one or one-to-one. It starts assumed until a person confirms it
-- [ ] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count and examples
+- [x] **(new)** Load other sources beside the first. Files and datasets of the workspace, not Live datasets
+- [x] **(new)** Domain packs read the combined table. It takes the place of `raw`, so they didn't have to change
+- [x] **(new)** Declare a join: lookup table, keys, many-to-one or one-to-one
+- [x] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count
 - [ ] **(new)** The funnel shows each join, with rows in, rows out and share matched
 - [ ] **(new)** The definitions comparison includes joins, so a changed key shows up in review
 - [ ] **(new)** A version records each lookup table's source and SHA-256
@@ -682,7 +690,7 @@ Charts on one dashboard can come from different main datasets. The `datasets[]` 
 - **Filters** reach only charts whose datasets share a field that a person has confirmed means the same thing. Other charts say they aren't filtered.
 - **Each chart shows its own "data through" date.**
 
-It waits because the app opens one dataset at a time today, and lookup tables already cover many of these cases.
+It waits because a dashboard reads one table today, and combining sources already covers many of these cases.
 
 ## Not in the MVP
 

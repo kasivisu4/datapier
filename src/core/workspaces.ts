@@ -10,15 +10,17 @@ export const WORKSPACES: { id: WorkspaceId; label: string; about: string }[] = [
   { id: 'explore', label: 'Explore', about: 'The dashboard, to change and arrange as you like' },
 ];
 
-export const PANEL_IDS = ['summary', 'dashboard', 'sql', 'spec', 'profile', 'privacy'] as const;
+export const PANEL_IDS = ['summary', 'dashboard', 'datasets', 'sql', 'spec', 'profile', 'privacy'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
-/** The tabs of Build, in order. Two Panels aren't here: the dashboard, which is Explore, and privacy, which is a section of the settings. */
-export const BUILD_PANELS: { id: Exclude<PanelId, 'dashboard' | 'privacy'>; label: string; about: string }[] = [
-  { id: 'summary', label: 'Review', about: 'Rows kept, what each number means, and what needs a look' },
-  { id: 'profile', label: 'Schema', about: 'Every column, with its type, missing values and range, and which ones the numbers use' },
-  { id: 'sql', label: 'SQL', about: 'Your own read-only queries on the file' },
-  { id: 'spec', label: 'Spec', about: 'The Mosaic spec behind each chart, to edit or export' },
-];
+/** The tabs of Build, one for each job of a review, in order. */
+export const BUILD_PANELS = [
+  { id: 'summary', label: 'Verdict & Gates', about: 'Whether this is ready to publish: rows kept, joins, personal data and flags, and what the headline numbers do' },
+  { id: 'datasets', label: 'Pipeline & Sources', about: 'How the data was made, step by step, with the rows and the SQL of each step, and the datasets of the workspace' },
+  { id: 'profile', label: 'Schema & Governance', about: 'Every column and which ones the numbers use, the record of the review, and the spec behind each chart' },
+] as const satisfies readonly { id: PanelId; label: string; about: string }[];
+export type BuildTab = (typeof BUILD_PANELS)[number]['id'];
+/** The tab a Panel is on. Two are a section of one, opened there: your own SQL beside the pipeline, and the chart specs beside the schema. */
+export const tabOf = (panel: PanelId): BuildTab => (panel === 'sql' ? 'datasets' : panel === 'spec' ? 'profile' : panel === 'datasets' || panel === 'profile' ? panel : 'summary');
 
 /** The sections of the settings page, in order. A new setting goes in one of these, or in a section added here. */
 export const SETTINGS = [
@@ -58,8 +60,9 @@ export function goTo(at: Place, workspace: WorkspaceId): Place {
 /** Brief has the dashboard too, so opening it from there stays there; every other Panel is a tab of Build. */
 export function showPanel(at: Place, panel: PanelId): Place {
   if (panel === 'dashboard') return goTo(at, at.workspace === 'brief' ? 'brief' : 'explore');
-  // Privacy is a look aside: Build goes back to the tab it was on.
-  return { ...goTo({ ...at, buildPanel: panel === 'privacy' ? at.buildPanel : panel }, 'build'), panel };
+  // Where the data goes is the same for every workspace, so it is a section of the settings.
+  if (panel === 'privacy') return showSettings(at, 'privacy');
+  return goTo({ ...at, buildPanel: panel }, 'build');
 }
 
 /** Brief's questions and answers, beside the dashboard or folded away. There are only these two states. */

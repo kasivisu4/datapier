@@ -1,10 +1,11 @@
 // One Audit event for each action in a Workspace. Its details are IDs, counts, hashes and fixed words, held to a list for
 // each action: anything else is refused, and then the action doesn't happen (ADR 0004). Pure.
+import { FLAG_KINDS, FLAG_SOURCES, SEVERITIES } from './flags';
 import { ACTOR_KINDS, ROLES, type ActorKind, type Role } from './roles';
 import { s, type Schema } from './schema';
 
 /** What was acted on. */
-export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'product', 'version'] as const;
+export const TARGET_KINDS = ['workspace', 'member', 'invite', 'connection', 'measure', 'dataset', 'product', 'version'] as const;
 export interface AuditTarget { kind: (typeof TARGET_KINDS)[number]; id: string; /** The number of the version. */ version?: number }
 
 export interface AuditEvent {
@@ -39,6 +40,8 @@ export const REVIEW_KINDS = ['definition', 'question', 'text'] as const;
 
 const DETAILS = {
   'workspace.create': s.object({}),
+  /** Whether a different person has to approve each version. */
+  'workspace.settings': s.object({ fourEyes: yes }),
   'workspace.delete': s.object({ members: count, products: count, files: count }),
   'member.invite': s.object({ role }),
   'member.uninvite': s.object({}),
@@ -49,16 +52,34 @@ const DETAILS = {
   'work.delete': s.object({}),
   'connection.add': s.object({}),
   'connection.remove': s.object({}),
+  'measure.add': s.object({}),
+  /** `products`: how many Data Products used it then, which the person was warned of. */
+  'measure.change': s.object({ revision: count, products: count }),
+  'measure.remove': s.object({ products: count }),
+  'dataset.register': s.object({ layer: s.oneOf(['raw', 'silver', 'gold']), sources: count, columns: count, bytes: count }),
+  'dataset.remove': s.object({ layer: s.oneOf(['raw', 'silver', 'gold']), files: count }),
   'draft.create': s.object(held),
   'draft.save': s.object({ ...held, checksDropped: count }),
   /** `releaseNote`: whether there is one. What it says is in the sign-off. */
-  'draft.submit': s.object({ revision: count, releaseNote: yes }),
+  'draft.submit': s.object({ revision: count, releaseNote: yes, /** What the fixed checks found. */ errors: count, warnings: count }),
   'draft.return': s.object({ revision: count }),
   'draft.delete': s.object({ revision: count, files: count }),
   'review.record': s.object({ revision: count, kind: s.oneOf(REVIEW_KINDS), item: id, ok: yes }),
-  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes }),
+  'flag.raise': s.object({ flag: id, source: s.oneOf(FLAG_SOURCES), kind: s.oneOf(FLAG_KINDS), severity: s.oneOf(SEVERITIES) }),
+  'flag.resolve': s.object({ flag: id }),
+  /** The note is on the flag, where readers see it. */
+  'flag.override': s.object({ flag: id, kind: s.oneOf(FLAG_KINDS) }),
+  'question.send': s.object({ flag: id }),
+  'question.answer': s.object({ flag: id, /** With a chart that is worked out again on each version. */ chart: yes }),
+  'version.publish': s.object({ ...held, checks: count, ownWork: yes, /** One person submitted or wrote it, and published it. */ selfVerified: yes, /** Errors an Owner let through. */ overrides: count, /** The last day it is current. */ expires: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['expires']),
   'version.withdraw': s.object({}),
   'version.purge': s.object({ files: count, filesKept: count }),
+  /** Who was mentioned and what was said stay in the thread. */
+  'comment.add': s.object({ thread: id, comment: id, chart: yes, card: yes, mentions: count }),
+  'contract.set': s.object({ revision: count, columns: count }),
+  'contract.remove': s.object({}),
+  /** Without `on`, it no longer expires. */
+  'product.expiry': s.object({ on: matching(/^\d{4}-\d\d-\d\d$/, 'a day') }, ['on']),
   'product.public': s.object({ public: yes }),
 } as const;
 export type AuditAction = keyof typeof DETAILS;

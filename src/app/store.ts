@@ -2,12 +2,14 @@
 import { useMemo } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { Brief as BriefDoc, BriefField, CheckResult, DatasetProfile, QuestionMode, Source } from '../core/types';
-import { emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { changesView, emptyBrief, reduceBrief, type BriefAction } from '../core/brief';
+import { MAX_SILVER, silverStep } from '../core/silver';
 import { withHistory, type Doc, type DocHistory, type Edit } from '../core/edit';
 import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, type Tile } from '../core/layout';
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
+import { columnLabel } from '../core/filterPresets';
 import { andWhere, checkFilter, filterColumn, filterSays, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
 import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
@@ -17,7 +19,7 @@ import { pickQuestions } from '../core/questions';
 import type { SelectedPart } from '../core/chartParts';
 import { goTo, showAnswers, showPanel, showSettings, startPlace, stepBack, type PanelId, type Place, type SettingsId, type WorkspaceId } from '../core/workspaces';
 import { checksOf, EXAMPLES } from '../core/dataChecks';
-import { RAW_TABLE, quoteIdent, type DomainPack } from '../core/pack';
+import { RAW_TABLE, SILVER_VIEW, quoteIdent, type DomainPack } from '../core/pack';
 import { PACKS, packById, pickPack } from '../domain';
 import { answerKind, questionTile, type QuestionChart, type QuestionSpec } from '../core/questionSpec';
 import { fieldsUsedBy } from '../domain/shared';
@@ -26,17 +28,18 @@ import { DEFAULT_ROW_CAP, chosenPart, datasetOf, readParts, type DatasetPart } f
 import { download } from './download';
 import { startCopy, useConnection } from './connection';
 import { DEFAULT_COPY_ROWS, copyName, queryBody } from '../core/clickhouse';
-import { addFilteredView, applyView, guardedQuery, isLive, liveBody, useLive, useLoaded, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
+import { addFilteredView, applyView, clean, guardedQuery, isLive, liveBody, useLive, useLoaded, dropSources, loadArrowStream, loadFile, loadParquetLinks, loadShared, profile as runProfile, query, type Row } from '../engine/duckdb';
 import { discover, listModels, loadSettings, saveSettings, type LlmSettings } from '../llm/client';
 import { plainProblem } from '../llm/problems';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales, type SharedColumn } from '../core/share';
-import { layoutOfMetadata, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
+import { layoutOfMetadata, type LeftOutColumn, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
 import type { DraftVersion, PublishedVersion } from '../core/stores';
 import { madeBy as compilerFor } from '../spec/versions';
 import { logEvent } from './log';
 import { myRole, seesBuild } from './person';
 import type { Forecast } from '../core/forecast';
+import { sourceTable, type BuildReport, type OpenSource, type Pipeline } from '../core/pipeline';
 
 export type ChartKind = AnswerPlan['chart'];
 
@@ -207,12 +210,23 @@ export interface State extends Place {
   reviewed: MetaQuestion[];
   /** Where the open data came from and when. Left out of work saved before this was recorded. */
   pulled: (Pulled & Origin) | null;
+  /** Everything open at once (app/sources.ts). Empty while there is one: then its rows are the open data, and nothing else is kept. */
+  sources: OpenSource[];
+  /** How the open data was made of them, and what was counted. Null while it is the first of them as it was read. */
+  combined: { pipeline: Pipeline; report: BuildReport } | null;
+  /** The data of the open draft is being put right in place (app/repair.ts): its sources are open, as someone's own would be. */
+  repair: Repair | null;
   promoteOpen: boolean;
   /** The Data Product the Promote dialog starts on: one whose draft was sent back. */
   promoteTo: string | null;
   /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
   liveSql: string;
+  /** Build's list of drafts and curated datasets, even while a dataset is open. */
+  buildHome: boolean;
 }
+
+/** `from`: where its sources were had. `leftOut`: columns that stay out of the Data Product. `gone`: ones that were left out before, whose values aren't here. `landed`: the rows on screen are other ones than the draft's file has. */
+export interface Repair { from: 'sources' | 'file' | 'draft'; leftOut: string[]; gone: LeftOutColumn[]; landed: boolean }
 
 /** A draft, or a published version, open in place of the person's own data. */
 export type OpenProduct = { title: string } & ({ kind: 'draft'; at: DraftVersion } | { kind: 'published'; at: PublishedVersion });
@@ -220,6 +234,8 @@ export type OpenProduct = { title: string } & ({ kind: 'draft'; at: DraftVersion
 /** Open, but not the person's own work: nothing done to it is kept as theirs. */
 export const isGuest = (s: Pick<State, 'openedShare' | 'product'>) => !!s.openedShare || !!s.product;
 
+/** What was open beside it, or it was made of, is gone when other data takes its place. */
+const ONE_SOURCE: Pick<State, 'sources' | 'combined' | 'repair'> = { sources: [], combined: null, repair: null };
 const NOTHING_SELECTED: Pick<State, 'selectedTile' | 'selectedPart' | 'inspecting'> = { selectedTile: null, selectedPart: null, inspecting: false };
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -270,9 +286,11 @@ const initialState = (): State => ({
   product: null,
   reviewed: [],
   pulled: null,
+  ...ONE_SOURCE,
   promoteOpen: false,
   promoteTo: null,
   liveSql: '',
+  buildHome: false,
 });
 
 export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(initialState);
@@ -317,8 +335,8 @@ export const useTiles = (): Tile[] => {
 export const pack = (): DomainPack => packById(get().packId);
 /** React hook for the Domain pack in use. */
 export const usePack = (): DomainPack => packById(useApp((s) => s.packId));
-/** Tables user and model SQL may read: the loaded file and the view built from the Brief. */
-export const readableTables = () => [RAW_TABLE, pack().viewName];
+/** Tables user and model SQL may read: the loaded file, what the cleaning query makes of it, and the view built from the Brief. */
+export const readableTables = () => [RAW_TABLE, ...(brief().silver ? [SILVER_VIEW] : []), pack().viewName];
 export const questions = () => {
   const s = get();
   return pickQuestions(s.history.present.brief, s.mode, new Set(s.skipped));
@@ -356,9 +374,9 @@ export const plainAddress = (link: string) => link.trim().replace(/[?#].*$/, '')
 /**
  * Load rows into the engine with `read`, then profile them and keep the Brief or draft a new one. `totalRows`: how
  * many rows the data has where it came from, when `read` takes only the first ones, or a function that says so once
- * `read` is done.
+ * `read` is done. `made`: it is made of the sources that are open, which stay.
  */
-async function loadWith(fileName: string, progress: string, from: From, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string) {
+async function loadWith(fileName: string, progress: string, from: From, read: () => Promise<string[]>, totalRows?: number | (() => number | undefined), packId?: string, made?: Made) {
   const { profile: prev, fileName: prevName, product } = get();
   set({ phase: 'loading', error: null, progress, datasetChoice: null });
   try {
@@ -368,21 +386,23 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
     set({ progress: 'Profiling columns…' });
     const counted = await runProfile(fileName, quarters);
     const total = typeof totalRows === 'function' ? totalRows() : totalRows;
-    const profile = total && total > counted.rows ? { ...counted, totalRows: total } : counted;
+    const personal = new Set(made?.personal);
+    const profile = { ...counted, ...(total && total > counted.rows ? { totalRows: total } : {}), ...(personal.size ? { columns: counted.columns.map((c) => (personal.has(c.name) ? { ...c, personal: true as const } : c)) } : {}) };
     const sameShape = prev && !product && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName, openedShare: null, product: null, reviewed: [], choosing: false, pulled: { ...from, at: new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) } });
-    if (await restoreInto?.(profile)) return;
+    set({ profile, fileName, openedShare: null, ...(made?.sources.repair ? {} : { product: null, reviewed: [] }), choosing: false, buildHome: false, pulled: { ...from, at: made?.at ?? new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) }, ...ONE_SOURCE, ...made?.sources });
+    if (!made && !isLive()) await dropSources().catch(() => {});
+    if (!made?.sources.repair && await restoreInto?.(profile)) return;
 
-    if (sameShape && brief().order.length) {
+    if ((sameShape || made?.sources.repair) && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
       dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
-      note(`Loaded a new version of the data (${rowsLoaded(profile)}). Fields you confirmed are marked for rechecking.`);
-      await refresh();
+      note(`${made?.said ?? 'Loaded a new version of the data'} (${rowsLoaded(profile)}). Fields you confirmed are marked for rechecking.`);
+      await refresh(true);
       set({ phase: 'ready' });
       return;
     }
 
-    await startBrief(profile, packId);
+    await startBrief(profile, packId, made && !product ? { brief: brief(), filters: get().history.present.layout.filters } : undefined);
   } catch (e) {
     // A Loaded dataset is still in the browser's tables when a Live one fails to open, so it comes back. A Live one
     // that was open is gone: its views were the next one's.
@@ -395,21 +415,26 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
   }
 }
 
+/** Data made of sources that are open: what is known of it besides its rows. */
+interface Made { /** With `repair`, the open draft stays open over its new rows. */ sources: Pick<State, 'sources' | 'combined'> & Partial<Pick<State, 'repair'>>; /** The columns that may say who someone is. */ personal: string[]; /** When the oldest of its rows were read. */ at: string; said: string }
+/** Puts what the sources make, or one of them, in place of what the charts read. The dashboard stays when every column it had is still there. */
+export const loadMade = (name: string, progress: string, from: From, read: () => Promise<void>, made: Made, totalRows?: number) => loadWith(name, progress, from, async () => { await read(); return []; }, totalRows, undefined, made);
+
 /** Set by app/autosave.ts: puts saved work back over a file that was opened again. True when it did. */
 let restoreInto: ((profile: DatasetProfile) => Promise<boolean>) | null = null;
 export const onLoaded = (fn: typeof restoreInto) => { restoreInto = fn; };
 
 /** What saved work holds besides the data. */
-export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' | 'chat' | 'answers' | 'sqlText' | 'workspace' | 'buildPanel'> & Partial<Pick<State, 'pulled'>>;
+export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' | 'chat' | 'answers' | 'sqlText' | 'workspace' | 'buildPanel'> & Partial<Pick<State, 'pulled' | 'sources' | 'combined'>>;
 
 /** Put saved work back over the data that is loaded now, and work out everything that is read from the data again. */
 export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
   drafts++;
   const p = packById(saved.packId);
-  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, sources: saved.sources ?? [], combined: saved.combined ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, buildHome: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
-  await applyView(p.viewName, p.compileSelect(brief()));
+  await applyBrief(true);
   await syncViews();
   set((s) => ({ phase: 'ready', built: true, measuring: true, viewVersion: s.viewVersion + 1 }));
   await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls(), syncTileData(true)]);
@@ -418,6 +443,15 @@ export async function resume(fileName: string, profile: DatasetProfile, saved: S
 /** "1,000 rows", or "the first 1,000,000 of 16,558,052 rows" when only some were loaded. */
 export const rowsLoaded = (p: Pick<DatasetProfile, 'rows' | 'totalRows'>) =>
   p.totalRows ? `the first ${p.rows.toLocaleString('en-US')} of ${p.totalRows.toLocaleString('en-US')} rows` : `${p.rows.toLocaleString('en-US')} rows`;
+
+/** The parts of the Hugging Face dataset a link leads to, or null for any other link. `ask`: there is a choice to make, with several parts and none named, or more rows than load at once. */
+export async function partsBehind(text: string, part?: string): Promise<{ choice: DatasetChoice; ask: boolean } | null> {
+  const dataset = datasetOf(text);
+  if (!dataset) return null;
+  const parts = await readParts(dataset.repo, (url, init) => fetch(url, init)), choice = { repo: dataset.repo, parts, part: chosenPart(parts, { ...dataset, part }).id };
+  const several = !part && !dataset.config && !dataset.split && parts.length > 1;
+  return { choice, ask: several || (parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP };
+}
 
 /**
  * Load the data behind a link a person pasted. Only the website that holds it is contacted. A Hugging Face dataset
@@ -429,18 +463,14 @@ export async function loadLink(text: string, opts: { part?: string; pick?: boole
   const failed = (e: unknown) => set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
   const dataset = datasetOf(text);
   if (dataset) {
-    let choice: DatasetChoice;
+    let choice: DatasetChoice, ask: boolean;
     try {
       set({ progress: `Finding the parts of ${dataset.repo} on Hugging Face…` });
-      const parts = await readParts(dataset.repo, (url, init) => fetch(url, init));
-      choice = { repo: dataset.repo, parts, part: chosenPart(parts, { ...dataset, part: opts.part }).id };
+      ({ choice, ask } = (await partsBehind(text, opts.part))!);
     } catch (e) {
       return failed(e);
     }
-    // Ask which part when there's a choice to make: several parts and none named, or more rows than load at once.
-    const several = !opts.part && !dataset.config && !dataset.split && choice.parts.length > 1;
-    const large = (choice.parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP;
-    if (opts.pick !== false && (several || large)) return set({ phase: prev ? 'ready' : 'empty', choosing: !!prev, datasetChoice: choice });
+    if (opts.pick !== false && ask) return set({ phase: prev ? 'ready' : 'empty', choosing: !!prev, datasetChoice: choice });
     return openDatasetPart(choice);
   }
   let file: File;
@@ -508,13 +538,16 @@ async function openCopy(what: string, progress: string, fetchIt: () => Promise<{
     useLoaded();
     set({ liveSql: '' });
     await loadShared(data, columns);
+    await dropSources().catch(() => {});
     const profile = { ...await runProfile(fileName), ...(totalRows ? { totalRows } : {}) }, doc = show(p, profile);
     set({
       ...goTo(get(), go), // First: it gives back all it was given.
-      openedShare: null, product: null, reviewed: [], pulled: null, ...state, choosing: false, profile, fileName, packId: p.id, history: { present: doc, past: [] },
+      openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, ...state, choosing: false, buildHome: false, profile, fileName, packId: p.id, history: { present: doc, past: [] },
       built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selection: null, ...NOTHING_SELECTED,
       sqlText: p.sqlExamples(doc.brief)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
+    // Its numbers would be others without it, so it doesn't open when the cleaning query can't run.
+    await clean(doc.brief.silver, true).catch((e: Error) => { throw new Error(`Its cleaning query can't run. ${e.message}`); });
     await applyView(p.viewName, p.compileSelect(doc.brief));
     await syncViews();
     const built = build();
@@ -528,7 +561,7 @@ async function openCopy(what: string, progress: string, fetchIt: () => Promise<{
       set({ phase: 'ready', historyOpen: true });
       note(`${what} couldn't be opened. ${error}`);
     } else {
-      set({ phase: 'empty', profile: null, fileName: '', openedShare: null, product: null, reviewed: [], error });
+      set({ phase: 'empty', profile: null, fileName: '', openedShare: null, product: null, reviewed: [], ...ONE_SOURCE, error });
     }
   }
 }
@@ -558,7 +591,7 @@ export const openProduct = (title: string, fetchIt: () => Promise<{ product: Ope
 export function closeData() {
   drafts++;
   useLoaded();
-  set((s) => ({ ...goTo(s, 'explore'), phase: 'empty', error: null, profile: null, fileName: '', openedShare: null, product: null, reviewed: [], pulled: null, liveSql: '', built: false, history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] }, answers: {}, chat: [], checks: [], ...NOTHING_SELECTED }));
+  set((s) => ({ ...goTo(s, 'explore'), phase: 'empty', error: null, profile: null, fileName: '', openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, liveSql: '', built: false, buildHome: false, history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] }, answers: {}, chat: [], checks: [], ...NOTHING_SELECTED }));
 }
 
 /** Counts the drafts started, so what a background step finds out about an earlier one is dropped. */
@@ -569,7 +602,7 @@ let drafts = 0;
  * role, and the charts wait for it; the column-name rules draft it only when no model is connected or the model
  * fails. What takes longer comes after, beside the charts: how much each question matters.
  */
-async function startBrief(profile: DatasetProfile, packId?: string) {
+async function startBrief(profile: DatasetProfile, packId?: string, was?: { brief: BriefDoc; filters?: Filter[] }) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
   set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED, highlights: {}, overalls: {} });
@@ -580,7 +613,10 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   const fields = byModel ?? rules;
   set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
   logDraft(byModel ? 'Model' : 'Rule', fields);
-  await applyView(chosen.viewName, chosen.compileSelect(brief()));
+  await applyBrief(true);
+  // The same rows made another way: what they were narrowed to still holds, for every column that is still there.
+  const kept = was?.filters && keptFilters(was.filters, was.brief);
+  if (kept?.length) set((s) => ({ history: { ...s.history, present: { ...s.history.present, layout: { ...s.history.present.layout, filters: kept } } } }));
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
   // New data opens on its dashboard, or in Brief for someone who was there.
@@ -591,6 +627,21 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   await built;
   if (mine === drafts) await computeImpacts();
 }
+
+/** Filters set over another Brief, as they are written over this one. One whose column is gone, or that no longer fits it, is left out. */
+function keptFilters(filters: readonly Filter[], was: BriefDoc): Filter[] {
+  const now = brief(), as = filters.flatMap((f): Filter[] => {
+    try {
+      const column = filterColumn(f, was), b = 'role' in f ? now.fields[f.role] : undefined;
+      if ('field' in f || b?.value === column) return [f];
+      const { role: _, ...rest } = f;
+      return [{ ...rest, field: column }];
+    } catch { return []; }
+  });
+  return usableFilters(as).fit;
+}
+/** What the dashboard is filtered by now: the columns, by the names people say. */
+export const filteredBy = (): { column: string; label: string }[] => usableFilters(get().history.present.layout.filters).fit.map((f) => { const column = filterColumn(f, brief()); return { column, label: columnLabel(brief(), column) }; });
 
 const logDraft = (source: 'Rule' | 'Model', fields: BriefField[]) => logEvent({
   kind: 'brief', source, status: 'ok',
@@ -729,7 +780,7 @@ export async function approveEdits(edits: Edit[]) {
   const fingerprint = get().profile?.fingerprint;
   const asUser = edits.map((e): Edit => (e.on === 'brief' && e.action.type === 'set' ? { on: 'brief', action: { ...e.action, by: 'user', fingerprint } } : e.on === 'layout' ? { on: 'layout', op: accepted(e.op) } : e));
   const { before, after } = commit(asUser);
-  if (before.brief.fields !== after.brief.fields) await refresh();
+  if (changesView(before.brief, after.brief)) await refresh();
   else await relayout();
 }
 
@@ -762,7 +813,7 @@ export async function headlineFor(action: BriefAction): Promise<{ metric: string
 
 /** Put back an earlier history: a run's changes become a Proposal instead of staying applied. */
 export async function resetHistory(h: DocHistory) {
-  const briefChanged = h.present.brief.fields !== get().history.present.brief.fields;
+  const briefChanged = changesView(h.present.brief, get().history.present.brief);
   set({ history: h });
   if (briefChanged) await refresh();
   else await relayout();
@@ -771,10 +822,16 @@ export async function resetHistory(h: DocHistory) {
 /** Apply a proposed Doc as one undo step. */
 export async function applyDoc(doc: Doc) {
   const now = get().history;
-  const briefChanged = doc.brief.fields !== now.present.brief.fields;
+  const briefChanged = changesView(doc.brief, now.present.brief);
   set({ history: { present: doc, past: [...now.past, now.present].slice(-50) } });
   if (briefChanged) await refresh();
   else await relayout();
+}
+
+/** Puts back what someone changed in the open draft. Undo goes back to the draft as it is stored. */
+export async function bringBack(doc: Doc, reviewed: MetaQuestion[]) {
+  set({ reviewed });
+  if (JSON.stringify(doc) !== JSON.stringify(get().history.present)) await applyDoc(doc);
 }
 
 export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);
@@ -786,9 +843,36 @@ export async function editLayout(...ops: LayoutOp[]) {
   await relayout();
 }
 
-/** Any change to the Brief rebuilds the view, then everything that reads it. */
-async function refresh() {
+/**
+ * What the charts read: the cleaning query's rows when there is one, and the definitions on them. On new data that query
+ * may not run any more. Then it is left out, and the conversation says so.
+ */
+async function applyBrief(newData = false) {
+  try {
+    if (brief().silver) await clean(brief().silver, newData);
+  } catch (e) {
+    dispatch({ type: 'silver', sql: null, by: 'user' });
+    note(`The cleaning query was left out, because it can't run on this data. ${(e as Error).message}`);
+  }
   await applyView(pack().viewName, pack().compileSelect(brief()));
+  // Only once nothing reads it.
+  if (!brief().silver) await clean(undefined, newData);
+}
+
+/** Put a cleaning query between the file and the definitions, or take it away. Nothing changes when it can't be used. */
+export async function setSilver(sql: string | null) {
+  const next = sql?.trim().replace(/;\s*$/, '') || null, was = brief().silver;
+  if ((next ?? undefined) === was) return;
+  if (get().product?.kind === 'published') throw new Error("A published version doesn't change. Start the next version first.");
+  if (next && next.length > MAX_SILVER) throw new Error(`A cleaning query can be ${MAX_SILVER.toLocaleString('en-US')} characters long.`);
+  if (next) await clean(next);
+  dispatch({ type: 'silver', sql: next, by: 'user' });
+  await refresh();
+}
+
+/** Any change to the Brief rebuilds the view, then everything that reads it. */
+export async function refresh(newData = false) {
+  await applyBrief(newData);
   await syncViews();
   set((s) => ({ viewVersion: s.viewVersion + 1 }));
   if (get().built) await Promise.all([runChecks(), measureTiles(), resolveHighlights(), resolveOveralls()]);
@@ -824,7 +908,7 @@ export async function undo() {
   const { before, after } = commit('undo');
   const by = before !== after ? madeBy.get(before) : undefined;
   if (by) updateChat(by, { undone: true });
-  if (before.brief.fields !== after.brief.fields) await refresh();
+  if (changesView(before.brief, after.brief)) await refresh();
   // Filters, zooms and what charts show may all be back to what they were.
   else await relayout();
 }
@@ -909,7 +993,8 @@ const viewSql = new Map<string, string>();
 /** The views the charts read now, with their SQL: the definitions first, then the filters on them. */
 export const viewsBehind = (): { id: string; sql: string }[] => {
   const v = get().views, named = [...new Set([v?.shown, ...tiles().map((t) => v?.tiles[t.id])])].filter((x): x is string => !!x);
-  return [{ id: pack().viewName, sql: pack().compileSelect(brief()) }, ...named.flatMap((id) => (viewSql.has(id) ? [{ id, sql: viewSql.get(id)! }] : []))];
+  const { silver } = brief();
+  return [...(silver ? [silverStep(silver)] : []), { id: pack().viewName, sql: pack().compileSelect(brief()) }, ...named.flatMap((id) => (viewSql.has(id) ? [{ id, sql: viewSql.get(id)! }] : []))];
 };
 
 /** Rows a chart's own filter keeps, counted like keptRows: before the dashboard's filters, which every chart shares. */
@@ -950,7 +1035,7 @@ export function answerScope(sql: string, asked = false): { wrap: (body: string) 
   const where = andWhere(all.where, picked?.where ?? ''), filters = picked ? [...all.says, picked.words] : all.says;
   const unwrapped = { wrap: (body: string) => body, where: '' };
   if (!where) return unwrapped;
-  if (readsAround(sql, RAW_TABLE)) return { ...unwrapped, filtered: { applied: false, filters } };
+  if (readsAround(sql, RAW_TABLE) || (brief().silver && readsAround(sql, SILVER_VIEW))) return { ...unwrapped, filtered: { applied: false, filters } };
   return { wrap: (body) => scopeSql(body, pack().viewName, where), where, filtered: { applied: true, filters } };
 }
 
@@ -1227,13 +1312,16 @@ export function showForecast(question: string, { title, sql, explanation, foreca
 // ---------- SQL explorer ----------
 
 export async function runSql(sql = get().sqlText) {
-  const r = await guardedQuery(sql, readableTables(), 'SQL explorer');
+  // The sources can be looked at here. Nothing else reads them, so a chart always has the rows it was made with.
+  const r = await guardedQuery(sql, [...readableTables(), ...get().sources.map((x) => sourceTable(x.id))], 'SQL explorer');
   set({ sqlRun: { ...r, sql } as SqlRun });
 }
 
 export async function pinSql(title: string) {
   const r = get().sqlRun;
   if (!r?.ok) return;
+  const { sources } = get(), read = sources.find((x) => new RegExp(`\\b${sourceTable(x.id)}\\b`, 'i').test(r.sql));
+  if (read) throw new Error(`This query reads ${read.name} on its own, and a chart on the dashboard reads the open data. Combine it first, or read ${RAW_TABLE}.`);
   const chart: ChartKind = r.columns.length >= 2 && r.rows.length > 1 ? 'bar' : r.rows.length === 1 && r.columns.length === 1 ? 'number' : 'table';
   const id = `sql_${uid()}`;
   set((s) => ({ tileData: { ...s.tileData, [id]: { rows: r.rows, columns: r.columns, sql: r.sql } } }));
@@ -1312,8 +1400,10 @@ async function syncTileData(all = false) {
 
 // Where the person is. Navigation, so none of it is in the undo history.
 const notForViewers = () => { if (!seesBuild(myRole())) throw new Error('Build is for the people who make and check drafts. A Viewer reads what is published.'); };
-export const openPanel = (panel: PanelId) => { if (panel !== 'dashboard') notForViewers(); set((s) => showPanel(s, panel)); };
-export const openWorkspace = (workspace: WorkspaceId) => { if (workspace === 'build') notForViewers(); set((s) => goTo(s, workspace)); };
+export const openPanel = (panel: PanelId) => { if (panel !== 'dashboard') notForViewers(); set((s) => ({ ...showPanel(s, panel), buildHome: false })); };
+export const openWorkspace = (workspace: WorkspaceId) => { if (workspace === 'build') notForViewers(); set((s) => ({ ...goTo(s, workspace), buildHome: false })); };
+/** Build's Needs review and Curated datasets, even while a dataset is open. */
+export const openBuildHome = () => { notForViewers(); set((s) => ({ ...goTo(s, 'build'), buildHome: true })); };
 export const openAnswers = (open: boolean) => set((s) => showAnswers(s, open));
 export const openSettings = (section: SettingsId) => set((s) => showSettings(s, section));
 /** Focus mode is for charts and conversation; turned on in Build, it goes to the dashboard. */

@@ -5,11 +5,12 @@ import { columnOf } from '../core/chartEdit';
 import type { Channel, ChartSpec } from '../core/chartSpec';
 import type { Doc } from '../core/edit';
 import { filterColumn, type Filter } from '../core/filter';
-import { isBlock, isNote, type Layout, type Tile } from '../core/layout';
+import { blockWords, isBlock, isNote, type Layout, type Tile } from '../core/layout';
 import { readMetadata, toMetadata, type LeftOut, type MadeWith, type MetaDataset, type ProductMetadata, type Pulled } from '../core/metadata';
 import type { DomainPack } from '../core/pack';
 import { mayIdentify } from '../core/personal';
 import { staysHere, type QuestionSpec } from '../core/questionSpec';
+import { columnsOf as columnsOfMeasure } from '../core/sharedMeasures';
 import { semanticTypes } from '../core/semantic';
 import { briefFrom } from '../core/share';
 import type { Brief, DatasetProfile } from '../core/types';
@@ -93,7 +94,7 @@ export function offerOf({ pack, profile, doc, tiles, questions }: Dashboard): Of
     }),
     parts: [
       ...tiles.map((t): OfferedPart => {
-        if (isBlock(t)) return { id: t.id, kind: isNote(t) ? 'note' : 'words', title: t.source.text, needs: [] };
+        if (isBlock(t)) return { id: t.id, kind: isNote(t) ? 'note' : 'words', title: blockWords(t.source), needs: [] };
         const spec = specFor(t, pack, brief), stays = staysHere(t), base = { id: t.id, kind: 'chart' as const, title: spec.title || (stays ? '' : autoTitle(spec, ctx)) || 'Untitled chart' };
         if (stays) return { ...base, needs: [], stays };
         const wrote = written(spec, ctx);
@@ -114,7 +115,7 @@ export const firstChoice = (offer: Offer): Pick<Chosen, 'columns' | 'parts'> => 
 });
 
 /** The notes someone sends along to the engineers. */
-export const notesSent = (tiles: readonly Tile[], parts: readonly string[]) => tiles.flatMap((t) => (isBlock(t) && isNote(t) && parts.includes(t.id) ? [t.source.text] : [])).join('\n\n');
+export const notesSent = (tiles: readonly Tile[], parts: readonly string[]) => tiles.flatMap((t) => (isBlock(t) && isNote(t) && parts.includes(t.id) ? [blockWords(t.source)] : [])).join('\n\n');
 
 /** The columns a part still needs. */
 export const missingFor = (part: Pick<OfferedPart, 'needs'>, columns: readonly string[]) => part.needs.filter((c) => !columns.includes(c));
@@ -132,6 +133,17 @@ function layoutWithout(layout: Layout, gone: ReadonlySet<string>, title: string)
     ...(rail ? { rail: rail.filter(stays) } : {}), ...(controls ? { controls: controls.filter((c) => stays(c.column)) } : {}), ...(kept ? { presets: kept } : {}),
   };
 }
+
+/** The definitions and the Layout without the columns that were left out. The charts stay: whether each still works is asked of it. */
+export const docWithout = (doc: Doc, gone: ReadonlySet<string>, title: string): Doc => ({
+  brief: {
+    ...doc.brief,
+    fields: Object.fromEntries(Object.entries(doc.brief.fields).map(([id, f]) => [id, f.kind === 'role' && f.value !== null && gone.has(f.value) ? { ...f, value: null, status: 'assumed' as const } : f])),
+    groupings: doc.brief.groupings?.filter((g) => !gone.has(g.column)),
+    measures: doc.brief.measures?.filter((m) => !columnsOfMeasure(m).some((c) => gone.has(c))),
+  },
+  layout: layoutWithout(doc.layout, gone, title),
+});
 
 /**
  * What is stored of the dashboard, and what isn't. `source`: the name of the data, and the columns as they are in the
@@ -154,15 +166,11 @@ export function promote(from: Dashboard, chosen: Chosen, { made, name, columns, 
     if (why) leftOut.push({ id, why });
     return !why;
   };
-  const brief: Brief = {
-    ...doc.brief,
-    fields: Object.fromEntries(Object.entries(doc.brief.fields).map(([id, f]) => [id, f.kind === 'role' && f.value !== null && gone.has(f.value) ? { ...f, value: null, status: 'assumed' as const } : f])),
-    groupings: doc.brief.groupings?.filter((g) => !gone.has(g.column)),
-  };
+  const { brief, layout } = docWithout(doc, gone, chosen.title.trim().slice(0, 200));
   const dataset: MetaDataset = { id: 'main', name: name.slice(0, 200), columns: columns.filter((c) => ticked.has(c.name)).map((c) => ({ ...c, ...(personal.has(c.name) ? { personal: true as const } : {}) })), ...(pulled ? { pulled } : {}) };
   if (dataset.columns.length !== ticked.size) throw new PromoteError('The data has changed since you chose its columns. Start again.');
   const store = (keep: (id: string) => boolean) => toMetadata({
-    made, dataset, doc: { brief, layout: layoutWithout(doc.layout, gone, chosen.title.trim().slice(0, 200)) },
+    made, dataset, doc: { brief, layout },
     tiles: tiles.filter((t) => keep(t.id)), questions: questions.filter((q) => keep(q.id)),
   }).metadata;
   const first = store(takes);
@@ -200,6 +208,8 @@ export function renew(old: ProductMetadata, { pack, profile }: Pick<Dashboard, '
   };
   const read = briefFrom(next, pack, { ...profile, columns: profile.columns.filter((c) => main.columns.some((x) => x.name === c.name)) });
   const lost = old.brief.filter((f) => f.value !== null && read.fields[f.id]?.value !== f.value).map((f) => `"${read.fields[f.id]?.label ?? f.id}"`);
+  const unmeasured = (old.measures ?? []).filter((m) => !read.measures?.some((x) => x.id === m.id)).map((m) => `"${m.name}"`);
+  if (unmeasured.length) throw new PromoteError(`This data can't be used for the shared measure ${unmeasured.join(', ')}.`);
   if (lost.length) throw new PromoteError(`This data can't keep what the last version says for ${lost.join(', ')}. Promote it from its own dashboard instead.`);
   return readMetadata(JSON.parse(JSON.stringify(next)));
 }

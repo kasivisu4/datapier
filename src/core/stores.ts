@@ -3,9 +3,15 @@
 // nothing. Neither takes who is acting: a store is made for the person signed in (ADR 0004).
 // `stores.contract.ts` has the tests every version of them must pass. Pure: no DOM, no I/O.
 import type { AuditEvent, REVIEW_KINDS } from './audit';
+import type { Contract, HeldContract } from './contract';
+import type { CommentAt, NewComment, Notices, Thread } from './discussion';
+import type { Flag, FoundFlag, Override } from './flags';
 import type { Origin, ProductMetadata } from './metadata';
 import type { ReviewArtifact, SqlEvidence, Submission } from './reviewArtifact';
+import type { QuestionSpec } from './questionSpec';
+import type { Dataset, GoldFacts, NewDataset } from './registry';
 import type { ActorKind, Role } from './roles';
+import type { MeasureSpec, SharedMeasure } from './sharedMeasures';
 
 /**
  * Why an action was refused. `missing`: it isn't there, or isn't yours to see, and which of the two is not said.
@@ -107,6 +113,10 @@ export interface PublishedVersion extends ProductContent {
   /** The person who verified it had also written some of it. */
   ownWork: boolean;
   reviews: Review[];
+  /** The errors an Owner let it be published with, and why. */
+  overrides?: Override[];
+  /** The last day the Data Product is current, as 2027-01-31 (core/expiry.ts). Left out: it doesn't expire. */
+  expiresOn?: string;
 }
 
 /** A line of a version's history: it stays when the version can't be read any more. */
@@ -120,12 +130,17 @@ export interface ProductLine {
   versions: VersionLine[];
   /** Its draft, when you may read it. */
   draft?: { version: number; revision: number; submitted: boolean; /** A checker asked for changes, and it wasn't submitted again. */ returned: boolean; author: Person };
+  /** How many readers wait for an answer, for who may answer them. Left out: none. */
+  questions?: number;
+  /** The last day what is published is current. */
+  expiresOn?: string;
 }
 
 export interface MetadataStore {
   createWorkspace(ask: Ask, name: string): Promise<{ id: string }>;
   /** The workspaces you are in. */
-  listWorkspaces(): Promise<{ id: string; name: string; role: Role }[]>;
+  listWorkspaces(): Promise<{ id: string; name: string; role: Role; /** "Require a different reviewer": nobody approves a draft they submitted or wrote part of. */ fourEyes: boolean }[]>;
+  setFourEyes(ask: Ask, workspaceId: string, on: boolean): Promise<void>;
   /** Its audit log is kept, closed. */
   deleteWorkspace(ask: Ask, workspaceId: string): Promise<void>;
 
@@ -151,6 +166,22 @@ export interface MetadataStore {
   addConnection(ask: Ask, workspaceId: string, connection: Omit<ListedConnection, 'id'>): Promise<{ id: string }>;
   removeConnection(ask: Ask, workspaceId: string, connectionId: string): Promise<void>;
 
+  /** The shared measures, by name, each with the Data Products that use it, as far as you may see them. */
+  listMeasures(workspaceId: string): Promise<SharedMeasure[]>;
+  addMeasure(ask: Ask, workspaceId: string, measure: MeasureSpec): Promise<{ id: string }>;
+  /** `warned`: the Data Products you know use it. Refused, naming them, while there are others. Drafts and versions keep the one they have. */
+  updateMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, measure: MeasureSpec, warned: string[]): Promise<{ revision: number }>;
+  removeMeasure(ask: Ask, workspaceId: string, at: { id: string; revision: number }, warned: string[]): Promise<void>;
+
+  /** The registry, the last changed first: verified Gold for every member, and the rest for who may read a draft of its owner's. */
+  listDatasets(workspaceId: string): Promise<Dataset[]>;
+  /** Keeps a raw or Silver dataset. Its file is saved first. The same file again is the same dataset. */
+  registerDataset(ask: Ask, workspaceId: string, dataset: NewDataset): Promise<{ id: string }>;
+  /** Says what the Gold in a draft was made from. Refused once readers have it. */
+  describeGold(ask: Ask, at: DraftAt, facts: GoldFacts): Promise<{ id: string }>;
+  /** A raw or Silver dataset, with its file. Gold goes with its Data Product. */
+  removeDataset(ask: Ask, datasetId: string): Promise<void>;
+
   listProducts(workspaceId: string): Promise<ProductLine[]>;
   /** A new product, or the next version of one that has no draft. Its files are saved first. */
   createDraft(ask: Ask, workspaceId: string, content: ProductContent, productId?: string): Promise<DraftAt & { version: number }>;
@@ -167,16 +198,52 @@ export interface MetadataStore {
   /** A product that was never published goes with its draft. */
   deleteDraft(ask: Ask, at: DraftAt): Promise<void>;
 
-  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked. */
-  publish(ask: Ask, at: DraftAt): Promise<{ version: number }>;
+  /** The flags of a product. Who may read its drafts sees all of them, and anyone else the questions they sent. Oldest first. */
+  listFlags(productId: string): Promise<Flag[]>;
+  /** Raises a flag on a draft. One an agent raises is always a suggestion. A check that is there already isn't raised twice. */
+  raiseFlag(ask: Ask, at: DraftAt, flag: FoundFlag & { source: 'check' | 'ai' | 'person' }): Promise<{ id: string }>;
+  /** Settles a flag of a draft. An error a check found goes when it is fixed, or an Owner overrides it. */
+  resolveFlag(ask: Ask, flagId: string, note?: string): Promise<void>;
+  /** An Owner lets a version be published with an error, and says why. Readers see the note. */
+  overrideFlag(ask: Ask, flagId: string, note: string): Promise<void>;
+  /** A reader's question about the version they read, for its Engineers. */
+  sendQuestion(ask: Ask, productId: string, version: number, question: string): Promise<{ id: string }>;
+  /** The answer, which the reader who asked sees. With a question spec, it is worked out again on every version. */
+  answerQuestion(ask: Ask, flagId: string, answer: { text: string; question?: QuestionSpec }): Promise<void>;
+
+  /** What its data has to be like, or null. For who may read one of its drafts or versions as it was reviewed. */
+  getContract(productId: string): Promise<HeldContract | null>;
+  /** `seen`: the revision you last saw, 0 for none. Null takes the contract away. */
+  setContract(ask: Ask, productId: string, contract: Contract | null, seen: number): Promise<void>;
+
+  /** The newest version you have seen of a product, or null. Only you can ask, and it isn't in the audit log. */
+  lastSeen(productId: string): Promise<number | null>;
+  /** You have seen this version. It never goes back. */
+  markSeen(productId: string, version: number): Promise<void>;
+
+  /** Makes a submitted draft the version readers see, and signs it off. Every question in it has to be checked, and no error may be open. The day the last version expired on doesn't stay: `expiresOn` is this one's. */
+  publish(ask: Ask, at: DraftAt, expiresOn?: string): Promise<{ version: number }>;
   /** The newest version that can be read, or this one. */
   getPublished(productId: string, version?: number): Promise<PublishedVersion>;
   /** Readers get the one before, if there is one. */
   withdraw(ask: Ask, productId: string, version: number): Promise<void>;
   /** Deletes a version's data and its SQL for good. The sign-off and the hashes stay. A file another version uses is kept, and counted. */
   purge(ask: Ask, productId: string, version: number): Promise<{ files: number; filesKept: number }>;
+  /** The last day what is published is current, or null for no such day. */
+  setExpiry(ask: Ask, productId: string, on: string | null): Promise<void>;
   /** Anyone signed in may read its newest version, or only the workspace. */
   setPublic(ask: Ask, productId: string, isPublic: boolean): Promise<void>;
+
+  /** Everyone in the workspace, for any member: who can be mentioned. */
+  listPeople(workspaceId: string): Promise<Member[]>;
+  /** The threads of a product, oldest first, for members. One started on a draft is only for who may read that draft. */
+  listThreads(productId: string): Promise<Thread[]>;
+  /** A new thread on the product or one of its charts, or a reply. It notifies who is mentioned, and for a reply who took part. */
+  addComment(ask: Ask, productId: string, at: CommentAt, comment: NewComment): Promise<{ threadId: string; commentId: string }>;
+  /** Yours in this workspace, newest first. */
+  listNotices(workspaceId: string): Promise<Notices>;
+  /** Without `ids`, all of them. Only you can, and it isn't in the audit log. */
+  markRead(workspaceId: string, ids?: string[]): Promise<void>;
 
   /** Oldest first. With `before`, the last ones there were before that. */
   auditLog(workspaceId: string, page?: { after?: number; before?: number; limit?: number }): Promise<AuditEvent[]>;
@@ -186,9 +253,9 @@ export interface MetadataStore {
 export interface SnapshotStore {
   /** The same bytes twice are one file. */
   save(workspaceId: string, bytes: Uint8Array): Promise<{ sha256: string; bytes: number }>;
-  /** Only if you may read a draft or a version that names it. Checked: these are the bytes that were saved. */
+  /** Only if you may read a draft or a version that names it, or a draft of whoever registered it as a source. Checked: these are the bytes that were saved. */
   open(workspaceId: string, sha256: string): Promise<Uint8Array>;
-  /** Only a file no draft or version names, such as one left by an upload that was given up. */
+  /** Only a file no draft, version or registered source names, such as one left by an upload that was given up. */
   delete(workspaceId: string, sha256: string): Promise<void>;
 }
 
@@ -229,11 +296,11 @@ export function reviewItems({ metadata: m }: Pick<ProductContent, 'metadata'>): 
 
 /** What someone looked at when they checked it. If any of this changes, they haven't checked what is there now. */
 function seen({ metadata: m, snapshots }: ProductContent, { kind, item }: ReviewItem): string {
-  const data = [m.made, m.datasets, snapshots, m.groupings ?? null];
+  const data = [m.made, m.datasets, snapshots, m.groupings ?? null, m.silver ?? null];
   if (kind === 'definition') return JSON.stringify([m.brief.find((f) => f.id === item) ?? null, data]);
   const it = kind === 'question' ? m.questions.find((q) => q.id === item) : item === 'header' ? m.layout.header : m.layout.tiles.find((t) => t.id === item);
   // Its numbers follow the definitions, and words about a dashboard follow its filters.
-  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null]);
+  return JSON.stringify([it ?? null, data, m.brief, kind === 'text' ? m.layout.filters ?? null : null, m.measures ?? null]);
 }
 
 /** The checks that still hold after a change. */

@@ -11,7 +11,22 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
+import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, discardChanges, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
+import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, setFourEyes, showReply, useFlagList } from '../app/governance';
+import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
+import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
+import { contractSchema, type Contract } from '../core/contract';
+import { setExpiry } from '../app/expiry';
+import { refreshProduct } from '../app/refresh';
+import { saveContract, useContract } from '../app/contracts';
+import { markRead, openCard, openNotice, postComment, showDiscussion } from '../app/discussion';
+import { MAX_COMMENT, MAX_MENTIONS } from '../core/discussion';
+import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
+import { MAX_SILVER } from '../core/silver';
+import { recipe, type Recipe } from '../core/combine';
+import { isPostJoin, newPostJoinStep, newStep, type NewPostJoinStep, type NewStep } from '../core/pipeline';
+import { columnsNow, leaveOut, startRepair } from '../app/repair';
+import { addLink, addPostStep, addStep, combine, dropPostStep, dropStep, openAlone, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -22,7 +37,8 @@ import { PALETTES, setPalette, usePalette, type PaletteId } from '../app/theme';
 import { forecast } from '../app/forecast';
 import { proposeSetup, setupContext, startSetup, trainingStatus, type Proposed } from '../app/setup';
 import { goalsOf } from '../core/setup';
-import { isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
+import { exportChartCsv, exportPng, exportRows } from '../app/exporting';
+import { blockWords, isBlock, isChanged, MAX_TEXT, TEXT_STYLES, type BlockSource, type Header, type Takeaway, type TextStyle, type Tile } from '../core/layout';
 import { plainWords } from '../core/markdown';
 import { besideOthers, emptyCorner, needsValues } from '../core/onChart';
 import { blockHeight, DEFAULT_TOP, drawFactsOf, runsSideways } from '../spec/buildSpec';
@@ -45,7 +61,7 @@ import { acrossPage, rowsForWords, columnsOf, endOf, fromRows, gridFor, MIN_WIDT
 import { buildIndex, type ToolIndex } from '../core/toolIndex';
 import {
   addBlock,  addChat, answerScope, narrowing, creditChange, newId, answerTileId, dispatch, showAnswer, brief as currentBrief, inOneStep, isGuest, confirmField, editLayout, moveTile, note, onBuilt, openAnswers, openPanel, openSettings, openWorkspace, pack, pinAnswer, pinSql, questions, readableTables, removeTile, runChecks, runSql,
-  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
+  addChart, dismissSuggestion, fieldTypes, rankQuery, resetTile, setField, setMode, setSilver, setFocus, setTilePatch, skipAll, tileShape, tileSpec, skipQuestion, switchPack, tiles, undo, useApp, viewFor, writtenFor, type State,
   compileContext,
   type Talk,
   addSqlChart,
@@ -221,6 +237,14 @@ const brief = {
     args: (c) => s.object({ field: s.oneOf(fieldIds(c).filter((id) => c.state.history.present.brief.fields[id].value != null)) }),
     run: ({ field }) => confirmField(field),
   }),
+  'brief.clean': defineTool<{ sql?: string }, ToolContext>({
+    // Person only: it decides which rows count at all.
+    id: 'brief.clean', group: 'brief', effect: 'meaning', model: false,
+    keywords: ['cleaning query', 'clean the data', 'silver', 'drop test rows', 'remove duplicates'],
+    summary: 'Run one read-only SELECT on the file before the definitions, such as to drop test rows. It gives back the same columns, and every chart then reads what it gives. Without `sql`, take it away.',
+    args: () => s.object({ sql: s.string({ minLength: 1, maxLength: MAX_SILVER }) }, ['sql']),
+    run: ({ sql }) => setSilver(sql ?? null),
+  }),
   'brief.groupings': defineTool<{ groupings: SavedGrouping[] }, ToolContext>({
     // Person only: what belongs together is for someone who knows the data to say.
     id: 'brief.groupings', group: 'brief', effect: 'view', model: false,
@@ -304,7 +328,7 @@ const layout = {
   'layout.openPanel': defineTool({
     id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
     keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'review', 'schema', 'profile', 'privacy', 'spec'],
-    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.',
+    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, datasets (the open sources and the workspace\'s datasets), sql, spec, profile (the schema: every column) or privacy.',
     args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
     run: ({ panel }) => openPanel(panel),
   }),
@@ -716,6 +740,27 @@ const block = {
       // Changing only how it looks doesn't change who wrote it.
       const suggested = by === 'model' || (was?.kind === 'text' && was.suggested && was.text === text.trim());
       return writeBlock({ kind: 'text', text: text.trim(), style: look, ...(suggested ? { suggested: true as const } : {}) }, id, above, look === 'note' ? 33 : 100);
+    },
+  }),
+  'block.controls': defineTool<{ date?: string; segment?: string; block?: string; above?: string }, ToolContext>({
+    id: 'block.controls', group: 'block', effect: 'view', model: true,
+    keywords: ['control bar', 'filter bar on the dashboard', 'date range buttons', 'segment pills', 'reset button', 'quick filters'],
+    summary: 'Add a control bar, or change it: date range buttons, segment pills and Reset in one row on the dashboard. It sets the same filters as the ones beside the charts. Leave out date and segment to use the columns offered there.',
+    examples: [{ prompt: 'add a control bar with region buttons', args: { segment: 'region' } }],
+    args: () => s.object({ date: s.string({ maxLength: 200, description: 'a date column or a Brief role' }), segment: s.string({ maxLength: 200, description: 'a column with a few values, or a Brief role' }), block: blockChoice('controls'), above: aboveChoice() }, ['date', 'segment', 'block', 'above']),
+    run: ({ date, segment, block: id, above }) => {
+      const fields = fieldTypes();
+      const columnFor = (name: string | undefined, kind: 'dates' | 'chips', what: string) => {
+        if (!name) return undefined;
+        const column = filterColumn(filterTarget(name), currentBrief());
+        if (!controlsFor(fields[column]).includes(kind)) throw new Error(`"${column}" can't be ${what}.`);
+        return column;
+      };
+      const was = tiles().find((t) => t.id === (id ?? blocksOf('controls')[0]))?.source;
+      const columns = { date: columnFor(date, 'dates', 'the date range buttons: it has no dates'), segment: columnFor(segment, 'chips', 'segment pills: it has too many values, or only one') };
+      // One control bar: asked again, the one there is changed.
+      const next: BlockSource = { ...(was?.kind === 'controls' ? was : { kind: 'controls' }), ...JSON.parse(JSON.stringify(columns)) };
+      return writeBlock(next, id ?? blocksOf('controls')[0], above, 100);
     },
   }),
   'block.accept': defineTool<{ on: string }, ToolContext>({
@@ -1232,6 +1277,27 @@ const filters = {
   }),
 };
 
+// ---------- export ----------
+
+/** A file saved on the person's computer, so only a person asks for it. */
+const saved = { group: 'export', effect: 'read', model: false } as const;
+const exports = {
+  'export.png': defineTool<{ tile: string }, ToolContext>({
+    ...saved, id: 'export.png',
+    keywords: ['png', 'picture', 'image', 'download chart', 'save chart', 'screenshot'],
+    summary: 'Save one chart as a PNG picture, as it is drawn now. Not for a chart that reads a column that may say who someone is.',
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }),
+    run: ({ tile }) => exportPng(tile, titleOf(tile)),
+  }),
+  'export.csv': defineTool<{ tile?: string }, ToolContext>({
+    ...saved, id: 'export.csv',
+    keywords: ['csv', 'download', 'export', 'spreadsheet', 'excel', 'save rows', 'take the data'],
+    summary: "Save a CSV file. With tile: that chart's table. Without: the rows the dashboard shows under its filters. Columns that may say who someone is are left out; a Viewer can't take a Data Product's rows.",
+    args: () => s.object({ tile: s.oneOf(drawnTiles().map((t) => t.id)) }, ['tile']),
+    run: ({ tile }) => (tile ? exportChartCsv(tile, titleOf(tile)) : exportRows(pack())),
+  }),
+};
+
 // ---------- sql explorer ----------
 
 const sql = {
@@ -1338,6 +1404,13 @@ const people = {
     args: () => s.object({ name: s.string({ minLength: 1, maxLength: 100 }) }),
     run: ({ name }) => createWorkspace(name),
   }),
+  'people.requireOtherReviewer': defineTool<{ on: boolean }, ToolContext>({
+    id: 'people.requireOtherReviewer', group: 'people', effect: 'meaning', model: false, needs: 'workspace.settings',
+    keywords: ['four eyes', 'require a different reviewer', 'approve their own'],
+    summary: 'Require that whoever approves a draft neither submitted it nor changed it, Owners too, or let people approve their own.',
+    args: () => s.object({ on: s.bool() }),
+    run: ({ on }) => setFourEyes(on),
+  }),
   'people.deleteWorkspace': defineTool<{ name: string }, ToolContext>({
     id: 'people.deleteWorkspace', group: 'people', effect: 'meaning', model: false, needs: 'workspace.delete',
     keywords: ['delete the workspace'],
@@ -1384,12 +1457,33 @@ const product = {
     args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
     run: ({ question }) => askKept(question),
   }),
-  'product.close': defineTool<Record<string, never>, ToolContext>({
+  'product.close': defineTool<{ discard?: boolean }, ToolContext>({
     id: 'product.close', ...person, effect: 'data',
     keywords: ['close', 'back to my work'],
-    summary: 'Close the Data Product that is open, and go back to your own work.',
+    summary: 'Close the Data Product that is open, and go back to your own work. What you changed in a draft waits in this browser, unless `discard` is true.',
+    args: () => s.object({ discard: s.bool() }, ['discard']),
+    run: ({ discard }) => closeProduct(discard),
+  }),
+  'product.discard': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.discard', ...person, effect: 'data',
+    keywords: ['discard changes'],
+    summary: 'Let go of what you changed in the open draft, and show it as it was saved.',
     args: () => s.object({}) as never,
-    run: () => closeProduct(),
+    run: () => discardChanges(),
+  }),
+  'product.repair': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.repair', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['fix the data', 'repair draft', 'change columns of a draft'],
+    summary: 'Open the sources of your own draft that was sent back, to put its data right in place: its files, their cleaning, and which columns are in it. Nothing changes for others until you save it.',
+    args: () => s.object({}) as never,
+    run: () => startRepair(),
+  }),
+  'product.leaveOut': defineTool<{ columns: string[] }, ToolContext>({
+    id: 'product.leaveOut', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['exclude columns', 'include a column'],
+    summary: 'Say which columns stay out of the draft whose data you are putting right. Refused when a chart, question or definition reads one.',
+    args: () => s.object({ columns: s.array(s.oneOf(columnsNow().map((c) => c.name))) }),
+    run: ({ columns }) => leaveOut(columns),
   }),
   'product.saveDraft': defineTool<Record<string, never>, ToolContext>({
     id: 'product.saveDraft', ...person, effect: 'meaning',
@@ -1421,10 +1515,17 @@ const product = {
   }),
   'product.newData': defineTool<{ product: string }, ToolContext>({
     id: 'product.newData', ...person, effect: 'meaning', needs: 'draft.create',
-    keywords: ['refresh', 'new data', 'next month'],
-    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Every check has to be made again.',
+    keywords: ['new data', 'next month'],
+    summary: 'Upload the data that is open as the next version of a Data Product, with the same charts, questions and definitions, or in place of the data of a draft that was sent back to you. Questions and words have to be checked again, and so do definitions nobody confirmed.',
     args: () => s.object({ product: s.oneOf(promotable()) }),
     run: ({ product: sameAs }) => promoteNow({ sameAs }),
+  }),
+  'product.refresh': defineTool<{ product: string; from: 'source' | 'file' }, ToolContext>({
+    id: 'product.refresh', ...person, effect: 'meaning', needs: 'review.record',
+    keywords: ['refresh', 'one click refresh', 'pull the data again', 'drop a new file'],
+    summary: 'Read the data of a published Data Product again, from where it came or from the file you chose, as a draft of the next version. It runs the checks, the data contract and the reviewed questions, and shows what differs. A person still publishes it.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), from: s.oneOf(['source', 'file'] as const) }),
+    run: ({ product: id, from }) => refreshProduct(id, from),
   }),
   'product.nextVersion': defineTool<Record<string, never>, ToolContext>({
     id: 'product.nextVersion', ...person, effect: 'meaning', needs: 'draft.create',
@@ -1461,12 +1562,33 @@ const product = {
     args: () => s.object({ on: s.bool() }),
     run: ({ on }) => preview(on),
   }),
-  'product.publish': defineTool<Record<string, never>, ToolContext>({
+  'product.publish': defineTool<{ expiresOn?: string }, ToolContext>({
     id: 'product.publish', ...person, effect: 'meaning', needs: 'version.publish',
     keywords: ['approve and publish', 'verify and publish'],
-    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes.',
+    summary: 'Approve the submitted draft that is open, under your name, and make it what readers see. A published version never changes. `expiresOn` is the last day it is current, such as 2027-01-31.',
+    args: () => s.object({ expiresOn: s.string({ maxLength: 10 }) }, ['expiresOn']),
+    run: ({ expiresOn }) => publishDraft(expiresOn),
+  }),
+  'product.expiry': defineTool<{ product: string; on?: string }, ToolContext>({
+    id: 'product.expiry', ...person, effect: 'meaning', needs: 'product.expiry',
+    keywords: ['expiry date', 'out of date', 'stale'],
+    summary: 'Say the last day a published Data Product is current, such as 2027-01-31. From the next day on, readers see that it is out of date. Without `on`, it no longer expires.',
+    args: () => s.object({ product: s.oneOf(publishedIds()), on: s.string({ maxLength: 10 }) }, ['on']),
+    run: ({ product: id, on }) => setExpiry(id, on ?? null),
+  }),
+  'product.seen': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.seen', ...person, effect: 'view', needs: 'version.read',
+    keywords: ['since your last visit', 'dismiss'],
+    summary: 'Say that you have read what is new in the published version that is open.',
     args: () => s.object({}) as never,
-    run: () => publishDraft(),
+    run: () => markSeen(),
+  }),
+  'product.packet': defineTool<{ as: 'json' | 'pdf' }, ToolContext>({
+    id: 'product.packet', ...person, effect: 'read', needs: 'draft.create',
+    keywords: ['compliance packet', 'export the review', 'audit'],
+    summary: 'Save the review, flags, overrides and sign-off of the open version as one file: JSON, or a page to print as a PDF. It has no rows of the data.',
+    args: () => s.object({ as: s.oneOf(['json', 'pdf'] as const) }),
+    run: ({ as }) => exportPacket(as),
   }),
   'product.withdraw': defineTool<{ product: string; version: number }, ToolContext>({
     id: 'product.withdraw', ...person, effect: 'meaning', needs: 'version.withdraw',
@@ -1505,7 +1627,259 @@ const product = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...tile, ...sql, ...theme, ...people, ...product };
+// ---------- measure: the workspace's shared measures. Only a person defines or takes one ----------
+
+const listed = () => useMeasures.getState().list.map((m) => m.id);
+const usedMeasure = (c: ToolContext) => (c.state.history.present.brief.measures ?? []).map((m) => m.id);
+const warned = s.array(s.string({ maxLength: 100 }), { maxItems: 5000 });
+const measure = {
+  'measure.define': defineTool<{ measure: MeasureSpec; id?: string; warned?: string[] }, ToolContext>({
+    id: 'measure.define', ...person, effect: 'meaning', needs: 'measure.manage',
+    keywords: ['define a measure', 'shared measure', 'change a measure'],
+    summary: 'Define a measure for every Data Product of the workspace, or with `id` change one. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.',
+    args: () => s.object({ measure: measureSpec, id: s.string({ maxLength: 100 }), warned }, ['id', 'warned']),
+    run: ({ measure: spec, id, warned: told }) => defineMeasure(spec, id, told),
+  }),
+  'measure.delete': defineTool<{ measure: string; warned?: string[] }, ToolContext>({
+    id: 'measure.delete', ...person, effect: 'meaning', needs: 'measure.manage',
+    keywords: ['delete a shared measure'],
+    summary: 'Take a measure off the workspace\'s list. Refused, naming them, while a Data Product that uses it is not in `warned`. Each keeps the measure it has.',
+    args: () => s.object({ measure: s.oneOf(listed()), warned }, ['warned']),
+    run: ({ measure: id, warned: told }) => deleteMeasure(id, told),
+  }),
+  'measure.use': defineTool<{ measure: string }, ToolContext>({
+    id: 'measure.use', ...person, effect: 'meaning',
+    keywords: ['use a shared measure', 'take the newer measure'],
+    summary: 'Use a shared measure on the dashboard that is open: among its headline numbers, and in charts and questions. When it has an older one, take the newer.',
+    args: () => s.object({ measure: s.oneOf(listed()) }),
+    run: ({ measure: id }) => takeMeasure(id),
+  }),
+  'measure.drop': defineTool<{ measure: string }, ToolContext>({
+    id: 'measure.drop', ...person, effect: 'meaning',
+    keywords: ['stop using a shared measure'],
+    summary: 'Stop using a shared measure on the dashboard that is open. Refused while a chart or question needs it.',
+    args: (c) => s.object({ measure: s.oneOf(usedMeasure(c)) }),
+    run: ({ measure: id }) => dropMeasure(id),
+  }),
+};
+
+// ---------- contract: what a Data Product's data has to be like. Only a person sets it ----------
+
+const contract = {
+  'contract.set': defineTool<{ contract: Contract }, ToolContext>({
+    id: 'contract.set', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['data contract', 'expectations', 'freshness', 'unique key'],
+    summary: 'Say what the data of the open Data Product has to be like, now and in every next version: its columns, key, missing values, rows and how new it is. Each break is an error that stops publishing.',
+    args: () => s.object({ contract: contractSchema }),
+    run: ({ contract: c }) => saveContract(c),
+  }),
+  'contract.remove': defineTool<Record<string, never>, ToolContext>({
+    id: 'contract.remove', ...person, effect: 'meaning', needs: 'contract.set',
+    keywords: ['remove the data contract'],
+    summary: 'Take the data contract of the open Data Product away. Its next versions are no longer checked against it.',
+    args: noArgs as never,
+    run: () => { if (!useContract.getState().held) throw new Error('This Data Product has no contract.'); return saveContract(null); },
+  }),
+};
+
+// ---------- flag: what is worth a look before a version is published, and what readers ask ----------
+
+const openFlags = () => useFlagList.getState().flags.filter((f) => f.status === 'open');
+/** What of a draft a flag can be about. Empty without one, so the Tool can't be used then. */
+const flaggable = (c: ToolContext) => (c.state.product?.kind === 'draft' ? ['draft', ...fieldIds(c)] : []);
+const about = (item: string) => (item === 'draft' ? { kind: 'suggestion' as const } : { kind: 'definition' as const, item });
+const flagWords = { title: s.string({ minLength: 1, maxLength: MAX_FLAG_TITLE }), detail: s.string({ maxLength: MAX_FLAG_DETAIL }) };
+type FlagArgs = { about: string; severity: Severity; title: string; detail?: string };
+const flagged = ({ about: item, severity, title, detail }: FlagArgs) => ({ ...about(item), severity, title: title.trim(), ...(detail?.trim() ? { detail: detail.trim() } : {}) });
+
+const flag = {
+  'flag.suggest': defineTool<FlagArgs, ToolContext>({
+    id: 'flag.suggest', group: 'flag', effect: 'read', model: true,
+    keywords: ['flag', 'review the draft', 'look for problems', 'anything wrong with this draft', 'suspicious', 'worth a look'],
+    summary: 'Flag something in the open draft for the person who checks it: a definition by its ID, or "draft" for anything else. It is only a suggestion and never stops a version. Say what to look at in words and counts. Never put a row or a value of the data in it.',
+    examples: [{ prompt: 'look for problems in this draft', args: { about: 'draft', severity: 'warning', title: 'Two charts count the same rows twice', detail: 'Compare their filters.' } }],
+    args: (c) => s.object({ about: s.oneOf(flaggable(c)), severity: s.oneOf(['warning', 'info'] as const), ...flagWords }, ['detail']) as never,
+    run: (args) => raiseFlag(flagged(args), true),
+  }),
+  'flag.raise': defineTool<FlagArgs, ToolContext>({
+    id: 'flag.raise', group: 'flag', effect: 'meaning', model: false, needs: 'flag.resolve',
+    keywords: ['flag a definition', 'raise a flag'],
+    summary: 'Flag a definition of the open draft, or the draft. An error keeps it from being published until it is resolved or an Owner overrides it.',
+    args: (c) => s.object({ about: s.oneOf(flaggable(c)), severity: s.oneOf(SEVERITIES), ...flagWords }, ['detail']) as never,
+    run: (args) => raiseFlag(flagged(args)),
+  }),
+  'flag.resolve': defineTool<{ flag: string; note?: string }, ToolContext>({
+    id: 'flag.resolve', group: 'flag', effect: 'meaning', model: false, needs: 'flag.resolve',
+    keywords: ['resolve a flag', 'dismiss'],
+    summary: 'Settle an open flag of the draft, with a note if you like. An error a check found is settled by fixing it, not here.',
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.source !== 'reader_question').map((f) => f.id)), note: s.string({ maxLength: MAX_NOTE }) }, ['note']),
+    run: ({ flag: id, note: said }) => resolveFlag(id, said),
+  }),
+  'flag.override': defineTool<{ flag: string; note: string }, ToolContext>({
+    id: 'flag.override', group: 'flag', effect: 'meaning', model: false, needs: 'error.override',
+    keywords: ['override an error', 'publish anyway'],
+    summary: 'As an Owner, let the draft be published with an error, and say why. Readers see your note and your name.',
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.severity === 'error').map((f) => f.id)), note: s.string({ minLength: 1, maxLength: MAX_NOTE }) }),
+    run: ({ flag: id, note: said }) => overrideFlag(id, said),
+  }),
+  'flag.ask': defineTool<{ question: string }, ToolContext>({
+    id: 'flag.ask', group: 'flag', effect: 'meaning', model: false, needs: 'question.send',
+    keywords: ['send to build', 'ask an engineer'],
+    summary: 'Send a question about the published version that is open to its Engineers. Their answer shows here, in Brief.',
+    args: () => s.object({ question: s.string({ minLength: 1, maxLength: MAX_FLAG_TITLE }) }),
+    run: ({ question }) => sendQuestion(question),
+  }),
+  'flag.answer': defineTool<{ flag: string; text: string; answer?: string }, ToolContext>({
+    id: 'flag.answer', group: 'flag', effect: 'meaning', model: false, needs: 'question.answer',
+    keywords: ['answer a reader'],
+    summary: "Answer a reader's question, for the reader who asked. `answer` adds a chart: a question kept here or one just answered. How it is worked out is kept, never its result, and it runs again on every version.",
+    args: () => s.object({ flag: s.oneOf(openFlags().filter((f) => f.source === 'reader_question').map((f) => f.id)), text: s.string({ minLength: 1, maxLength: MAX_NOTE }), answer: s.oneOf(answersToGive().map((a) => a.id)) }, ['answer']),
+    run: ({ flag: id, text, answer: with_ }) => answerQuestion(id, text, with_),
+  }),
+  'flag.showAnswer': defineTool<{ flag: string }, ToolContext>({
+    id: 'flag.showAnswer', group: 'flag', effect: 'read', model: false,
+    keywords: ['show the answer'],
+    summary: "Work an Engineer's answer to your question out on the version that is open.",
+    args: () => s.object({ flag: s.oneOf(useFlagList.getState().flags.filter((f) => f.reply?.question).map((f) => f.id)) }),
+    run: ({ flag: id }) => showReply(id),
+  }),
+};
+
+// ---------- discussion: threads and notifications. Only a person does these ----------
+
+const said = { group: 'discussion', model: false } as const;
+const discussion = {
+  'discussion.open': defineTool<{ chart?: string; thread?: string }, ToolContext>({
+    id: 'discussion.open', ...said, effect: 'view',
+    keywords: ['discussion', 'threads', 'comments'],
+    summary: 'Show the threads of the open Data Product, beside it. With `chart`, a new thread is about that chart.',
+    args: () => s.object({ chart: s.string(), thread: s.string() }, ['chart', 'thread']),
+    run: (at) => showDiscussion(at),
+  }),
+  'discussion.comment': defineTool<{ text: string; thread?: string; chart?: string; attach?: string; mentions?: string[] }, ToolContext>({
+    id: 'discussion.comment', ...said, effect: 'meaning', needs: 'comment.add',
+    keywords: ['comment', 'reply', 'mention', 'start a thread'],
+    summary: 'Start a thread on the open Data Product or one of its charts, or reply in one. `attach` adds a chart as a card: its settings and filters, never its rows. It verifies nothing.',
+    args: () => s.object({ text: s.string({ minLength: 1, maxLength: MAX_COMMENT }), thread: s.string(), chart: s.string(), attach: s.string(), mentions: s.array(s.string(), { maxItems: MAX_MENTIONS }) }, ['thread', 'chart', 'attach', 'mentions']),
+    run: ({ mentions = [], ...given }) => postComment({ ...given, mentions }),
+  }),
+  'discussion.openCard': defineTool<{ thread: string; comment: string }, ToolContext>({
+    id: 'discussion.openCard', ...said, effect: 'data',
+    keywords: ['open chart card'],
+    summary: "Open a chart card's version, with its filters and its chart.",
+    args: () => s.object({ thread: s.string(), comment: s.string() }),
+    run: ({ thread, comment }) => openCard(thread, comment),
+  }),
+  'notification.open': defineTool<{ notification: string }, ToolContext>({
+    id: 'notification.open', ...said, effect: 'data',
+    keywords: ['open notification'],
+    summary: 'Go to what a notification is about, and mark it read.',
+    args: () => s.object({ notification: s.string() }),
+    run: ({ notification }) => openNotice(notification),
+  }),
+  'notification.markRead': defineTool<{ notification?: string }, ToolContext>({
+    id: 'notification.markRead', ...said, effect: 'view',
+    keywords: ['mark as read', 'clear notifications'],
+    summary: 'Mark one of your notifications as read, or all of them.',
+    args: () => s.object({ notification: s.string() }, ['notification']),
+    run: ({ notification }) => markRead(notification ? [notification] : undefined),
+  }),
+};
+
+// ---------- source, dataset: several sources, and the workspace's registry ----------
+
+const sourceIds = (c: ToolContext) => sourcesNow(c.state).map((x) => x.id);
+const datasetIds = () => useSources.getState().list.map((d) => d.id);
+const source = {
+  'source.open': defineTool<{ dataset: string }, ToolContext>({
+    id: 'source.open', group: 'source', effect: 'data', model: false,
+    keywords: ['open dataset', 'add source'],
+    summary: 'Open a dataset of the workspace beside what is open, or on its own when nothing is. The dashboard stays as it is until sources are combined.',
+    args: () => s.object({ dataset: s.oneOf(datasetIds()) }),
+    run: ({ dataset }) => openDataset(dataset),
+  }),
+  'source.addLink': defineTool<{ link: string; part?: string; rows?: number }, ToolContext>({
+    id: 'source.addLink', group: 'source', effect: 'data', model: false,
+    keywords: ['add a link', 'add hugging face dataset'],
+    summary: 'Add the data behind a link beside what is open: a CSV, Parquet or JSON file on the web, or a Hugging Face dataset, with `part` and the most `rows` to load. The dashboard stays as it is until sources are combined.',
+    args: () => s.object({ link: s.string({ minLength: 1, maxLength: 4000 }), part: s.string(), rows: s.int({ min: 1 }) }, ['part', 'rows']),
+    run: ({ link, part, rows }) => addLink(link, part, rows),
+  }),
+  'source.openAlone': defineTool<{ source: string }, ToolContext>({
+    id: 'source.openAlone', group: 'source', effect: 'data', model: false,
+    keywords: ['open one file', 'switch source', 'preview source'],
+    summary: 'Show one of the open sources on the dashboard, on its own. The others stay beside it, to be combined or switched to.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)) }),
+    run: ({ source: id }) => openAlone(id),
+  }),
+  'source.remove': defineTool<{ source: string }, ToolContext>({
+    id: 'source.remove', group: 'source', effect: 'data', model: false,
+    keywords: ['close source'],
+    summary: 'Close a source the dashboard is not made of.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)) }),
+    run: ({ source: id }) => removeSource(id),
+  }),
+  'source.addStep': defineTool<{ source: string; step: NewStep; reason?: string }, ToolContext>({
+    id: 'source.addStep', group: 'source', effect: 'data', model: false,
+    keywords: ['clean', 'cast', 'rename', 'deduplicate', 'drop column', 'map values'],
+    summary: 'Add a cleaning step to one source. It is tried on the rows first, and refused when it cannot run. The dashboard has it once the sources are combined.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: newStep, reason: s.string({ maxLength: 200 }) }, ['reason']),
+    run: ({ source: id, step, reason }) => addStep(id, step, reason),
+  }),
+  'source.dropStep': defineTool<{ source: string; step: string }, ToolContext>({
+    id: 'source.dropStep', group: 'source', effect: 'data', model: false,
+    keywords: ['remove step'],
+    summary: 'Take a cleaning step of a source back.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: s.oneOf(c.state.sources.flatMap((x) => x.steps.map((y) => y.id))) }),
+    run: ({ source: id, step }) => dropStep(id, step),
+  }),
+  'source.combine': defineTool<{ recipe: Recipe }, ToolContext>({
+    id: 'source.combine', group: 'source', effect: 'data', model: false,
+    keywords: ['combine', 'union', 'append', 'join', 'lookup'],
+    summary: 'Make one table of the open sources, by adding rows or looking up columns, and show the dashboard over it. Refused, with nothing changed, when a lookup would repeat rows or a source is not all here.',
+    args: () => s.object({ recipe }),
+    run: ({ recipe: how }) => combine(how),
+  }),
+  'source.addPostStep': defineTool<{ step: NewPostJoinStep }, ToolContext>({
+    id: 'source.addPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['filter joined rows', 'trim spaces', 'choose columns'],
+    summary: 'Add a step to the combined table: keep some rows by a column of any source, or choose its columns and trim spaces. Refused, with nothing changed, when it cannot run.',
+    args: () => s.object({ step: newPostJoinStep }),
+    run: ({ step }) => addPostStep(step),
+  }),
+  'source.dropPostStep': defineTool<{ step: string }, ToolContext>({
+    id: 'source.dropPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['remove filter', 'remove trim'],
+    summary: 'Take back a step of the combined table.',
+    args: (c) => s.object({ step: s.oneOf(c.state.combined?.pipeline.gold.steps.filter(isPostJoin).map((x) => x.id) ?? []) }),
+    run: ({ step }) => dropPostStep(step),
+  }),
+  'source.separate': defineTool({
+    id: 'source.separate', group: 'source', effect: 'data', model: false,
+    keywords: ['take apart', 'uncombine'],
+    summary: 'Show the dashboard over the first source alone again. The other sources stay open.',
+    args: noArgs,
+    run: () => separate(),
+  }),
+};
+const dataset = {
+  'dataset.register': defineTool<{ source: string; name: string; grain: string[] }, ToolContext>({
+    id: 'dataset.register', group: 'dataset', effect: 'meaning', model: false, needs: 'dataset.register',
+    keywords: ['save to workspace', 'register dataset'],
+    summary: 'Upload an open source to the workspace: raw, or Silver when it has cleaning steps. You and the Engineers can open it, and Viewers never can.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), name: s.string({ minLength: 1, maxLength: 200 }), grain: s.array(s.string({ minLength: 1, maxLength: 1000 }), { maxItems: 20 }) }),
+    run: ({ source: id, name, grain }) => registerSource(id, name, grain),
+  }),
+  'dataset.remove': defineTool<{ dataset: string }, ToolContext>({
+    id: 'dataset.remove', group: 'dataset', effect: 'meaning', model: false,
+    keywords: ['delete dataset'],
+    summary: 'Delete a raw or Silver dataset of the workspace, with its file. Your own, or any of them as an Engineer.',
+    args: () => s.object({ dataset: s.oneOf(datasetIds()) }),
+    run: ({ dataset: id }) => unregister(id),
+  }),
+};
+
+export const TOOLS = { ...source, ...dataset, ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...exports, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;
@@ -1517,7 +1891,7 @@ export const toolsFor = (by: Caller) => visibleTo(Object.values(TOOLS) as Tool<u
  * Groups a prompt's run may use. `questions` stays out: the prompt box only appears once the dashboard
  * is built, and skipping or building changes no record a Proposal could hold back.
  */
-export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'block', 'filter', 'tile', 'layout', 'sql', 'theme'] as const;
+export const RUN_GROUPS = ['data', 'answer', 'model', 'brief', 'chart', 'block', 'filter', 'tile', 'layout', 'sql', 'theme', 'flag'] as const;
 /**
  * One-setting Tools that chart.update covers. They stay for the tile menu and the prompt rules (both
  * write spec patches through them), but the model gets one way to change a chart: chart.update.
@@ -1599,7 +1973,7 @@ export function ruleTiles(): RuleTile[] {
 
 export const titleOf = (id: string) => {
   const words = tiles().find((t) => t.id === id);
-  if (words && isBlock(words)) return shortWords(words.source.text);
+  if (words && isBlock(words)) return shortWords(blockWords(words.source));
   return ruleTiles().find((t) => t.id === id)?.title ?? id;
 };
 /** The first words of a block, to name it by. */

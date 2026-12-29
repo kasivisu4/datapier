@@ -6,6 +6,8 @@ import { rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { quoteIdent } from '../core/pack';
+import { cleaning } from '../engine/cleaning';
+import { pipelines } from '../engine/pipeline';
 import { readCsvSql, sharedColumns, writeCsvSql } from '../core/share';
 
 const require = createRequire(import.meta.url);
@@ -19,7 +21,7 @@ export async function nodeEngine() {
   db.open({ query: { castBigIntToDouble: true } });
   const con = db.connect();
   const run = (sql) => con.query(sql).toArray().map((r) => r.toJSON());
-  const columns = () => run('DESCRIBE raw').map((c) => ({ name: c.column_name, type: c.column_type }));
+  const columns = (table = 'raw') => run(`DESCRIBE ${table}`).map((c) => ({ name: c.column_name, type: c.column_type }));
   let files = 0;
   const engine = {
     isLive: () => false, useLoaded: () => {},
@@ -27,25 +29,25 @@ export async function nodeEngine() {
     guardedQuery: async (sql, _tables, _source, limit = 1000, wrap = (body) => body) => {
       try {
         const rows = run(`SELECT * FROM (\n${wrap(sql)}\n) AS answer LIMIT ${limit}`);
-        return { ok: true, rows, columns: run(`DESCRIBE SELECT * FROM (${sql})`).map((c) => c.column_name), ms: 0 };
+        return { ok: true, rows, columns: run(`DESCRIBE SELECT * FROM (\n${wrap(sql)}\n)`).map((c) => c.column_name), ms: 0 };
       } catch (e) { return { ok: false, reason: String(e.message ?? e).split('\n')[0], blocked: false }; }
     },
     applyView: async (name, select) => { run(`CREATE OR REPLACE VIEW ${quoteIdent(name)} AS ${select}`); },
     addFilteredView: async (name, select) => { run(`CREATE OR REPLACE VIEW ${quoteIdent(name)} AS ${select}`); },
-    loadFile: async (file) => {
+    loadFile: async (file, table = 'raw') => {
       const name = `upload_${files++}.csv`;
       db.registerFileText(name, await file.text());
-      run(`CREATE OR REPLACE TABLE raw AS SELECT * FROM read_csv('${name}')`);
+      run(`CREATE OR REPLACE TABLE ${table} AS SELECT * FROM read_csv('${name}')`);
       return [];
     },
-    profile: async (fileName) => {
-      const [{ n }] = run('SELECT count(*) AS n FROM raw'), rows = Number(n);
-      const list = columns().map(({ name, type }) => {
-        const q = quoteIdent(name), [r] = run(`SELECT count(DISTINCT ${q}) AS n, count(*) FILTER (WHERE ${q} IS NULL) AS gone, CAST(min(${q}) AS VARCHAR) AS lo, CAST(max(${q}) AS VARCHAR) AS hi FROM raw`);
-        const top = type === 'VARCHAR' && Number(r.n) <= 60 ? { top: run(`SELECT ${q} AS value, count(*) AS n FROM raw GROUP BY 1 ORDER BY 2 DESC LIMIT 8`).map((t) => ({ value: String(t.value), n: Number(t.n) })) } : {};
+    profile: async (fileName, _quarters = [], table = 'raw') => {
+      const [{ n }] = run(`SELECT count(*) AS n FROM ${table}`), rows = Number(n);
+      const list = columns(table).map(({ name, type }) => {
+        const q = quoteIdent(name), [r] = run(`SELECT count(DISTINCT ${q}) AS n, count(*) FILTER (WHERE ${q} IS NULL) AS gone, CAST(min(${q}) AS VARCHAR) AS lo, CAST(max(${q}) AS VARCHAR) AS hi FROM ${table}`);
+        const top = type === 'VARCHAR' && Number(r.n) <= 60 ? { top: run(`SELECT ${q} AS value, count(*) AS n FROM ${table} GROUP BY 1 ORDER BY 2 DESC LIMIT 8`).map((t) => ({ value: String(t.value), n: Number(t.n) })) } : {};
         return { name, type, nullPct: (100 * Number(r.gone)) / rows, distinct: Number(r.n), min: r.lo, max: r.hi, ...top };
       });
-      return { table: 'raw', fileName, rows, columns: list, fingerprint: `${fileName}|${rows}|${list.map((c) => `${c.name}:${c.type}:${c.max}`).join()}` };
+      return { table, fileName, rows, columns: list, fingerprint: `${fileName}|${rows}|${list.map((c) => `${c.name}:${c.type}:${c.max}`).join()}` };
     },
     writeSnapshot: async (only) => {
       const kept = sharedColumns(columns().filter((c) => only.includes(c.name))), file = join(tmpdir(), `datapier_snapshot_${process.pid}_${files++}.csv`);
@@ -54,12 +56,24 @@ export async function nodeEngine() {
         return { data: new Blob([gzipSync(readFileSync(file))]), columns: kept, rows: Number(run('SELECT count(*) AS n FROM raw')[0].n) };
       } finally { rmSync(file, { force: true }); }
     },
-    loadShared: async (data, kept) => {
+    exportData: async (_purpose, table = 'raw') => {
+      const kept = sharedColumns(columns(table)), file = join(tmpdir(), `datapier_export_${process.pid}_${files++}.csv`);
+      try { run(writeCsvSql(table, kept, file)); return { data: new Blob([gzipSync(readFileSync(file))]), columns: kept }; } finally { rmSync(file, { force: true }); }
+    },
+    loadShared: async (data, kept, table = 'raw') => {
       const name = `shared_${files++}.csv`;
       db.registerFileText(name, gunzipSync(Buffer.from(await data.arrayBuffer())).toString());
-      run(readCsvSql('raw', kept, name));
+      run(readCsvSql(table, kept, name));
+    },
+    missingIn: async (data, kept) => {
+      await engine.loadShared(data, kept, 'compared_rows');
+      const [r] = run(`SELECT ${kept.map((c, i) => `100.0 * count(*) FILTER (WHERE ${quoteIdent(c.name)} IS NULL) / count(*) AS c${i}`).join(', ')} FROM compared_rows`);
+      run('DROP TABLE compared_rows');
+      return Object.fromEntries(kept.map((c, i) => [c.name, Number(r[`c${i}`])]));
     },
   };
+  Object.assign(engine, cleaning({ query: engine.query, exec: engine.query, guardedQuery: engine.guardedQuery, isLive: engine.isLive }));
+  Object.assign(engine, pipelines({ query: engine.query, exec: async (sql) => { run(sql); }, guardedQuery: engine.guardedQuery }));
   return { engine, run };
 }
 

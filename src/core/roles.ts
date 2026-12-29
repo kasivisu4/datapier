@@ -35,13 +35,31 @@ export const MAY = {
   'draft.save': { least: 'engineer', own: 'analyst' },
   'draft.submit': { least: 'engineer', own: 'analyst', personOnly: true },
   'draft.delete': { least: 'owner', own: 'analyst', personOnly: true },
+  /** Says something may be wrong. An agent's flag is only a suggestion. */
+  'flag.raise': { least: 'engineer', own: 'analyst' },
   'review.record': { least: 'engineer', personOnly: true },
+  'flag.resolve': { least: 'engineer', personOnly: true },
+  /** A reader's question to the people who check the data. */
+  'question.send': { least: 'viewer', personOnly: true },
+  'question.answer': { least: 'engineer', personOnly: true },
+  /** Comments on what they can open. */
+  'comment.add': { least: 'viewer', personOnly: true },
   'connection.list': { least: 'engineer', personOnly: true },
+  /** Defines, changes and removes the workspace's shared measures. */
+  'measure.manage': { least: 'engineer', personOnly: true },
+  /** Keeps a raw source or Silver in the workspace, for its owner and Engineers. */
+  'dataset.register': { least: 'analyst', personOnly: true },
+  'dataset.remove': { least: 'engineer', own: 'analyst', personOnly: true },
+  /** Says what a Data Product's data has to be like. */
+  'contract.set': { least: 'engineer', personOnly: true },
   'version.publish': { least: 'engineer', personOnly: true },
+  /** Says until when what is published is current. */
+  'product.expiry': { least: 'engineer', personOnly: true },
   'version.withdraw': { least: 'owner', personOnly: true },
   'version.purge': { least: 'owner', personOnly: true },
   'product.public': { least: 'owner', personOnly: true },
   'error.override': { least: 'owner', personOnly: true },
+  'workspace.settings': { least: 'owner', personOnly: true },
   'member.manage': { least: 'owner', personOnly: true },
   'audit.read': { least: 'owner' },
   'workspace.delete': { least: 'owner', personOnly: true },
