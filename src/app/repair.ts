@@ -2,8 +2,8 @@
 // them takes the place of the draft's rows when it is saved. It stays the same draft, with its charts and its history.
 // Only who made it may, and what an engineer checks and signs is as before. Rows leave this browser only on Save.
 import type { LeftOutColumn } from '../core/metadata';
-import { mayIdentify } from '../core/personal';
-import { pipelineOf, withEvery, withoutColumns, type OpenSource, type Pipeline } from '../core/pipeline';
+import { mayIdentify, recordedLeftOut } from '../core/personal';
+import { pipelineOf, trimmedOut, withEvery, withoutColumns, type OpenSource, type Pipeline } from '../core/pipeline';
 import { isReturned, type DraftVersion } from '../core/stores';
 import { buildPipeline, dropPipeline, dropSources, loadShared } from '../engine/duckdb';
 import { docWithout, offerOf } from '../spec/promote';
@@ -120,5 +120,6 @@ export async function leaveOut(names: readonly string[]) {
 export const leftOutNow = ({ combined, repair } = get()): LeftOutColumn[] => {
   if (!combined || !repair) return [];
   const columns = withEvery(combined.pipeline).gold.columns;
-  return [...repair.gone, ...repair.leftOut.map((name) => ({ name, ...(columns.find((c) => c.name === name)?.personal ? { personal: true as const } : {}) }))];
+  const fromRepair = [...repair.gone, ...repair.leftOut.map((name) => ({ name, ...(columns.find((c) => c.name === name)?.personal ? { personal: true as const } : {}) }))];
+  return recordedLeftOut([], [], [...fromRepair, ...trimmedOut(combined.pipeline)]);
 };

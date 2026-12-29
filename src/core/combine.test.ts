@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { follow, silverColumns, startFrom, startWith, taken, takenBy, takenWords, type Recipe } from './combine';
+import { follow, silverColumns, startFrom, startWith, taken, takenBy, takenWords, unionDiff, unionDiffWords, type Recipe } from './combine';
 import type { OpenSource } from './pipeline';
 
 const open = (id: string, columns: Record<string, string>): OpenSource => ({ id, name: `${id}.csv`, rows: 3, steps: [], pulled: { from: 'file', at: '2026-12-28T10:00:00.000Z' }, columns: Object.entries(columns).map(([name, type]) => ({ name, type })) });
@@ -39,6 +39,13 @@ describe('Saying how sources go together', () => {
     const recipe: Recipe = { ...startWith(all), uses: [{ source: 'y2024', how: 'rows' }, { source: 'regions', how: 'leave' }] };
     expect(startFrom(all, recipe, 'y2024').uses.find((u) => u.source === 'regions')).toEqual({ source: 'regions', how: 'leave' });
     expect(startFrom(all, recipe, 'y2024').from).toBe('y2024');
+  });
+  it('says which columns stacking would leave empty', () => {
+    const base = [{ name: 'order_id' }, { name: 'order_amount_usd' }, { name: 'region' }];
+    const extra = [{ name: 'order_id' }, { name: 'amt_usd' }, { name: 'region' }, { name: 'discount_code' }];
+    expect(unionDiff(base, extra)).toEqual({ matched: ['order_id', 'region'], onlyBase: ['order_amount_usd'], onlyExtra: ['amt_usd', 'discount_code'], clean: false });
+    expect(unionDiff(base, base).clean).toBe(true);
+    expect(unionDiffWords(unionDiff(base, extra), 'returns.csv', 'orders.csv')).toBe('2 columns match. order_amount_usd is only in orders.csv, and will be NULL for rows from returns.csv. amt_usd, discount_code are only in returns.csv, and will be NULL for rows from orders.csv.');
   });
   it('asks for something to do, and leaves out what is left', () => {
     expect(() => follow(all, { from: 'y2023', grain: [], uses: [{ source: 'y2024', how: 'leave' }] })).toThrow('Say what to do with another source');

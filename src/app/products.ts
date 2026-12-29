@@ -7,7 +7,8 @@ import { quoteIdent, SILVER_VIEW } from '../core/pack';
 import { productIdIn, productLink, sharedColumns } from '../core/share';
 import { isAssumed } from '../core/brief';
 import { isBlock, type Tile } from '../core/layout';
-import { mayIdentify } from '../core/personal';
+import { mayIdentify, recordedLeftOut } from '../core/personal';
+import { trimmedOut } from '../core/pipeline';
 import { makeReview, type Submission } from '../core/reviewArtifact';
 import { isReturned, isReworked, StoreError, type DraftAt, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type PublishedVersion, type ReviewItem } from '../core/stores';
 import { needsLine } from '../core/takeaway';
@@ -122,7 +123,7 @@ export async function prepare(wanted: Wanted, onProgress?: (text: string) => voi
   const before = productId ? await publishedNow(productId) : undefined, made = before ? { ...given, metadata: { ...given.metadata, brief: stillConfirmed(given.metadata.brief, agreedIn(before)) } } : given;
   const notes = last ? '' : notesSent(from.tiles, (wanted as Chosen).parts);
   // Names only, so that who checks it sees what isn't in it.
-  const leftOut = from.profile.columns.filter((c) => !names.includes(c.name)).map((c) => ({ name: c.name, ...(mayIdentify(c) ? { personal: true as const } : {}) }));
+  const leftOut = recordedLeftOut(from.profile.columns, names, s.combined ? trimmedOut(s.combined.pipeline) : []);
   const origin: Origin = { leftOut, ...(notes ? { notes } : {}), ...(s.pulled?.address ? { address: s.pulled.address } : {}), ...(s.pulled?.query ? { query: s.pulled.query } : {}) };
   const prepared = { ...made, file: new Uint8Array(await data.arrayBuffer()), rows, origin, ...(replaces ? { replaces } : {}) };
   if (useApp.getState().history.present !== from.doc) throw new PromoteError('The dashboard changed while its data was copied. Try again.');

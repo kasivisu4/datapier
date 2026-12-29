@@ -72,12 +72,13 @@ function Bar({ onMenu, parts: p }: { onMenu: () => void; parts: BarParts }) {
       <div data-workspace-line className="flex flex-wrap items-center gap-x-5 px-6 max-sm:px-4 @min-[1240px]:flex-nowrap">
         <div className="flex h-11 min-w-0 flex-1 basis-60 items-center gap-2 text-[12px] text-muted">
           <MenuButton onMenu={onMenu} />
+          <button type="button" onClick={() => useApp.setState({ buildHome: true })} title="Needs review and curated datasets" className="shrink-0 cursor-pointer text-[12px] font-medium text-ink-2 hover:text-ink">← Build Home</button>
           <span className="min-w-0 max-w-48 shrink truncate text-[13px] font-medium text-ink" title={product?.title ?? fileName}>{product?.title ?? fileName}</span>
           <StatePill />
           {product && <span className="shrink-0 max-md:hidden @min-[1240px]:hidden"><SourceBadge /></span>}
           <span data-stands className="min-w-0 truncate max-sm:hidden">{p.brief}</span>
         </div>
-        <nav aria-label="Panels" className="order-last flex basis-full gap-5 overflow-x-auto @min-[1240px]:order-none @min-[1240px]:basis-auto">
+        <nav aria-label="Panels" className="order-last flex basis-full gap-5 overflow-x-auto overflow-y-hidden @min-[1240px]:order-none @min-[1240px]:basis-auto">
           {BUILD_PANELS.map((t) => { const on = tabOf(panel) === t.id; return (
             <button key={t.id} title={t.about} aria-current={on ? 'page' : undefined} onClick={() => void run('layout.openPanel', { panel: t.id })}
               className={cx('-mb-px h-10 cursor-pointer whitespace-nowrap border-b-2 @min-[1240px]:h-11', on ? 'border-ink font-medium text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>{t.label}</button>

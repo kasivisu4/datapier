@@ -230,7 +230,7 @@ function Check({ ready, offer, chosen }: { ready: Prepared; offer: Offer; chosen
   const team = useWorkspace((s) => s.current?.name);
   const { metadata: m, rows, file, origin, leftOut } = ready, [{ columns, pulled }] = m.datasets;
   const charts = m.layout.tiles.filter((t) => t.datasetId).length, words = m.layout.tiles.length - charts;
-  const away = useMemo(() => offer.columns.filter((c) => !chosen.columns.includes(c.name)).map((c) => c.name), [offer, chosen]);
+  const away = useMemo(() => (ready.origin.leftOut ?? offer.columns.filter((c) => !chosen.columns.includes(c.name))).map((c) => c.name), [ready, offer, chosen]);
   const unticked = offer.parts.filter((p) => !p.stays && p.kind !== 'note' && !chosen.parts.includes(p.id) && !leftOut.some((l) => l.id === p.id)).map((p) => p.title);
   const titled = (id: string) => offer.parts.find((p) => p.id === id)?.title ?? id;
   const personal = columns.filter((c) => c.personal).map((c) => c.name);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commonType, compilePipeline, goldName, PIPELINE_COMPILER, PipelineError, pipelineOf, readPipeline, sourceId, stepWarning, withColumns, type CleanStep, type GoldStep, type Pipeline, type Source } from './pipeline';
+import { commonType, compilePipeline, goldName, PIPELINE_COMPILER, PipelineError, pipelineOf, readPipeline, sourceId, stepWarning, trimmedOut, withColumns, withoutColumns, type CleanStep, type GoldStep, type Pipeline, type Source } from './pipeline';
 
 const AT = '2026-12-28T10:00:00.000Z', by = { by: 'user' as const, reason: '' };
 const source = (id: string, columns: Record<string, string>, personal: string[] = []): Source => ({ id, name: `${id}.csv`, pulled: { from: 'file', at: AT }, columns: Object.entries(columns).map(([name, type]) => ({ name, type, ...(personal.includes(name) ? { personal: true as const } : {}) })) });
@@ -77,6 +77,8 @@ describe('Steps after the join', () => {
       { name: 'email', type: 'VARCHAR', personal: true, from: [{ source: 'buyers', column: 'email' }] },
       { name: 'id', type: 'BIGINT', from: [{ source: 'orders', column: 'id' }] },
     ]);
+    expect(trimmedOut(p).map((c) => c.name)).toEqual(['buyer', 'amount', 'city']);
+    expect(trimmedOut(withoutColumns(p, new Set(['email']))).map((c) => c.name)).toEqual(['buyer', 'amount', 'city']);
     expect(compilePipeline(p).stages[1]).toMatchObject({ op: 'trim', says: 'Keep 2 columns and trim spaces in email' });
     expect(compilePipeline(p).stages[1].sql).toContain('trim("email", ');
     expect(readPipeline(p)).toEqual(p);

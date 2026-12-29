@@ -123,6 +123,15 @@ describe('Several sources', () => {
     await loadDataset(year(2026));
     expect([now().sources, now().combined, await tables()]).toEqual([[], null, []]);
   });
+  it('a file with the same name takes the place of the one that is open, and is not stacked as a second copy', async () => {
+    await addFiles([branches()]);
+    expect(now().sources.map((s) => [s.name, s.rows])).toEqual([['sales_2023.csv', 40], ['branches.csv', 3]]);
+    await addFiles([branches('b4,East,dee@example.com\n')]);
+    expect(now().sources.map((s) => [s.name, s.rows])).toEqual([['sales_2023.csv', 40], ['branches.csv', 4]]);
+    expect(now().combined).toBeNull();
+    await expect(addFiles([new File(['branch,region\nb1,North\n'], 'branches.csv')])).rejects.toThrow(/is open already/);
+    expect(now().sources.map((s) => s.rows)).toEqual([40, 4]);
+  });
   it('shows one newly added source on its own, and leaves the others beside it', async () => {
     await addFiles([year(2024), branches()]);
     await does('source.openAlone', { source: 'branches' });
@@ -229,6 +238,16 @@ describe('Steps after the join, as tools', () => {
     for (const step of combined.pipeline.gold.steps.slice(1)) await does('source.dropPostStep', { step: step.id });
     expect([now().profile.rows, now().combined.pipeline.gold.steps.map((s) => s.op)]).toEqual([40, ['lookup']]);
     expect(now().profile.columns.map((c) => c.name)).toContain('contact');
+  });
+  it('counts a PII column a post-join trim left out, when the draft is prepared', async () => {
+    await addFiles([branches()]);
+    await does('source.combine', { recipe: startWith(now().sources) });
+    await does('source.addPostStep', { step: { op: 'trim', select: ['id', 'sold_on', 'branch', 'amount', 'region'] } });
+    expect(now().profile.columns.map((c) => c.name)).not.toContain('contact');
+    const first = firstChoice(offerNow());
+    const prepared = await prepare({ title: 'Sales', ...first });
+    expect(prepared.origin.leftOut).toEqual(expect.arrayContaining([{ name: 'contact', personal: true }]));
+    expect(prepared.origin.leftOut.filter((c) => c.personal).length).toBeGreaterThan(0);
   });
 });
 
