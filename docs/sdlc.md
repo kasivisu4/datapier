@@ -39,7 +39,7 @@ These are roles in building DataPier. They are not the four Roles of a Workspace
 
 ## Shaping a feature
 
-Stage 1 starts in one of two ways. Both end in the same place: locked decisions, acceptance criteria and a spec, then scoped PRs to `dev` through the seven stages. Neither one approves a merge or replaces the blind review.
+Stage 1 starts in one of two ways. Both end in the same place: locked decisions, acceptance criteria and a spec, then scoped PRs to `dev` through the seven stages. Neither one approves a merge or replaces the blind review. [Process C](#process-c-event-sourced-gamified-velocity-tracking), below them, is not a third way to shape a feature: it is a scoring track.
 
 ### Process A: internal team simulation
 
@@ -50,6 +50,11 @@ Runs in the `DataPier Team` channel, to stress-test a workflow before anyone bui
 | Data Analyst | Explore | Can the question be asked and the answer explored? |
 | Product Manager | Brief | Does the dashboard say what the reader needs, in words they trust? |
 | Data Engineer | Build | Can the data and definitions behind it be checked and kept? |
+
+All three roles (Analyst/Explore, PM/Brief, Engineer/Build) carry the same two standing rules. There is no separate UX analyst bot.
+
+- **UX review:** every time a bot interacts with the product (Explore, Build, Brief or the Datasets screen), it reviews that interaction from a UX perspective and suggests improvements.
+- **Innovation, curiosity and exploration:** every bot proactively explores the product beyond its assigned task, tries unconventional paths, questions assumptions, and surfaces novel ideas or edge cases.
 
 The simulation is gamified, with hard limits:
 
@@ -63,6 +68,8 @@ The simulation is gamified, with hard limits:
 
 The seats see the code, so they are not the blind [persona critic](./persona-critics-charter.md) of stage 4.
 
+The `DataPier Team` channel is also the dogfooding channel that [Process C](#process-c-event-sourced-gamified-velocity-tracking)'s event-sourced scoring ties into.
+
 ### Process B: direct architect generalization
 
 For a feature or problem Kasi already has in mind.
@@ -71,6 +78,20 @@ For a feature or problem Kasi already has in mind.
 2. **DataPier Architect** generalizes it into a structured architectural plan: the underlying user problem, scope and cuts, module and data changes, risks and acceptance criteria.
 3. Where feasibility needs a deep read of the codebase, the Architect has Claude Code review it with `--model opus`.
 4. The Architect splits the plan into scoped features and dispatches each as its own PR to `dev`.
+
+### Process C: Event-Sourced Gamified Velocity Tracking
+
+> **Approved by Kasi, not implemented.** This is a separate, parallel track for after Phase 1.
+
+The goal is auditable scoring that measures real engineering and product throughput across the team, and ties cleanly into [Process A](#process-a-internal-team-simulation)'s gamified `DataPier Team` dogfooding channel.
+
+- **When it starts:** only after the Phase 1 multi-source core (Datasets registry, Pipeline spec and Mosaic SQL compilation) lands on `feat/phase-1-multisource`. It is never mixed into Phase 1. Claude Code will then add event-based scoring instrumentation to the DataPier codebase.
+- **Hard code events only:** scores derive strictly from auditable, event-sourced codebase and platform events, such as:
+  - a pipeline spec saved
+  - a review posted
+  - a CI-green PR merged
+  - an `Unverified` watermark cleared
+- **Never self-reported:** no score comes from a bot's own judgment.
 
 ## The seven stages
 
