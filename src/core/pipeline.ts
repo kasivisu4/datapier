@@ -1,0 +1,403 @@
+// How several sources become the one table the dashboard reads: a list of steps, compiled to DuckDB SQL. Each source is
+// cleaned on its own (Silver), then stacked or looked up into one table (Gold), which lands where a single file's rows
+// do, so nothing after it knows the difference. The same pipeline always gives the same SQL. Pure: no DOM, no I/O.
+import { and, cast, column, cond, desc, eq, from, isNotNull, isNull, join, literal, Query, row_number, tryCast, verbatim, type ExprNode, type SelectQuery } from '@uwdata/mosaic-sql';
+import { emptyBrief } from './brief';
+import { filterCondition, FilterError, type Filter } from './filter';
+import { PULLED_FROM, type Pulled } from './metadata';
+import { s, type Schema } from './schema';
+import type { FieldInfo } from './semantic';
+import { columnType, filter, only, text } from './share';
+import { changesByItself, MAX_SILVER } from './silver';
+
+/** Goes up when the same pipeline would give other SQL. */
+export const PIPELINE_COMPILER = 1;
+export const MAX_SOURCES = 12;
+export const MAX_STEPS = 50;
+
+/** Who wrote a step, and why. */
+export interface Drafted { id: string; by: 'model' | 'rule' | 'user'; reason: string }
+
+export const CAST_TYPES = ['DATE', 'DOUBLE', 'BIGINT', 'VARCHAR'] as const;
+export type CleanStep = Drafted & (
+  | { op: 'cast'; column: string; to: (typeof CAST_TYPES)[number] }
+  | { op: 'rename'; column: string; to: string }
+  | { op: 'keepRows'; filter: Filter }
+  | { op: 'mapValues'; column: string; map: { from: string; to: string }[] }
+  | { op: 'dedupe'; key: string[]; keepLatestBy: string }
+  | { op: 'dropColumn'; column: string }
+  /** One SELECT that reads `input`, the rows of the step before it, and gives back the same columns. Guarded like any typed SQL. */
+  | { op: 'sql'; sql: string });
+
+export const CARDINALITIES = ['many-to-one', 'one-to-one'] as const;
+export type GoldStep = Drafted & (
+  | { op: 'union'; with: string[]; /** A column that says which source each row came from. */ tag?: string }
+  /** Always a LEFT JOIN, so no row is lost. `expect`: how often a key may be there on each side. */
+  | { op: 'lookup'; to: string; on: { left: string; right: string }[]; expect: (typeof CARDINALITIES)[number] });
+
+/** One table that was read. `personal`: the column may say who someone is. Never a password: `origin` is held to addresses. */
+export interface Source { id: string; name: string; columns: { name: string; type: string; personal?: true }[]; pulled: Pulled; origin?: { address?: string; query?: string } }
+/** `from`: the columns it was made of, however they were renamed, so that a personal one stays marked. */
+export interface GoldColumn { name: string; type: string; personal?: true; from: { source: string; column: string }[] }
+
+export interface Pipeline {
+  v: 1;
+  compiler: number;
+  /** What was asked for, in the person's words. '' when they put it together by hand. */
+  request: string;
+  sources: Source[];
+  silver: { id: string; source: string; steps: CleanStep[] }[];
+  /** `grain`: the columns that together name one row. [] when nobody said. */
+  gold: { grain: string[]; from: string; steps: GoldStep[]; columns: GoldColumn[] };
+}
+
+/** A source while it is open: how much of it is here, what is done to it, and the registered dataset it is, when it is one. */
+export interface OpenSource extends Source { rows: number; steps: CleanStep[]; dataset?: string }
+/** The sources that go into one table, as the pipeline that makes it. Their columns come with it, marks included. */
+export function pipelineOf(sources: readonly OpenSource[], gold: Pick<Pipeline['gold'], 'from' | 'steps' | 'grain'>): Pipeline {
+  const used = new Set([gold.from, ...gold.steps.flatMap((x) => (x.op === 'union' ? x.with : [x.to]))]), here = sources.filter((x) => used.has(x.id));
+  return withColumns({
+    v: 1, compiler: PIPELINE_COMPILER, request: '',
+    sources: here.map(({ id, name, columns, pulled, origin }) => ({ id, name, columns, pulled, ...(origin ? { origin } : {}) })),
+    silver: here.filter((x) => x.steps.length).map((x) => ({ id: `silver_${x.id}`, source: x.id, steps: x.steps })),
+    gold: { grain: gold.grain, from: gold.from, steps: gold.steps, columns: [] },
+  });
+}
+
+/** Why a pipeline can't run, the step it is about, and what was counted up to it. */
+export class PipelineError extends Error {
+  constructor(message: string, readonly step?: string, readonly report?: BuildReport) { super(message); }
+}
+
+// ---------- Reading one ----------
+
+const SOURCE_ID = /^[a-z][a-z0-9_]{0,39}$/;
+const sourceName: Schema<string> = {
+  json: { type: 'string', pattern: SOURCE_ID.source },
+  parse: (v, path = '') => (typeof v === 'string' && SOURCE_ID.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't the id of a source.` }),
+};
+const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
+const time: Schema<string> = { json: { type: 'string', pattern: TIME.source }, parse: (v, path = '') => (typeof v === 'string' && TIME.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} isn't a time.` }) };
+/** No `?`, `#` or `@` after the slashes: a key or a password could follow (core/metadata.ts). */
+const ADDRESS = /^(?!.*[?#])(?!.*\/\/[^/]*@).*$/;
+const address: Schema<string> = { json: { type: 'string', maxLength: 2000, pattern: ADDRESS.source }, parse: (v, path = '') => (typeof v === 'string' && v.length <= 2000 && ADDRESS.test(v) ? { ok: true, value: v } : { ok: false, error: `${path} may hold a password or a key.` }) };
+
+/** Which of several shapes it is, by its `op`, so that what is wrong is said about that one. */
+function byOp<T>(kinds: Record<string, Schema<unknown>>): Schema<T> {
+  return {
+    json: { anyOf: Object.values(kinds).map((k) => k.json) },
+    parse: (v, path = '') => {
+      const op = (v as { op?: unknown } | null)?.op;
+      if (typeof op !== 'string' || !Object.hasOwn(kinds, op)) return { ok: false, error: `${path}.op must be one of: ${Object.keys(kinds).join(', ')}.` };
+      return kinds[op].parse(v, path) as { ok: true; value: T } | { ok: false; error: string };
+    },
+  };
+}
+const name = s.string({ minLength: 1, maxLength: 1000 });
+const drafted = { id: s.string({ minLength: 1, maxLength: 100 }), by: s.oneOf(['model', 'rule', 'user']), reason: text(1000) };
+const cleanKinds = <T>(drafted: Record<string, Schema<unknown>>) => byOp<T>({
+  cast: s.object({ ...drafted, op: only('cast'), column: name, to: s.oneOf(CAST_TYPES) }),
+  rename: s.object({ ...drafted, op: only('rename'), column: name, to: name }),
+  keepRows: s.object({ ...drafted, op: only('keepRows'), filter }),
+  mapValues: s.object({ ...drafted, op: only('mapValues'), column: name, map: s.array(s.object({ from: text(1000), to: text(1000) }), { maxItems: 500 }) }),
+  dedupe: s.object({ ...drafted, op: only('dedupe'), key: s.array(name, { maxItems: 20 }), keepLatestBy: name }),
+  dropColumn: s.object({ ...drafted, op: only('dropColumn'), column: name }),
+  sql: s.object({ ...drafted, op: only('sql'), sql: s.string({ minLength: 1, maxLength: MAX_SILVER }) }),
+});
+const cleanStep = cleanKinds<CleanStep>(drafted);
+/** A step as someone writes it: what says who, when and why comes with it. */
+export type NewStep = CleanStep extends infer S ? (S extends CleanStep ? Omit<S, 'id' | 'by' | 'reason'> : never) : never;
+export const newStep = cleanKinds<NewStep>({});
+const goldStep = byOp<GoldStep>({
+  union: s.object({ ...drafted, op: only('union'), with: s.array(sourceName, { maxItems: MAX_SOURCES }), tag: name }, ['tag']),
+  lookup: s.object({ ...drafted, op: only('lookup'), to: sourceName, on: s.array(s.object({ left: name, right: name }), { maxItems: 5 }), expect: s.oneOf(CARDINALITIES) }),
+});
+const sourceColumns = s.array(s.object({ name, type: columnType, personal: only(true) }, ['personal']), { maxItems: 5000 });
+const pipeline = s.object({
+  v: s.int({ min: 1, max: 1 }), compiler: s.int({ min: 1 }), request: text(4000),
+  sources: s.array(s.object({
+    id: sourceName, name: text(), columns: sourceColumns,
+    pulled: s.object({ from: s.oneOf(PULLED_FROM), at: time, totalRows: s.int({ min: 1 }) }, ['totalRows']),
+    origin: s.object({ address, query: s.string({ maxLength: 100_000 }) }, ['address', 'query']),
+  }, ['origin']), { maxItems: MAX_SOURCES }),
+  silver: s.array(s.object({ id: s.string({ minLength: 1, maxLength: 100 }), source: sourceName, steps: s.array(cleanStep, { maxItems: MAX_STEPS }) }), { maxItems: MAX_SOURCES }),
+  gold: s.object({
+    grain: s.array(name, { maxItems: 20 }), from: sourceName, steps: s.array(goldStep, { maxItems: MAX_SOURCES }),
+    columns: s.array(s.object({ name, type: columnType, personal: only(true), from: s.array(s.object({ source: sourceName, column: name }), { maxItems: 100 }) }, ['personal']), { maxItems: 5000 }),
+  }),
+});
+export const PIPELINE_SCHEMA = pipeline.json;
+
+/** A stored pipeline. Throws, saying what is wrong, on anything the schema doesn't list, or that can't be compiled as it says. */
+export function readPipeline(json: unknown): Pipeline {
+  const r = pipeline.parse(json);
+  if (!r.ok) throw new PipelineError(`This pipeline can't be read: ${r.error}`);
+  const p = r.value as unknown as Pipeline;
+  compilePipeline(p);
+  return p;
+}
+
+// ---------- The tables ----------
+
+/** Where a source's rows are, beside the table the charts read. */
+export const sourceTable = (id: string) => `src_${id}`;
+/** What its steps make of it. */
+export const silverTable = (id: string) => `slv_${id}`;
+
+/** An id for a source from its file's name, that none of these has. */
+export function sourceId(fileName: string, taken: readonly string[]): string {
+  const words = fileName.replace(/\.[a-z0-9]{1,8}$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const base = (/^[a-z]/.test(words) ? words : `d_${words}`).slice(0, 32).replace(/_+$/, '') || 'data';
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}_${n}`;
+  return id;
+}
+
+// ---------- Compiling ----------
+
+type Kind = 'number' | 'time' | 'flag' | 'text';
+const kindOf = (type: string): Kind => (/INT|DOUBLE|FLOAT|DECIMAL/.test(type) ? 'number' : /^(DATE|TIMESTAMP)/.test(type) ? 'time' : type === 'BOOLEAN' ? 'flag' : 'text');
+/** A type both values fit in without changing, or null. CSV files of the same thing often differ: a year with no cents reads as whole numbers. */
+export function commonType(a: string, b: string): string | null {
+  if (a === b) return a;
+  const k = kindOf(a);
+  if (k !== kindOf(b)) return null;
+  if (k === 'number') return [a, b].every((t) => /^(TINYINT|SMALLINT|INTEGER|BIGINT|UTINYINT|USMALLINT|UINTEGER)$/.test(t)) ? 'BIGINT' : 'DOUBLE';
+  return k === 'time' ? 'TIMESTAMP' : 'VARCHAR';
+}
+const info = (type: string): FieldInfo => {
+  const k = kindOf(type);
+  return { type: k === 'text' ? 'category' : k, ...(/^TIMESTAMP/.test(type) ? { clock: true } : {}) } as FieldInfo;
+};
+
+/** One statement the runner makes a view of, and what to count about it. */
+export interface Stage {
+  /** The step's id, or the source's for a Silver that only names its columns. */
+  id: string;
+  op: CleanStep['op'] | GoldStep['op'] | 'read';
+  /** The source it is about; '' for Gold. */
+  source: string;
+  /** What the step does, in words, without a value from the data. */
+  says: string;
+  /** The view it makes, and the one or more it reads. */
+  table: string;
+  reads: string[];
+  sql: string;
+  columns: GoldColumn[];
+  /** A lookup's keys. `right` is the table that is looked up. */
+  lookup?: { left: string; right: string; on: { left: string; right: string }[]; expect: (typeof CARDINALITIES)[number] };
+  /** A cast's column, whose values may not all convert. */
+  cast?: { column: string; to: string };
+  /** The typed SQL, to put through the guard before anything reads it. */
+  typed?: string;
+  /** For a union: columns one of the sources doesn't have. */
+  gaps?: string[];
+}
+export interface Compiled {
+  stages: Stage[];
+  /** The view that holds Gold when every stage is made. */
+  table: string;
+  /** Gold as a SELECT over it, with its columns in order. */
+  sql: string;
+  columns: GoldColumn[];
+}
+
+const quoted = (names: readonly string[]) => names.slice(0, 5).map((n) => `"${n}"`).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+const mustBe = (columns: readonly GoldColumn[], n: string, step: string, where: string) => {
+  const c = columns.find((x) => x.name === n);
+  if (!c) throw new PipelineError(`${where} has no column "${n}".`, step);
+  return c;
+};
+/** Names are compared as DuckDB does, whatever their capitals. */
+const has = (columns: readonly GoldColumn[], n: string) => columns.some((c) => c.name.toLowerCase() === n.toLowerCase());
+const personal = (from: readonly GoldColumn[]) => (from.some((c) => c.personal) ? { personal: true as const } : {});
+const origins = (from: readonly GoldColumn[]) => [...new Map(from.flatMap((c) => c.from).map((f) => [`${f.source} ${f.column}`, f])).values()];
+/** To compare by: a database gives the keys of an object back in an order of its own. */
+const madeOf = (c: GoldColumn) => JSON.stringify(c.from.map((f) => [f.source, f.column]));
+const picks = (columns: readonly GoldColumn[], change: Record<string, ExprNode> = {}): Record<string, ExprNode> => Object.fromEntries(columns.map((c) => [c.name, change[c.name] ?? column(c.name)]));
+
+function clean(step: CleanStep, table: string, columns: GoldColumn[], where: string): { query: SelectQuery; columns: GoldColumn[]; says: string } & Pick<Stage, 'cast' | 'typed'> {
+  const rows = Query.from(table);
+  switch (step.op) {
+    case 'cast': {
+      const c = mustBe(columns, step.column, step.id, where);
+      return { query: rows.select(picks(columns, { [c.name]: tryCast(column(c.name), step.to) })), columns: columns.map((x) => (x === c ? { ...x, type: step.to } : x)), says: `Read ${c.name} as ${step.to}`, cast: { column: c.name, to: step.to } };
+    }
+    case 'rename': {
+      const c = mustBe(columns, step.column, step.id, where);
+      if (has(columns.filter((x) => x !== c), step.to)) throw new PipelineError(`${where} has a column "${step.to}" already.`, step.id);
+      return { query: rows.select(Object.fromEntries(columns.map((x) => [x === c ? step.to : x.name, column(x.name)]))), columns: columns.map((x) => (x === c ? { ...x, name: step.to } : x)), says: `Call ${c.name} ${step.to}` };
+    }
+    case 'dropColumn': {
+      const c = mustBe(columns, step.column, step.id, where), left = columns.filter((x) => x !== c);
+      if (!left.length) throw new PipelineError(`That would leave ${where} without columns.`, step.id);
+      return { query: rows.select(picks(left)), columns: left, says: `Leave out ${c.name}` };
+    }
+    case 'keepRows': {
+      if (!('field' in step.filter)) throw new PipelineError('Rows are kept by a column of the source, by its name.', step.id);
+      const c = mustBe(columns, step.filter.field, step.id, where);
+      let sql: string;
+      try { sql = filterCondition(step.filter, { brief: emptyBrief(), fields: Object.fromEntries(columns.map((x) => [x.name, info(x.type)])) }); } catch (e) { throw e instanceof FilterError ? new PipelineError(e.message, step.id) : e; }
+      return { query: rows.select(picks(columns)).where(verbatim(sql)), columns, says: `Keep some rows, by ${c.name}` };
+    }
+    case 'mapValues': {
+      const c = mustBe(columns, step.column, step.id, where);
+      if (c.type !== 'VARCHAR') throw new PipelineError(`Only text can be written another way, and "${c.name}" is ${c.type}. Read it as text first.`, step.id);
+      if (!step.map.length) throw new PipelineError('Say which value to write another way.', step.id);
+      if (new Set(step.map.map((m) => m.from)).size !== step.map.length) throw new PipelineError('The same value is written two ways.', step.id);
+      const value = step.map.reduceRight<ExprNode>((rest, m) => cond(eq(column(c.name), literal(m.from)), literal(m.to), rest), column(c.name));
+      return { query: rows.select(picks(columns, { [c.name]: value })), columns, says: `Write ${step.map.length === 1 ? 'a value' : `${step.map.length} values`} of ${c.name} another way` };
+    }
+    case 'dedupe': {
+      if (!step.key.length) throw new PipelineError('Say which columns name one row.', step.id);
+      for (const k of [...step.key, step.keepLatestBy]) mustBe(columns, k, step.id, where);
+      // Two rows of the same time: the other columns decide, so that it is the same row each time it runs.
+      const rest = columns.filter((x) => !step.key.includes(x.name) && x.name !== step.keepLatestBy).map((x) => column(x.name));
+      return {
+        query: rows.select(picks(columns)).qualify(eq(row_number().partitionby(...step.key.map((k) => column(k))).orderby(desc(column(step.keepLatestBy), false), ...rest), literal(1))),
+        columns, says: `Keep one row for each ${step.key.join(' and ')}, the latest by ${step.keepLatestBy}`,
+      };
+    }
+    case 'sql': {
+      const body = step.sql.trim().replace(/;\s*$/, ''), problem = changesByItself(body);
+      if (problem) throw new PipelineError(problem, step.id);
+      return { query: Query.with({ input: Query.from(table).select(picks(columns)) }).from(verbatim(`(\n${body}\n)`)).select(picks(columns)), columns, says: 'Run a query', typed: body };
+    }
+  }
+}
+
+/** The steps as statements, in order. Throws, naming the step, when a column isn't there or two sources don't fit together. */
+export function compilePipeline(p: Pipeline): Compiled {
+  if (p.compiler !== PIPELINE_COMPILER) throw new PipelineError('This was put together with another version of DataPier. Combine the sources again.');
+  if (!p.sources.length) throw new PipelineError('There is no source.');
+  const ids = p.sources.map((x) => x.id), stages: Stage[] = [], silver = new Map<string, { table: string; columns: GoldColumn[]; name: string }>();
+  if (new Set(ids).size !== ids.length) throw new PipelineError('Two sources have the same id.');
+  const steps = [...p.silver.flatMap((x) => x.steps), ...p.gold.steps].map((x) => x.id);
+  if (new Set(steps).size !== steps.length) throw new PipelineError('Two steps have the same id.');
+  if (new Set(p.silver.map((x) => x.source)).size !== p.silver.length) throw new PipelineError('A source is cleaned in two places.');
+  for (const x of p.silver) if (!ids.includes(x.source)) throw new PipelineError(`There is no source "${x.source}".`);
+
+  for (const src of p.sources) {
+    let table = sourceTable(src.id);
+    let columns: GoldColumn[] = src.columns.map((c) => ({ name: c.name, type: c.type, ...(c.personal ? { personal: true as const } : {}), from: [{ source: src.id, column: c.name }] }));
+    if (!columns.length) throw new PipelineError(`${src.name} has no columns.`);
+    const list = p.silver.find((x) => x.source === src.id)?.steps ?? [];
+    for (const [i, step] of list.entries()) {
+      const { query, columns: next, ...rest } = clean(step, table, columns, src.name), to = `${silverTable(src.id)}_${i + 1}`;
+      stages.push({ id: step.id, op: step.op, source: src.id, table: to, reads: [table], sql: String(query), columns: next, ...rest });
+      [table, columns] = [to, next];
+    }
+    silver.set(src.id, { table, columns, name: src.name });
+  }
+  const find = (id: string, step?: string) => silver.get(id) ?? (() => { throw new PipelineError(`There is no source "${id}".`, step); })();
+
+  const main = find(p.gold.from), used = new Set([p.gold.from]);
+  const once = (id: string, step: string) => { if (used.has(id)) throw new PipelineError(`${find(id, step).name} is used twice.`, step); used.add(id); };
+  let { table, columns } = main;
+  for (const [i, step] of p.gold.steps.entries()) {
+    const to = `gold_${i + 1}`, left = columns;
+    if (step.op === 'union') {
+      if (!step.with.length) throw new PipelineError('Say which sources to add the rows of.', step.id);
+      const parts = [{ table, columns, name: p.gold.steps.slice(0, i).length ? 'the rows so far' : main.name }, ...step.with.map((id) => { once(id, step.id); return find(id, step.id); })];
+      const names = [...new Set(parts.flatMap((x) => x.columns.map((c) => c.name)))];
+      if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw new PipelineError('The sources write the name of a column with other capitals. Rename it in one of them.', step.id);
+      const next = names.map((n): GoldColumn => {
+        const same = parts.flatMap((x) => x.columns.filter((c) => c.name === n)), type = same.reduce<string | null>((t, c) => t && commonType(t, c.type), same[0].type);
+        if (!type) throw new PipelineError(`"${n}" is ${[...new Set(same.map((c) => c.type))].join(' in one source and ')} in another. Read it as the same type in both first.`, step.id);
+        return { name: n, type, ...personal(same), from: origins(same) };
+      });
+      if (step.tag !== undefined && has(next, step.tag)) throw new PipelineError(`There is a column "${step.tag}" already.`, step.id);
+      const query = Query.unionAll(...parts.map((x, at) => Query.from(x.table).select({
+        ...Object.fromEntries(next.map((c) => { const own = x.columns.find((o) => o.name === c.name); return [c.name, !own ? cast(literal(null), c.type) : own.type === c.type ? column(c.name) : cast(column(c.name), c.type)]; })),
+        ...(step.tag !== undefined ? { [step.tag]: literal(at ? find(step.with[at - 1]).name : main.name) } : {}),
+      })));
+      columns = [...next, ...(step.tag !== undefined ? [{ name: step.tag, type: 'VARCHAR', from: [] }] : [])];
+      stages.push({
+        id: step.id, op: 'union', source: '', table: to, reads: parts.map((x) => x.table), sql: String(query), columns,
+        says: `Add the rows of ${step.with.map((id) => find(id).name).join(', ')}`, gaps: names.filter((n) => parts.some((x) => !x.columns.some((c) => c.name === n))),
+      });
+    } else {
+      once(step.to, step.id);
+      const right = find(step.to, step.id);
+      if (!step.on.length) throw new PipelineError(`Say which column finds a row in ${right.name}.`, step.id);
+      for (const on of step.on) {
+        const [a, b] = [mustBe(left, on.left, step.id, main.name), mustBe(right.columns, on.right, step.id, right.name)];
+        if (!commonType(a.type, b.type)) throw new PipelineError(`"${a.name}" is ${a.type} and "${b.name}" in ${right.name} is ${b.type}, so none would match. Read one of them as the other's type first.`, step.id);
+      }
+      const added = right.columns.filter((c) => !step.on.some((o) => o.right === c.name)), clash = added.filter((c) => has(left, c.name));
+      if (clash.length) throw new PipelineError(`Both have ${quoted(clash.map((c) => c.name))}. Rename or leave out ${clash.length === 1 ? 'it' : 'them'} in ${right.name} first.`, step.id);
+      if (!added.length) throw new PipelineError(`${right.name} has no other column to add.`, step.id);
+      // What was matched on is as personal as either side.
+      columns = [...left.map((c) => { const k = step.on.filter((o) => o.left === c.name).map((o) => right.columns.find((x) => x.name === o.right)!); return k.length ? { ...c, ...personal([c, ...k]), from: origins([c, ...k]) } : c; }), ...added];
+      const query = Query.from(join(from(table, 'l'), from(right.table, 'r'), { type: 'LEFT', on: and(...step.on.map((o) => eq(column(o.left, 'l'), column(o.right, 'r')))) }))
+        .select(Object.fromEntries([...left.map((c) => [c.name, column(c.name, 'l')]), ...added.map((c) => [c.name, column(c.name, 'r')])]));
+      stages.push({
+        id: step.id, op: 'lookup', source: '', table: to, reads: [table, right.table], sql: String(query), columns,
+        says: `Look up ${quoted(added.map((c) => c.name)).replaceAll('"', '')} in ${right.name}`, lookup: { left: table, right: right.table, on: step.on, expect: step.expect },
+      });
+    }
+    table = to;
+  }
+
+  // What Gold says its columns are has to be what the steps give, or a personal column could lose its mark.
+  const wanted = p.gold.columns.length ? p.gold.columns.map((c) => {
+    const is = columns.find((x) => x.name === c.name);
+    if (!is || is.type !== c.type || madeOf(is) !== madeOf(c) || (is.personal && !c.personal)) throw new PipelineError(`"${c.name}" isn't what the steps make of it. Combine the sources again.`);
+    return c;
+  }) : columns;
+  if (new Set(wanted.map((c) => c.name)).size !== wanted.length) throw new PipelineError('Two columns have the same name.');
+  for (const g of p.gold.grain) if (!wanted.some((c) => c.name === g)) throw new PipelineError(`There is no column "${g}" to name a row by.`);
+  return { stages, table, sql: String(Query.from(table).select(picks(wanted))), columns: wanted };
+}
+
+/** The pipeline with the columns its steps give written into it. */
+export const withColumns = (p: Pipeline): Pipeline => { const bare = { ...p, gold: { ...p.gold, columns: [] } }; return { ...bare, gold: { ...bare.gold, columns: compilePipeline(bare).columns } }; };
+
+// ---------- What to count ----------
+
+const number = (sql: unknown, as: string) => ({ [as]: sql }) as Record<string, never>;
+const counted = verbatim('count(*)');
+/** One row, `n`: how many rows it has. */
+export const rowsSql = (table: string) => String(Query.from(table).select(number(counted, 'n')));
+/** One row: how many keys are there more than once, and how many rows more than one for each they have. Rows without a key match nothing, so they don't count. */
+export function repeatsSql(table: string, keys: readonly string[]): string {
+  const groups = Query.from(table).select({ n: counted }).where(...keys.map((k) => isNotNull(column(k)))).groupby(...keys.map((k) => column(k))).having(verbatim('count(*) > 1'));
+  return String(Query.from(groups).select({ keys: counted, extra: verbatim('coalesce(sum("n") - count(*), 0)') } as never));
+}
+/** One row, `n`: how many rows on the left find nothing. */
+export const unmatchedSql = ({ left, right, on }: NonNullable<Stage['lookup']>) => String(
+  Query.from({ l: Query.from(left).select(Object.fromEntries(on.map((o, i) => [`k${i}`, column(o.left)]))) }).select(number(counted, 'n'))
+    .where(verbatim(`NOT EXISTS (${Query.from({ r: Query.from(right).select(Object.fromEntries(on.map((o, i) => [`j${i}`, column(o.right)]))) }).select(number(literal(1), 'x')).where(...on.map((_, i) => eq(column(`k${i}`, 'l'), column(`j${i}`, 'r'))))})`)));
+/** One row, `n`: how many values don't convert, and would be lost. */
+export const lostSql = (table: string, { column: c, to }: NonNullable<Stage['cast']>) => String(Query.from(table).select(number(counted, 'n')).where(isNotNull(column(c)), isNull(tryCast(column(c), to))));
+
+/** What a step did, in counts. Never a value from the data. */
+export interface StepReport {
+  id: string; op: Stage['op']; source: string; says: string; rowsIn: number; rowsOut: number;
+  /** Lookup: keys that are there more than once in the table looked up, and the rows they would add. */
+  repeated?: number; extra?: number;
+  /** Lookup: rows that found nothing. Their new columns are empty. */
+  unmatched?: number;
+  /** Cast: values that didn't convert, and are empty now. */
+  lost?: number;
+  /** Union: columns that not every source has. */
+  gaps?: string[];
+}
+export interface BuildReport { sources: { id: string; name: string; rows: number }[]; steps: StepReport[]; rows: number }
+
+const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+/** What is worth a look about a step, or null. */
+export function stepWarning(r: StepReport): string | null {
+  if (r.repeated) return `${count(r.repeated, 'key is', 'keys are')} there more than once, which would add ${count(r.extra ?? 0, 'row')}`;
+  if (r.unmatched) return `${count(r.unmatched, 'row')} found no match`;
+  if (r.lost) return `${count(r.lost, 'value')} didn't convert, and ${r.lost === 1 ? 'is' : 'are'} empty now`;
+  if (r.gaps?.length) return `Not every source has ${quoted(r.gaps).replaceAll('"', '')}`;
+  return null;
+}
+
+/** Said of a source of which only the first rows are here: a sum over it, or a match in it, would be wrong without a sign of it. */
+export const truncated = (src: Pick<Source, 'name' | 'pulled'>, rows: number) => (src.pulled.totalRows && src.pulled.totalRows > rows
+  ? `Only the first ${rows.toLocaleString('en-US')} of ${src.pulled.totalRows.toLocaleString('en-US')} rows of ${src.name} are here, so it can't be combined: rows would be missing without a sign of it. Load all of it, or a smaller part on purpose.` : null);
+
+/** A name for what several sources make. */
+export const goldName = (names: readonly string[]) => (names.length > 1 ? `${names[0]} + ${names.length - 1} more` : names[0] ?? '');
