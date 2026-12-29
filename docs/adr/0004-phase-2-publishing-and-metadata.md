@@ -19,7 +19,8 @@ Until now DataPier uploaded data only for a share link and had no accounts for a
 ### Storage
 
 1. **`MetadataStore` holds metadata only.** Chart and question specs, layout, styling, takeaways, definitions, roles, versions, reviews and audit events. A strict schema lists each field allowed in; an unknown one is refused. The local autosave blob (`src/app/autosave.ts`) is never sent.
-2. **`SnapshotStore` holds the data,** as compressed files in private Supabase Storage, each named by the SHA-256 of the exact bytes stored. A reader's browser checks the hash after downloading.
+   _Extended by [ADR 0005](./0005-several-sources-and-a-datasets-registry.md): it also lists a workspace's datasets, still without rows._
+2. **`SnapshotStore` holds the data,** _and since [ADR 0005](./0005-several-sources-and-a-datasets-registry.md) raw and cleaned source files, which no Viewer can open,_ as compressed files in private Supabase Storage, each named by the SHA-256 of the exact bytes stored. A reader's browser checks the hash after downloading.
 3. **Both are interfaces in `src/core`,** with a Supabase version and an in-memory one for tests.
 4. **ClickHouse stays live in Explore,** and Promote copies the chosen columns into a snapshot.
 5. **A published Version never changes.** New data or an edit makes the next one.
