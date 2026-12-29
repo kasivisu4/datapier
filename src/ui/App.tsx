@@ -22,10 +22,6 @@ import { LeaveDemoDialog } from './LeaveDemo';
 import { HistoryDrawer } from './Chat';
 import { CommandBar } from './CommandBar';
 import { Dashboard } from './Dashboard';
-import { PrivacyPanel, SchemaPanel } from './Panels';
-import { ReviewPanel } from './Review';
-import { SpecPanel } from './SpecPanel';
-import { SqlExplorer } from './SqlExplorer';
 import { Settings } from './Settings';
 import { SettingsPage } from './SettingsPage';
 import { ConnectionDialog } from './Connection';
@@ -39,9 +35,10 @@ import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
-import { DatasetsPanel } from './Datasets';
-import { SourcesDialog } from './Sources';
-import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
+import { SourcesDrawer } from './Sources';
+import { BuildHome } from './BuildHome';
+import { BuildWorkspace } from './BuildWorkspace';
+import { MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
 import { startDiscussion } from '../app/discussion';
 import { DiscussionDrawer } from './Discussion';
@@ -82,7 +79,6 @@ function Inside() {
   const phase = useApp((s) => s.phase);
   const choosing = useApp((s) => s.choosing);
   const workspace = useApp((s) => s.workspace);
-  const panel = useApp((s) => s.panel);
   const settings = useApp((s) => s.settings);
   const [dock, setDock] = useState<HTMLElement | null>(null);
   /** Where Explore puts its trust and its ⋯ menu: on the workspace's own line. */
@@ -97,7 +93,7 @@ function Inside() {
   /** Focus mode puts the menus away, but never while choosing data. */
   const hidden = focus && !picking;
   /** Brief: the dashboard as a page to read, with questions and answers beside it. */
-  const reading = workspace === 'brief';
+  const reading = workspace === 'brief', building = workspace === 'build';
 
   useEffect(startDiscussion, []);
   // Before the link below opens anything, which may rewrite the address.
@@ -150,6 +146,11 @@ function Inside() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const shared = openedShare && !focus && (
+    <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
+      <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
+    </div>
+  ), training = built && !focus && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>;
   return (
     <div className="flex h-full flex-col">
         <div className="flex min-h-0 flex-1">
@@ -159,8 +160,8 @@ function Inside() {
             {!hidden && (picking || loading || settings) && (
               <div className="flex h-11 shrink-0 items-center gap-2 px-4 sm:hidden">
                 <MenuButton onMenu={() => setMenu(true)} />
-                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : 'Explore'}</span>
-                {picking && !reading && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
+                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : building && phase === 'empty' ? 'Build' : 'Explore'}</span>
+                {picking && !reading && !building && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
               </div>
             )}
             {hidden && (
@@ -171,37 +172,25 @@ function Inside() {
             {settings && !loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Settings"><SettingsPage at={settings} /></ErrorBoundary></main>
             ) : picking ? (
-              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : <><ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary><ErrorBoundary label="Your data"><Start /></ErrorBoundary></>}</main>
+              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : phase === 'empty' && building ? <ErrorBoundary label="Build"><BuildHome /></ErrorBoundary> : <><ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary><ErrorBoundary label="Your data"><Start /></ErrorBoundary></>}</main>
             ) : loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
             ) : (
               <div className="flex min-h-0 flex-1">
                 {!focus && definitions && workspace === 'explore' && <DefinitionsAside onClose={() => setDefinitions(false)} />}
                 <main className={cx('relative flex min-h-0 min-w-0 flex-1 flex-col', reading && 'bg-reading')}>
-                  {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
-                  {!focus && <ErrorBoundary label="Data Product"><ProductBar /></ErrorBoundary>}
-                  {workspace === 'explore' && !focus && own && <ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary>}
-                  {openedShare && !focus && (
-                    <div className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs text-ink-2">
-                      <b className="font-medium text-ink">{openedShare}</b> was shared with you. Explore it freely: what you change stays on your screen.
-                    </div>
-                  )}
-                  {built && !focus && <ErrorBoundary label="Training"><TrainingStrip /></ErrorBoundary>}
-                  {reading ? <ErrorBoundary label="Brief"><Brief /></ErrorBoundary> : (
-                    <div className={cx('min-h-0 flex-1 overflow-y-auto', panel === 'dashboard' ? cx('px-6 max-sm:px-4', guest && !focus ? 'pt-4' : 'pt-1', built && 'pb-40') : 'px-6 pb-10 pt-1 max-sm:px-4')}>
-                      {workspace === 'build' && <BuildTabs />}
-                      <ErrorBoundary key={panel} label="This panel">
-                        {panel === 'summary' && <ReviewPanel />}
-                        {panel === 'dashboard' && <Dashboard dock={dock} status={status} more={more} onDefinitions={() => setDefinitions(!definitions)} />}
-                        {panel === 'datasets' && <DatasetsPanel />}
-                        {panel === 'sql' && <SqlExplorer />}
-                        {panel === 'spec' && <SpecPanel />}
-                        {panel === 'profile' && <SchemaPanel />}
-                        {panel === 'privacy' && <PrivacyPanel />}
-                      </ErrorBoundary>
-                    </div>
-                  )}
-                  {built && panel === 'dashboard' && !reading && <ErrorBoundary label="Model setup"><SetupCard /></ErrorBoundary>}
+                  {building ? <BuildWorkspace onMenu={() => setMenu(true)}>{shared}{training}</BuildWorkspace> : <>
+                    {!hidden && <WorkspaceLine onMenu={() => setMenu(true)} status={setStatus} more={setMore} />}
+                    {!focus && <ErrorBoundary label="Data Product"><ProductBar /></ErrorBoundary>}
+                    {workspace === 'explore' && !focus && own && <ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary>}
+                    {shared}{training}
+                    {reading ? <ErrorBoundary label="Brief"><Brief /></ErrorBoundary> : (
+                      <div className={cx('min-h-0 flex-1 overflow-y-auto px-6 max-sm:px-4', guest && !focus ? 'pt-4' : 'pt-1', built && 'pb-40')}>
+                        <ErrorBoundary label="This panel"><Dashboard dock={dock} status={status} more={more} onDefinitions={() => setDefinitions(!definitions)} /></ErrorBoundary>
+                      </div>
+                    )}
+                    {built && !reading && <ErrorBoundary label="Model setup"><SetupCard /></ErrorBoundary>}
+                  </>}
                   {built && !reading && <ErrorBoundary label="Prompt"><CommandBar /></ErrorBoundary>}
                 </main>
                 {/* A chart's options go here, beside the page that scrolls (ChartInspector). */}
@@ -211,12 +200,12 @@ function Inside() {
               </div>
             )}
           </div>
+          <ErrorBoundary label="Data sources"><SourcesDrawer /></ErrorBoundary>
         </div>
       <ErrorBoundary label="Logs"><LogsDrawer /></ErrorBoundary>
       <Settings />
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
-      <ErrorBoundary label="Data sources"><SourcesDialog /></ErrorBoundary>
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
       <ErrorBoundary label="Refresh"><RefreshDialog /></ErrorBoundary>
       <LeaveDemoDialog />

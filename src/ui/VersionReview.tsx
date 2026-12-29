@@ -41,7 +41,7 @@ import { Problem, useAct } from './Welcome';
  * They see the note in [[Explore]], over their own dashboard, and have two ways to fix it. Both keep the same Data Product:
  *
  * - **Fix the dashboard or the data, then [[Promote again…]]** What they tick takes the place of the draft, its data too. If someone else changed the draft meanwhile, it isn't overwritten.
- * - **[[Open the draft]]** to change only its charts, words and definitions, and [[Save changes]].
+ * - **[[Open the draft]]** to change its charts, words and definitions, and [[Save changes]]. [[Edit its data here]] opens its sources too: add a cleaning step, replace a file, or leave a column out.
  *
  * Then they submit it again. Checks of what changed have to be made again, and the note stays with the draft.
  */
@@ -221,7 +221,7 @@ export function RequestChangesDialog({ draft, onClose }: { draft: DraftVersion; 
       <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
       <Button variant="primary" disabled={busy || !note.trim()} onClick={() => void act(() => run('product.requestChanges', { note })).then((ok) => ok && onClose())}>{busy ? 'Sending it back…' : 'Send it back'}</Button>
     </>}>
-      <p className="mt-2 text-[13px] text-ink-2">The draft goes back to {draft.author.name} in Explore, with your note. They can change it there, or promote it again with corrected data, and submit it again.</p>
+      <p className="mt-2 text-[13px] text-ink-2">The draft goes back to {draft.author.name}, with your note. They can change its charts, its words and its data right in the draft, or promote it again, and submit it again.</p>
       <Note label="What should change?" value={note} onChange={setNote} placeholder="Which chart, column or definition, and what is wrong with it. Read by who made the draft, and the Engineers" />
       {error && <Problem>{error}</Problem>}
     </Dialog>

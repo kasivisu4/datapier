@@ -9,6 +9,7 @@ import { emptyLayout, isBlock, resolveTiles, type BlockSource, type LayoutOp, ty
 import { fitScales, type ChartPatch, type ChartSpec } from '../core/chartSpec';
 import { semanticTypes, type FieldInfo } from '../core/semantic';
 import type { ChartShape } from '../core/chartShape';
+import { columnLabel } from '../core/filterPresets';
 import { andWhere, checkFilter, filterColumn, filterSays, filterHash, filterWhere, readsAround, scopeSql, type Filter } from '../core/filter';
 import { specOf } from '../spec/buildSpec';
 import { drillWhere, endsZoom, zoomsOf } from '../core/drill';
@@ -32,7 +33,7 @@ import { discover, listModels, loadSettings, saveSettings, type LlmSettings } fr
 import { plainProblem } from '../llm/problems';
 import { draftBriefWithModel, planAnswer, type AnswerPlan } from '../llm/skills';
 import { briefFrom, readShare, withNewScales, type SharedColumn } from '../core/share';
-import { layoutOfMetadata, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
+import { layoutOfMetadata, type LeftOutColumn, type MetaQuestion, type Origin, type Pulled } from '../core/metadata';
 import type { DraftVersion, PublishedVersion } from '../core/stores';
 import { madeBy as compilerFor } from '../spec/versions';
 import { logEvent } from './log';
@@ -213,12 +214,17 @@ export interface State extends Place {
   sources: OpenSource[];
   /** How the open data was made of them, and what was counted. Null while it is the first of them as it was read. */
   combined: { pipeline: Pipeline; report: BuildReport } | null;
+  /** The data of the open draft is being put right in place (app/repair.ts): its sources are open, as someone's own would be. */
+  repair: Repair | null;
   promoteOpen: boolean;
   /** The Data Product the Promote dialog starts on: one whose draft was sent back. */
   promoteTo: string | null;
   /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
   liveSql: string;
 }
+
+/** `from`: where its sources were had. `leftOut`: columns that stay out of the Data Product. `gone`: ones that were left out before, whose values aren't here. `landed`: the rows on screen are other ones than the draft's file has. */
+export interface Repair { from: 'sources' | 'file' | 'draft'; leftOut: string[]; gone: LeftOutColumn[]; landed: boolean }
 
 /** A draft, or a published version, open in place of the person's own data. */
 export type OpenProduct = { title: string } & ({ kind: 'draft'; at: DraftVersion } | { kind: 'published'; at: PublishedVersion });
@@ -227,7 +233,7 @@ export type OpenProduct = { title: string } & ({ kind: 'draft'; at: DraftVersion
 export const isGuest = (s: Pick<State, 'openedShare' | 'product'>) => !!s.openedShare || !!s.product;
 
 /** What was open beside it, or it was made of, is gone when other data takes its place. */
-const ONE_SOURCE: Pick<State, 'sources' | 'combined'> = { sources: [], combined: null };
+const ONE_SOURCE: Pick<State, 'sources' | 'combined' | 'repair'> = { sources: [], combined: null, repair: null };
 const NOTHING_SELECTED: Pick<State, 'selectedTile' | 'selectedPart' | 'inspecting'> = { selectedTile: null, selectedPart: null, inspecting: false };
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -380,11 +386,11 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
     const personal = new Set(made?.personal);
     const profile = { ...counted, ...(total && total > counted.rows ? { totalRows: total } : {}), ...(personal.size ? { columns: counted.columns.map((c) => (personal.has(c.name) ? { ...c, personal: true as const } : c)) } : {}) };
     const sameShape = prev && !product && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName, openedShare: null, product: null, reviewed: [], choosing: false, pulled: { ...from, at: made?.at ?? new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) }, ...ONE_SOURCE, ...made?.sources });
+    set({ profile, fileName, openedShare: null, ...(made?.sources.repair ? {} : { product: null, reviewed: [] }), choosing: false, pulled: { ...from, at: made?.at ?? new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) }, ...ONE_SOURCE, ...made?.sources });
     if (!made && !isLive()) await dropSources().catch(() => {});
-    if (await restoreInto?.(profile)) return;
+    if (!made?.sources.repair && await restoreInto?.(profile)) return;
 
-    if (sameShape && brief().order.length) {
+    if ((sameShape || made?.sources.repair) && brief().order.length) {
       // New version of the same data: keep the Brief, recheck what was confirmed.
       dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
       note(`${made?.said ?? 'Loaded a new version of the data'} (${rowsLoaded(profile)}). Fields you confirmed are marked for rechecking.`);
@@ -393,7 +399,7 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
       return;
     }
 
-    await startBrief(profile, packId);
+    await startBrief(profile, packId, made && !product ? { brief: brief(), filters: get().history.present.layout.filters } : undefined);
   } catch (e) {
     // A Loaded dataset is still in the browser's tables when a Live one fails to open, so it comes back. A Live one
     // that was open is gone: its views were the next one's.
@@ -407,7 +413,7 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
 }
 
 /** Data made of sources that are open: what is known of it besides its rows. */
-interface Made { sources: Pick<State, 'sources' | 'combined'>; /** The columns that may say who someone is. */ personal: string[]; /** When the oldest of its rows were read. */ at: string; said: string }
+interface Made { /** With `repair`, the open draft stays open over its new rows. */ sources: Pick<State, 'sources' | 'combined'> & Partial<Pick<State, 'repair'>>; /** The columns that may say who someone is. */ personal: string[]; /** When the oldest of its rows were read. */ at: string; said: string }
 /** Puts what the sources make, or one of them, in place of what the charts read. The dashboard stays when every column it had is still there. */
 export const loadMade = (name: string, progress: string, from: From, read: () => Promise<void>, made: Made, totalRows?: number) => loadWith(name, progress, from, async () => { await read(); return []; }, totalRows, undefined, made);
 
@@ -435,6 +441,15 @@ export async function resume(fileName: string, profile: DatasetProfile, saved: S
 export const rowsLoaded = (p: Pick<DatasetProfile, 'rows' | 'totalRows'>) =>
   p.totalRows ? `the first ${p.rows.toLocaleString('en-US')} of ${p.totalRows.toLocaleString('en-US')} rows` : `${p.rows.toLocaleString('en-US')} rows`;
 
+/** The parts of the Hugging Face dataset a link leads to, or null for any other link. `ask`: there is a choice to make, with several parts and none named, or more rows than load at once. */
+export async function partsBehind(text: string, part?: string): Promise<{ choice: DatasetChoice; ask: boolean } | null> {
+  const dataset = datasetOf(text);
+  if (!dataset) return null;
+  const parts = await readParts(dataset.repo, (url, init) => fetch(url, init)), choice = { repo: dataset.repo, parts, part: chosenPart(parts, { ...dataset, part }).id };
+  const several = !part && !dataset.config && !dataset.split && parts.length > 1;
+  return { choice, ask: several || (parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP };
+}
+
 /**
  * Load the data behind a link a person pasted. Only the website that holds it is contacted. A Hugging Face dataset
  * page with several parts waits for the person to pick one, unless `part` says which or `pick` is false.
@@ -445,18 +460,14 @@ export async function loadLink(text: string, opts: { part?: string; pick?: boole
   const failed = (e: unknown) => set({ phase: prev ? 'ready' : 'empty', error: e instanceof Error ? e.message : String(e) });
   const dataset = datasetOf(text);
   if (dataset) {
-    let choice: DatasetChoice;
+    let choice: DatasetChoice, ask: boolean;
     try {
       set({ progress: `Finding the parts of ${dataset.repo} on Hugging Face…` });
-      const parts = await readParts(dataset.repo, (url, init) => fetch(url, init));
-      choice = { repo: dataset.repo, parts, part: chosenPart(parts, { ...dataset, part: opts.part }).id };
+      ({ choice, ask } = (await partsBehind(text, opts.part))!);
     } catch (e) {
       return failed(e);
     }
-    // Ask which part when there's a choice to make: several parts and none named, or more rows than load at once.
-    const several = !opts.part && !dataset.config && !dataset.split && choice.parts.length > 1;
-    const large = (choice.parts.find((p) => p.id === choice.part)?.rows ?? 0) > DEFAULT_ROW_CAP;
-    if (opts.pick !== false && (several || large)) return set({ phase: prev ? 'ready' : 'empty', choosing: !!prev, datasetChoice: choice });
+    if (opts.pick !== false && ask) return set({ phase: prev ? 'ready' : 'empty', choosing: !!prev, datasetChoice: choice });
     return openDatasetPart(choice);
   }
   let file: File;
@@ -588,7 +599,7 @@ let drafts = 0;
  * role, and the charts wait for it; the column-name rules draft it only when no model is connected or the model
  * fails. What takes longer comes after, beside the charts: how much each question matters.
  */
-async function startBrief(profile: DatasetProfile, packId?: string) {
+async function startBrief(profile: DatasetProfile, packId?: string, was?: { brief: BriefDoc; filters?: Filter[] }) {
   const mine = ++drafts;
   const chosen = packId ? packById(packId) : pickPack(profile);
   set({ packId: chosen.id, progress: 'Choosing charts…', built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, ...NOTHING_SELECTED, highlights: {}, overalls: {} });
@@ -600,6 +611,9 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   set({ history: { present: { brief: reduceBrief(emptyBrief(), { type: 'draft', fields }), layout: emptyLayout() }, past: [] }, views: { shown: '', tiles: {} } });
   logDraft(byModel ? 'Model' : 'Rule', fields);
   await applyBrief(true);
+  // The same rows made another way: what they were narrowed to still holds, for every column that is still there.
+  const kept = was?.filters && keptFilters(was.filters, was.brief);
+  if (kept?.length) set((s) => ({ history: { ...s.history, present: { ...s.history.present, layout: { ...s.history.present.layout, filters: kept } } } }));
   const example = chosen.sqlExamples(brief())[0];
   set({ sqlText: example?.sql ?? `SELECT *\nFROM ${quoteIdent(chosen.viewName)}\nLIMIT 20` });
   // New data opens on its dashboard, or in Brief for someone who was there.
@@ -610,6 +624,21 @@ async function startBrief(profile: DatasetProfile, packId?: string) {
   await built;
   if (mine === drafts) await computeImpacts();
 }
+
+/** Filters set over another Brief, as they are written over this one. One whose column is gone, or that no longer fits it, is left out. */
+function keptFilters(filters: readonly Filter[], was: BriefDoc): Filter[] {
+  const now = brief(), as = filters.flatMap((f): Filter[] => {
+    try {
+      const column = filterColumn(f, was), b = 'role' in f ? now.fields[f.role] : undefined;
+      if ('field' in f || b?.value === column) return [f];
+      const { role: _, ...rest } = f;
+      return [{ ...rest, field: column }];
+    } catch { return []; }
+  });
+  return usableFilters(as).fit;
+}
+/** What the dashboard is filtered by now: the columns, by the names people say. */
+export const filteredBy = (): { column: string; label: string }[] => usableFilters(get().history.present.layout.filters).fit.map((f) => { const column = filterColumn(f, brief()); return { column, label: columnLabel(brief(), column) }; });
 
 const logDraft = (source: 'Rule' | 'Model', fields: BriefField[]) => logEvent({
   kind: 'brief', source, status: 'ok',
@@ -794,6 +823,12 @@ export async function applyDoc(doc: Doc) {
   set({ history: { present: doc, past: [...now.past, now.present].slice(-50) } });
   if (briefChanged) await refresh();
   else await relayout();
+}
+
+/** Puts back what someone changed in the open draft. Undo goes back to the draft as it is stored. */
+export async function bringBack(doc: Doc, reviewed: MetaQuestion[]) {
+  set({ reviewed });
+  if (JSON.stringify(doc) !== JSON.stringify(get().history.present)) await applyDoc(doc);
 }
 
 export const dispatch = (action: BriefAction) => commit([{ on: 'brief', action }]);

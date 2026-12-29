@@ -3,7 +3,7 @@
 // the page still shows. Pure: no DOM.
 
 /** What a column's filter becomes; null takes it off. */
-export type FilterChange = { keep?: string[]; min?: string; max?: string; contains?: string } | null;
+export type FilterChange = { keep?: string[]; min?: string; max?: string; contains?: string; missing?: 'drop' | 'only' } | null;
 
 export function filterTurns(apply: (column: string, to: FilterChange) => Promise<unknown>) {
   const wanted = new Map<string, { to: FilterChange }>();

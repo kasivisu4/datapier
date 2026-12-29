@@ -11,6 +11,7 @@ import type { ColumnProfile } from '../core/types';
 import { run } from '../tools';
 import { Dialog } from './Dialog';
 import { field, fieldLabel } from './startStyle';
+import { Fold } from './Fold';
 import { Button } from './primitives';
 import { Problem, useAct } from './Welcome';
 
@@ -30,13 +31,10 @@ export function SharedMeasures() {
   const [open, setOpen] = useState<SharedMeasure | 'new' | null>(null), [removing, setRemoving] = useState<SharedMeasure | null>(null), { busy, error, act } = useAct();
   useEffect(() => { void loadMeasures(); }, [workspace]);
   if (!workspace && !used?.length) return null;
-  const may = iMay('measure.manage'), here = used ?? [], gone = here.filter((u) => !list.some((m) => m.id === u.id));
+  const may = iMay('measure.manage'), here = used ?? [], gone = here.filter((u) => !list.some((m) => m.id === u.id)), behind = here.filter((u) => { const m = list.find((x) => x.id === u.id); return !!m && isBehind(u, m); }).length;
   return (
-    <section aria-label="Shared measures" className="card px-4 py-3.5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[13px] font-semibold">Shared measures</h2>
-        {may && <Button size="sm" onClick={() => setOpen('new')}>Define a measure</Button>}
-      </div>
+    <Fold label="Shared measures" tone={problem ? 'bad' : behind ? 'warn' : undefined} says={problem ? "Couldn't be read" : behind ? `${behind} changed since` : !list.length && !here.length ? 'None yet' : `${here.length} used here${list.length ? ` · ${list.length} on the list` : ''}`} at={!!behind || !!problem}>
+      {may && <div className="mb-3"><Button size="sm" onClick={() => setOpen('new')}>Define a measure</Button></div>}
       {!list.length && !gone.length && <p className="text-[12px] text-muted">{may ? 'None yet. Define a number once, and use it in every Data Product.' : 'None yet. An Engineer of your workspace can define one.'}</p>}
       <ul className="[&>li:first-child]:border-t-0 [&>li:first-child]:pt-0">
         {list.map((m) => {
@@ -68,7 +66,7 @@ export function SharedMeasures() {
       {(error || problem) && <Problem>{error || problem}</Problem>}
       {open && <MeasureDialog key={open === 'new' ? 'new' : open.id} was={open === 'new' ? undefined : open} onClose={() => setOpen(null)} />}
       {removing && <RemoveDialog id={removing.id} onClose={() => setRemoving(null)} />}
-    </section>
+    </Fold>
   );
 }
 

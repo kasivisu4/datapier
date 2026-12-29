@@ -2,14 +2,14 @@
 // sending back, promoting again, publishing and deleting it. Data leaves this browser only in `promoteNow`, and only the columns someone ticked.
 import { create } from 'zustand';
 import { DEFAULT_COPY_ROWS } from '../core/clickhouse';
-import { MetadataError, toMetadata, type LeftOut, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
+import { MetadataError, toMetadata, type LeftOut, type MetaDataset, type Origin, type ProductMetadata, type Pulled } from '../core/metadata';
 import { quoteIdent, SILVER_VIEW } from '../core/pack';
-import { productIdIn, productLink } from '../core/share';
+import { productIdIn, productLink, sharedColumns } from '../core/share';
 import { isAssumed } from '../core/brief';
 import { isBlock, type Tile } from '../core/layout';
 import { mayIdentify } from '../core/personal';
 import { makeReview, type Submission } from '../core/reviewArtifact';
-import { isReturned, isReworked, StoreError, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type PublishedVersion, type ReviewItem } from '../core/stores';
+import { isReturned, isReworked, StoreError, type DraftAt, type DraftVersion, type ListedConnection, type ProductContent, type ProductLine, type PublishedVersion, type ReviewItem } from '../core/stores';
 import { needsLine } from '../core/takeaway';
 import { cleanedRows, isLive, missingIn, query, writeSnapshot } from '../engine/duckdb';
 import { definitionState, findFlags, flagKey, flagsOf, MAX_FLAGS, missingUp, sameFinding, stillConfirmed, type DefinitionState, type Steps } from '../core/flags';
@@ -20,7 +20,9 @@ import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { brokenBy, contractOf } from './contracts';
 import { iMay, useAccount, useWorkspace } from './person';
-import { describeDraft, factsNow } from './sources';
+import { dropKept, findKept, forgetDraft, keepDraft } from './draftAutosave';
+import { leftOutNow } from './repair';
+import { describeDraft, factsNow, useSources } from './sources';
 import { addChat, canDraw, compileContext, isGuest, newId, note, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
@@ -163,6 +165,7 @@ const titleIn = (m: ProductMetadata) => m.layout.header?.title || m.datasets[0].
 async function openIt(title: string, get: () => Promise<OpenProduct>, place?: (p: OpenProduct) => WorkspaceId | undefined) {
   const workspace = here(), before = useApp.getState().product;
   await saveNow(); // What is open now is the person's own work.
+  await keepDraft(); // Or their changes to another draft.
   await openProduct(title, async () => {
     const product = await get();
     return { product, go: place?.(product), data: await stores().snapshots.open(product.kind === 'published' ? product.at.workspaceId : workspace, product.at.snapshots[0].sha256) };
@@ -172,6 +175,8 @@ async function openIt(title: string, get: () => Promise<OpenProduct>, place?: (p
   if (!s.product && s.phase === 'empty') { const { error } = s; await backToMyWork(); useApp.setState({ error }); }
   const open = useApp.getState();
   if (!open.product || open.product === before) throw new Error(open.error ?? 'It couldn\'t be opened. The conversation says why.');
+  hasChanges(); // What it is compared with: the draft as it is stored, before what was kept of it comes back.
+  await findKept();
 }
 const nameOf = (id: string) => useProducts.getState().lines.find((l) => l.id === id)?.title ?? 'the Data Product';
 
@@ -226,17 +231,24 @@ useApp.subscribe?.((s, was) => {
 
 export const draftNow = () => { const { product } = useApp.getState(); if (product?.kind !== 'draft') throw new Error('Open a draft first.'); return product.at; };
 
-/** The draft as it is on screen. The data and its columns stay the ones it was made with. */
-export function contentNow(s: Pick<State, 'product' | 'history' | 'reviewed'> = useApp.getState()): { metadata: ProductMetadata; leftOut: LeftOut[] } | null {
+/** The data on screen, once it was put right: its columns as they are now, with the marks of the ones that may say who someone is. */
+function newRows(was: MetaDataset): MetaDataset {
+  const { profile, combined, pulled } = useApp.getState(), marked = new Set(combined?.pipeline.gold.columns.filter((c) => c.personal).map((c) => c.name));
+  return { ...was, columns: sharedColumns(profile!.columns).map((c, i) => ({ ...c, ...(marked.has(c.name) || mayIdentify(profile!.columns[i]) ? { personal: true as const } : {}) })), ...(pulled ? pulledOf({ pulled }) : {}) };
+}
+type OnScreen = Pick<State, 'product' | 'history' | 'reviewed'> & Partial<Pick<State, 'repair'>>;
+/** The draft as it is on screen. The data and its columns stay the ones it was made with, unless they were put right in it. */
+export function contentNow(s: OnScreen = useApp.getState()): { metadata: ProductMetadata; leftOut: LeftOut[] } | null {
   if (s.product?.kind !== 'draft') return null;
   const { metadata: m } = s.product.at;
-  return toMetadata({ made: m.made, dataset: m.datasets[0], doc: s.history.present, tiles: tiles(), questions: s.reviewed });
+  return toMetadata({ made: m.made, dataset: s.repair?.landed ? newRows(m.datasets[0]) : m.datasets[0], doc: s.history.present, tiles: tiles(), questions: s.reviewed });
 }
 /** What saving the open draft unchanged would write: opening it fills in what an older draft leaves out. */
 let saved: { of: unknown; text: string } | null = null;
 /** Whether the draft on screen differs from the one saved. Asked first as it opens. */
-export function hasChanges(s: Pick<State, 'product' | 'history' | 'reviewed'> = useApp.getState()): boolean {
+export function hasChanges(s: OnScreen = useApp.getState()): boolean {
   if (s.product?.kind !== 'draft') return false;
+  if (s.repair?.landed) return true;
   const { at } = s.product;
   // Asked by every part of the review on every change of the state.
   if (looked && looked.at === at && looked.doc === s.history.present && looked.reviewed === s.reviewed && saved?.of === at && looked.saved === saved.text) return looked.differs;
@@ -245,7 +257,7 @@ export function hasChanges(s: Pick<State, 'product' | 'history' | 'reviewed'> = 
   return differs;
 }
 let looked: { at: unknown; doc: unknown; reviewed: unknown; saved?: string; differs: boolean } | null = null;
-function compared(s: Pick<State, 'product' | 'history' | 'reviewed'>, at: unknown): boolean {
+function compared(s: OnScreen, at: unknown): boolean {
   try {
     const text = JSON.stringify(contentNow(s)!.metadata);
     if (saved?.of !== at) saved = { of: at, text };
@@ -260,10 +272,36 @@ function refreshed(at: DraftVersion) {
 }
 
 export async function saveDraft() {
+  if (useApp.getState().repair?.landed) return saveRows();
   const at = draftNow(), { metadata, leftOut } = contentNow()!;
   await stores().metadata.saveDraft(asked(), at, { metadata, snapshots: at.snapshots });
   saved = { of: at, text: JSON.stringify(metadata) };
   refreshed(await stores().metadata.getDraft(at.productId));
+  await loadProducts();
+  return { leftOut };
+}
+
+/** The same with other rows: they are uploaded as a new file, and what an engineer checked of what changed has to be checked again. */
+async function saveRows() {
+  const workspace = here(), at = draftNow(), s = useApp.getState(), { metadata, leftOut } = contentNow(s)!, doc = s.history.present, { metadata: store, snapshots } = stores();
+  if (useSources.getState().busy) throw new Error('Wait until the last change is done.');
+  const { data } = await writeSnapshot(metadata.datasets[0].columns.map((c) => c.name)), saved_ = await snapshots.save(workspace, new Uint8Array(await data.arrayBuffer()));
+  const facts = factsNow(metadata.datasets[0].columns.map((c) => c.name));
+  let made: DraftAt;
+  try {
+    made = await store.saveDraft(asked(), at, { metadata, snapshots: [{ datasetId: 'main', ...saved_ }], origin: { ...at.origin, leftOut: leftOutNow(s) } });
+  } catch (e) {
+    // The same bytes may be another version's, and then they stay.
+    if (saved_.sha256 !== at.snapshots[0].sha256) await snapshots.delete(workspace, saved_.sha256).catch(() => {});
+    throw e;
+  }
+  const untold = await describeDraft(made, facts), now = await store.getDraft(at.productId);
+  useApp.setState((x) => ({ repair: x.repair && { ...x.repair, landed: x.combined !== s.combined } }));
+  refreshed(now);
+  // What it is compared with from now on, unless something was changed while it was saved.
+  saved = null;
+  if (useApp.getState().history.present === doc && useApp.getState().reviewed === s.reviewed) hasChanges(); else saved = { of: now, text: JSON.stringify(metadata) };
+  if (untold) note(untold);
   await loadProducts();
   return { leftOut };
 }
@@ -366,11 +404,19 @@ export async function requestChanges(note: string) {
 export async function deleteDraft(id: string) {
   const { product } = useApp.getState(), open = product?.kind === 'draft' && product.at.productId === id ? product.at : null;
   await stores().metadata.deleteDraft(asked(), open ?? await stores().metadata.getDraft(id));
+  if (open) await forgetDraft(open);
   await loadProducts();
   if (open) await backToMyWork();
 }
 
-export const closeProduct = () => backToMyWork();
+/** `discard`: what was changed in a draft is let go of. Otherwise it waits in this browser. */
+export async function closeProduct(discard = false) {
+  const { product } = useApp.getState();
+  if (product?.kind === 'draft') await (discard ? forgetDraft(product.at) : keepDraft());
+  await backToMyWork();
+}
+/** The draft as it is stored, without what was changed here. */
+export const discardChanges = async () => { const at = draftNow(); await dropKept(() => openDraft(at.productId, useApp.getState().workspace)); };
 
 // ---------- What stays published. For Owners ----------
 

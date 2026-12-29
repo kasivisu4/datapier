@@ -11,7 +11,7 @@ import { PACKS } from '../domain';
 import { guardedQuery, query } from '../engine/duckdb';
 import { logEvent } from '../app/log';
 import { iMay, useWorkspace } from '../app/person';
-import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
+import { addConnection, askKept, check, purge, setPublic, withdraw, closeProduct, discardChanges, deleteDraft, dropQuestion, keepQuestion, nextVersion, preview, publishDraft, offerNow, openDraft, openPublished, promoteNow, removeConnection, saveDraft, submitDraft, requestChanges, useProducts } from '../app/products';
 import { answerQuestion, answersToGive, exportPacket, markSeen, overrideFlag, raiseFlag, resolveFlag, sendQuestion, setFourEyes, showReply, useFlagList } from '../app/governance';
 import { MAX_FLAG_DETAIL, MAX_FLAG_TITLE, SEVERITIES, type Severity } from '../core/flags';
 import { measureSpec, type MeasureSpec } from '../core/sharedMeasures';
@@ -25,7 +25,8 @@ import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } f
 import { MAX_SILVER } from '../core/silver';
 import { recipe, type Recipe } from '../core/combine';
 import { isPostJoin, newPostJoinStep, newStep, type NewPostJoinStep, type NewStep } from '../core/pipeline';
-import { addPostStep, addStep, combine, dropPostStep, dropStep, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
+import { columnsNow, leaveOut, startRepair } from '../app/repair';
+import { addLink, addPostStep, addStep, combine, dropPostStep, dropStep, openAlone, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -1456,12 +1457,33 @@ const product = {
     args: (c) => s.object({ question: s.oneOf(c.state.reviewed.map((q) => q.id)) }),
     run: ({ question }) => askKept(question),
   }),
-  'product.close': defineTool<Record<string, never>, ToolContext>({
+  'product.close': defineTool<{ discard?: boolean }, ToolContext>({
     id: 'product.close', ...person, effect: 'data',
     keywords: ['close', 'back to my work'],
-    summary: 'Close the Data Product that is open, and go back to your own work.',
+    summary: 'Close the Data Product that is open, and go back to your own work. What you changed in a draft waits in this browser, unless `discard` is true.',
+    args: () => s.object({ discard: s.bool() }, ['discard']),
+    run: ({ discard }) => closeProduct(discard),
+  }),
+  'product.discard': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.discard', ...person, effect: 'data',
+    keywords: ['discard changes'],
+    summary: 'Let go of what you changed in the open draft, and show it as it was saved.',
     args: () => s.object({}) as never,
-    run: () => closeProduct(),
+    run: () => discardChanges(),
+  }),
+  'product.repair': defineTool<Record<string, never>, ToolContext>({
+    id: 'product.repair', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['fix the data', 'repair draft', 'change columns of a draft'],
+    summary: 'Open the sources of your own draft that was sent back, to put its data right in place: its files, their cleaning, and which columns are in it. Nothing changes for others until you save it.',
+    args: () => s.object({}) as never,
+    run: () => startRepair(),
+  }),
+  'product.leaveOut': defineTool<{ columns: string[] }, ToolContext>({
+    id: 'product.leaveOut', ...person, effect: 'data', needs: 'draft.create',
+    keywords: ['exclude columns', 'include a column'],
+    summary: 'Say which columns stay out of the draft whose data you are putting right. Refused when a chart, question or definition reads one.',
+    args: () => s.object({ columns: s.array(s.oneOf(columnsNow().map((c) => c.name))) }),
+    run: ({ columns }) => leaveOut(columns),
   }),
   'product.saveDraft': defineTool<Record<string, never>, ToolContext>({
     id: 'product.saveDraft', ...person, effect: 'meaning',
@@ -1776,6 +1798,20 @@ const source = {
     args: () => s.object({ dataset: s.oneOf(datasetIds()) }),
     run: ({ dataset }) => openDataset(dataset),
   }),
+  'source.addLink': defineTool<{ link: string; part?: string; rows?: number }, ToolContext>({
+    id: 'source.addLink', group: 'source', effect: 'data', model: false,
+    keywords: ['add a link', 'add hugging face dataset'],
+    summary: 'Add the data behind a link beside what is open: a CSV, Parquet or JSON file on the web, or a Hugging Face dataset, with `part` and the most `rows` to load. The dashboard stays as it is until sources are combined.',
+    args: () => s.object({ link: s.string({ minLength: 1, maxLength: 4000 }), part: s.string(), rows: s.int({ min: 1 }) }, ['part', 'rows']),
+    run: ({ link, part, rows }) => addLink(link, part, rows),
+  }),
+  'source.openAlone': defineTool<{ source: string }, ToolContext>({
+    id: 'source.openAlone', group: 'source', effect: 'data', model: false,
+    keywords: ['open one file', 'switch source', 'preview source'],
+    summary: 'Show one of the open sources on the dashboard, on its own. The others stay beside it, to be combined or switched to.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)) }),
+    run: ({ source: id }) => openAlone(id),
+  }),
   'source.remove': defineTool<{ source: string }, ToolContext>({
     id: 'source.remove', group: 'source', effect: 'data', model: false,
     keywords: ['close source'],
@@ -1783,12 +1819,12 @@ const source = {
     args: (c) => s.object({ source: s.oneOf(sourceIds(c)) }),
     run: ({ source: id }) => removeSource(id),
   }),
-  'source.addStep': defineTool<{ source: string; step: NewStep }, ToolContext>({
+  'source.addStep': defineTool<{ source: string; step: NewStep; reason?: string }, ToolContext>({
     id: 'source.addStep', group: 'source', effect: 'data', model: false,
     keywords: ['clean', 'cast', 'rename', 'deduplicate', 'drop column', 'map values'],
     summary: 'Add a cleaning step to one source. It is tried on the rows first, and refused when it cannot run. The dashboard has it once the sources are combined.',
-    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: newStep }),
-    run: ({ source: id, step }) => addStep(id, step),
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: newStep, reason: s.string({ maxLength: 200 }) }, ['reason']),
+    run: ({ source: id, step, reason }) => addStep(id, step, reason),
   }),
   'source.dropStep': defineTool<{ source: string; step: string }, ToolContext>({
     id: 'source.dropStep', group: 'source', effect: 'data', model: false,

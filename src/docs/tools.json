@@ -76,6 +76,56 @@
       }
     },
     {
+      "id": "source.addLink",
+      "group": "source",
+      "summary": "Add the data behind a link beside what is open: a CSV, Parquet or JSON file on the web, or a Hugging Face dataset, with `part` and the most `rows` to load. The dashboard stays as it is until sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "link"
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "part": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "source.openAlone",
+      "group": "source",
+      "summary": "Show one of the open sources on the dashboard, on its own. The others stay beside it, to be combined or switched to.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "source.remove",
       "group": "source",
       "summary": "Close a source the dashboard is not made of.",
@@ -382,6 +432,10 @@
                 }
               }
             ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
           }
         }
       }
@@ -4439,7 +4493,25 @@
     {
       "id": "product.close",
       "group": "product",
-      "summary": "Close the Data Product that is open, and go back to your own work.",
+      "summary": "Close the Data Product that is open, and go back to your own work. What you changed in a draft waits in this browser, unless `discard` is true.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "discard": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "product.discard",
+      "group": "product",
+      "summary": "Let go of what you changed in the open draft, and show it as it was saved.",
       "effect": "data",
       "who": "person",
       "examples": [],
@@ -4448,6 +4520,44 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      }
+    },
+    {
+      "id": "product.repair",
+      "group": "product",
+      "summary": "Open the sources of your own draft that was sent back, to put its data right in place: its files, their cleaning, and which columns are in it. Nothing changes for others until you save it.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "product.leaveOut",
+      "group": "product",
+      "summary": "Say which columns stay out of the draft whose data you are putting right. Refused when a chart, question or definition reads one.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "columns"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "One of those dashboard.read lists"
+            }
+          }
+        }
       }
     },
     {

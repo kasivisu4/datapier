@@ -1,7 +1,7 @@
 // Runs a pipeline (core/pipeline.ts) on whichever engine it is handed, counts what each step does, and refuses to land a
 // table whose numbers would be wrong. What is open stays as it was until the new table is complete.
 import { quoteIdent, RAW_TABLE } from '../core/pack';
-import { compilePipeline, isPostJoin, lostSql, PipelineError, repeatsSql, rowsSql, sourceTable, truncated, unmatchedSql, type BuildReport, type Pipeline, type Stage, type StepReport } from '../core/pipeline';
+import { compilePipeline, isPostJoin, joinedSql, lostSql, PipelineError, repeatsSql, rowsSql, sourceTable, truncated, unmatchedSql, type BuildReport, type Pipeline, type Stage, type StepReport } from '../core/pipeline';
 import { sharedColumns, type SharedColumn } from '../core/share';
 import { silverProblem } from '../core/silver';
 
@@ -62,11 +62,12 @@ export function pipelines({ query, exec, guardedQuery }: Engine) {
           for (const [table, keys] of [[right, on.map((o) => o.right)], ...(expect === 'one-to-one' ? [[left, on.map((o) => o.left)]] : [])] as [string, string[]][]) {
             const r = await one(repeatsSql(table, keys));
             if (!Number(r.keys)) continue;
-            [step.repeated, step.extra] = [Number(r.keys), Number(r.extra)];
-            step.rowsOut = step.rowsIn;
-            const many = step.repeated === 1 ? '1 key is' : `${step.repeated.toLocaleString('en-US')} keys are`;
+            // How many keys are repeated says little of the harm: what counts is the rows that find them.
+            const joined = table === right ? Number((await one(joinedSql(stage.lookup))).n) : step.rowsIn, added = joined - step.rowsIn, said = (n: number) => n.toLocaleString('en-US');
+            [step.repeated, step.extra, step.rowsOut] = [Number(r.keys), added, joined];
+            const many = step.repeated === 1 ? '1 key is' : `${said(step.repeated)} keys are`;
             stop(table === right
-              ? `${many} there more than once in the table looked up (${keys.join(' + ')}), so rows would be counted twice. Keep one row for each key first, or match on more columns.`
+              ? `${many} there more than once in the table looked up (${keys.join(' + ')})${added ? `, so ${said(step.rowsIn)} rows would become ${said(joined)} (+${said(added)}) and be counted twice` : '. No row finds one of them now, but one that does would be counted twice'}. Keep one row for each key first, or match on more columns.`
               : `${many} there more than once in the rows so far (${keys.join(' + ')}), but one row for each was expected. If several rows may find the same one, say so.`);
           }
           step.unmatched = Number((await one(unmatchedSql(stage.lookup))).n);

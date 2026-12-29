@@ -34,12 +34,21 @@ const goldSteps = ({ uses, tag }: Recipe): Pipeline['gold']['steps'] => {
 export const silverColumns = (source: OpenSource): GoldColumn[] => pipelineOf([source], { from: source.id, steps: [], grain: [] }).gold.columns;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-/** The columns of `use` whose names are taken by then, by the first source, the rows added to it, or a source looked up before. */
-export function taken(sources: readonly OpenSource[], recipe: Recipe, use: Use): string[] {
+/** The columns of `use` whose names are taken by then, and by what: the first source, one whose rows are added to it, one looked up before, or the column that says which source a row is from (`''`). */
+export function takenBy(sources: readonly OpenSource[], recipe: Recipe, use: Use): { column: string; by: string }[] {
   const at = recipe.uses.indexOf(use), other = sources.find((x) => x.id === use.source);
   if (use.how !== 'columns' || !other) return [];
-  const names = [...(recipe.tag ? [recipe.tag] : []), ...sources.filter((x) => x.id === recipe.from || recipe.uses.some((u, i) => u.source === x.id && (u.how === 'rows' || (u.how === 'columns' && i < at)))).flatMap((x) => silverColumns(x).map((c) => c.name))];
-  return silverColumns(other).map((c) => c.name).filter((n) => !use.on.some((o) => o.right === n) && names.some((x) => same(x, n)));
+  const before = [recipe.from, ...recipe.uses.flatMap((u, i) => (u.how === 'rows' || (u.how === 'columns' && i < at) ? [u.source] : []))].flatMap((id) => sources.filter((x) => x.id === id));
+  const held = [...before.map((x) => ({ by: x.id, names: silverColumns(x).map((c) => c.name) })), ...(recipe.tag ? [{ by: '', names: [recipe.tag] }] : [])];
+  return silverColumns(other).flatMap(({ name }) => { const who = use.on.some((o) => o.right === name) ? undefined : held.find((x) => x.names.some((n) => same(n, name))); return who ? [{ column: name, by: who.by }] : []; });
+}
+export const taken = (sources: readonly OpenSource[], recipe: Recipe, use: Use): string[] => takenBy(sources, recipe, use).map((x) => x.column);
+/** Which tables have those columns, in words. "Both" is said of the table the dashboard starts with and the one looked up, and only when each of them has the column. */
+export function takenWords(sources: readonly Pick<OpenSource, 'id' | 'name'>[], from: string, clashes: readonly { column: string; by: string }[]): string[] {
+  return [...new Set(clashes.map((x) => x.by))].map((by) => {
+    const of = clashes.filter((x) => x.by === by).map((x) => x.column), list = of.slice(0, 3).join(', ') + (of.length > 3 ? ` and ${of.length - 3} more` : '');
+    return by === from ? `Both have ${list}` : `${list} ${of.length === 1 ? 'is' : 'are'} there already, ${by ? `from ${sources.find((x) => x.id === by)?.name ?? by}` : 'as the column that says which source a row is from'}`;
+  });
 }
 
 /** The pipeline, and the sources with the steps that keep two columns from having one name. `post`: steps to keep after the join. */
@@ -64,9 +73,11 @@ export function follow(sources: readonly OpenSource[], recipe: Recipe, post: rea
   return { sources: next, pipeline: pipelineOf(next, { from: recipe.from, steps: [...goldSteps(recipe), ...post], grain: recipe.grain }) };
 }
 
-/** What to start the choice with: how it is combined now, or else rows where the columns are the same ones, and a column both have to look the rest up by. */
-export function startWith(sources: readonly OpenSource[], now?: Pipeline): Recipe {
-  const from = now?.gold.from ?? sources[0].id, main = silverColumns(sources.find((x) => x.id === from)!), steps = now?.gold.steps ?? [];
+/** The one with the most rows: what is looked up is found for each of them, so it is the one the dashboard is about. The first one, when none has more. */
+export const largest = (sources: readonly OpenSource[]): OpenSource => sources.reduce((a, b) => (b.rows > a.rows ? b : a));
+/** What to start the choice with: how it is combined now, or else rows where the columns are the same ones, and a column both have to look the rest up by. One that was left out stays out. */
+export function startWith(sources: readonly OpenSource[], now?: Pipeline, first = now?.gold.from ?? largest(sources).id): Recipe {
+  const from = sources.some((x) => x.id === first) ? first : largest(sources).id, main = silverColumns(sources.find((x) => x.id === from)!), steps = now?.gold.steps ?? [];
   const union = steps.find((x) => x.op === 'union');
   return {
     from, grain: now?.gold.grain ?? [], ...(union?.op === 'union' && union.tag ? { tag: union.tag } : {}),
@@ -75,10 +86,32 @@ export function startWith(sources: readonly OpenSource[], now?: Pipeline): Recip
         if (step.op === 'union' && step.with.includes(x.id)) return { source: x.id, how: 'rows' };
         if (step.op === 'lookup' && step.to === x.id) return { source: x.id, how: 'columns', on: step.on, expect: step.expect };
       }
+      if (x.leftOut) return { source: x.id, how: 'leave' };
       const own = silverColumns(x), alike = (a: readonly GoldColumn[], b: readonly GoldColumn[]) => a.every((c) => b.some((o) => o.name === c.name));
       if (alike(own, main) || alike(main, own)) return { source: x.id, how: 'rows' };
       const both = main.flatMap((l) => { const r = own.find((c) => same(c.name, l.name)); return r && commonType(l.type, r.type) ? [{ left: l.name, right: r.name }] : []; });
       return { source: x.id, how: 'columns', on: [both[0] ?? { left: '', right: '' }], expect: 'many-to-one', both: 'leaveOut' };
+    }),
+  };
+}
+
+/** The choice again with another source first. The others are matched to that one afresh, and what someone left out stays out. */
+export function startFrom(sources: readonly OpenSource[], recipe: Recipe, first: string): Recipe {
+  const out = new Set(recipe.uses.filter((u) => u.how === 'leave').map((u) => u.source));
+  // The choice on screen counts, and not what was left out the last time they were combined.
+  const next = startWith(sources.map(({ leftOut: _, ...x }) => x), undefined, first);
+  return { ...next, uses: next.uses.map((u): Use => (out.has(u.source) ? { source: u.source, how: 'leave' } : u)) };
+}
+
+/** A choice someone made, over the sources as they are now: one that was closed is gone, a new one is added with a start of its own, and a column that is gone has to be picked again. */
+export function keepUp(recipe: Recipe | null, sources: readonly OpenSource[], now?: Pipeline): Recipe {
+  if (!recipe || !sources.some((x) => x.id === recipe.from)) return startWith(sources, now);
+  const start = startWith(sources, undefined, recipe.from), has = (id: string, c: string) => silverColumns(sources.find((x) => x.id === id)!).some((o) => o.name === c);
+  return {
+    ...recipe, grain: recipe.grain.filter((g) => has(recipe.from, g)),
+    uses: start.uses.map((fresh) => {
+      const use = recipe.uses.find((u) => u.source === fresh.source);
+      return use?.how !== 'columns' ? use ?? fresh : { ...use, on: use.on.map((o) => ({ left: has(recipe.from, o.left) ? o.left : '', right: has(use.source, o.right) ? o.right : '' })) };
     }),
   };
 }

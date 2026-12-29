@@ -2,15 +2,17 @@ import { useRef, useState, type ReactNode } from 'react';
 import { TAGLINE } from './People';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { LINK_SERVICES } from '../core/dataLink';
-import { DEFAULT_ROW_CAP, aboutPart } from '../core/hfDataset';
-import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, openLive, useApp, type DatasetChoice } from '../app/store';
-import { cx } from './primitives';
+import { cancelDatasetChoice, loadDataset, loadLink, openDatasetPart, openLive, useApp } from '../app/store';
+import { Button, cx } from './primitives';
 import { PACKS } from '../domain';
 import { FromWorkspace } from './Product';
 import { chooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
 import { field, link as linkStyle, linkMuted, primary } from './startStyle';
 import { useConnection } from '../app/connection';
-import { addFiles, useSources } from '../app/sources';
+import { addFiles, dropStaged, isStaged, useSources } from '../app/sources';
+import { DatasetPicker } from './DatasetPicker';
+import { Combine, useOpenSources, rowsOf } from './Sources';
+import { run } from '../tools';
 import { clearSaved, openWorkHere, useAutosave } from '../app/autosave';
 
 /** Public Hugging Face datasets to try a link with: one small, one with several parts, one far larger than a tab holds. */
@@ -19,45 +21,6 @@ const EXAMPLES = [
   { label: 'California housing', about: 'house prices by district, in 3 parts', link: 'https://huggingface.co/datasets/gvlassis/california_housing' },
   { label: 'Bank complaints', about: '16.5 million complaints about US banks and lenders', link: 'https://huggingface.co/datasets/Mouwiya/cfpb-consumer-complaints' },
 ];
-
-/** A Hugging Face dataset's parts, and how many rows to load. */
-function DatasetPicker({ choice }: { choice: DatasetChoice }) {
-  const [part, setPart] = useState(choice.part);
-  const [limit, setLimit] = useState(DEFAULT_ROW_CAP.toLocaleString('en-US'));
-  const most = Number(limit.replace(/[,\s_]/g, ''));
-  const ok = Number.isInteger(most) && most > 0;
-  const rows = choice.parts.find((p) => p.id === part)?.rows ?? 0;
-  return (
-    <section aria-label="Choose what to load" className="card mt-3 px-4 py-4">
-      <h2 className="text-[13px] font-semibold">{choice.repo} on Hugging Face</h2>
-      {choice.parts.length > 1 && (
-        <fieldset className="mt-2">
-          <legend className="text-xs text-ink-2">It has {choice.parts.length} parts. Which one?</legend>
-          <div className="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
-            {choice.parts.map((p) => (
-              <label key={p.id} className="flex cursor-pointer items-baseline gap-2">
-                <input type="radio" name="dataset-part" checked={part === p.id} onChange={() => setPart(p.id)} />
-                <span className="font-medium">{p.id}</span>
-                <span className="text-xs text-muted">{aboutPart(p)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-      {choice.parts.length === 1 && <p className="mt-1 text-xs text-muted">{aboutPart(choice.parts[0])}</p>}
-      <label className="mt-3 flex items-center gap-2 text-xs text-ink-2">
-        Load at most
-        <input aria-label="Most rows to load" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} className={cx(field, 'w-[104px] font-mono text-[13px] tabular-nums', !ok && 'border-bad')} />
-        rows{rows > most && ok ? `, the first of ${rows.toLocaleString('en-US')}` : ''}
-      </label>
-      <p className="mt-1 text-xs text-muted">Only those rows are downloaded. A browser tab works well up to a few million.</p>
-      <div className="mt-4 flex items-center gap-4">
-        <button type="button" className={primary} disabled={!ok} onClick={() => void openDatasetPart({ ...choice, part }, most)}>Open</button>
-        <button type="button" className={linkMuted} onClick={cancelDatasetChoice}>Cancel</button>
-      </div>
-    </section>
-  );
-}
 
 /** One source, a card. Its first line is the button; what it asks for, if anything, opens under it. */
 function Source({ title, about, aside, onClick, open, active, children }: {
@@ -117,6 +80,33 @@ function Resume() {
   );
 }
 
+/** @guide start 12 Several files at once
+ * Drop two or more files and they wait on the start page, with how they would go together: files with the same columns are stacked, and a file that shares a column is looked up by it. Click [[Combine & open dashboard]] to make one dashboard of them all.
+ *
+ * [[Open alone]] opens one of them and leaves the others beside it.
+ */
+/** Files that wait to be combined: how they go together, with one click to open them all. No dashboard was made of the first one. */
+function Staged({ onFiles }: { onFiles: (files: FileList | null) => void }) {
+  const sources = useOpenSources(), busy = useSources((s) => !!s.busy), picker = useRef<HTMLInputElement>(null);
+  return (
+    <section aria-label="Files to combine" className="card px-4 py-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h3 className="min-w-0 flex-1 text-[13px] font-semibold">{sources.length} {sources.length === 1 ? 'file' : 'files'} read, and nothing opened yet</h3>
+        <input ref={picker} type="file" multiple aria-label="Files to add" tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
+        <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>Add another file</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void dropStaged()}>Start over</Button>
+      </div>
+      <ul className="mt-2 divide-y divide-line border-y border-line">{sources.map((x) => (
+        <li key={x.id} data-source={x.id} className="flex min-h-11 items-center gap-3 py-1.5 text-[13px]">
+          <span className="min-w-0 flex-1"><span className="block truncate font-medium" title={x.name}>{x.name}</span><span className="block text-[12px] tabular-nums text-muted">{rowsOf(x)} · {x.columns.length} columns</span></span>
+          <Button size="sm" variant="ghost" disabled={busy} aria-label={`Open ${x.name} alone`} onClick={() => void run('source.openAlone', { source: x.id })}>Open alone</Button>
+        </li>
+      ))}</ul>
+      {sources.length > 1 && <Combine sources={sources} staged />}
+    </section>
+  );
+}
+
 /** Explore before any data is open: where to read it from. What the workspace offers is under it. */
 export function Start() {
   const error = useApp((s) => s.error);
@@ -130,9 +120,14 @@ export function Start() {
   const [link, setLink] = useState(() => useApp.getState().link);
   const [linking, setLinking] = useState(!!link);
 
+  const staged = useApp((s) => isStaged(s)), { busy, error: failed } = useSources();
   const onFiles = (files: FileList | null) => {
-    // Several at once: the first one opens, and the others wait beside it.
-    if (files?.length) void addFiles([...files]).then(() => { if (files.length > 1 && useApp.getState().profile) useSources.setState({ open: true }); }, () => useSources.setState({ open: true }));
+    if (!files?.length) return;
+    const several = files.length > 1, over = !!useApp.getState().profile;
+    // One file is opened, in the place of what is open. Several go beside what is open, or wait here to be combined.
+    if (!several && !staged) return void loadDataset(files[0]);
+    if (over) { useApp.setState({ choosing: false, error: null }); useSources.setState({ open: true }); }
+    void addFiles([...files]).catch(() => {});
   };
   const open = (x: string) => { setLink(x); void loadLink(x); };
 
@@ -150,11 +145,12 @@ export function Start() {
         <h2 className="text-[16px] font-semibold">Your data</h2>
         <p className="text-[12px] text-muted">Only you can see it</p>
       </div>
-      <Resume />
-      {ch !== 'closed' ? <ClickHousePanel /> : (
+      {!staged && <Resume />}
+      {(busy || failed) && ch === 'closed' && <div className="mb-3">{failed ? <p role="alert" className="border-l-2 border-bad pl-3 text-[13px] text-bad">{failed}</p> : <p role="status" className="text-[13px] text-muted">{busy}</p>}</div>}
+      {staged ? <Staged onFiles={onFiles} /> : ch !== 'closed' ? <ClickHousePanel /> : (
         <div className="space-y-3">
           <input ref={picker} type="file" aria-label="Data file" multiple tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => onFiles(e.target.files)} />
-          <Source title="File" about={drag ? 'Drop it to open it' : 'CSV, Parquet or JSON. Choose one or more, or drop them here'} active={drag} onClick={() => picker.current?.click()} />
+          <Source title="File" about={drag ? 'Drop one to open it, or several to combine them' : 'CSV, Parquet or JSON. Choose one, or several to combine, or drop them here'} active={drag} onClick={() => picker.current?.click()} />
           <Source title="Link" about="A web address or Hugging Face dataset" open={linking} onClick={() => setLinking(!linking)}>
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void loadLink(link); }}>
               <input
@@ -185,10 +181,10 @@ export function Start() {
           />
         </div>
       )}
-      {choice && <DatasetPicker key={choice.repo} choice={choice} />}
+      {choice && <DatasetPicker key={choice.repo} choice={choice} onOpen={(c, most) => void openDatasetPart(c, most)} onCancel={cancelDatasetChoice} />}
       {error && error !== clickHouseFailed && <p role="alert" className="mt-4 border-l-2 border-bad pl-3 text-[13px] text-bad">{error}</p>}
-      {ch === 'closed' && <FromWorkspace />}
-      {ch === 'closed' && (
+      {ch === 'closed' && !staged && <FromWorkspace />}
+      {ch === 'closed' && !staged && (
         <p className="mt-6 text-[12px] text-muted">
           No data at hand? {PACKS.flatMap((p) => p.samples.map((x) => (
             <button key={x.url} type="button" className="cursor-pointer font-medium text-ink underline decoration-edge underline-offset-[3px] hover:decoration-ink" title={x.description} onClick={() => void loadDataset({ name: x.fileName, url: x.url }, p.id)}>Use {x.label.toLowerCase()}</button>

@@ -11,14 +11,14 @@ import { columnType, filter, only, text } from './share';
 import { changesByItself, MAX_SILVER } from './silver';
 
 /** @guide data 17 Work with several sources
- * Open more than one file at a time, and make one table of them. In [[Explore]], [[Data sources]] lists what is open: [[Add a file]] or a dataset of your workspace, then say what to do with each.
+ * Open more than one file at a time, and make one table of them. In [[Explore]], [[Data sources]] lists what is open: [[Add files]] or a dataset of your workspace, then say what to do with each.
  *
  * - **Add its rows** stacks the source under the first one, such as one file for each year. Columns are matched by name.
  * - **Look up columns** adds the columns of a source to each row, such as the region of a branch. Rows are never dropped: one without a match has empty columns.
  *
- * [[Combine]] then says how many rows came in and went out, and how many found no match. It refuses, and changes nothing, when a lookup key is repeated, since each repeat would count a row twice. It also refuses a source of which only the first rows were loaded.
+ * A lookup says its match rate, how many rows found nothing, and how many rows a repeated key would add. [[Combine]] then says how many rows came in and went out. It refuses, and changes nothing, when a lookup key is repeated, since each repeat would count a row twice. It also refuses a source of which only the first rows were loaded.
  *
- * In [[Build]], under [[Datasets]], each source can be cleaned before it is combined.
+ * In [[Build]], under [[Pipeline & Sources]], each source can be cleaned before it is combined.
  */
 
 /** Goes up when the same pipeline would give other SQL. */
@@ -70,7 +70,7 @@ export interface Pipeline {
 }
 
 /** A source while it is open: how much of it is here, and what is done to it. */
-export interface OpenSource extends Source { rows: number; steps: CleanStep[] }
+export interface OpenSource extends Source { rows: number; steps: CleanStep[]; /** It was left out when the sources were last combined, and stays out until someone says otherwise. */ leftOut?: true }
 /** The sources that go into one table, as the pipeline that makes it. Their columns come with it, marks included. */
 export function pipelineOf(sources: readonly OpenSource[], gold: Pick<Pipeline['gold'], 'from' | 'steps' | 'grain'>): Pipeline {
   const used = new Set([gold.from, ...gold.steps.flatMap((x) => (x.op === 'union' ? x.with : x.op === 'lookup' ? [x.to] : []))]), here = sources.filter((x) => used.has(x.id));
@@ -259,7 +259,7 @@ function condition(filter: Filter, columns: readonly GoldColumn[], step: string,
 }
 
 /** What counts as white space at the ends of a value: DuckDB's own `trim` takes off spaces alone. */
-const SPACES = ' \t\n\r\f\v\u00a0';
+export const SPACES = ' \t\n\r\f\v\u00a0';
 
 /** A step on the combined table. It never changes where a column came from, so a personal one stays marked. */
 function after(step: PostJoinStep, table: string, columns: GoldColumn[]): { query: SelectQuery; columns: GoldColumn[]; says: string } {
@@ -394,7 +394,12 @@ export function compilePipeline(p: Pipeline): Compiled {
         if (!commonType(a.type, b.type)) throw new PipelineError(`"${a.name}" is ${a.type} and "${b.name}" in ${right.name} is ${b.type}, so none would match. Read one of them as the other's type first.`, step.id);
       }
       const added = right.columns.filter((c) => !step.on.some((o) => o.right === c.name)), clash = added.filter((c) => has(left, c.name));
-      if (clash.length) throw new PipelineError(`Both have ${quoted(clash.map((c) => c.name))}. Rename or leave out ${clash.length === 1 ? 'it' : 'them'} in ${right.name} first.`, step.id);
+      if (clash.length) {
+        // Said of the two tables that have it. The first one may not: a source that was added or looked up before can.
+        const held = left.filter((c) => has(clash, c.name)), first = held.every((c) => c.from.some((f) => f.source === p.gold.from));
+        const owners = [...new Set(held.flatMap((c) => c.from.map((f) => find(f.source).name)))], one = clash.length === 1, names = quoted(clash.map((c) => c.name));
+        throw new PipelineError(`${first ? `Both have ${names}` : `${names} ${one ? 'is' : 'are'} there already${owners.length ? `, from ${owners.join(' and ')}` : ''}`}. Rename or leave out ${one ? 'it' : 'them'} in ${right.name} first.`, step.id);
+      }
       if (!added.length) throw new PipelineError(`${right.name} has no other column to add.`, step.id);
       // What was matched on is as personal as either side.
       columns = [...left.map((c) => { const k = step.on.filter((o) => o.left === c.name).map((o) => right.columns.find((x) => x.name === o.right)!); return k.length ? { ...c, ...personal([c, ...k]), from: origins([c, ...k]) } : c; }), ...added];
@@ -422,6 +427,18 @@ export function compilePipeline(p: Pipeline): Compiled {
 /** The pipeline with the columns its steps give written into it. */
 export const withColumns = (p: Pipeline): Pipeline => { const bare = { ...p, gold: { ...p.gold, columns: [] } }; return { ...bare, gold: { ...bare.gold, columns: compilePipeline(bare).columns } }; };
 
+/** The one step that leaves columns out of a Data Product, however often they are chosen again. It is the last. */
+export const LEFT_OUT = 'left_out';
+/** The pipeline without that step: every column it could give. */
+export const withEvery = (p: Pipeline): Pipeline => withColumns({ ...p, gold: { ...p.gold, steps: p.gold.steps.filter((x) => x.id !== LEFT_OUT) } });
+/** The pipeline without these columns, whichever were left out before. */
+export function withoutColumns(p: Pipeline, names: ReadonlySet<string>): Pipeline {
+  const every = withEvery(p), keep = every.gold.columns.map((c) => c.name).filter((n) => !names.has(n));
+  if (keep.length === every.gold.columns.length) return every;
+  if (!keep.length) throw new PipelineError('Keep at least one column.');
+  return withColumns({ ...every, gold: { ...every.gold, grain: every.gold.grain.every((g) => keep.includes(g)) ? every.gold.grain : [], steps: [...every.gold.steps, { id: LEFT_OUT, by: 'user', reason: 'Columns left out of the Data Product', op: 'trim', select: keep }] } });
+}
+
 // ---------- What to count ----------
 
 const number = (sql: unknown, as: string) => ({ [as]: sql }) as Record<string, never>;
@@ -433,6 +450,11 @@ export function repeatsSql(table: string, keys: readonly string[]): string {
   const groups = Query.from(table).select({ n: counted }).where(...keys.map((k) => isNotNull(column(k)))).groupby(...keys.map((k) => column(k))).having(verbatim('count(*) > 1'));
   return String(Query.from(groups).select({ keys: counted, extra: verbatim('coalesce(sum("n") - count(*), 0)') } as never));
 }
+/** One row, `n`: how many rows the lookup would give. Worked out without making them: with a bad key there could be too many to hold. */
+export function joinedSql({ left, right, on }: NonNullable<Stage['lookup']>): string {
+  const held = Query.from(right).select({ ...Object.fromEntries(on.map((o, i) => [`k${i}`, column(o.right)])), ...number(counted, 'm') }).groupby(...on.map((o) => column(o.right)));
+  return String(Query.with({ held }).from(join(from(left, 'l'), from('held', 'r'), { type: 'LEFT', on: and(...on.map((o, i) => eq(column(o.left, 'l'), column(`k${i}`, 'r')))) })).select(number(verbatim('coalesce(sum(coalesce("r"."m", 1)), 0)'), 'n')));
+}
 /** One row, `n`: how many rows on the left find nothing. */
 export const unmatchedSql = ({ left, right, on }: NonNullable<Stage['lookup']>) => String(
   Query.from({ l: Query.from(left).select(Object.fromEntries(on.map((o, i) => [`k${i}`, column(o.left)]))) }).select(number(counted, 'n'))
@@ -443,7 +465,7 @@ export const lostSql = (table: string, { column: c, to }: NonNullable<Stage['cas
 /** What a step did, in counts. Never a value from the data. */
 export interface StepReport {
   id: string; op: Stage['op']; source: string; says: string; rowsIn: number; rowsOut: number;
-  /** Lookup: keys that are there more than once in the table looked up, and the rows they would add. */
+  /** Lookup: keys that are there more than once, and the rows that would come on top of the ones there are. The two differ: a key that is there twice adds a row for each one that finds it. */
   repeated?: number; extra?: number;
   /** Lookup: rows that found nothing. Their new columns are empty. */
   unmatched?: number;
@@ -457,7 +479,7 @@ export interface BuildReport { sources: { id: string; name: string; rows: number
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /** What is worth a look about a step, or null. */
 export function stepWarning(r: StepReport): string | null {
-  if (r.repeated) return `${count(r.repeated, 'key is', 'keys are')} there more than once, which would add ${count(r.extra ?? 0, 'row')}`;
+  if (r.repeated) return `${count(r.repeated, 'key is', 'keys are')} there more than once${r.extra ? `, which would add ${count(r.extra, 'row')}` : ''}`;
   if (r.unmatched) return `${count(r.unmatched, 'row')} found no match`;
   if (r.lost) return `${count(r.lost, 'value')} didn't convert, and ${r.lost === 1 ? 'is' : 'are'} empty now`;
   if (r.gaps?.length) return `Not every source has ${quoted(r.gaps).replaceAll('"', '')}`;
