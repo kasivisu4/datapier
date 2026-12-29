@@ -10,6 +10,7 @@ import { askToLeaveDemo } from '../app/leavingDemo';
 import { iMay, roleIn, seesBuild, useWorkspace } from '../app/person';
 import { openBrief } from '../app/products';
 import { run } from '../tools';
+import { SourcesButton } from './Sources';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { setTheme, THEMES, useTheme } from '../app/theme';
 import { Icon } from './icons';
@@ -155,6 +156,7 @@ export function WorkspaceLine({ onMenu, status, more }: { onMenu: () => void; /*
         <ViewingNow />
         <DiscussButton className={ACTION} />
         {phase === 'ready' && workspace !== 'brief' && <UndoButton />}
+        {workspace === 'explore' && built && !product && <SourcesButton className={ACTION} />}
         {workspace === 'explore' && built && !product && iMay('draft.create') && (
           <button onClick={() => useApp.setState({ promoteOpen: true })} title="Make a draft of a Data Product from this dashboard" className={cx(ACTION, 'font-medium text-ink')}><Icon name="products" size={14} />Promote</button>
         )}

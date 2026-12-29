@@ -4,6 +4,8 @@
 export const GROUPS: Record<string, { title: string; about: string }> = {
   dashboard: { title: 'Dashboard', about: 'What is on screen now. The built-in model is told this with every prompt, so only MCP agents need to ask.' },
   data: { title: 'Data', about: 'Open a file, and look things up in it. Queries can only read.' },
+  source: { title: 'Sources', about: 'Several sources open at once: cleaning each, and combining them into one table. Nobody but you can use these.' },
+  dataset: { title: 'Datasets', about: 'The datasets a workspace keeps. Nobody but you can use these.' },
   answer: { title: 'Answers', about: 'Answer a question with a chart or number you can pin.' },
   model: { title: 'Models', about: 'Predict something for each row. An AI can prepare a model; only you can start training it.' },
   chart: { title: 'Charts', about: 'Add charts and change what they show or how they look.' },

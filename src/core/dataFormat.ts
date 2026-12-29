@@ -9,7 +9,7 @@
  * - Times with a time zone are stored in UTC.
  * - `NaN` and infinity in a column of numbers count as missing.
  * - Text files must be saved as UTF-8.
- * - One file is open at a time.
+ * - At most {{maxSources}} [sources](data#work-with-several-sources) are open at once, and all of them share the memory of the tab.
  */
 
 export type DataFormat = 'csv' | 'json' | 'parquet';

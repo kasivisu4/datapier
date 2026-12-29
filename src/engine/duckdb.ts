@@ -19,6 +19,7 @@ import type { ColumnProfile, DatasetProfile } from '../core/types';
 import { guardAst, preCheck } from '../core/sqlGuard';
 import { RAW_TABLE, quoteIdent } from '../core/pack';
 import { cleaning } from './cleaning';
+import { pipelines } from './pipeline';
 import { allQuartersSql, firstValuesSql, isQuarterlySql, looksLikeQuarter, toDatesSql } from '../core/quarter';
 import { holdsYears } from '../core/period';
 import { NO_ROWS, storedColumn, MAX_TABLE, csvProblem, csvRowsToCheck, findBrokenRowSql, formatOf, storedType, type DataFormat } from '../core/dataFormat';
@@ -360,24 +361,24 @@ export const literal = textSql;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^.*?Error: /, '').split('\n')[0];
 
 /**
- * Load a data file into the `raw` table. Reading it sends nothing anywhere. If it fails, the table stays as it was.
- * Returns the columns that were quarters written as text, now dates.
+ * Load a data file into the `raw` table, or into `table` beside it (one of several sources). Reading it sends nothing
+ * anywhere. If it fails, the table stays as it was. Returns the columns that were quarters written as text, now dates.
  */
-export async function loadFile(source: File | { name: string; url: string }): Promise<string[]> {
+export async function loadFile(source: File | { name: string; url: string }, table: string = RAW_TABLE): Promise<string[]> {
   const file = 'url' in source ? new File([await (await fetch(appUrl(source.url))).blob()], source.name) : source;
   const format = formatOf(file.name, new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
-  await (format === 'csv' ? loadCsv(file) : loadThroughHelper(fromFile(file, format)));
-  return readQuarters();
+  await (format === 'csv' ? loadCsv(file, table) : loadThroughHelper({ ...fromFile(file, format), table }));
+  return readQuarters(table);
 }
 
-async function readQuarters(): Promise<string[]> {
-  const texts = (await query(`DESCRIBE ${RAW_TABLE}`, 'Look for quarters')).filter((c) => c.column_type === 'VARCHAR').map((c) => String(c.column_name));
+async function readQuarters(table: string = RAW_TABLE): Promise<string[]> {
+  const texts = (await query(`DESCRIBE ${table}`, 'Look for quarters')).filter((c) => c.column_type === 'VARCHAR').map((c) => String(c.column_name));
   if (!texts.length) return [];
-  const [first] = await query(firstValuesSql(RAW_TABLE, texts), 'Look for quarters');
+  const [first] = await query(firstValuesSql(table, texts), 'Look for quarters');
   const found: string[] = [];
   for (const [i, c] of texts.entries()) {
-    if (!looksLikeQuarter(first?.[`c${i}`]) || !(await query(allQuartersSql(RAW_TABLE, c), 'Look for quarters'))[0]?.ok) continue;
-    await exec(toDatesSql(RAW_TABLE, c), `Read ${c} as quarters`);
+    if (!looksLikeQuarter(first?.[`c${i}`]) || !(await query(allQuartersSql(table, c), 'Look for quarters'))[0]?.ok) continue;
+    await exec(toDatesSql(table, c), `Read ${c} as quarters`);
     found.push(c);
   }
   return found;
@@ -392,7 +393,7 @@ async function columnsToRead(con: duckdb.AsyncDuckDBConnection, reader: string) 
   };
 }
 
-async function loadCsv(file: File): Promise<void> {
+async function loadCsv(file: File, table: string): Promise<void> {
   const { db, con } = await getDB();
   const registered = `upload_${Date.now()}.csv`;
   await db.registerFileHandle(registered, file, duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
@@ -400,7 +401,7 @@ async function loadCsv(file: File): Promise<void> {
     const rows = csvRowsToCheck(file.size, new Uint8Array(await file.slice(0, 1024 ** 2).arrayBuffer()));
     const { select } = await columnsToRead(con, `read_csv('${registered}', sample_size = ${rows})`);
     if (!(await con.query(`SELECT 1 FROM (${select}) LIMIT 1`)).numRows) throw new Error(NO_ROWS);
-    await exec(`CREATE OR REPLACE TABLE ${RAW_TABLE} AS ${select}`, `Load ${file.name}`);
+    await exec(`CREATE OR REPLACE TABLE ${table} AS ${select}`, `Load ${file.name}`);
   } catch (e) {
     if (e instanceof Error && e.message === NO_ROWS) throw e;
     // Checking every row says only that some row doesn't fit. Reading on from a short look at the start says which.
@@ -470,6 +471,7 @@ interface HelperSource {
   reader: (helper: duckdb.AsyncDuckDB) => Promise<string>;
   limit?: number;
   onProgress?: (text: string) => void;
+  table?: string;
 }
 
 const fromFile = (file: File, format: Exclude<DataFormat, 'csv'>): HelperSource => ({
@@ -485,10 +487,10 @@ const fromFile = (file: File, format: Exclude<DataFormat, 'csv'>): HelperSource 
  * Parquet and JSON need a DuckDB extension, so a helper reads the file and hands the rows to the main engine in
  * Arrow, which keeps every type. Both engines load this way, so a file gives the same table in each.
  */
-async function loadThroughHelper({ name, format, reader, limit, onProgress }: HelperSource): Promise<void> {
+async function loadThroughHelper({ name, format, reader, limit, onProgress, table = RAW_TABLE }: HelperSource): Promise<void> {
   const { db } = await getDB();
   const kind = format === 'json' ? 'JSON' : 'Parquet';
-  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the ${kind} ${limit ? `rows, at most ${limit.toLocaleString('en-US')},` : 'file'} into ${RAW_TABLE}`, request: { file: name, ...(limit ? { limit } : {}) } });
+  const done = logStart({ kind: 'sql', source: `Load ${name}`, title: `Read the ${kind} ${limit ? `rows, at most ${limit.toLocaleString('en-US')},` : 'file'} into ${table}`, request: { file: name, ...(limit ? { limit } : {}) } });
   let helper: Awaited<ReturnType<typeof startHelper>> | undefined;
   // A connection of its own, so charts keep seeing the old table until the new one is complete.
   const con = await db.connect();
@@ -499,12 +501,12 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
     const { definitions, select } = await columnsToRead(helper.con, from)
       .catch((e) => { throw new Error(`This ${kind} ${limit ? 'data' : 'file'} can't be read. DuckDB says: ${errorText(e).replace(/'?(upload|link_\d+)\.\w+'?/g, name)}`); });
     await con.query('BEGIN');
-    await con.query(`CREATE OR REPLACE TABLE ${RAW_TABLE} (${definitions})`);
+    await con.query(`CREATE OR REPLACE TABLE ${table} (${definitions})`);
     await helper.con.useUnsafe(async (rows, id) => {
       let schema = await rows.startPendingQuery(id, limit ? `${select} LIMIT ${Math.floor(limit)}` : select, true);
       while (schema == null) schema = await rows.pollPendingQuery(id);
       const into = arrowInto(con, schema, {
-        name, onProgress,
+        name, onProgress, table,
         tooMuch: `This ${limit ? 'data holds' : 'file holds'} more than ${MAX_TABLE / 1024 ** 3} GB once unpacked, which is more than a browser tab can work with. ${limit ? 'Load fewer rows.' : 'Load a file with fewer rows or columns.'}`,
       });
       for (;;) {
@@ -516,7 +518,7 @@ async function loadThroughHelper({ name, format, reader, limit, onProgress }: He
       await into.flush();
       moved = into.moved;
     });
-    if (!(await con.query(`SELECT 1 FROM ${RAW_TABLE} LIMIT 1`)).numRows) throw new Error(NO_ROWS);
+    if (!(await con.query(`SELECT 1 FROM ${table} LIMIT 1`)).numRows) throw new Error(NO_ROWS);
     await con.query('COMMIT');
     done({ response: { columns: definitions, unpackedBytes: moved } });
   } catch (e) {
@@ -629,13 +631,13 @@ export async function writeSnapshot(only: readonly string[], copy?: { name: stri
   }
 }
 
-/** The loaded data as gzipped CSV, and its columns. Only sharing and saving in this browser call this. */
-export async function exportData(purpose = 'Copy the data for sharing'): Promise<{ data: Blob; columns: SharedColumn[] }> {
+/** The loaded data, or one source of it, as gzipped CSV, and its columns. Only sharing and saving in this browser call this. */
+export async function exportData(purpose = 'Copy the data for sharing', table: string = RAW_TABLE): Promise<{ data: Blob; columns: SharedColumn[] }> {
   const { db } = await getDB();
-  const columns = sharedColumns((await query(`DESCRIBE ${RAW_TABLE}`, 'Read the columns to copy')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
+  const columns = sharedColumns((await query(`DESCRIBE ${table}`, 'Read the columns to copy')).map((c) => ({ name: String(c.column_name), type: String(c.column_type) })));
   const name = `share_${Date.now()}.csv`;
   try {
-    await exec(writeCsvSql(RAW_TABLE, columns, name), purpose);
+    await exec(writeCsvSql(table, columns, name), purpose);
     return { data: await gzipped(await db.copyFileToBuffer(name)), columns };
   } finally {
     await db.dropFile(name).catch(() => {});
@@ -699,6 +701,8 @@ export async function profile(fileName: string, quarters: string[] = [], table: 
 
 /** The cleaning query, on this engine (engine/cleaning.ts). */
 export const { clean, cleanedRows } = cleaning({ query, exec: async (sql, source) => { await exec(sql, source); }, guardedQuery, isLive: () => !!live });
+/** Several sources and the table made of them, on this engine (engine/pipeline.ts). */
+export const { buildPipeline, landPipeline, dropPipeline, withSilver, holdSource, landSource, dropSources } = pipelines({ query, exec, guardedQuery });
 /** How much of each column is missing in a snapshot, in percent. It is read beside the open file, and gone after. */
 export async function missingIn(data: Blob, columns: SharedColumn[]): Promise<Record<string, number>> {
   const beside = 'compared_rows';

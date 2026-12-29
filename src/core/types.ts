@@ -85,6 +85,8 @@ export interface ColumnProfile {
   top?: { value: string; n: number }[];
   /** The finest period the column knows: a date column with one date per quarter, or whole numbers that are years. */
   grain?: 'quarter' | 'year';
+  /** It is made of a column that may say who someone is, whatever it is called now. */
+  personal?: true;
 }
 
 export interface DatasetProfile {

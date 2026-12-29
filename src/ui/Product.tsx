@@ -11,6 +11,8 @@ import { isReturned, isReworked, type DraftVersion, type ProductLine } from '../
 import { isExpired } from '../core/expiry';
 import { useExpiry } from '../app/expiry';
 import { askRefresh } from '../app/refresh';
+import { loadDatasets, useSources } from '../app/sources';
+import { LAYER_INFO } from '../core/registry';
 import { run } from '../tools';
 import { expiredWords } from './Expiry';
 import { day, useTrust } from './Trust';
@@ -241,21 +243,25 @@ export function FromWorkspace() {
   const { lines, connections, problem } = useProducts(), team = useWorkspace((s) => s.current?.name), lists = iMay('connection.list');
   const [adding, setAdding] = useState(false), [removing, setRemoving] = useState('');
   const { busy, error, act } = useAct();
-  const entries = entriesOf(lines).filter((e) => !e.draft);
+  const entries = entriesOf(lines).filter((e) => !e.draft), here = useWorkspace((s) => s.current?.id);
+  // Gold is listed above them as its Data Product. Only who may open the others is told of them.
+  const datasets = useSources((s) => s.list).filter((d) => d.file);
+  useEffect(() => { void loadDatasets(); }, [here]);
   const connect = (url: string) => {
     const { address } = useConnection.getState();
     // The person's own sign-in is kept for the same server. For another one, they are asked.
     useConnection.setState({ step: 'connect', failed: '', offered: address?.url === url ? null : url });
   };
-  if (!problem && !entries.length && !connections.length && !lists) return null;
+  if (!problem && !entries.length && !connections.length && !datasets.length && !lists) return null;
   const row = 'flex min-h-11 w-full cursor-pointer items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-wash';
   return (
     <section aria-labelledby="from-workspace" className="mt-8">
       <div className="mb-3 flex items-baseline justify-between gap-4"><h2 id="from-workspace" className="text-[16px] font-semibold">From your workspace</h2><p className="truncate text-[12px] text-muted">{team}</p></div>
       {problem && <Problem>{problem}</Problem>}
-      {!!(entries.length || connections.length) && (
+      {!!(entries.length || connections.length || datasets.length) && (
         <ul className="card divide-y divide-line overflow-hidden">
           {entries.map((e) => <li key={e.key}><button className={row} disabled={busy} onClick={() => void act(() => openEntry(e))}><span className="min-w-0 flex-1 truncate font-medium">{e.title}</span><span className="text-[12px] text-muted">{e.past && <span className="text-bad">Out of date · </span>}Data Product · {e.says}</span></button></li>)}
+          {datasets.map((d) => <li key={d.id}><button className={row} disabled={busy} onClick={() => void act(() => run('source.open', { dataset: d.id }))}><span className="min-w-0 flex-1 truncate font-medium">{d.name}</span><span className="shrink-0 text-[12px] text-muted">{LAYER_INFO[d.layer].label} dataset</span></button></li>)}
           {connections.map((c) => (
             <li key={c.id} className="flex items-center">
               {removing === c.id ? (
@@ -276,7 +282,7 @@ export function FromWorkspace() {
 }
 
 /** @guide data 45 From your workspace
- * Under your own data, the start page lists what the people in your workspace share: published Data Products, and ClickHouse servers.
+ * Under your own data, the start page lists what the people in your workspace share: published Data Products, the datasets you may open, and ClickHouse servers.
  *
  * An Engineer lists a server with [[List a ClickHouse server…]]: a name and its address. DataPier stores nothing else, so each person signs in to it with their own user and password.
  */

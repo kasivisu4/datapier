@@ -25,21 +25,21 @@ const SSN = /^\d{3}-\d{2}-\d{4}$/;
 const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/[^A-Za-z\d]+/g, '_').replace(/^_|_$/g, '').toLowerCase();
 
 /** What it may hold about a person ("an email address"), or null when nothing suggests it. */
-export function mayIdentify(c: Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top'>): string | null {
+export function mayIdentify(c: Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top' | 'personal'>): string | null {
   const name = words(c.name), named = BY_NAME.find(([re]) => re.test(name));
   if (named) return named[1];
   const seen = [c.min, c.max, ...(c.top ?? []).map((t) => t.value)].filter((v): v is string => !!v).map((v) => v.trim());
   if (seen.some((v) => EMAIL.test(v))) return 'an email address';
   if (seen.some((v) => SSN.test(v))) return 'an official ID';
   if (seen.some((v) => PHONE.test(v))) return 'a phone number';
-  return null;
+  return c.personal ? 'about one person' : null;
 }
 
 type Named = { name: string; personal?: unknown };
 /** The columns that may say who someone is, with why. `kept`: the same columns as stored, where someone was told so when they promoted it. */
-export function personalIn(columns: readonly Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top'>[], kept: readonly Named[] = []): Map<string, string> {
+export function personalIn(columns: readonly Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top' | 'personal'>[], kept: readonly Named[] = []): Map<string, string> {
   const told = new Set(kept.filter((c) => c.personal).map((c) => c.name));
   return new Map(columns.flatMap((c) => { const why = mayIdentify(c) ?? (told.has(c.name) ? 'about one person' : null); return why ? [[c.name, why] as const] : []; }));
 }
 /** The personal columns among those left out. */
-export const leftOutPersonal = <C extends Named>(leftOut: readonly C[]): C[] => leftOut.filter((c) => c.personal || mayIdentify(c));
+export const leftOutPersonal = <C extends Named>(leftOut: readonly C[]): C[] => leftOut.filter((c) => c.personal || mayIdentify({ ...c, personal: undefined }));

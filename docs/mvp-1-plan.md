@@ -17,7 +17,8 @@ Much of what the doc describes on screen exists in some form. What doesn't exist
 | 2.5. Usability fixes | The nine places where today's screens break the UX principles | New |
 | 3. Review | Row-count funnel, definitions diff, flags that block publishing; shared measures, data contracts and refresh; then discussion threads | Rest of phase 3; measures, contracts, refresh and discussion are new |
 | 4. Full dashboard | Headline numbers with trends, control bar, filter rail, links that keep filters, "What's running" | Phase 2 |
-| 5. Forecasts, then acceptance | Published forecasts; lookup tables joined in Silver; all eight criteria checked | End of phase 3; joins are new |
+| 5. Forecasts, then acceptance | Published forecasts; what is left of joins; all eight criteria checked | End of phase 3; joins are new |
+| Several sources | A workspace's registry of datasets; several sources cleaned and combined into one table. Pulled forward on 28 December 2026 ([ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md)) | New |
 
 **Why publish before the dashboard work:** the trust footer needs a real reviewer, version and date. Until phase 2 it can only truthfully say "Draft — not verified".
 
@@ -121,7 +122,7 @@ Walking each persona through the design doc turned up steps it leaves out. They 
 | Engineer | Nothing says what a product's data must look like | A data contract per product, checked on every new version | 3 |
 | Executive | Old numbers look current | An expiry date, and one-click refresh for the engineer | 3 |
 | Everyone | Talk about a number happens elsewhere, over screenshots with no version | Threads on products and charts, with live chart cards and a notification bell | 3b |
-| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Join lookup tables in Silver, with declared keys and checks (decision 11) | 5 |
+| Engineer | Join fan-out is checked, but there is nowhere to declare a join | Combine several sources, with declared keys and checks (decision 11) | Several sources |
 
 These parts of the project change with it:
 
@@ -161,7 +162,7 @@ The rail isn't drawn here. It is the same as in Build.
 
 1. Opens Brief and the full dashboard as an executive will see them, from the exact data about to be published.
 2. Unavailable while an error is open in any dataset. Warnings don't block.
-3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The lookup table arrives in phase 5.
+3. Each dataset, its state, and what it feeds. Selecting one shows its rows and definitions below. The sources it was made from are in the Datasets tab.
 4. Rows at each step, with the unexplained drop called out.
 5. Only changed definitions ask for a decision.
 6. Checks, AI suggestions and readers' questions in one list, each saying where it came from.
@@ -206,8 +207,8 @@ Viewers don't see Build in the rail.
 | What's running | Logs drawer has the queries | A view of it per chart, with raw and rollup rows |
 | Semantic definitions | The Brief: open, assumed or confirmed; only a person confirms | Comparing two versions |
 | Deterministic checks | Domain pack Checks (missing dates, bad amounts) | Row-drop, join and null checks; flags that block |
-| Raw → Silver → Gold | `raw` → one view compiled from the Brief | A Silver step |
-| Several tables | One dataset at a time, always the table `raw` | Lookup tables, and joins with declared keys |
+| Raw → Silver → Gold | Built: sources, their cleaning steps, and one Gold table that the charts read as `raw` | Recognizing sources, and an agent that drafts the steps |
+| Several tables | Built: rows added and columns looked up, with declared keys | Refresh of every source |
 | Versions, publishing | Undo history in memory; share links are frozen copies | All of it |
 | Postgres with row-level security | Supabase, used only for share links | Workspaces, members, products, versions, reviews, audit events, flags, measures |
 | Unfinished work | In memory only; lost on reload | Autosave in the browser |
@@ -266,13 +267,19 @@ Today each person connects their own model. Many executives won't, and nobody el
 
 ### 4. Where does published data live?
 
+**Added by Kasi on 28 December 2026:** raw and cleaned source files may be kept there too, for their owner, Engineers and Owners only. A Viewer never gets one ([ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md)).
+
 **Locked on 25 December:** a frozen snapshot in private Supabase Storage, behind `SnapshotStore`. It holds only the columns chosen in Promote, compressed, in a file named by its SHA-256. ClickHouse stays live in Explore and is copied into a snapshot on Promote. Live ClickHouse products wait, since readers would need credentials held on a server. Share links are capped at 10 MB compressed on the free plan, so publishing at that size suits rollups, not large raw tables. A higher cap means a paid plan.
 
 A reader gets the whole snapshot, so access is per product, not per row. Anything some readers mustn't see is left out before publishing.
 
 ### 5. What is Silver?
 
-**Recommended:** one optional step between `raw` and the Brief's view, made of a cleaning query and any declared joins (decision 11, deferred to phase 5). With neither, the funnel shows two bars. No multi-step pipelines in the MVP.
+**Overturned by Kasi on 28 December 2026.** Pipelines of several steps are in the MVP. Silver is one source after its own cleaning steps, and Gold is the one table made of them, which the dashboard reads. The rules are in [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md).
+
+The cleaning query of phase 3 stays: it is one optional step between the open data and the Brief's view, and with none the funnel shows two bars.
+
+_Before:_ one optional step made of a cleaning query and any declared joins, and no multi-step pipelines in the MVP.
 
 ### 6. Which row drops raise a flag?
 
@@ -300,7 +307,7 @@ The doc doesn't say. **Locked on 25 December:** yes, since small teams have no s
 
 ### 11. How far do multi-table joins go?
 
-**Deferred to phase 5 on 27 December 2026.** The rules below are unchanged; the work is under [phase 5](#joins-in-silver-moved-from-phase-3b).
+**Overturned by Kasi on 28 December 2026:** the deferral to phase 5 of the day before no longer holds. Sources are combined now, by hand, as [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md) says. Three things changed in the rules below: rows can be added as well as columns looked up, up to 12 sources can be open instead of a main table and three lookup tables, and the result is a table of its own (Gold) instead of a part of Silver. The rest holds.
 
 Most real questions need a second table, such as applications plus branches. But a wrong join silently repeats rows and inflates every total, so a join has to be declared and checked, not just written.
 
@@ -658,12 +665,12 @@ For: everyone (G1–G4).
 
 Moved here from phase 3 by Kasi's decision on 27 December 2026. The rules are in [decision 11](#11-how-far-do-multi-table-joins-go).
 
-Starts once the funnel, flags, measures and contracts from [phase 3](#phase-3-review) work, because joins build on them. It can ship on its own, and slip without holding up the rest of phase 5.
+**Pulled forward by Kasi on 28 December 2026.** The ticked items came with [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md); the others stay here.
 
-- [ ] **(new)** Load up to three lookup tables beside `raw`. Files and copied ClickHouse queries only, not Live datasets
-- [ ] **(new)** Domain packs read Silver instead of `raw`. Today `raw` is named directly in the packs, engine, store and prompts, so this is the largest piece
-- [ ] **(new)** Declare a join in Build: lookup table, keys, many-to-one or one-to-one. It starts assumed until a person confirms it
-- [ ] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count and examples
+- [x] **(new)** Load other sources beside the first. Files and datasets of the workspace, not Live datasets
+- [x] **(new)** Domain packs read the combined table. It takes the place of `raw`, so they didn't have to change
+- [x] **(new)** Declare a join: lookup table, keys, many-to-one or one-to-one
+- [x] **(new)** Checks, run in DuckDB. Errors: a repeated key in a lookup table, a changed row count, or key types that don't match. Warning: main rows with no match, with the count
 - [ ] **(new)** The funnel shows each join, with rows in, rows out and share matched
 - [ ] **(new)** The definitions comparison includes joins, so a changed key shows up in review
 - [ ] **(new)** A version records each lookup table's source and SHA-256
@@ -683,7 +690,7 @@ Charts on one dashboard can come from different main datasets. The `datasets[]` 
 - **Filters** reach only charts whose datasets share a field that a person has confirmed means the same thing. Other charts say they aren't filtered.
 - **Each chart shows its own "data through" date.**
 
-It waits because the app opens one dataset at a time today, and lookup tables already cover many of these cases.
+It waits because a dashboard reads one table today, and combining sources already covers many of these cases.
 
 ## Not in the MVP
 

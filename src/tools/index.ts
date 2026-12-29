@@ -23,6 +23,9 @@ import { markRead, openCard, openNotice, postComment, showDiscussion } from '../
 import { MAX_COMMENT, MAX_MENTIONS } from '../core/discussion';
 import { defineMeasure, deleteMeasure, dropMeasure, takeMeasure, useMeasures } from '../app/measures';
 import { MAX_SILVER } from '../core/silver';
+import { recipe, type Recipe } from '../core/combine';
+import { isPostJoin, newPostJoinStep, newStep, type NewPostJoinStep, type NewStep } from '../core/pipeline';
+import { addPostStep, addStep, combine, dropPostStep, dropStep, openDataset, registerSource, removeSource, separate, sourcesNow, unregister, useSources } from '../app/sources';
 import { serverUrl } from '../core/clickhouse';
 import { asked, createWorkspace, deleteWorkspace, joinWorkspace, leaveWorkspace, stores } from '../app/workspace';
 import { ROLE_INFO, ROLES, type Role } from '../core/roles';
@@ -324,7 +327,7 @@ const layout = {
   'layout.openPanel': defineTool({
     id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
     keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'review', 'schema', 'profile', 'privacy', 'spec'],
-    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.',
+    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, datasets (the open sources and the workspace\'s datasets), sql, spec, profile (the schema: every column) or privacy.',
     args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
     run: ({ panel }) => openPanel(panel),
   }),
@@ -1761,7 +1764,86 @@ const discussion = {
   }),
 };
 
-export const TOOLS = { ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...exports, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
+// ---------- source, dataset: several sources, and the workspace's registry ----------
+
+const sourceIds = (c: ToolContext) => sourcesNow(c.state).map((x) => x.id);
+const datasetIds = () => useSources.getState().list.map((d) => d.id);
+const source = {
+  'source.open': defineTool<{ dataset: string }, ToolContext>({
+    id: 'source.open', group: 'source', effect: 'data', model: false,
+    keywords: ['open dataset', 'add source'],
+    summary: 'Open a dataset of the workspace beside what is open, or on its own when nothing is. The dashboard stays as it is until sources are combined.',
+    args: () => s.object({ dataset: s.oneOf(datasetIds()) }),
+    run: ({ dataset }) => openDataset(dataset),
+  }),
+  'source.remove': defineTool<{ source: string }, ToolContext>({
+    id: 'source.remove', group: 'source', effect: 'data', model: false,
+    keywords: ['close source'],
+    summary: 'Close a source the dashboard is not made of.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)) }),
+    run: ({ source: id }) => removeSource(id),
+  }),
+  'source.addStep': defineTool<{ source: string; step: NewStep }, ToolContext>({
+    id: 'source.addStep', group: 'source', effect: 'data', model: false,
+    keywords: ['clean', 'cast', 'rename', 'deduplicate', 'drop column', 'map values'],
+    summary: 'Add a cleaning step to one source. It is tried on the rows first, and refused when it cannot run. The dashboard has it once the sources are combined.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: newStep }),
+    run: ({ source: id, step }) => addStep(id, step),
+  }),
+  'source.dropStep': defineTool<{ source: string; step: string }, ToolContext>({
+    id: 'source.dropStep', group: 'source', effect: 'data', model: false,
+    keywords: ['remove step'],
+    summary: 'Take a cleaning step of a source back.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), step: s.oneOf(c.state.sources.flatMap((x) => x.steps.map((y) => y.id))) }),
+    run: ({ source: id, step }) => dropStep(id, step),
+  }),
+  'source.combine': defineTool<{ recipe: Recipe }, ToolContext>({
+    id: 'source.combine', group: 'source', effect: 'data', model: false,
+    keywords: ['combine', 'union', 'append', 'join', 'lookup'],
+    summary: 'Make one table of the open sources, by adding rows or looking up columns, and show the dashboard over it. Refused, with nothing changed, when a lookup would repeat rows or a source is not all here.',
+    args: () => s.object({ recipe }),
+    run: ({ recipe: how }) => combine(how),
+  }),
+  'source.addPostStep': defineTool<{ step: NewPostJoinStep }, ToolContext>({
+    id: 'source.addPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['filter joined rows', 'trim spaces', 'choose columns'],
+    summary: 'Add a step to the combined table: keep some rows by a column of any source, or choose its columns and trim spaces. Refused, with nothing changed, when it cannot run.',
+    args: () => s.object({ step: newPostJoinStep }),
+    run: ({ step }) => addPostStep(step),
+  }),
+  'source.dropPostStep': defineTool<{ step: string }, ToolContext>({
+    id: 'source.dropPostStep', group: 'source', effect: 'data', model: false,
+    keywords: ['remove filter', 'remove trim'],
+    summary: 'Take back a step of the combined table.',
+    args: (c) => s.object({ step: s.oneOf(c.state.combined?.pipeline.gold.steps.filter(isPostJoin).map((x) => x.id) ?? []) }),
+    run: ({ step }) => dropPostStep(step),
+  }),
+  'source.separate': defineTool({
+    id: 'source.separate', group: 'source', effect: 'data', model: false,
+    keywords: ['take apart', 'uncombine'],
+    summary: 'Show the dashboard over the first source alone again. The other sources stay open.',
+    args: noArgs,
+    run: () => separate(),
+  }),
+};
+const dataset = {
+  'dataset.register': defineTool<{ source: string; name: string; grain: string[] }, ToolContext>({
+    id: 'dataset.register', group: 'dataset', effect: 'meaning', model: false, needs: 'dataset.register',
+    keywords: ['save to workspace', 'register dataset'],
+    summary: 'Upload an open source to the workspace: raw, or Silver when it has cleaning steps. You and the Engineers can open it, and Viewers never can.',
+    args: (c) => s.object({ source: s.oneOf(sourceIds(c)), name: s.string({ minLength: 1, maxLength: 200 }), grain: s.array(s.string({ minLength: 1, maxLength: 1000 }), { maxItems: 20 }) }),
+    run: ({ source: id, name, grain }) => registerSource(id, name, grain),
+  }),
+  'dataset.remove': defineTool<{ dataset: string }, ToolContext>({
+    id: 'dataset.remove', group: 'dataset', effect: 'meaning', model: false,
+    keywords: ['delete dataset'],
+    summary: 'Delete a raw or Silver dataset of the workspace, with its file. Your own, or any of them as an Engineer.',
+    args: () => s.object({ dataset: s.oneOf(datasetIds()) }),
+    run: ({ dataset: id }) => unregister(id),
+  }),
+};
+
+export const TOOLS = { ...source, ...dataset, ...data, ...answer, ...model, ...brief, ...history, ...questionTools, ...layout, ...chart, ...annotate, ...block, ...filters, ...exports, ...tile, ...sql, ...theme, ...people, ...product, ...measure, ...contract, ...flag, ...discussion };
 
 export type ToolId = keyof typeof TOOLS;
 type ArgsOf<K extends ToolId> = (typeof TOOLS)[K] extends Tool<infer A, ToolContext> ? A : never;

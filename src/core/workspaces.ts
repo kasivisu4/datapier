@@ -10,11 +10,12 @@ export const WORKSPACES: { id: WorkspaceId; label: string; about: string }[] = [
   { id: 'explore', label: 'Explore', about: 'The dashboard, to change and arrange as you like' },
 ];
 
-export const PANEL_IDS = ['summary', 'dashboard', 'sql', 'spec', 'profile', 'privacy'] as const;
+export const PANEL_IDS = ['summary', 'dashboard', 'datasets', 'sql', 'spec', 'profile', 'privacy'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 /** The tabs of Build, in order. Two Panels aren't here: the dashboard, which is Explore, and privacy, which is a section of the settings. */
 export const BUILD_PANELS: { id: Exclude<PanelId, 'dashboard' | 'privacy'>; label: string; about: string }[] = [
   { id: 'summary', label: 'Review', about: 'Rows kept, what each number means, and what needs a look' },
+  { id: 'datasets', label: 'Datasets', about: 'The sources that are open and how they are combined, and the datasets of the workspace' },
   { id: 'profile', label: 'Schema', about: 'Every column, with its type, missing values and range, and which ones the numbers use' },
   { id: 'sql', label: 'SQL', about: 'Your own read-only queries on the file' },
   { id: 'spec', label: 'Spec', about: 'The Mosaic spec behind each chart, to edit or export' },

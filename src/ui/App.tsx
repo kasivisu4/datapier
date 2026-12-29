@@ -39,6 +39,8 @@ import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
+import { DatasetsPanel } from './Datasets';
+import { SourcesDialog } from './Sources';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
 import { startDiscussion } from '../app/discussion';
@@ -191,6 +193,7 @@ function Inside() {
                       <ErrorBoundary key={panel} label="This panel">
                         {panel === 'summary' && <ReviewPanel />}
                         {panel === 'dashboard' && <Dashboard dock={dock} status={status} more={more} onDefinitions={() => setDefinitions(!definitions)} />}
+                        {panel === 'datasets' && <DatasetsPanel />}
                         {panel === 'sql' && <SqlExplorer />}
                         {panel === 'spec' && <SpecPanel />}
                         {panel === 'profile' && <SchemaPanel />}
@@ -213,6 +216,7 @@ function Inside() {
       <Settings />
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
+      <ErrorBoundary label="Data sources"><SourcesDialog /></ErrorBoundary>
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
       <ErrorBoundary label="Refresh"><RefreshDialog /></ErrorBoundary>
       <LeaveDemoDialog />

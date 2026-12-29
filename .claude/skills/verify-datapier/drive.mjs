@@ -17,6 +17,7 @@ import { checkReading } from './read.mjs';
 import { checkGovernance } from './govern.mjs';
 import { checkDiscussion } from './discussion.mjs';
 import { checkDataLayer } from './datalayer.mjs';
+import { checkSources } from './sources.mjs';
 import { checkOwning } from './own.mjs';
 import { checkStory, readerModel } from './story.mjs';
 import { checkDemo } from './demo.mjs';
@@ -798,6 +799,18 @@ const commands = {
       }
     });
   },
+  /** Several sources: combining them, the Datasets tab and the registry, with `--dark` in the dark theme. The checks are in sources.mjs. */
+  async sources() {
+    await withApp(async ({ page, out, url, cloud }) => {
+      try {
+        await checkSources({ page, out, url, cloud, dark: process.argv.includes('--dark') }, { until, clickOn, button, sleep, loadSample, IN_PAGE });
+        console.log(`\nPassed. Evidence: ${out}`);
+      } catch (e) {
+        writeFileSync(join(out, 'FAIL.png'), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+        throw new Error(`${e.message}\n      console: ${page.errors.join(' | ').slice(0, 600) || 'no errors'}\n      last requests: ${cloud.requests.slice(-8).map((r) => `${r.path} ${r.status}`).join('; ')}\nEvidence: ${out}`);
+      }
+    });
+  },
   /** What an Owner decides: versions, public, the audit log, the workspace. The checks are in own.mjs. */
   async own() {
     await withApp(async ({ page, out, url, cloud }) => {
@@ -1155,6 +1168,7 @@ const commands = {
   smooth                                   drag across one chart and watch how the others move, frame by frame
   palettes                                 the four chart palettes in light and dark: colors, a clicked bar, reload, with a picture of each
   files                                    load Parquet, JSON, CSV and links, in both engines
+  sources [--dark]                         several sources: three years in one trend, a lookup, Build's Datasets tab and the registry
   datasets                                 Hugging Face datasets from their page: parts, row cap, refusals, agents (needs the internet)
   steps "menu Default rate by grade" "click Dots" "see ┄ Average 5.58%" "shot dots"
                                            a script of actions: click, menu, prompt, go, label, type, press, reload, drag, hold, pull, alone, tug, spaces, arranged, focus, brush, bar, tick, pick, retype, key, rows, widths, see, gone, drawn, answered, cut, shot

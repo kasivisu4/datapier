@@ -47,6 +47,9 @@ export const MAY = {
   'connection.list': { least: 'engineer', personOnly: true },
   /** Defines, changes and removes the workspace's shared measures. */
   'measure.manage': { least: 'engineer', personOnly: true },
+  /** Keeps a raw source or Silver in the workspace, for its owner and Engineers. */
+  'dataset.register': { least: 'analyst', personOnly: true },
+  'dataset.remove': { least: 'engineer', own: 'analyst', personOnly: true },
   /** Says what a Data Product's data has to be like. */
   'contract.set': { least: 'engineer', personOnly: true },
   'version.publish': { least: 'engineer', personOnly: true },

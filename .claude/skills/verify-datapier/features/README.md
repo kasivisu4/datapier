@@ -20,6 +20,7 @@ What a person can do in DataPier, and how to prove each still works. Read this f
 ## Features
 
 - [Load data](./load-data.md): files from the computer and links, and what is refused.
+- [Several sources](./sources.md): opening files side by side, combining them, and the workspace's datasets.
 - [Chart editor](./chart-editor.md): each chart's own X, Y, color, calculation, notes and filter, and adding a chart.
 - [Zoom](./zoom.md): a year into months, a month into days, a histogram bar into narrower ones, and back.
 - [Chart options](./chart-options.md): Chart, Values, Scale, Show, Sort and Labels in each chart's menu.

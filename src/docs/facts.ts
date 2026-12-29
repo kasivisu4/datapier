@@ -12,6 +12,7 @@ import { LINK_SERVICES } from '../core/dataLink';
 import { BUILD_PANELS, SETTINGS, WORKSPACES } from '../core/workspaces';
 import { RULE_EXAMPLES } from '../core/promptRules';
 import { MODES } from '../core/questions';
+import { MAX_SOURCES } from '../core/pipeline';
 import { MAX_LINKS, MAX_MB } from '../core/share';
 import type { DatasetProfile } from '../core/types';
 import { packById } from '../domain';
@@ -34,7 +35,7 @@ export function facts(catalog: Catalog): Record<string, string> {
     site: pkg.homepage, repo: pkg.repository, node: pkg.engines.node.replace(/\D+/g, ''),
     tools: String(catalog.tools.filter((t) => t.who !== 'person').length),
     files: several(ACCEPTED_FILES.split(',').map((x) => `\`${x}\``)),
-    maxFile: `${MAX_FILE / GB} GB`, maxTable: `${MAX_TABLE / GB} GB`, shareMb: `${MAX_MB} MB`, shareLinks: String(MAX_LINKS),
+    maxFile: `${MAX_FILE / GB} GB`, maxTable: `${MAX_TABLE / GB} GB`, maxSources: String(MAX_SOURCES), shareMb: `${MAX_MB} MB`, shareLinks: String(MAX_LINKS),
     links: table(['From', 'How'], LINK_SERVICES.map((s) => [s.name, `${s.howTo.replace(/(?:hf|s3|gs):\/\//g, '`$&`')}<br>\`${s.example}\``])),
     kinds: table(['Kind', 'Good for'], CHART_KINDS.map((k) => [bold(k.label), k.goodFor])),
     editorTabs: table(['Tab', 'What you change there'], EDITOR_TABS.map((t) => [bold(t.label), t.about])),

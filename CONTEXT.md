@@ -151,6 +151,30 @@ _Avoid_: Team, tenant, account
 What a member may do in a Workspace: Viewer, Analyst, Engineer or Owner, each with everything the one before it can do. The database checks it on every request.
 _Avoid_: Persona, permission, mode
 
+**Source**:
+One table that is open beside others, before they are combined: a file, or a Registered dataset. A file that is open alone is a Source of one.
+_Avoid_: Input, feed, connection
+
+**Pipeline**:
+How Gold is made, as data: its Sources, the cleaning steps of each, and the steps that add rows or look up columns. The same Pipeline always gives the same SQL.
+_Avoid_: Workflow, DAG, transform, job
+
+**Raw, Silver, Gold**:
+The layers of data. Raw is a Source as it was read, Silver is one Source after its cleaning steps, and Gold is the one table a dashboard reads. The person who combines Sources makes Gold; nobody edits it.
+_Avoid_: Bronze, staging, mart
+
+**Registered dataset**:
+A Raw, Silver or Gold table a Workspace keeps, with its Grain, owner and Lineage. A Viewer sees only Gold, and only once a Version with it is published: then it is **verified**.
+_Avoid_: Data Product, table, asset
+
+**Grain**:
+The columns that together name one row of a table, such as an order number.
+_Avoid_: Primary key, level of detail
+
+**Lineage**:
+What a dataset was made from: the names of its Sources and the kinds of steps, and never a column, a value or SQL.
+_Avoid_: Provenance, history
+
 **Data Product**:
 A dashboard a Workspace publishes for others to read, with its data, definitions and Reviewed questions. It is private to the Workspace unless an Owner publishes it to the public.
 _Avoid_: Report, share link, dataset

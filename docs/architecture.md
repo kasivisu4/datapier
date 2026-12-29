@@ -21,7 +21,7 @@ browser tab
 
 The dashboard is the canvas and gets the full width. Everything else stays out of its way until needed:
 
-- **Modes** (the code calls them workspaces)**:** a rail on the left, 240px and folding to icons, goes to **Brief** (read the dashboard, ask about it), **Build** (the Review, Schema, SQL and Spec tabs) and **Explore** (the dashboard, to change). `core/workspaces.ts` holds what is on screen and every move between them; `ui/Shell.tsx` draws the rail and each mode's first line. There is no band across the top: the **top line** sits on the mode's own background, with no border, and has the data's name, the source badge, and Undo and Share, or in Brief **Present** and **Show answers**. On a phone it also has the button that opens the rail.
+- **Modes** (the code calls them workspaces)**:** a rail on the left, 240px and folding to icons, goes to **Brief** (read the dashboard, ask about it), **Build** (the Review, Datasets, Schema, SQL and Spec tabs) and **Explore** (the dashboard, to change). `core/workspaces.ts` holds what is on screen and every move between them; `ui/Shell.tsx` draws the rail and each mode's first line. There is no band across the top: the **top line** sits on the mode's own background, with no border, and has the data's name, the source badge, and Undo and Share, or in Brief **Present** and **Show answers**. On a phone it also has the button that opens the rail.
 - **Settings:** at the foot of the rail, over Theme, a line that unfolds into its sections. Each opens at its place on one page, `ui/SettingsPage.tsx`, instead of the mode; Esc goes back. A new section is an entry in `SETTINGS` (`core/workspaces.ts`) and its rows on the page: the rail, the page, the docs and `layout.openSettings` all read that list.
 - **Build's panels:** Checks shows the findings, then the Checks and the definitions, those needing a look first. Profile lists the columns, with what the Brief uses each one as.
 - **Brief (the mode):** `ui/Brief.tsx` is the dashboard at full width with a prompt box under it. The first question opens the answers beside it, or below it, and there are only those two states: folded and split. The line between them can be dragged (`core/split.ts`, `ui/split.tsx`); where it stands belongs to this browser, not the Doc. Both sides are in the flow, so an answer never covers a chart, and under 860px the answers are always below. They are Brief's own conversation, which starts empty: `ChatItem.talk` says which of the two an item belongs to, `inTalk` picks them, and what an AI agent did shows in both. Each question has one answer: a folded "Worked on" line (steps, SQL, what the model was sent), the words, one chart in a card (Pin), and a footer that says it is a draft and what it assumes. The words appear while the model writes them, but only once its reply is known to call no Tool: a message beside a query is written before the result is known, so its numbers would be guesses (`messageSoFar`). Follow-up questions come from the model in the same reply. The dashboard here is a page to read (`Dashboard` with `reading`, and `ui/Reading.tsx`): the same charts from the same code, in larger type, without what moves or edits them, and with a foot that always says Draft. **Present** (`layout.focus`) leaves only that page; ← and → light up one chart at a time.
@@ -93,6 +93,21 @@ To add a pack, write a file in `src/domain/` that exports a `DomainPack` and lis
 The file is loaded as a table that is never changed: `raw`. The pack compiles the Brief into one view, named by the pack (the lending pack calls it `loans`, the generic pack `data`). The view adds the columns the Definitions decide and removes rows the Brief excludes. Every chart, Check and question reads that view. Changing a Brief field rebuilds it and refreshes the dashboard, so a chart can never use a definition the Brief does not show.
 
 SQL tiles are different. They keep the SQL you wrote and are marked as outside the Brief.
+
+## Several sources
+
+The reasons and rules are in [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md).
+
+```
+src_<id>  one table per source ─► slv_<id>_<n>  its cleaning steps, as views ─► gold_next ─► raw
+```
+
+- **`core/pipeline.ts`** holds the `Pipeline` format and compiles it to statements with `@uwdata/mosaic-sql`. **`core/combine.ts`** turns what a person chose in the form into one.
+- **`engine/pipeline.ts`** runs the statements, counts each step, and stops at the first that would give wrong numbers. `gold_next` takes the place of `raw` only when it is complete.
+- **`app/sources.ts`** holds what is open. With one source nothing more is kept: `state.sources` is empty and `raw` is that file. A second one copies the first into its own table.
+- **Charts never read a source.** The SQL explorer can, but a query that does can't be pinned.
+- **`app/autosave.ts`** keeps each source under a key of its own, all of them or none.
+- **The registry** (`core/registry.ts`) is metadata in Postgres. Gold gets there by itself: a trigger lists the file of every draft and version, and Promote adds what it was made of.
 
 ## Changing anything with a prompt
 
@@ -750,7 +765,7 @@ If no model is connected, drafting falls back to the Domain pack's column-name r
 
 ## Loading data
 
-`loadFile` in `engine/duckdb.ts` fills the `raw` table from a file. `core/dataFormat.ts` tells the format from the name and the first bytes.
+`loadFile` in `engine/duckdb.ts` fills the `raw` table from a file, or another table when it is one of several sources. `core/dataFormat.ts` tells the format from the name and the first bytes.
 
 - **CSV** is read by the main engine. It looks at every row before settling the quotes and column types, because DuckDB's guess from the first rows fails on a first quote further down and silently rounds a first decimal further down. That check holds the file in memory, so above 500 MB only about the first 500 MB is checked (`csvRowsToCheck`).
 - **Parquet and JSON** need a DuckDB extension, which the threaded build can't load, even from this app. A helper, a second single-threaded DuckDB, loads the bundled extension, reads the file and hands the rows over in Arrow, about 16 MB at a time. The table is first created with the helper's column types, so types such as `DECIMAL` and `UUID` are kept. The helper is then stopped, which frees its memory. Both engines load this way, so a file gives the same table in each.
