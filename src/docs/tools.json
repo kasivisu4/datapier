@@ -1448,7 +1448,7 @@
     {
       "id": "layout.openPanel",
       "group": "layout",
-      "summary": "Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.",
+      "summary": "Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, datasets (the open sources and the workspace's datasets), sql, spec, profile (the schema: every column) or privacy.",
       "effect": "view",
       "who": "model",
       "examples": [],
@@ -1464,6 +1464,7 @@
             "enum": [
               "summary",
               "dashboard",
+              "datasets",
               "sql",
               "spec",
               "profile",

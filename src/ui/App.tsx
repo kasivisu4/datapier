@@ -39,6 +39,7 @@ import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
+import { DatasetsPanel } from './Datasets';
 import { SourcesDialog } from './Sources';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
@@ -192,6 +193,7 @@ function Inside() {
                       <ErrorBoundary key={panel} label="This panel">
                         {panel === 'summary' && <ReviewPanel />}
                         {panel === 'dashboard' && <Dashboard dock={dock} status={status} more={more} onDefinitions={() => setDefinitions(!definitions)} />}
+                        {panel === 'datasets' && <DatasetsPanel />}
                         {panel === 'sql' && <SqlExplorer />}
                         {panel === 'spec' && <SpecPanel />}
                         {panel === 'profile' && <SchemaPanel />}

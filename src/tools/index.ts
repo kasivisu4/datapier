@@ -327,7 +327,7 @@ const layout = {
   'layout.openPanel': defineTool({
     id: 'layout.openPanel', group: 'layout', effect: 'view', model: true,
     keywords: ['open', 'show', 'go to', 'tab', 'panel', 'summary', 'trust', 'review', 'schema', 'profile', 'privacy', 'spec'],
-    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, sql, spec, profile (the schema: every column) or privacy.',
+    summary: 'Open a Panel: summary (the review: rows kept, checks, and which definitions are assumed or confirmed, also called trust), dashboard, datasets (the open sources and the workspace\'s datasets), sql, spec, profile (the schema: every column) or privacy.',
     args: () => s.object({ panel: s.oneOf(PANEL_IDS) }),
     run: ({ panel }) => openPanel(panel),
   }),
