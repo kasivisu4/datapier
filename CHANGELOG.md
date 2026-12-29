@@ -11,6 +11,9 @@ Versions are `major.minor.patch`. Until 1.0:
 
 ### Added
 
+- **Several sources in one dashboard.** Open more than one file, then use **Data sources** in Explore to add the rows of one to another, or look up its columns by a key. DataPier says how many rows went in, came out and found no match, and refuses a lookup whose key is repeated, since it would count rows twice.
+- **Your open sources come back after a reload,** with the steps and the combined table.
+- **For whoever runs DataPier with Supabase:** run `supabase/migrations/20261228230000_datasets_registry.sql` before you release this version.
 - **Download a chart or its rows.** **Download PNG** and **Download CSV** on every chart, and **Download rows (CSV)** in the dashboard's ⋯ menu. Columns that may say who someone is are never in them, text that a spreadsheet would run as a formula is defused, and a Viewer can't take a Data Product's rows. The Tools are `export.png` and `export.csv`; only a person can use them.
 - **What's running**, folded under the dashboard in Explore as well as Brief: for each chart its settings, its query, the rows it reads, the rows it comes back with and how long that takes now.
 - **Table charts show shares.** A table of one group and one number has a bar for each group's share beside the exact number, the rows behind it, and how many of them have a value. A group where under half do is marked **<50% measured** beside its number.

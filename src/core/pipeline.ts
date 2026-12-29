@@ -10,6 +10,17 @@ import type { FieldInfo } from './semantic';
 import { columnType, filter, only, text } from './share';
 import { changesByItself, MAX_SILVER } from './silver';
 
+/** @guide data 17 Work with several sources
+ * Open more than one file at a time, and make one table of them. In [[Explore]], [[Data sources]] lists what is open: [[Add a file]] or a dataset of your workspace, then say what to do with each.
+ *
+ * - **Add its rows** stacks the source under the first one, such as one file for each year. Columns are matched by name.
+ * - **Look up columns** adds the columns of a source to each row, such as the region of a branch. Rows are never dropped: one without a match has empty columns.
+ *
+ * [[Combine]] then says how many rows came in and went out, and how many found no match. It refuses, and changes nothing, when a lookup key is repeated, since each repeat would count a row twice. It also refuses a source of which only the first rows were loaded.
+ *
+ * In [[Build]], under [[Datasets]], each source can be cleaned before it is combined.
+ */
+
 /** Goes up when the same pipeline would give other SQL. */
 export const PIPELINE_COMPILER = 1;
 export const MAX_SOURCES = 12;

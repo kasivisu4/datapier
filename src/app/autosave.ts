@@ -4,7 +4,8 @@
 // results, statistics, SQL and the conversation stay here.
 import { create } from 'zustand';
 import type { DatasetProfile } from '../core/types';
-import { exportData, loadShared } from '../engine/duckdb';
+import { sourceTable, type OpenSource } from '../core/pipeline';
+import { dropSources, exportData, loadShared } from '../engine/duckdb';
 import { isNote, type Tile } from '../core/layout';
 import { layoutOfMetadata, toMetadata, type ProductMetadata } from '../core/metadata';
 import { staysHere } from '../core/questionSpec';
@@ -25,6 +26,7 @@ import { asked, stores } from './workspace';
  *
  * - Only the last data you worked on is kept, for each workspace you are in.
  * - Questions, notes only for you, and SQL stay on this computer.
+ * - With several sources open, each of them is kept, as long as together they aren't very large.
  * - Very large data isn't copied. DataPier keeps the rest, and asks for the file again.
  * - A live ClickHouse query is never run without you: connect, and the dashboard comes back. Passwords are never saved with your work.
  * - [[Clear saved work]], in [[Settings]] under [[Data]], removes it from the browser and your account.
@@ -33,6 +35,8 @@ import { asked, stores } from './workspace';
 type Status = 'off' | 'saving' | 'saved' | 'partly' | 'failed' | 'cleared';
 interface SavedWork { v: 1; at: number; fileName: string; profile: DatasetProfile; liveSql: string; state: SavedState; /** When the account last got it. */ synced?: string }
 interface SavedData { fingerprint: string; data: Blob; columns: SharedColumn[] }
+/** Which rows of each source are kept, by its id. */
+type SavedSources = Record<string, string>;
 
 export const useAutosave = create<{
   status: Status;
@@ -48,6 +52,7 @@ export const useAutosave = create<{
 const MAX_CELLS = 15_000_000;
 const MAX_BYTES = 200 * 1024 ** 2;
 const TOO_LARGE = 'The data is too large to keep in this browser. Everything else is saved: open the same file again to go on.';
+const TOO_MANY = 'The files your data was combined from are too large to keep in this browser. The combined data and everything else is saved.';
 
 // ---------- The store on disk ----------
 
@@ -85,9 +90,11 @@ const read = <T>(key: string) => transact<T>('readonly', (s) => s.get(place + ke
 
 const stateToSave = (s: State): SavedState => ({
   history: s.history, packId: s.packId, mode: s.mode, skipped: s.skipped, chat: settledChat(s.chat), answers: settledAnswers(s.answers),
-  sqlText: s.sqlText, workspace: s.workspace, buildPanel: s.buildPanel, pulled: s.pulled,
+  sqlText: s.sqlText, workspace: s.workspace, buildPanel: s.buildPanel, pulled: s.pulled, sources: s.sources, combined: s.combined,
 });
-const PARTS = ['history', 'packId', 'mode', 'skipped', 'chat', 'answers', 'sqlText', 'workspace', 'buildPanel', 'profile'] as const;
+const PARTS = ['history', 'packId', 'mode', 'skipped', 'chat', 'answers', 'sqlText', 'workspace', 'buildPanel', 'profile', 'sources', 'combined'] as const;
+/** The same id can be another file later, read at another time. */
+const rowsOf = (x: OpenSource) => JSON.stringify([x.name, x.pulled.at, x.rows]);
 
 const canSave = (s: State) => s.phase === 'ready' && s.built && !!s.profile && !isGuest(s);
 
@@ -120,6 +127,7 @@ async function save() {
         else await transact('readwrite', (st) => { st.put({ fingerprint: profile.fingerprint, ...copy } satisfies SavedData, `${place}data`); st.put(profile.fingerprint, `${place}dataOf`); });
       }
     }
+    if (status === 'saved' && !profile.live && !(await saveSources(s.sources, profile))) { status = 'partly'; why = TOO_MANY; }
     if (!stopped()) { useAutosave.setState({ status, why }); sendSoon(); }
   } catch (e) {
     if (!stopped()) useAutosave.setState({ status: 'failed', why: `This browser wouldn't keep it: ${e instanceof Error ? e.message : String(e)}` });
@@ -130,7 +138,50 @@ async function save() {
   }
 }
 
-const wipe = () => transact('readwrite', (s) => { for (const k of ['doc', 'data', 'dataOf']) s.delete(place + k); });
+/**
+ * Keeps the rows of each source that aren't kept yet, and lets go of those of sources that were closed. The combined
+ * data is kept too, so together they may be as large as one file. False when they are larger: then none is kept.
+ */
+async function saveSources(sources: readonly OpenSource[], profile: DatasetProfile): Promise<boolean> {
+  const had = await read<SavedSources>('sources') ?? {}, now: SavedSources = Object.fromEntries(sources.map((x) => [x.id, rowsOf(x)]));
+  const forget = async (ids: string[], left: SavedSources) => { if (ids.length) await transact('readwrite', (st) => { for (const id of ids) st.delete(`${place}source:${id}`); st.put(left, `${place}sources`); }); };
+  await forget(Object.keys(had).filter((id) => had[id] !== now[id]), Object.fromEntries(Object.entries(had).filter(([id, rows]) => rows === now[id])));
+  const whole = sources.reduce((n, x) => n + x.rows * x.columns.length, profile.rows * profile.columns.length);
+  let left = MAX_BYTES;
+  for (const x of sources) {
+    const key = `source:${x.id}`, kept = had[x.id] === now[x.id] ? await read<SavedData>(key) : undefined;
+    if (whole > MAX_CELLS || left < 0) break;
+    const copy = kept ?? { fingerprint: now[x.id], ...await exportData('Copy a source to keep it in this browser', sourceTable(x.id)) };
+    // Closed, or other data opened, while it was copied: the next save has what is there now.
+    if (!useApp.getState().sources.some((o) => o.id === x.id && rowsOf(o) === now[x.id])) return true;
+    left -= copy.data.size;
+    if (left < 0) break;
+    if (!kept) {
+      const index = { ...await read<SavedSources>('sources'), [x.id]: now[x.id] };
+      await transact('readwrite', (st) => { st.put(copy satisfies SavedData, `${place}${key}`); st.put(index, `${place}sources`); });
+    }
+  }
+  if (whole <= MAX_CELLS && left >= 0) return true;
+  await forget(sources.map((x) => x.id), {});
+  return false;
+}
+/** Puts the sources back in their tables. All of them or none: with one missing, they can't be combined another way. */
+async function sourcesBack(saved: SavedState): Promise<Pick<SavedState, 'sources' | 'combined'>> {
+  const { sources = [], combined = null } = saved;
+  try {
+    for (const x of sources) {
+      const kept = await read<SavedData>(`source:${x.id}`);
+      if (kept?.fingerprint !== rowsOf(x)) throw new Error('It was not kept.');
+      await loadShared(kept.data, kept.columns, sourceTable(x.id));
+    }
+    return { sources, combined };
+  } catch { await dropSources().catch(() => {}); return { sources: [], combined }; }
+}
+
+const wipe = async () => {
+  const sources = Object.keys(await read<SavedSources>('sources') ?? {}).map((id) => `source:${id}`);
+  await transact('readwrite', (s) => { for (const k of ['doc', 'data', 'dataOf', 'sources', ...sources]) s.delete(place + k); });
+};
 
 // ---------- The account ----------
 
@@ -281,7 +332,8 @@ async function openHere(work: SavedWork, newer: AccountWork | null = null) {
   // A type CSV can't carry comes back as text, as it does in a share link.
   const types = new Map(kept.columns.map((c) => [c.name, c.type]));
   const profile = { ...work.profile, columns: work.profile.columns.map((c) => ({ ...c, type: types.get(c.name) ?? c.type })) };
-  await resume(work.fileName, profile, newer ? stateFrom(newer.metadata, profile, work.state) : work.state, work.profile.fingerprint);
+  const state = { ...work.state, ...await sourcesBack(work.state) };
+  await resume(work.fileName, profile, newer ? stateFrom(newer.metadata, profile, state) : state, work.profile.fingerprint);
   if (!newer) return;
   synced = newer.savedAt;
   note('Brought in the changes you made on another computer.');
@@ -295,14 +347,20 @@ export async function openWorkHere() {
   if (work) await openHere(work).catch((e) => failed(work, e));
 }
 
+/** What was just opened, whatever the saved work was made of. */
+const openNow = () => { const { pulled, sources, combined } = useApp.getState(); return { pulled, sources, combined }; };
+
 /** The data isn't here, so the rest waits until the person opens it again. Other data opened first replaces it. */
 function wait(work: SavedWork) {
   useAutosave.setState({ waiting: { fileName: work.fileName, liveSql: work.liveSql } });
   onLoaded(async (profile) => {
+    const fits = sameColumns(profile.columns, work.profile.columns) && !!profile.live === !!work.profile.live;
+    // One of the files it was combined from: the rest of them may still come.
+    if (!fits && work.state.sources?.some((x) => sameColumns(sharedColumns(profile.columns), x.columns))) return false;
     onLoaded(null);
     useAutosave.setState({ waiting: null });
-    if (!sameColumns(profile.columns, work.profile.columns) || !!profile.live !== !!work.profile.live) return false;
-    await resume(useApp.getState().fileName, profile, { ...work.state, pulled: useApp.getState().pulled }, work.profile.fingerprint);
+    if (!fits) return false;
+    await resume(useApp.getState().fileName, profile, { ...work.state, ...openNow() }, work.profile.fingerprint);
     note('Picked up where you left off.');
     return true;
   });
@@ -316,7 +374,7 @@ function waitForAccount(m: ProductMetadata, here?: SavedWork) {
     onLoaded(null);
     useAutosave.setState({ waiting: null });
     if (!sameColumns(sharedColumns(profile.columns), columns)) return false;
-    await resume(useApp.getState().fileName, profile, { ...stateFrom(m, profile), pulled: useApp.getState().pulled }, profile.fingerprint);
+    await resume(useApp.getState().fileName, profile, { ...stateFrom(m, profile), ...openNow() }, profile.fingerprint);
     note('Picked up where you left off on another computer.');
     void computeImpacts();
     return true;

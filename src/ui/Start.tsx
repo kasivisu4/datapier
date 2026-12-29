@@ -10,6 +10,7 @@ import { FromWorkspace } from './Product';
 import { chooseClickHouse, ClickHousePanel, useClickHouseStep } from './Connection';
 import { field, link as linkStyle, linkMuted, primary } from './startStyle';
 import { useConnection } from '../app/connection';
+import { addFiles, useSources } from '../app/sources';
 import { clearSaved, openWorkHere, useAutosave } from '../app/autosave';
 
 /** Public Hugging Face datasets to try a link with: one small, one with several parts, one far larger than a tab holds. */
@@ -130,8 +131,8 @@ export function Start() {
   const [linking, setLinking] = useState(!!link);
 
   const onFiles = (files: FileList | null) => {
-    const f = files?.[0];
-    if (f) void loadDataset(f);
+    // Several at once: the first one opens, and the others wait beside it.
+    if (files?.length) void addFiles([...files]).then(() => { if (files.length > 1 && useApp.getState().profile) useSources.setState({ open: true }); }, () => useSources.setState({ open: true }));
   };
   const open = (x: string) => { setLink(x); void loadLink(x); };
 
@@ -152,8 +153,8 @@ export function Start() {
       <Resume />
       {ch !== 'closed' ? <ClickHousePanel /> : (
         <div className="space-y-3">
-          <input ref={picker} type="file" aria-label="Data file" tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => onFiles(e.target.files)} />
-          <Source title="File" about={drag ? 'Drop it to open it' : 'CSV, Parquet or JSON. Choose one, or drop it here'} active={drag} onClick={() => picker.current?.click()} />
+          <input ref={picker} type="file" aria-label="Data file" multiple tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => onFiles(e.target.files)} />
+          <Source title="File" about={drag ? 'Drop it to open it' : 'CSV, Parquet or JSON. Choose one or more, or drop them here'} active={drag} onClick={() => picker.current?.click()} />
           <Source title="Link" about="A web address or Hugging Face dataset" open={linking} onClick={() => setLinking(!linking)}>
             <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void loadLink(link); }}>
               <input

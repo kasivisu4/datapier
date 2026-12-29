@@ -55,6 +55,571 @@
       }
     },
     {
+      "id": "source.open",
+      "group": "source",
+      "summary": "Open a dataset of the workspace beside what is open, or on its own when nothing is. The dashboard stays as it is until sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataset"
+        ],
+        "properties": {
+          "dataset": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.remove",
+      "group": "source",
+      "summary": "Close a source the dashboard is not made of.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.addStep",
+      "group": "source",
+      "summary": "Add a cleaning step to one source. It is tried on the rows first, and refused when it cannot run. The dashboard has it once the sources are combined.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "step"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "to"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "cast"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "to": {
+                    "type": "string",
+                    "enum": [
+                      "DATE",
+                      "DOUBLE",
+                      "BIGINT",
+                      "VARCHAR"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "to"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "rename"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "to": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "filter"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "keepRows"
+                  },
+                  "filter": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [],
+                    "properties": {
+                      "role": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "field": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "keep": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "drop": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
+                        },
+                        "maxItems": 2000
+                      },
+                      "min": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "max": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "contains": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "missing": {
+                        "type": "string",
+                        "enum": [
+                          "drop",
+                          "only"
+                        ]
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column",
+                  "map"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "mapValues"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "map": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "to": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      }
+                    },
+                    "maxItems": 500
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "key",
+                  "keepLatestBy"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "dedupe"
+                  },
+                  "key": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "maxItems": 20
+                  },
+                  "keepLatestBy": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "column"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "dropColumn"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "op",
+                  "sql"
+                ],
+                "properties": {
+                  "op": {
+                    "const": "sql"
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "source.dropStep",
+      "group": "source",
+      "summary": "Take a cleaning step of a source back.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "step"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "step": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
+      "id": "source.combine",
+      "group": "source",
+      "summary": "Make one table of the open sources, by adding rows or looking up columns, and show the dashboard over it. Refused, with nothing changed, when a lookup would repeat rows or a source is not all here.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recipe"
+        ],
+        "properties": {
+          "recipe": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "grain",
+              "uses"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "tag": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "grain": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "maxItems": 20
+              },
+              "uses": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "source",
+                        "how"
+                      ],
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "how": {
+                          "type": "string",
+                          "enum": [
+                            "rows",
+                            "leave"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "source",
+                        "how",
+                        "on",
+                        "expect"
+                      ],
+                      "properties": {
+                        "source": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "how": {
+                          "const": "columns"
+                        },
+                        "on": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "left",
+                              "right"
+                            ],
+                            "properties": {
+                              "left": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              },
+                              "right": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000
+                              }
+                            }
+                          },
+                          "maxItems": 5
+                        },
+                        "expect": {
+                          "type": "string",
+                          "enum": [
+                            "many-to-one",
+                            "one-to-one"
+                          ]
+                        },
+                        "both": {
+                          "type": "string",
+                          "enum": [
+                            "leaveOut",
+                            "rename"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "maxItems": 11
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "source.separate",
+      "group": "source",
+      "summary": "Show the dashboard over the first source alone again. The other sources stay open.",
+      "effect": "data",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    {
+      "id": "dataset.register",
+      "group": "dataset",
+      "summary": "Upload an open source to the workspace: raw, or Silver when it has cleaning steps. You and the Engineers can open it, and Viewers never can.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "name",
+          "grain"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "grain": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "maxItems": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "dataset.remove",
+      "group": "dataset",
+      "summary": "Delete a raw or Silver dataset of the workspace, with its file. Your own, or any of them as an Engineer.",
+      "effect": "meaning",
+      "who": "person",
+      "examples": [],
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataset"
+        ],
+        "properties": {
+          "dataset": {
+            "type": "string",
+            "description": "One of those dashboard.read lists"
+          }
+        }
+      }
+    },
+    {
       "id": "data.query",
       "group": "data",
       "summary": "Check something for yourself with one read-only SELECT. The person does NOT see this result; to answer their question, use answer.show.",

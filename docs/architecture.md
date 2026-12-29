@@ -94,6 +94,21 @@ The file is loaded as a table that is never changed: `raw`. The pack compiles th
 
 SQL tiles are different. They keep the SQL you wrote and are marked as outside the Brief.
 
+## Several sources
+
+The reasons and rules are in [ADR 0005](./adr/0005-several-sources-and-a-datasets-registry.md).
+
+```
+src_<id>  one table per source ─► slv_<id>_<n>  its cleaning steps, as views ─► gold_next ─► raw
+```
+
+- **`core/pipeline.ts`** holds the `Pipeline` format and compiles it to statements with `@uwdata/mosaic-sql`. **`core/combine.ts`** turns what a person chose in the form into one.
+- **`engine/pipeline.ts`** runs the statements, counts each step, and stops at the first that would give wrong numbers. `gold_next` takes the place of `raw` only when it is complete.
+- **`app/sources.ts`** holds what is open. With one source nothing more is kept: `state.sources` is empty and `raw` is that file. A second one copies the first into its own table.
+- **Charts never read a source.** The SQL explorer can, but a query that does can't be pinned.
+- **`app/autosave.ts`** keeps each source under a key of its own, all of them or none.
+- **The registry** (`core/registry.ts`) is metadata in Postgres. Gold gets there by itself: a trigger lists the file of every draft and version, and Promote adds what it was made of.
+
 ## Changing anything with a prompt
 
 Status: built, in six steps: the Tool registry, the Layout with one undo history, Tile facts with suggestions, prompt rules, the Tool index with the run loop, and Brief and SQL Tools in the run with Proposals. Still designed only: tile views that need SQL ("Other" buckets, axis ranges, filters, splitting multi-value columns). One prompt box replaces the Q&A box. Every action in DataPier is a Tool, and the model can call any Tool that a person can, except a few that only a person may use. Question mode decides how much the model may change on its own and how much it proposes for you to approve.
@@ -750,7 +765,7 @@ If no model is connected, drafting falls back to the Domain pack's column-name r
 
 ## Loading data
 
-`loadFile` in `engine/duckdb.ts` fills the `raw` table from a file. `core/dataFormat.ts` tells the format from the name and the first bytes.
+`loadFile` in `engine/duckdb.ts` fills the `raw` table from a file, or another table when it is one of several sources. `core/dataFormat.ts` tells the format from the name and the first bytes.
 
 - **CSV** is read by the main engine. It looks at every row before settling the quotes and column types, because DuckDB's guess from the first rows fails on a first quote further down and silently rounds a first decimal further down. That check holds the file in memory, so above 500 MB only about the first 500 MB is checked (`csvRowsToCheck`).
 - **Parquet and JSON** need a DuckDB extension, which the threaded build can't load, even from this app. A helper, a second single-threaded DuckDB, loads the bundled extension, reads the file and hands the rows over in Arrow, about 16 MB at a time. The table is first created with the helper's column types, so types such as `DECIMAL` and `UUID` are kept. The helper is then stopped, which frees its memory. Both engines load this way, so a file gives the same table in each.

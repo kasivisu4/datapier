@@ -39,6 +39,7 @@ import { LoadingDashboard } from './Sketch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LogsDrawer } from './Logs';
 import { Icon } from './icons';
+import { SourcesDialog } from './Sources';
 import { BuildTabs, MenuButton, Rail, WorkspaceLine } from './Shell';
 import { SetupCard, TrainingStrip } from './Setup';
 import { startDiscussion } from '../app/discussion';
@@ -213,6 +214,7 @@ function Inside() {
       <Settings />
       <ConnectionDialog />
       <ErrorBoundary label="Sharing"><ShareDialog /></ErrorBoundary>
+      <ErrorBoundary label="Data sources"><SourcesDialog /></ErrorBoundary>
       <ErrorBoundary label="Promote"><PromoteDialog /></ErrorBoundary>
       <ErrorBoundary label="Refresh"><RefreshDialog /></ErrorBoundary>
       <LeaveDemoDialog />

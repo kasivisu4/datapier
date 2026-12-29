@@ -86,7 +86,7 @@ export function PrivacyPanel({ folded = false }: { folded?: boolean }) {
     <div className="space-y-4">
       <Card title="Where your data goes">
         <ul className="space-y-1.5 text-xs text-ink-2">
-          <li>The file is read by DuckDB inside this tab. It is uploaded only if you promote it, with the columns you tick and for your workspace, or make a share link, with all of it and for anyone who has the link. Both store a copy with Supabase, an online database service, where the owner of this site can see it too.</li>
+          <li>The file is read by DuckDB inside this tab. It is uploaded only if you promote it, with the columns you tick and for your workspace, save it to the workspace as a dataset, with all of it and for you and the Engineers, or make a share link, with all of it and for anyone who has the link. Each stores a copy with Supabase, an online database service, where the owner of this site can see it too.</li>
           <ModelLines />
           {agents.on && <li>AI agents: <b className="text-ink">{Object.values(agents.connected).join(', ') || 'none connected'}</b>. {agents.share ? 'You let them see values from your data, including rows their queries return.' : 'They see column names, types and counts, but no values.'} Most agents send what they see to a company’s servers.</li>}
         </ul>

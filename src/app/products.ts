@@ -20,7 +20,8 @@ import { backToMyWork, pulledOf, saveNow } from './autosave';
 import { startCopy } from './connection';
 import { brokenBy, contractOf } from './contracts';
 import { iMay, useAccount, useWorkspace } from './person';
-import { addChat, canDraw, compileContext, isGuest, newId, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
+import { describeDraft, factsNow } from './sources';
+import { addChat, canDraw, compileContext, isGuest, newId, note, openAnswers, openProduct, openWorkspace, pack, runChecks, showAnswer, sqlBehind, tileSpec, tiles, useApp, viewsBehind, writtenFor, type Answer, type OpenProduct, type State, type Talk } from './store';
 import { asked, stores } from './workspace';
 import { answerTrust, dashboardTrust, type Trust } from '../core/trust';
 import type { Doc } from '../core/edit';
@@ -132,7 +133,10 @@ export async function promoteNow(wanted: Wanted, productId = targetOf(wanted)) {
   const workspace = here();
   // What was shown is what is sent, over the draft as it was then: a change someone saved since is refused, not overwritten.
   const shown = ready?.for === keyOf(wanted, useApp.getState(), productId) && ready.doc === useApp.getState().history.present ? ready.prepared : null;
-  return upload(workspace, shown ?? await prepare(wanted, undefined, productId), productId);
+  const sent = shown ?? await prepare(wanted, undefined, productId), facts = factsNow(sent.metadata.datasets[0].columns.map((c) => c.name));
+  const made = await upload(workspace, sent, productId), untold = await describeDraft(made, facts);
+  if (untold) note(untold);
+  return made;
 }
 
 /** Sends a prepared file and its metadata as a draft. */
