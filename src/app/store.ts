@@ -221,6 +221,8 @@ export interface State extends Place {
   promoteTo: string | null;
   /** The ClickHouse query of the open Live dataset, '' when the dataset is Loaded. */
   liveSql: string;
+  /** Build's list of drafts and curated datasets, even while a dataset is open. */
+  buildHome: boolean;
 }
 
 /** `from`: where its sources were had. `leftOut`: columns that stay out of the Data Product. `gone`: ones that were left out before, whose values aren't here. `landed`: the rows on screen are other ones than the draft's file has. */
@@ -288,6 +290,7 @@ const initialState = (): State => ({
   promoteOpen: false,
   promoteTo: null,
   liveSql: '',
+  buildHome: false,
 });
 
 export const useApp: UseBoundStore<StoreApi<State>> = import.meta.hot?.data.useApp ?? create<State>(initialState);
@@ -386,7 +389,7 @@ async function loadWith(fileName: string, progress: string, from: From, read: ()
     const personal = new Set(made?.personal);
     const profile = { ...counted, ...(total && total > counted.rows ? { totalRows: total } : {}), ...(personal.size ? { columns: counted.columns.map((c) => (personal.has(c.name) ? { ...c, personal: true as const } : c)) } : {}) };
     const sameShape = prev && !product && prev.columns.every((c) => profile.columns.some((p) => p.name === c.name));
-    set({ profile, fileName, openedShare: null, ...(made?.sources.repair ? {} : { product: null, reviewed: [] }), choosing: false, pulled: { ...from, at: made?.at ?? new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) }, ...ONE_SOURCE, ...made?.sources });
+    set({ profile, fileName, openedShare: null, ...(made?.sources.repair ? {} : { product: null, reviewed: [] }), choosing: false, buildHome: false, pulled: { ...from, at: made?.at ?? new Date().toISOString(), ...(profile.totalRows ? { totalRows: profile.totalRows } : {}) }, ...ONE_SOURCE, ...made?.sources });
     if (!made && !isLive()) await dropSources().catch(() => {});
     if (!made?.sources.repair && await restoreInto?.(profile)) return;
 
@@ -428,7 +431,7 @@ export type SavedState = Pick<State, 'history' | 'packId' | 'mode' | 'skipped' |
 export async function resume(fileName: string, profile: DatasetProfile, saved: SavedState, savedFrom: string) {
   drafts++;
   const p = packById(saved.packId);
-  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, sources: saved.sources ?? [], combined: saved.combined ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
+  set({ ...saved, ...goTo({ ...startPlace(), buildPanel: saved.buildPanel }, saved.workspace === 'build' && !seesBuild(myRole()) ? 'explore' : saved.workspace), pulled: saved.pulled ?? null, sources: saved.sources ?? [], combined: saved.combined ?? null, profile, fileName, packId: p.id, openedShare: null, product: null, reviewed: [], choosing: false, buildHome: false, error: null, keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, highlights: {}, overalls: {}, checks: [], sqlRun: null, ...NOTHING_SELECTED, views: { shown: '', tiles: {} } });
   // The same columns with other rows: what was confirmed is marked for rechecking.
   if (profile.fingerprint !== savedFrom) dispatch({ type: 'dataChanged', fingerprint: profile.fingerprint });
   await applyBrief(true);
@@ -539,7 +542,7 @@ async function openCopy(what: string, progress: string, fetchIt: () => Promise<{
     const profile = { ...await runProfile(fileName), ...(totalRows ? { totalRows } : {}) }, doc = show(p, profile);
     set({
       ...goTo(get(), go), // First: it gives back all it was given.
-      openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, ...state, choosing: false, profile, fileName, packId: p.id, history: { present: doc, past: [] },
+      openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, ...state, choosing: false, buildHome: false, profile, fileName, packId: p.id, history: { present: doc, past: [] },
       built: false, skipped: [], keptRows: null, tileRows: {}, tileData: {}, tileFacts: {}, answers: {}, chat: [], checks: [], sqlRun: null, selection: null, ...NOTHING_SELECTED,
       sqlText: p.sqlExamples(doc.brief)[0]?.sql ?? `SELECT *\nFROM ${quoteIdent(p.viewName)}\nLIMIT 20`,
     });
@@ -588,7 +591,7 @@ export const openProduct = (title: string, fetchIt: () => Promise<{ product: Ope
 export function closeData() {
   drafts++;
   useLoaded();
-  set((s) => ({ ...goTo(s, 'explore'), phase: 'empty', error: null, profile: null, fileName: '', openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, liveSql: '', built: false, history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] }, answers: {}, chat: [], checks: [], ...NOTHING_SELECTED }));
+  set((s) => ({ ...goTo(s, 'explore'), phase: 'empty', error: null, profile: null, fileName: '', openedShare: null, product: null, reviewed: [], pulled: null, ...ONE_SOURCE, liveSql: '', built: false, buildHome: false, history: { present: { brief: emptyBrief(), layout: emptyLayout() }, past: [] }, answers: {}, chat: [], checks: [], ...NOTHING_SELECTED }));
 }
 
 /** Counts the drafts started, so what a background step finds out about an earlier one is dropped. */
@@ -1397,8 +1400,10 @@ async function syncTileData(all = false) {
 
 // Where the person is. Navigation, so none of it is in the undo history.
 const notForViewers = () => { if (!seesBuild(myRole())) throw new Error('Build is for the people who make and check drafts. A Viewer reads what is published.'); };
-export const openPanel = (panel: PanelId) => { if (panel !== 'dashboard') notForViewers(); set((s) => showPanel(s, panel)); };
-export const openWorkspace = (workspace: WorkspaceId) => { if (workspace === 'build') notForViewers(); set((s) => goTo(s, workspace)); };
+export const openPanel = (panel: PanelId) => { if (panel !== 'dashboard') notForViewers(); set((s) => ({ ...showPanel(s, panel), buildHome: false })); };
+export const openWorkspace = (workspace: WorkspaceId) => { if (workspace === 'build') notForViewers(); set((s) => ({ ...goTo(s, workspace), buildHome: false })); };
+/** Build's Needs review and Curated datasets, even while a dataset is open. */
+export const openBuildHome = () => { notForViewers(); set((s) => ({ ...goTo(s, 'build'), buildHome: true })); };
 export const openAnswers = (open: boolean) => set((s) => showAnswers(s, open));
 export const openSettings = (section: SettingsId) => set((s) => showSettings(s, section));
 /** Focus mode is for charts and conversation; turned on in Build, it goes to the dashboard. */

@@ -43,3 +43,19 @@ export function personalIn(columns: readonly Pick<ColumnProfile, 'name' | 'min' 
 }
 /** The personal columns among those left out. */
 export const leftOutPersonal = <C extends Named>(leftOut: readonly C[]): C[] => leftOut.filter((c) => c.personal || mayIdentify({ ...c, personal: undefined }));
+/** Columns that stay out of a Data Product: ones unticked at Promote, and ones a post-join trim already dropped. */
+export function recordedLeftOut(
+  profile: readonly Pick<ColumnProfile, 'name' | 'min' | 'max' | 'top' | 'personal'>[],
+  chosen: readonly string[],
+  trimmed: readonly { name: string; personal?: true }[] = [],
+): { name: string; personal?: true }[] {
+  const names = new Set(chosen);
+  const fromPromote = profile.filter((c) => !names.has(c.name)).map((c) => ({ name: c.name, ...(mayIdentify(c) || c.personal ? { personal: true as const } : {}) }));
+  const seen = new Set([...names, ...fromPromote.map((c) => c.name)]), extra: { name: string; personal?: true }[] = [];
+  for (const c of trimmed) {
+    if (seen.has(c.name)) continue;
+    seen.add(c.name);
+    extra.push({ name: c.name, ...(c.personal || mayIdentify({ name: c.name }) ? { personal: true as const } : {}) });
+  }
+  return [...fromPromote, ...extra];
+}

@@ -121,7 +121,7 @@ async function add(name: string, told: Told, read: (table: string) => Promise<st
 /** Files wait on the start page to be combined: no dashboard is made of the first one, only to be thrown away. */
 export const isStaged = (s = get()) => s.phase === 'empty' && !s.profile && s.sources.length > 0;
 
-/** Adds files beside what is open. With nothing open, one file opens as the dashboard's data, and several wait to be combined. */
+/** Adds files beside what is open. With nothing open, one file opens as the dashboard's data, and several wait to be combined. A file whose name is already open takes that source's place. */
 export async function addFiles(files: readonly File[]) {
   const [first] = files;
   if (!first) return;
@@ -129,7 +129,10 @@ export async function addFiles(files: readonly File[]) {
   await working(`Reading ${first.name}…`, async () => {
     for (const f of files) {
       useSources.setState({ busy: `Reading ${f.name}…` });
-      await add(f.name, { pulled: { from: 'file', at: new Date().toISOString() } }, (table) => loadFile(f, table)).catch((e) => { throw new Error(`${f.name} couldn't be added. ${said(e)}`); });
+      await hold();
+      const same = get().sources.find((x) => x.name === f.name);
+      if (same) await putBack(same.id, f).catch((e) => { throw new Error(`${f.name} is open already. ${said(e)}`); });
+      else await add(f.name, { pulled: { from: 'file', at: new Date().toISOString() } }, (table) => loadFile(f, table)).catch((e) => { throw new Error(`${f.name} couldn't be added. ${said(e)}`); });
     }
   });
 }
@@ -157,16 +160,19 @@ export const addLink = (link: string, part?: string, limit = DEFAULT_ROW_CAP) =>
 });
 
 /** Takes a corrected file in the place of a source. Its steps, and how it is combined, stay. */
-export const replaceSource = (id: string, file: File) => working(`Reading ${file.name}…`, async () => {
-  await hold();
+async function putBack(id: string, file: File) {
   const was = find(id), beside = sourceTable('next'), quarters = await loadFile(file, beside);
   try {
     const seen = await runProfile(file.name, quarters, beside), gone = was.columns.filter((c) => !seen.columns.some((x) => x.name === c.name));
-    if (gone.length) throw new Error(`${file.name} has no column ${gone.slice(0, 5).map((c) => `"${c.name}"`).join(', ')}, which ${was.name} has. Add it as another source instead.`);
+    if (gone.length) throw new Error(`${file.name} has no column ${gone.slice(0, 5).map((c) => `"${c.name}"`).join(', ')}, which ${was.name} has. Close ${was.name} first, or give the new file another name.`);
     const { steps: _, ...next } = await described(id, file.name, beside, quarters, { pulled: { from: 'file', at: new Date().toISOString() }, marked: was.columns });
     useApp.setState((s) => ({ sources: s.sources.map((x) => (x.id === id ? { ...next, steps: was.steps } : x)) }));
     useSources.setState((s) => ({ counts: Object.fromEntries(Object.entries(s.counts).filter(([k]) => k !== id)) }));
   } finally { await dropSources(get().sources.map((x) => x.id)).catch(() => {}); }
+}
+export const replaceSource = (id: string, file: File) => working(`Reading ${file.name}…`, async () => {
+  await hold();
+  await putBack(id, file);
 });
 
 /** Lets go of a source the dashboard isn't made of. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leftOutPersonal, mayIdentify, personalIn } from './personal';
+import { leftOutPersonal, mayIdentify, personalIn, recordedLeftOut } from './personal';
 
 const why = (name: string, more = {}) => mayIdentify({ name, ...more });
 
@@ -21,5 +21,13 @@ describe('Columns that may say who someone is', () => {
   it('lists the ones in some data, with the ones someone was told of, and the ones left out', () => {
     expect([...personalIn([{ name: 'ticket_id' }, { name: 'agent_email' }, { name: 'code' }], [{ name: 'code', personal: true }])]).toEqual([['agent_email', 'an email address'], ['code', 'about one person']]);
     expect(leftOutPersonal([{ name: 'notes' }, { name: 'ref', personal: true }, { name: 'customer_email' }]).map((c) => c.name)).toEqual(['ref', 'customer_email']);
+  });
+  it('counts PII left out at Promote and PII a post-join trim already dropped', () => {
+    expect(recordedLeftOut([{ name: 'order_id' }, { name: 'region' }, { name: 'note' }], ['order_id', 'region'], [{ name: 'owner_email', personal: true }])).toEqual([
+      { name: 'note' },
+      { name: 'owner_email', personal: true },
+    ]);
+    expect(recordedLeftOut([{ name: 'order_id' }, { name: 'owner_email' }], ['order_id']).filter((c) => c.personal)).toEqual([{ name: 'owner_email', personal: true }]);
+    expect(recordedLeftOut([], [], [{ name: 'owner_email', personal: true }, { name: 'owner_email', personal: true }])).toEqual([{ name: 'owner_email', personal: true }]);
   });
 });

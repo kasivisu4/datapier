@@ -28,7 +28,7 @@ export function BuildHome() {
   const drafts = lines.filter((l) => l.draft).sort((a, b) => Number(!!b.draft!.submitted) - Number(!!a.draft!.submitted)), facts = useDraftFacts(drafts), waiting = drafts.filter((l) => l.draft!.submitted).length;
   const { busy, error, act } = useAct(), [opening, setOpening] = useState('');
   // A draft opened from here is looked over here, one sent back to you too.
-  const open = (l: ProductLine) => { setOpening(l.id); void act(async () => { const r = await run('product.openDraft', { product: l.id }); if (r.ok) await run('layout.openWorkspace', { workspace: 'build' }); return r; }); };
+  const open = (l: ProductLine) => { setOpening(l.id); void act(async () => { const r = await run('product.openDraft', { product: l.id }); if (r.ok) { useApp.setState({ buildHome: false }); await run('layout.openWorkspace', { workspace: 'build' }); } return r; }); };
   return (
     <div className="mx-auto w-full max-w-[1000px] px-6 py-10 max-sm:px-4">
       <h1 className="text-[22px] font-semibold tracking-[-0.02em]">{waiting ? `${waiting} ${waiting === 1 ? 'draft waits' : 'drafts wait'} for a review` : drafts.length ? 'Nothing waits for a review' : 'Build'}</h1>

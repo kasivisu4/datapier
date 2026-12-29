@@ -1,6 +1,7 @@
 // What is done to each source, and to the one table made of them, step by step, with a form for the next step.
 import { useState, type ReactNode } from 'react';
 import { silverColumns } from '../core/combine';
+import { mayIdentify } from '../core/personal';
 import { CAST_TYPES, compilePipeline, isPostJoin, LEFT_OUT, MAX_STEPS, stepWarning, type GoldColumn, type NewPostJoinStep, type NewStep, type OpenSource, type Pipeline, type Stage } from '../core/pipeline';
 import { useSources } from '../app/sources';
 import { iMay, useWorkspace } from '../app/person';
@@ -8,6 +9,7 @@ import { useApp } from '../app/store';
 import { run } from '../tools';
 import { SaveDialog } from './Datasets';
 import { int } from './format';
+import { PiiBadge } from './Personal';
 import { Button, cx } from './primitives';
 import { Options, PickColumns, rowsOf } from './Sources';
 import { field } from './startStyle';
@@ -103,11 +105,14 @@ type Step = NewStep | NewPostJoinStep;
 function StepForm({ label, columns, kinds, onAdd, onDone }: { label: string; columns: GoldColumn[]; kinds: { op: Step['op']; label: string }[]; onAdd: (step: Step) => Promise<{ ok: boolean }>; onDone: () => void }) {
   const names = columns.map((c) => c.name), [spaces, setSpaces] = useState<string[]>([]);
   const [op, setOp] = useState<Step['op']>(kinds[0].op), [column, setColumn] = useState(names[0]), [to, setTo] = useState(''), [from, setFrom] = useState(''), [type, setType] = useState<(typeof CAST_TYPES)[number]>('DATE');
-  const [low, setLow] = useState(''), [high, setHigh] = useState(''), [keep, setKeep] = useState(''), [key, setKey] = useState<string[]>([]), [latest, setLatest] = useState(names[0]), [sql, setSql] = useState('SELECT *\nFROM input\nWHERE ');
+  const [low, setLow] = useState(''), [high, setHigh] = useState(''), [keep, setKeep] = useState(''), [key, setKey] = useState<string[]>([]), [kept, setKept] = useState<string[]>(names), [latest, setLatest] = useState(names[0]), [sql, setSql] = useState('SELECT *\nFROM input\nWHERE ');
   const busy = useSources((s) => !!s.busy), kind = columns.find((c) => c.name === column)?.type ?? '', text = !/INT|DOUBLE|FLOAT|DECIMAL|DATE|TIMESTAMP|BOOLEAN/.test(kind), numeric = /INT|DOUBLE|FLOAT|DECIMAL/.test(kind);
   const bound = (v: string) => (numeric ? Number(v) : v);
   const step = ((): Step | null => {
-    if (op === 'trim') return key.length || spaces.length ? { op, ...(key.length ? { select: names.filter((n) => key.includes(n)) } : {}), ...(spaces.length ? { trimSpaces: spaces } : {}) } : null;
+    if (op === 'trim') {
+      const select = names.filter((n) => kept.includes(n)), dropped = select.length !== names.length;
+      return (dropped && select.length) || spaces.length ? { op, ...(dropped ? { select } : {}), ...(spaces.length ? { trimSpaces: spaces } : {}) } : null;
+    }
     if (op === 'cast') return { op, column, to: type };
     if (op === 'rename') return to.trim() ? { op, column, to: to.trim() } : null;
     if (op === 'dropColumn') return { op, column };
@@ -123,7 +128,7 @@ function StepForm({ label, columns, kinds, onAdd, onDone }: { label: string; col
   return (
     <form aria-label={label} className="mt-3 rounded-lg border border-line px-3 py-3" onSubmit={(e) => { e.preventDefault(); if (step) void onAdd(step).then((r) => { if (r.ok) onDone(); }); }}>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-52 flex-1 text-[12px] text-ink-2">Step<select value={op} onChange={(e) => setOp(e.target.value as Step['op'])} className={cx(field, 'mt-1 cursor-pointer')}>{kinds.map((k) => <option key={k.op} value={k.op}>{k.label}</option>)}</select></label>
+        <label className="min-w-52 flex-1 text-[12px] text-ink-2">Step<select value={op} onChange={(e) => { const next = e.target.value as Step['op']; setOp(next); if (next === 'trim') setKept(names); }} className={cx(field, 'mt-1 cursor-pointer')}>{kinds.map((k) => <option key={k.op} value={k.op}>{k.label}</option>)}</select></label>
         {op !== 'dedupe' && op !== 'sql' && op !== 'trim' && <label className="min-w-36 flex-1 text-[12px] text-ink-2">Column<select value={column} onChange={(e) => setColumn(e.target.value)} className={cx(field, 'mt-1 cursor-pointer')}><Options of={names} /></select></label>}
         {op === 'cast' && <label className="min-w-36 flex-1 text-[12px] text-ink-2">As<select value={type} onChange={(e) => setType(e.target.value as typeof type)} className={cx(field, 'mt-1 cursor-pointer')}>{CAST_TYPES.map((t) => <option key={t} value={t}>{TYPES[t]}</option>)}</select></label>}
         {op === 'rename' && input('New name', to, setTo)}
@@ -132,9 +137,30 @@ function StepForm({ label, columns, kinds, onAdd, onDone }: { label: string; col
           : text ? input('Is one of, with commas between', keep, setKeep) : <>{input('From', low, setLow, numeric ? { inputMode: 'decimal' } : { type: 'date' })}{input('To', high, setHigh, numeric ? { inputMode: 'decimal' } : { type: 'date' })}</>)}
       </div>
       {op === 'dedupe' && <div className="mt-3 flex flex-wrap gap-4"><PickColumns label="One row for each" of={names} value={key} onChange={setKey} /><label className="min-w-36 text-[12px] text-ink-2">Keep the latest by<select value={latest} onChange={(e) => setLatest(e.target.value)} className={cx(field, 'mt-1 cursor-pointer')}><Options of={names} /></select></label></div>}
-      {op === 'trim' && <div className="mt-3 space-y-3"><PickColumns label="Keep only these columns" of={names} value={key} onChange={setKey} hint="All of them when none is picked." /><PickColumns label="Trim spaces at both ends of" of={columns.filter((c) => c.type === 'VARCHAR' && (!key.length || key.includes(c.name))).map((c) => c.name)} value={spaces} onChange={setSpaces} /></div>}
+      {op === 'trim' && <div className="mt-3 space-y-3"><KeepColumns columns={columns} value={kept} onChange={setKept} /><PickColumns label="Trim spaces at both ends of" of={columns.filter((c) => c.type === 'VARCHAR' && kept.includes(c.name)).map((c) => c.name)} value={spaces} onChange={setSpaces} /></div>}
       {op === 'sql' && <label className="mt-3 block text-[12px] text-ink-2">One SELECT that reads <code className="font-mono">input</code>, the rows of the step before, and gives back every column<textarea value={sql} onChange={(e) => setSql(e.target.value)} rows={4} spellCheck={false} className={cx(field, 'mt-1 h-auto! py-2 font-mono text-[12px]!')} /></label>}
       <div className="mt-3 flex gap-2"><Button size="sm" variant="primary" type="submit" disabled={busy || !step}>Add the step</Button><Button size="sm" variant="ghost" type="button" onClick={onDone}>Cancel</Button></div>
     </form>
+  );
+}
+
+/** Every column of the combined table, ticked to keep it. Unticking one leaves it out. */
+export function KeepColumns({ columns, value, onChange }: { columns: readonly GoldColumn[]; value: readonly string[]; onChange: (v: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="text-[12px] text-ink-2">Keep columns <span className="font-normal text-muted">{value.length} of {columns.length}</span></legend>
+      <ul aria-label="Keep columns" className="mt-1.5 max-h-64 overflow-y-auto">{columns.map((c) => {
+        const on = value.includes(c.name), pii = !!(c.personal || mayIdentify({ name: c.name }));
+        return (
+          <li key={c.name} className="min-h-7 text-[12px]">
+            <label className="flex min-h-7 cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={on} disabled={on && value.length === 1} onChange={(e) => onChange(e.target.checked ? [...value, c.name] : value.filter((n) => n !== c.name))} className="accent-[var(--color-button)]" />
+              <span className="font-mono">{c.name}</span>
+              {pii && <PiiBadge why="about one person" />}
+            </label>
+          </li>
+        );
+      })}</ul>
+    </fieldset>
   );
 }

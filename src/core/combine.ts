@@ -34,6 +34,22 @@ const goldSteps = ({ uses, tag }: Recipe): Pipeline['gold']['steps'] => {
 export const silverColumns = (source: OpenSource): GoldColumn[] => pipelineOf([source], { from: source.id, steps: [], grain: [] }).gold.columns;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** How the columns of a source whose rows are stacked compare with the table they are added to. Names match as they are written. */
+export interface UnionDiff { matched: string[]; onlyBase: string[]; onlyExtra: string[]; clean: boolean }
+export function unionDiff(base: readonly { name: string }[], extra: readonly { name: string }[]): UnionDiff {
+  const extraNames = extra.map((c) => c.name), baseNames = base.map((c) => c.name), extraSet = new Set(extraNames), baseSet = new Set(baseNames);
+  const matched = baseNames.filter((n) => extraSet.has(n)), onlyBase = baseNames.filter((n) => !extraSet.has(n)), onlyExtra = extraNames.filter((n) => !baseSet.has(n));
+  return { matched, onlyBase, onlyExtra, clean: !onlyBase.length && !onlyExtra.length };
+}
+/** What stacking these rows would leave empty, in words. */
+export function unionDiffWords(diff: UnionDiff, extra: string, base: string): string {
+  const list = (names: readonly string[]) => names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+  return [
+    `${diff.matched.length} ${diff.matched.length === 1 ? 'column matches' : 'columns match'}`,
+    diff.onlyBase.length ? `${list(diff.onlyBase)} ${diff.onlyBase.length === 1 ? 'is' : 'are'} only in ${base}, and will be NULL for rows from ${extra}` : '',
+    diff.onlyExtra.length ? `${list(diff.onlyExtra)} ${diff.onlyExtra.length === 1 ? 'is' : 'are'} only in ${extra}, and will be NULL for rows from ${base}` : '',
+  ].filter(Boolean).join('. ') + '.';
+}
 /** The columns of `use` whose names are taken by then, and by what: the first source, one whose rows are added to it, one looked up before, or the column that says which source a row is from (`''`). */
 export function takenBy(sources: readonly OpenSource[], recipe: Recipe, use: Use): { column: string; by: string }[] {
   const at = recipe.uses.indexOf(use), other = sources.find((x) => x.id === use.source);

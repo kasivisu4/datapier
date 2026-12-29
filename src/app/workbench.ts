@@ -64,7 +64,7 @@ export interface Preview { sql: string; rows: Record<string, unknown>[]; total: 
 /** What the picked place reads: its statement and columns. Null when its rows aren't open here. */
 export function selectAt(b: Bench, spot: Spot | null): { sql: string; columns: GoldColumn[]; reads: string } | null {
   const at = settle(b.flow, spot), { stages, pipeline } = b.flow, lookup = at.trouble && stages.find((x) => x.id === at.trouble!.lookup)?.lookup;
-  if (!b.runs) return at.layer === 'gold' && !at.step ? { sql: `SELECT *\nFROM ${quoteIdent(RAW_TABLE)}`, columns: columnsAt(pipeline, stages, at.table), reads: `SELECT * FROM ${quoteIdent(RAW_TABLE)}` } : null;
+  if (!b.runs) return at.layer === 'gold' && !at.step ? { sql: stepSql(stages, at.table), columns: columnsAt(pipeline, stages, at.table), reads: `SELECT * FROM ${quoteIdent(RAW_TABLE)}` } : null;
   if (lookup) { const sql = troubleSql(stages, lookup, at.trouble!.which, b.alias); return { sql, columns: columnsAt(pipeline, stages, at.trouble!.which === 'unmatched' ? lookup.left : lookup.right), reads: sql }; }
   const sql = stepSql(stages, at.table, b.alias);
   // The dashboard has these rows already, so they needn't be worked out again.

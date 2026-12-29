@@ -1,6 +1,8 @@
 // Words on the dashboard: its header, the headings, text and notes between the charts, and the line under a chart's title.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { sqlBehind, useApp } from '../app/store';
+import { trustWords } from '../core/trust';
+import { useTrust } from './Trust';
 import { run, titleOf } from '../tools';
 import { optionLabel } from '../core/brief';
 import { dataThrough } from '../core/freshness';
@@ -325,7 +327,7 @@ export function DashboardTitle({ takeaway, writing, done }: { /** As it reads no
 }
 
 /**
- * How far to trust the dashboard: "Draft", always in sight, with what is behind it one click away. A check that failed
+ * How far to trust the dashboard: "Draft", or the published version, always in sight, with what is behind it one click away. A check that failed
  * is said beside it, never only inside.
  */
 export function TrustStatus({ checks, failed, assumed, onDefinitions, questions, asking, onQuestions, onChecks }: { /** The questions are open on the page. */ asking: boolean; checks: string; failed: string; assumed: number; onDefinitions: () => void; questions: number; onQuestions: () => void; /** Not for a Viewer: the checks are in Build. */ onChecks?: () => void }) {
@@ -333,17 +335,18 @@ export function TrustStatus({ checks, failed, assumed, onDefinitions, questions,
   const box = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   const [left, setLeft] = useState(0);
   const { profile, brief, kept, focus } = { profile: useApp((s) => s.profile), brief: useApp((s) => s.history.present.brief), kept: useApp((s) => s.keptRows), focus: useApp((s) => s.focus) };
-  const through = dataThrough(brief, profile);
+  const through = dataThrough(brief, profile), trust = useTrust(), words = trustWords(trust, through), draft = trust.kind === 'draft';
+  const badge = draft ? 'Draft' : trust.kind === 'verified' ? `✓ v${trust.at.version}` : `v${trust.at.version}`;
   const pick = (go: () => void) => () => { setOpen(false); go(); };
   const row = 'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-ink hover:bg-wash';
   const next = <span aria-hidden className="text-muted">›</span>;
   return (
     <span ref={box} className="relative flex shrink-0 items-center gap-2 text-[12px]" role="status">
-      <button aria-expanded={open} aria-label="Draft — not verified" title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className="cursor-pointer rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-medium text-warn hover:underline hover:underline-offset-2">Draft</button>
+      <button aria-expanded={open} aria-label={words} title="How far to trust these numbers" onClick={(e) => { setLeft(keptIn(e.currentTarget, 288)); setOpen(!open); }} className={cx('cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium hover:underline hover:underline-offset-2', draft ? 'bg-warn-soft text-warn' : 'bg-good-soft text-good')}>{badge}</button>
       {failed && (onChecks ? <button title="See every check" onClick={onChecks} className="cursor-pointer whitespace-nowrap text-bad hover:underline hover:underline-offset-2">{failed}</button> : <span className="whitespace-nowrap text-bad">{failed}</span>)}
       {open && (
         <span style={{ left }} className="menu absolute top-7 z-40 block w-72 p-1 text-[12px]">
-          <span className="block px-2 pb-1 pt-1.5 font-medium text-warn">Draft — not verified</span>
+          <span className={cx('block px-2 pb-1 pt-1.5 font-medium', draft ? 'text-warn' : 'text-good')}>{words}</span>
           {!focus && <button className={row} title="What the numbers mean" onClick={pick(onDefinitions)}>{assumed ? `${assumed} assumed ${assumed === 1 ? 'definition' : 'definitions'}` : 'Definitions'}{next}</button>}
           {!focus && (asking || questions > 0) && <button className={row} onClick={pick(onQuestions)}>{asking ? 'Close the questions' : `Answer ${questions} question${questions > 1 ? 's' : ''}`}{next}</button>}
           {onChecks && <button className={row} title="See every check" onClick={pick(onChecks)}>{checks}{next}</button>}

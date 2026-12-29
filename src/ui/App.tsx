@@ -89,11 +89,12 @@ function Inside() {
   const [menu, setMenu] = useState(false);
   const [definitions, setDefinitions] = useState(false);
   const loading = phase === 'loading';
-  const picking = phase === 'empty' || (choosing && !loading);
-  /** Focus mode puts the menus away, but never while choosing data. */
-  const hidden = focus && !picking;
+  const buildHome = useApp((s) => s.buildHome);
   /** Brief: the dashboard as a page to read, with questions and answers beside it. */
   const reading = workspace === 'brief', building = workspace === 'build';
+  const picking = phase === 'empty' || (choosing && !loading) || (building && buildHome);
+  /** Focus mode puts the menus away, but never while choosing data. */
+  const hidden = focus && !picking;
 
   useEffect(startDiscussion, []);
   // Before the link below opens anything, which may rewrite the address.
@@ -160,7 +161,7 @@ function Inside() {
             {!hidden && (picking || loading || settings) && (
               <div className="flex h-11 shrink-0 items-center gap-2 px-4 sm:hidden">
                 <MenuButton onMenu={() => setMenu(true)} />
-                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : building && phase === 'empty' ? 'Build' : 'Explore'}</span>
+                <span className="text-[13px] font-medium">{settings ? 'Settings' : loading ? 'Loading…' : reading ? 'Brief' : building && (phase === 'empty' || buildHome) ? 'Build' : 'Explore'}</span>
                 {picking && !reading && !building && !settings && <span className="ml-auto text-[12px] text-muted">Nothing uploaded</span>}
               </div>
             )}
@@ -172,7 +173,7 @@ function Inside() {
             {settings && !loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto"><ErrorBoundary label="Settings"><SettingsPage at={settings} /></ErrorBoundary></main>
             ) : picking ? (
-              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : phase === 'empty' && building ? <ErrorBoundary label="Build"><BuildHome /></ErrorBoundary> : <><ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary><ErrorBoundary label="Your data"><Start /></ErrorBoundary></>}</main>
+              <main className="min-h-0 flex-1 overflow-y-auto">{phase === 'empty' && reading ? <ErrorBoundary label="Brief"><BriefHome /></ErrorBoundary> : building && (phase === 'empty' || buildHome) ? <ErrorBoundary label="Build"><BuildHome /></ErrorBoundary> : <><ErrorBoundary label="Sent back"><SentBack /></ErrorBoundary><ErrorBoundary label="Your data"><Start /></ErrorBoundary></>}</main>
             ) : loading ? (
               <main className="min-h-0 flex-1 overflow-y-auto p-4"><LoadingDashboard progress={progress} /></main>
             ) : (

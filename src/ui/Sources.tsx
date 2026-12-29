@@ -1,6 +1,6 @@
 // Several sources in Explore: what is open, adding a file or a dataset of the workspace, and making one table of them.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { silverColumns, startFrom, taken, takenBy, takenWords, type Recipe, type Use } from '../core/combine';
+import { silverColumns, startFrom, taken, takenBy, takenWords, unionDiff, unionDiffWords, type Recipe, type Use } from '../core/combine';
 import { ACCEPTED_FILES } from '../core/dataFormat';
 import { flowOf } from '../core/flow';
 import { addedWords, fixesFor, matchedWords, verdictOf, type Fix } from '../core/inspect';
@@ -45,7 +45,9 @@ export function SourcesButton({ className }: { className: string }) {
 const close = () => useSources.setState({ open: false, error: '', stopped: null });
 /** Beside the page, which stays as it is and can be used: charts and numbers are there while the sources are put together. Esc folds it. */
 export function SourcesDrawer() {
-  const open = useSources((s) => s.open), there = useApp((s) => s.phase !== 'empty' && !s.choosing && !s.settings && !s.focus && s.workspace !== 'brief');
+  const open = useSources((s) => s.open), workspace = useApp((s) => s.workspace), buildHome = useApp((s) => s.buildHome), there = useApp((s) => s.phase !== 'empty' && !s.choosing && !s.settings && !s.focus);
+  // Leaving Explore folds it, so it does not follow into Build or Brief. Combine… in Build can still open it.
+  useEffect(() => { if ((workspace !== 'explore' || buildHome) && useSources.getState().open) useSources.setState({ open: false }); }, [workspace, buildHome]);
   return open && there ? <Drawer /> : null;
 }
 
@@ -98,8 +100,7 @@ export function AddSource() {
     <section aria-label="Add a source" className="mt-3">
       <input ref={picker} type="file" multiple aria-label="Files to add" tabIndex={-1} accept={ACCEPTED_FILES} className="sr-only" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; void addFiles(files).catch(() => {}); }} />
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 inline-flex items-center gap-1 text-[12px] font-medium text-ink"><Icon name="plus" size={12} />Add files</span>
-        <Button size="sm" disabled={!!busy} onClick={() => picker.current?.click()}>Add files</Button>
+        <Button size="sm" disabled={!!busy} onClick={() => picker.current?.click()}><Icon name="plus" size={12} />Add files</Button>
         {way('link', 'Link or Hugging Face')}
         {way('workspace', 'Workspace dataset')}
       </div>
@@ -234,6 +235,7 @@ export function Combine({ sources, staged = false }: { sources: OpenSource[]; st
                 <MatchBar look={looks[use.source]} looking={looking} use={use} name={of(use.source).name} sources={sources} recipe={recipe} fixes={looks[use.source]?.match ? fixesFor(sources, recipe, use, looks[use.source].match!) : []} onFix={(f) => void fix(f)} />
               </div>
             )}
+            {use.how === 'rows' && <UnionWarning base={of(recipe.from)} extra={of(use.source)} />}
           </li>
         ))}</ul>
       </>}
@@ -265,9 +267,29 @@ function KeyPair({ first, left, right, on, onChange, onDrop }: { first: boolean;
   );
 }
 
-/** What needs a look in the rules: a name both have, a key that is there again, and a lookup set to one-to-one that isn't. */
-export const alertsIn = (sources: readonly OpenSource[], recipe: Recipe, looks: Record<string, Look>): number => recipe.uses.filter((u) => u.how === 'columns')
-  .reduce((n, u) => { const m = looks[u.source]?.match; return n + (taken(sources, recipe, u).length ? 1 : 0) + (m && verdictOf(m).repeated ? 1 : 0) + (m && u.how === 'columns' && u.expect === 'one-to-one' && m.leftRepeated ? 1 : 0); }, 0);
+/** Columns of a stacked source that don't match the table they are added to. */
+export function UnionWarning({ base, extra }: { base: OpenSource; extra: OpenSource }) {
+  const diff = unionDiff(silverColumns(base), silverColumns(extra));
+  if (diff.clean) return null;
+  return (
+    <div data-union-diff role="status" className="mt-2 rounded-lg border border-line bg-warn-soft px-3 py-2 text-[12px] text-ink">
+      <p className="font-medium text-warn">Columns don't match cleanly</p>
+      <p className="mt-1 text-ink-2">{unionDiffWords(diff, extra.name, base.name)}</p>
+      <p className="mt-1 tabular-nums text-muted">{diff.matched.length} matched · {diff.onlyBase.length} only in {base.name} · {diff.onlyExtra.length} only in {extra.name}</p>
+    </div>
+  );
+}
+
+/** What needs a look in the rules: a name both have, a key that is there again, a lookup set to one-to-one that isn't, and stacked columns that don't match. */
+export const alertsIn = (sources: readonly OpenSource[], recipe: Recipe, looks: Record<string, Look>): number => recipe.uses.reduce((n, u) => {
+  if (u.how === 'rows') {
+    const base = sources.find((x) => x.id === recipe.from), extra = sources.find((x) => x.id === u.source);
+    return n + (base && extra && !unionDiff(silverColumns(base), silverColumns(extra)).clean ? 1 : 0);
+  }
+  if (u.how !== 'columns') return n;
+  const m = looks[u.source]?.match;
+  return n + (taken(sources, recipe, u).length ? 1 : 0) + (m && verdictOf(m).repeated ? 1 : 0) + (m && u.expect === 'one-to-one' && m.leftRepeated ? 1 : 0);
+}, 0);
 
 function Rules({ sources, recipe, looks, rows, main, set, setRecipe }: { sources: OpenSource[]; recipe: Recipe; looks: Record<string, Look>; rows: boolean; main: string[]; set: (use: Use) => void; setRecipe: (next: Recipe) => void }) {
   const alerts = alertsIn(sources, recipe, looks), [open, setOpen] = useState<boolean | null>(null), name = (id: string) => sources.find((x) => x.id === id)!.name;
@@ -283,6 +305,10 @@ function Rules({ sources, recipe, looks, rows, main, set, setRecipe }: { sources
               {!!both.length && <Line label={<span className="text-warn">{words.join('. ')}</span>}><select aria-label={`Columns both have, in ${of}`} value={use.both ?? 'leaveOut'} onChange={(e) => set({ ...use, both: e.target.value as 'leaveOut' | 'rename' })} className={select}><option value="leaveOut">Leave out the ones looked up</option><option value="rename">Keep both, renaming the ones looked up</option></select></Line>}
             </div>
           );
+        })}
+        {recipe.uses.filter((u) => u.how === 'rows').map((u) => {
+          const base = sources.find((x) => x.id === recipe.from), extra = sources.find((x) => x.id === u.source);
+          return base && extra ? <UnionWarning key={u.source} base={base} extra={extra} /> : null;
         })}
         {rows && (
           <label className="flex flex-wrap items-center gap-2 text-[12px] text-ink-2"><input type="checkbox" checked={recipe.tag !== undefined} onChange={(e) => { const { tag: _, ...r } = recipe; setRecipe(e.target.checked ? { ...r, tag: main.includes('source') ? 'source_file' : 'source' } : r); }} className="accent-[var(--color-button)]" />Add a column that says which source each row is from{recipe.tag !== undefined && <input aria-label="Name of that column" value={recipe.tag} onChange={(e) => setRecipe({ ...recipe, tag: e.target.value })} className={cx(field, 'w-36!')} />}</label>

@@ -431,6 +431,15 @@ export const withColumns = (p: Pipeline): Pipeline => { const bare = { ...p, gol
 export const LEFT_OUT = 'left_out';
 /** The pipeline without that step: every column it could give. */
 export const withEvery = (p: Pipeline): Pipeline => withColumns({ ...p, gold: { ...p.gold, steps: p.gold.steps.filter((x) => x.id !== LEFT_OUT) } });
+/** Columns of the combined table before any step after the join. */
+export function beforePostJoin(p: Pipeline): GoldColumn[] {
+  return withColumns({ ...p, gold: { ...p.gold, steps: p.gold.steps.filter((x) => !isPostJoin(x)), columns: [] } }).gold.columns;
+}
+/** Columns a post-join trim left out. Promote's own `left_out` step is not counted: those columns are recorded separately. */
+export function trimmedOut(p: Pipeline): GoldColumn[] {
+  const kept = new Set(withEvery(p).gold.columns.map((c) => c.name));
+  return beforePostJoin(p).filter((c) => !kept.has(c.name));
+}
 /** The pipeline without these columns, whichever were left out before. */
 export function withoutColumns(p: Pipeline, names: ReadonlySet<string>): Pipeline {
   const every = withEvery(p), keep = every.gold.columns.map((c) => c.name).filter((n) => !names.has(n));
